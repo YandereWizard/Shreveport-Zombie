@@ -20,6 +20,8 @@ var has_remote_pose: bool = false
 var auto_fire: bool = false
 var auto_fire_target: Node2D = null
 var shots_fired: int = 0
+## When finite, aim uses this world point instead of the OS mouse (unit tests).
+var test_aim_point: Vector2 = Vector2.INF
 
 @onready var sprite: Sprite2D = $Sprite
 @onready var muzzle: Marker2D = $Muzzle
@@ -32,7 +34,7 @@ func _enter_tree() -> void:
 	peer_id = int(str(name))
 	if peer_id <= 0:
 		peer_id = 1
-	if multiplayer.has_multiplayer_peer():
+	if Net.has_peer(self):
 		set_multiplayer_authority(peer_id)
 
 
@@ -52,8 +54,13 @@ func _ready() -> void:
 	remote_target = global_position
 
 
+func _exit_tree() -> void:
+	set_physics_process(false)
+	set_process(false)
+
+
 func _is_local_authority() -> bool:
-	if not multiplayer.has_multiplayer_peer():
+	if not is_inside_tree() or not Net.has_peer(self):
 		return true
 	return is_multiplayer_authority()
 
@@ -82,7 +89,7 @@ func is_reloading() -> bool:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if not _is_local_authority():
+	if not is_inside_tree() or not _is_local_authority():
 		return
 	if event.is_action_pressed("fire"):
 		if _hud_blocks_shot():
@@ -94,20 +101,15 @@ func _unhandled_input(event: InputEvent) -> void:
 			return
 		request_reload()
 		get_viewport().set_input_as_handled()
-	if event is InputEventMouseMotion and not (auto_fire and auto_fire_target):
+	if event is InputEventMouseMotion:
 		_aim_from_mouse()
 
 
 func _process(delta: float) -> void:
+	if not is_inside_tree():
+		return
 	if _is_local_authority():
-		if auto_fire:
-			_refresh_auto_fire_target()
-			if auto_fire_target:
-				_aim_at_target(auto_fire_target, false)
-			else:
-				_aim_from_mouse()
-		else:
-			_aim_from_mouse()
+		_aim_from_mouse()
 		recoil_kick = ShootingFeel.recover_kick(recoil_kick, delta)
 		if muzzle:
 			muzzle.rotation = aim_angle
@@ -127,6 +129,8 @@ func _process(delta: float) -> void:
 
 
 func _physics_process(delta: float) -> void:
+	if not is_inside_tree():
+		return
 	if not _is_local_authority():
 		return
 	var rt: Dictionary = GameState.ensure_player(peer_id, character_id)
@@ -180,14 +184,11 @@ func _physics_process(delta: float) -> void:
 	rt = GameState.ensure_player(peer_id, character_id)
 	var w: WeaponData = Catalog.get_weapon(str(rt.get("weapon", "pistol")))
 	var automatic := ShootingFeel.is_automatic(w)
-	_refresh_auto_fire_target()
 	var hud_block := _hud_blocks_shot()
 	var just_pressed := (not hud_block) and Input.is_action_just_pressed("fire")
 	var holding := (not hud_block) and Input.is_action_pressed("fire")
 	var mag_ready := w == null or w.is_melee or int(rt.get("mag", 0)) > 0
-	var auto_hold := auto_fire and auto_fire_target != null and mag_ready and reload_left <= 0.0
-	if auto_hold:
-		_aim_at_target(auto_fire_target, false)
+	var auto_hold := auto_fire and mag_ready and reload_left <= 0.0
 	fire_buffer = ShootingFeel.tick_buffer(
 		fire_buffer,
 		just_pressed,
@@ -213,26 +214,33 @@ func _physics_process(delta: float) -> void:
 	last_sync += delta
 	if last_sync >= 0.033:
 		last_sync = 0.0
-		if multiplayer.has_multiplayer_peer():
+		if Net.has_peer(self):
 			rpc("_sync_pose", global_position, facing, aim_angle, walk_frame)
+
+
+func _cursor_world_pos() -> Vector2:
+	if test_aim_point.is_finite():
+		return test_aim_point
+	return get_global_mouse_position()
 
 
 func _aim_from_mouse() -> void:
 	if muzzle == null:
 		return
-	var desired := ShootingFeel.mouse_aim(muzzle.global_position, get_global_mouse_position())
+	var desired := ShootingFeel.mouse_aim(muzzle.global_position, _cursor_world_pos())
 	var dt := maxf(get_process_delta_time(), 0.008)
 	aim_angle = ShootingFeel.track_aim(aim_angle, desired, dt)
 
 
 func _try_shoot() -> bool:
-	if auto_fire and auto_fire_target and is_instance_valid(auto_fire_target):
-		_aim_at_target(auto_fire_target, true)
-	elif muzzle:
-		aim_angle = ShootingFeel.mouse_aim(muzzle.global_position, get_global_mouse_position())
+	if not is_inside_tree():
+		return false
+	if muzzle:
+		aim_angle = ShootingFeel.mouse_aim(muzzle.global_position, _cursor_world_pos())
 		muzzle.rotation = aim_angle
 	var res: Dictionary = GameState.try_fire(peer_id)
 	if not res.get("ok", false):
+		_maybe_auto_reload()
 		return false
 	var w: WeaponData = Catalog.get_weapon(str(res.weapon))
 	if w == null:
@@ -247,21 +255,20 @@ func _try_shoot() -> bool:
 		flash.modulate = w.tracer_color
 	AudioDirector.play_weapon(w.id)
 	var origin := muzzle.global_position if muzzle else global_position
-	if multiplayer.has_multiplayer_peer() and multiplayer.is_server():
+	if Net.is_server(self):
 		GameState._sync_players()
-	if multiplayer.has_multiplayer_peer() and not multiplayer.is_server():
+	if Net.has_peer(self) and not Net.is_server(self):
 		rpc_id(1, "server_fire", aim_angle, w.id)
 		_local_shot_fx(origin, aim_angle, w)
 	else:
 		_resolve_shots(aim_angle, w)
-	if multiplayer.has_multiplayer_peer():
+	if Net.has_peer(self):
 		rpc("_rpc_shot_fx", origin, aim_angle, w.id)
+	_maybe_auto_reload()
 	return true
 
 
 func _maybe_auto_reload() -> void:
-	if not auto_fire:
-		return
 	if reload_left > 0.0:
 		return
 	var rt := GameState.ensure_player(peer_id)
@@ -275,7 +282,7 @@ func _maybe_auto_reload() -> void:
 
 func _finish_reload() -> void:
 	GameState.try_reload(peer_id)
-	if multiplayer.has_multiplayer_peer() and not multiplayer.is_server():
+	if Net.has_peer(self) and not Net.is_server(self):
 		rpc_id(1, "server_reload")
 
 
@@ -310,44 +317,6 @@ func _hud_blocks_shot() -> bool:
 	return false
 
 
-func _refresh_auto_fire_target() -> void:
-	if not auto_fire:
-		auto_fire_target = null
-		return
-	auto_fire_target = _find_auto_fire_target()
-
-
-func _find_auto_fire_target() -> Node2D:
-	if not is_inside_tree():
-		return null
-	var rt: Dictionary = GameState.ensure_player(peer_id, character_id)
-	var w: WeaponData = Catalog.get_weapon(str(rt.get("weapon", "pistol")))
-	var max_r: float = 900.0
-	if w:
-		max_r = w.melee_range if w.is_melee else w.max_range
-	var origin: Vector2 = muzzle.global_position if muzzle else global_position
-	var best: Node2D = null
-	var best_pri: int = 99
-	var best_dist: float = 1.0e12
-	for node in get_tree().get_nodes_in_group("zombies"):
-		if not (node is Node2D):
-			continue
-		var zomb: Node2D = node
-		if "alive" in zomb and not bool(zomb.get("alive")):
-			continue
-		var aim_pt: Vector2 = _target_aim_point(zomb)
-		var dist: float = origin.distance_to(aim_pt)
-		if dist > max_r:
-			continue
-		var approaching: bool = zomb.global_position.x < BarricadeSystem.BARRICADE_X + 8.0
-		var pri: int = 0 if approaching else 1
-		if pri < best_pri or (pri == best_pri and dist < best_dist):
-			best_pri = pri
-			best_dist = dist
-			best = zomb
-	return best
-
-
 func _target_aim_point(zombie: Node) -> Vector2:
 	if zombie == null or not is_instance_valid(zombie):
 		return global_position
@@ -357,18 +326,6 @@ func _target_aim_point(zombie: Node) -> Vector2:
 	if zombie is Node2D:
 		return (zombie as Node2D).global_position + Vector2(0, -40.0)
 	return global_position
-
-
-func _aim_at_target(zombie: Node, snap: bool) -> void:
-	if muzzle == null or zombie == null or not is_instance_valid(zombie):
-		return
-	var desired := ShootingFeel.mouse_aim(muzzle.global_position, _target_aim_point(zombie))
-	if snap:
-		aim_angle = desired
-	else:
-		var dt := maxf(get_process_delta_time(), 0.008)
-		aim_angle = ShootingFeel.track_aim(aim_angle, desired, dt)
-	muzzle.rotation = aim_angle
 
 
 func _cycle_weapon(dir: int) -> void:
@@ -383,9 +340,10 @@ func _cycle_weapon(dir: int) -> void:
 
 @rpc("any_peer", "call_remote", "reliable")
 func server_fire(angle: float, weapon_id: String) -> void:
-	if not multiplayer.is_server():
+	if not Net.is_server(self):
 		return
-	var sender := multiplayer.get_remote_sender_id()
+	var mp := Net.api(self)
+	var sender := mp.get_remote_sender_id() if mp else 0
 	if sender != 0 and sender != peer_id:
 		return
 	var w: WeaponData = Catalog.get_weapon(weapon_id)
@@ -400,9 +358,10 @@ func server_fire(angle: float, weapon_id: String) -> void:
 
 @rpc("any_peer", "call_remote", "reliable")
 func server_reload() -> void:
-	if not multiplayer.is_server():
+	if not Net.is_server(self):
 		return
-	var sender := multiplayer.get_remote_sender_id()
+	var mp := Net.api(self)
+	var sender := mp.get_remote_sender_id() if mp else 0
 	if sender != 0 and sender != peer_id:
 		return
 	GameState.try_reload(peer_id)
@@ -482,7 +441,7 @@ func _spawn_tracer(from: Vector2, to: Vector2, color: Color, _hit: bool) -> void
 
 @rpc("unreliable", "any_peer", "call_remote")
 func _rpc_shot_fx(origin: Vector2, angle: float, weapon_id: String) -> void:
-	if _is_local_authority():
+	if not is_inside_tree() or _is_local_authority():
 		return
 	var w: WeaponData = Catalog.get_weapon(weapon_id)
 	var color := w.tracer_color if w else Color(1.0, 0.82, 0.35, 0.85)
@@ -498,7 +457,9 @@ func _rpc_shot_fx(origin: Vector2, angle: float, weapon_id: String) -> void:
 
 @rpc("unreliable", "any_peer", "call_remote")
 func _sync_pose(pos: Vector2, face: float, aim: float, frame: float) -> void:
-	if is_multiplayer_authority():
+	if not is_inside_tree():
+		return
+	if Net.has_peer(self) and is_multiplayer_authority():
 		return
 	remote_target = pos
 	has_remote_pose = true

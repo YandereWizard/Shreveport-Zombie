@@ -33,10 +33,20 @@ func night_duration() -> float:
 	return duration_for(night)
 
 
+func _exit_tree() -> void:
+	running = false
+
+
 func _process(delta: float) -> void:
 	if not running or night == null:
 		return
-	if multiplayer.has_multiplayer_peer() and not multiplayer.is_server():
+	if not is_inside_tree():
+		running = false
+		return
+	if GameState.phase == GameState.Phase.GAME_OVER:
+		running = false
+		return
+	if Net.has_peer(self) and not Net.is_server(self):
 		return
 	elapsed += delta
 	if not groan_played and elapsed >= 0.2:

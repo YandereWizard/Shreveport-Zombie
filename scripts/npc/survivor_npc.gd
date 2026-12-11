@@ -19,13 +19,15 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
+	if not is_inside_tree():
+		return
 	var rec := _record()
 	if rec.is_empty() or not rec.get("alive", true):
 		queue_free()
 		return
 	if hp_bar:
 		hp_bar.size.x = 28.0 * float(rec.hp) / max(float(rec.max_hp), 1.0)
-	if not multiplayer.is_server() and multiplayer.has_multiplayer_peer():
+	if Net.has_peer(self) and not Net.is_server(self):
 		return
 	if GameState.phase != GameState.Phase.NIGHT:
 		return

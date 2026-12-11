@@ -68,7 +68,7 @@ func _on_start() -> void:
 
 
 func rpc_start() -> void:
-	if multiplayer.has_multiplayer_peer():
+	if Net.has_peer(self):
 		rpc("_rpc_begin_game")
 	else:
 		_rpc_begin_game()
@@ -79,7 +79,8 @@ func _rpc_begin_game() -> void:
 	GameState.reset_run_economy()
 	for id in Net.players.keys():
 		GameState.ensure_player(int(id), str(Net.players[id].get("character", "convict")))
-	get_tree().change_scene_to_file("res://scenes/world/night_defense.tscn")
+	if is_inside_tree():
+		get_tree().change_scene_to_file("res://scenes/world/night_defense.tscn")
 
 
 func _leave() -> void:

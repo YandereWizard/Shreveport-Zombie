@@ -31,6 +31,7 @@ func run(args: PackedStringArray) -> void:
 	await _test_zombie_barricade_attack_and_death()
 	await _test_live_night_defense_melee_breaks_section()
 	await _test_night_scene_smoke()
+	await _test_death_game_over_and_multiplayer_guards()
 	await _test_auto_fire_and_reload()
 	await _test_threat_camera_zoom()
 	_test_world_art_loads()
@@ -67,6 +68,7 @@ func _test_scene_boot() -> void:
 		"res://scenes/ui/prep.tscn",
 		"res://scenes/ui/location_select.tscn",
 		"res://scenes/ui/unlocks.tscn",
+		"res://scenes/ui/game_over.tscn",
 		"res://scenes/world/night_defense.tscn",
 		"res://scenes/entities/player.tscn",
 		"res://scenes/entities/zombie.tscn",
@@ -688,26 +690,54 @@ func _test_auto_fire_and_reload() -> void:
 	var z: Node = night.spawn_test_zombie("standard", 0)
 	await get_tree().process_frame
 	_ok("auto_fire_zombie_spawned", z != null)
+	var muzzle_pos: Vector2 = player.muzzle.global_position if player.muzzle else player.global_position
+	var cursor_pos: Vector2 = muzzle_pos + Vector2(240.0, -12.0)
+	if "test_aim_point" in player:
+		player.test_aim_point = cursor_pos
 	if z:
-		z.global_position = Vector2(player.global_position.x - 80.0, player.global_position.y)
+		z.global_position = Vector2(player.global_position.x - 140.0, player.global_position.y + 50.0)
 		z.velocity = Vector2.ZERO
-	var hp0: float = float(z.hp) if z else 0.0
 	var p_mag: int = int(GameState.ensure_player(int(player.peer_id)).mag)
 	var shots0: int = int(player.shots_fired)
 	for i in range(70):
 		await get_tree().physics_frame
-	_ok("auto_fire_acquired_target", player.auto_fire_target == z or player.shots_fired > shots0, "target=%s shots=%s" % [player.auto_fire_target, player.shots_fired])
 	_ok("auto_fire_fired_without_trigger", player.shots_fired > shots0, "shots=%s" % player.shots_fired)
-	if z and player.muzzle:
-		var desired: float = ShootingFeel.mouse_aim(player.muzzle.global_position, player._target_aim_point(z))
-		var ad: float = absf(angle_difference(player.aim_angle, desired))
-		_ok("auto_fire_aimed_at_zombie", ad < 0.85, "aim=%s desired=%s d=%s" % [player.aim_angle, desired, ad])
+	if player.muzzle:
+		var desired_cursor: float = ShootingFeel.mouse_aim(player.muzzle.global_position, cursor_pos)
+		var ad_cursor: float = absf(angle_difference(player.aim_angle, desired_cursor))
+		_ok("auto_fire_aimed_at_cursor", ad_cursor < 0.85, "aim=%s cursor=%s d=%s" % [player.aim_angle, desired_cursor, ad_cursor])
+		if z:
+			var desired_zombie: float = ShootingFeel.mouse_aim(player.muzzle.global_position, player._target_aim_point(z))
+			var ad_zombie: float = absf(angle_difference(player.aim_angle, desired_zombie))
+			_ok(
+				"auto_fire_not_snapped_to_zombie",
+				ad_cursor + 0.35 < ad_zombie,
+				"aim=%s cursor_d=%s zombie_d=%s zombie_ang=%s" % [player.aim_angle, ad_cursor, ad_zombie, desired_zombie]
+			)
+		else:
+			_ok("auto_fire_not_snapped_to_zombie", ad_cursor < 0.85)
 	else:
-		_ok("auto_fire_aimed_at_zombie", player.shots_fired > shots0)
+		_ok("auto_fire_aimed_at_cursor", player.shots_fired > shots0)
+		_ok("auto_fire_not_snapped_to_zombie", player.shots_fired > shots0)
 	var mag_after: int = int(GameState.ensure_player(int(player.peer_id)).mag)
 	_ok("auto_fire_consumes_magazine", mag_after < p_mag, "mag=%s was=%s shots=%s" % [mag_after, p_mag, player.shots_fired])
-	if z and z.alive:
-		_ok("auto_fire_hit_or_shot", float(z.hp) < hp0 or player.shots_fired > shots0, "hp=%s hp0=%s" % [z.hp, hp0])
+	if z and is_instance_valid(z):
+		z.queue_free()
+		z = null
+		await get_tree().process_frame
+	var shots_no_z: int = int(player.shots_fired)
+	GameState.ensure_player(int(player.peer_id)).mag = maxi(p_mag, 4)
+	player.reload_left = 0.0
+	player.fire_cooldown = 0.0
+	for i in range(50):
+		await get_tree().physics_frame
+		if int(player.shots_fired) > shots_no_z:
+			break
+	_ok(
+		"auto_fire_without_nearby_zombie",
+		int(player.shots_fired) > shots_no_z,
+		"shots=%s was=%s" % [player.shots_fired, shots_no_z]
+	)
 	if z == null or not is_instance_valid(z) or not bool(z.get("alive")):
 		z = night.spawn_test_zombie("standard", 0)
 		await get_tree().process_frame
@@ -765,17 +795,30 @@ func _test_auto_fire_and_reload() -> void:
 	_ok(
 		"auto_fire_resumes_after_reload",
 		int(player.shots_fired) > shots_after_reload,
-		"shots=%s was=%s mag=%s target=%s" % [player.shots_fired, shots_after_reload, GameState.ensure_player(int(player.peer_id)).mag, player.auto_fire_target]
+		"shots=%s was=%s mag=%s" % [player.shots_fired, shots_after_reload, GameState.ensure_player(int(player.peer_id)).mag]
 	)
 	player.set_auto_fire(false)
 	player.reload_left = 0.0
+	player.fire_cooldown = 0.0
+	GameState.ensure_player(int(player.peer_id)).mag = 1
+	var shots_before_last: int = int(player.shots_fired)
+	_ok("manual_last_round_fires", player._try_shoot())
+	_ok(
+		"manual_last_shot_starts_reload",
+		player.reload_left > 0.0 and int(GameState.ensure_player(int(player.peer_id)).mag) == 0,
+		"reload_left=%s mag=%s shots=%s" % [player.reload_left, GameState.ensure_player(int(player.peer_id)).mag, player.shots_fired]
+	)
+	_ok("manual_last_shot_consumed", int(player.shots_fired) == shots_before_last + 1)
+	player.reload_left = 0.0
 	GameState.ensure_player(int(player.peer_id)).mag = 0
 	var shots_manual: int = int(player.shots_fired)
-	for i in range(20):
+	for i in range(12):
 		await get_tree().physics_frame
+		if player.reload_left > 0.0:
+			break
 	_ok(
-		"manual_fire_empty_does_not_auto_reload",
-		player.reload_left <= 0.0 and int(GameState.ensure_player(int(player.peer_id)).mag) == 0,
+		"manual_fire_empty_starts_reload",
+		player.reload_left > 0.0 and int(GameState.ensure_player(int(player.peer_id)).mag) == 0,
 		"reload_left=%s mag=%s" % [player.reload_left, GameState.ensure_player(int(player.peer_id)).mag]
 	)
 	_ok(
@@ -783,6 +826,17 @@ func _test_auto_fire_and_reload() -> void:
 		int(player.shots_fired) == shots_manual and not GameState.try_fire(int(player.peer_id)).get("ok", true),
 		"shots=%s mag=%s" % [player.shots_fired, GameState.ensure_player(int(player.peer_id)).mag]
 	)
+	var wait_manual := 0
+	while player.reload_left > 0.0 and wait_manual < 180:
+		await get_tree().physics_frame
+		wait_manual += 1
+	_ok(
+		"manual_fire_reload_refills_mag",
+		player.reload_left <= 0.0 and int(GameState.ensure_player(int(player.peer_id)).mag) == pistol.mag_size,
+		"reload_left=%s mag=%s" % [player.reload_left, GameState.ensure_player(int(player.peer_id)).mag]
+	)
+	player.reload_left = 0.0
+	GameState.ensure_player(int(player.peer_id)).mag = 0
 	_ok("player_reload_api", player.request_reload() and player.reload_left > 0.0)
 	player.reload_left = 0.0
 	GameState.try_reload(int(player.peer_id))
@@ -1421,6 +1475,94 @@ func _test_threat_camera_zoom() -> void:
 			_ok("cam_ignores_player_walk", is_equal_approx(cam.current_target_zoom(), ThreatCamera.BASE_ZOOM) or cam.current_target_zoom() > ThreatCamera.WIDE_ZOOM + 0.02, "z=%s" % cam.current_target_zoom())
 			p.global_position.x = px0
 	night.queue_free()
+	await get_tree().process_frame
+
+
+func _test_death_game_over_and_multiplayer_guards() -> void:
+	var orphan := Node.new()
+	_ok("orphan_multiplayer_api_null", Net.api(orphan) == null)
+	_ok("orphan_has_peer_false", Net.has_peer(orphan) == false)
+	_ok("orphan_is_server_false", Net.is_server(orphan) == false)
+	_ok("orphan_local_id_offline", Net.local_id(orphan) == 1)
+	orphan.free()
+	Net.leave()
+	_ok("autoload_api_present_after_leave", Net.api() != null)
+	_ok("leave_has_peer_false", Net.has_peer() == false)
+	_ok("leave_is_server_false", Net.is_server() == false)
+	GameState.test_mode = true
+	GameState.reset_run_economy()
+	GameState.ensure_player(1, "convict")
+	GameState.start_night()
+	GameState.apply_player_damage(1, 999)
+	_ok("solo_host_wipe_game_over", GameState.phase == GameState.Phase.GAME_OVER and GameState.game_over_reason == "all_downed")
+	GameState._sync_players()
+	GameState._sync_full()
+	GameState.set_phase(GameState.Phase.GAME_OVER, "game_over")
+	GameState.end_run("all_downed")
+	_ok("game_over_network_sync_without_peer", GameState.phase == GameState.Phase.GAME_OVER)
+	GameState.location_id = "residential"
+	GameState.night_index = 1
+	GameState.reset_run_economy()
+	GameState.ensure_player(1, "convict")
+	var night: Node = load("res://scenes/world/night_defense.tscn").instantiate()
+	add_child(night)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	GameState.set_barricade_hp_pct("front", 0)
+	_ok("death_path_barricade_breached", GameState.barricades.get("front", {}).get("breached", false) and GameState.all_barricades_breached())
+	var player: Node = null
+	for n in night.get_tree().get_nodes_in_group("players"):
+		player = n
+		break
+	_ok("death_path_player_spawned", player != null)
+	var z: Node = night.spawn_test_zombie("standard", 0)
+	await get_tree().process_frame
+	_ok("death_path_zombie_spawned", z != null)
+	if player and z:
+		var rt: Dictionary = GameState.ensure_player(1, "convict")
+		rt.hp = 8.0
+		rt.downed = false
+		GameState.player_runtime[1] = rt
+		z.global_position = player.global_position + Vector2(-18.0, 0.0)
+		z.attack_cd = 0.0
+		z._attack_player(player)
+		_ok("zombie_melee_hits_player", float(GameState.ensure_player(1).hp) < 8.0 or GameState.ensure_player(1).downed)
+		if not GameState.ensure_player(1).downed:
+			GameState.apply_player_damage(1, 999)
+		_ok("zombie_kill_downs_player", GameState.ensure_player(1).downed == true)
+		_ok("zombie_kill_triggers_game_over", GameState.phase == GameState.Phase.GAME_OVER)
+		for i in range(4):
+			await get_tree().physics_frame
+		_ok("game_over_frames_without_crash", GameState.phase == GameState.Phase.GAME_OVER)
+		remove_child(night)
+		player._physics_process(0.016)
+		player._process(0.016)
+		player._try_shoot()
+		player._is_local_authority()
+		player.server_fire(0.0, "pistol")
+		player.server_reload()
+		z._physics_process(0.016)
+		z.take_hit(Catalog.get_weapon("pistol"), "body", 1)
+		z._attack_player(player)
+		night._on_phase("game_over")
+		var saved_test: bool = GameState.test_mode
+		GameState.test_mode = false
+		night._on_phase("game_over")
+		GameState.test_mode = saved_test
+		GameState._sync_players()
+		GameState.end_run("all_downed")
+		_ok("detached_death_path_no_crash", true)
+		_ok("detached_game_over_resync", GameState.phase == GameState.Phase.GAME_OVER)
+	night.queue_free()
+	await get_tree().process_frame
+	GameState.game_over_reason = "all_downed"
+	var go: Node = load("res://scenes/ui/game_over.tscn").instantiate()
+	add_child(go)
+	await get_tree().process_frame
+	_ok("game_over_ui_ready", go != null)
+	go.queue_free()
+	GameState.test_mode = true
+	GameState.reset_run_economy()
 	await get_tree().process_frame
 
 
