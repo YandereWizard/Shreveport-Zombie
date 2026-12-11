@@ -25,7 +25,7 @@ func _card(id: String, pos: Vector2, title: String, body: String) -> void:
 
 
 func _select(id: String) -> void:
-	if multiplayer.has_multiplayer_peer() and not multiplayer.is_server():
+	if Net.has_peer(self) and not Net.is_server(self):
 		rpc_id(1, "_rpc_select", id)
 	else:
 		_rpc_select(id)
@@ -34,4 +34,5 @@ func _select(id: String) -> void:
 @rpc("any_peer", "call_local", "reliable")
 func _rpc_select(id: String) -> void:
 	GameState.select_location(id)
-	get_tree().change_scene_to_file("res://scenes/ui/prep.tscn")
+	if is_inside_tree():
+		get_tree().change_scene_to_file("res://scenes/ui/prep.tscn")

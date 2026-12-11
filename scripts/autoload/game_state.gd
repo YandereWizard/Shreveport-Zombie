@@ -116,7 +116,7 @@ func log_event(name: String, data: Dictionary = {}) -> void:
 func set_phase(p: int, name: String) -> void:
 	phase = p
 	phase_changed.emit(name)
-	if multiplayer.has_multiplayer_peer() and multiplayer.is_server():
+	if Net.is_server(self):
 		rpc("_rpc_phase", p, name)
 
 
@@ -193,14 +193,14 @@ func any_barricade_standing() -> bool:
 
 
 func damage_barricade(id: String, amount: float) -> Dictionary:
-	if not multiplayer.has_multiplayer_peer() or multiplayer.is_server() or test_mode:
+	if not Net.has_peer(self) or Net.is_server(self) or test_mode:
 		return _apply_barricade_damage(id, amount, -1)
 	rpc_id(1, "_rpc_request_section_damage", id, -1, amount)
 	return {}
 
 
 func damage_barricade_section(id: String, index: int, amount: float) -> Dictionary:
-	if not multiplayer.has_multiplayer_peer() or multiplayer.is_server() or test_mode:
+	if not Net.has_peer(self) or Net.is_server(self) or test_mode:
 		return _apply_barricade_damage(id, amount, index)
 	rpc_id(1, "_rpc_request_section_damage", id, index, amount)
 	return {}
@@ -208,13 +208,13 @@ func damage_barricade_section(id: String, index: int, amount: float) -> Dictiona
 
 @rpc("any_peer", "call_remote", "reliable")
 func _rpc_request_barricade_damage(id: String, amount: float) -> void:
-	if multiplayer.is_server():
+	if Net.is_server(self):
 		_apply_barricade_damage(id, amount, -1)
 
 
 @rpc("any_peer", "call_remote", "reliable")
 func _rpc_request_section_damage(id: String, index: int, amount: float) -> void:
-	if multiplayer.is_server():
+	if Net.is_server(self):
 		_apply_barricade_damage(id, amount, index)
 
 
@@ -235,7 +235,7 @@ func _apply_barricade_damage(id: String, amount: float, section_index: int = -1)
 	var pct := BarricadeSystem.average_pct(b)
 	var vis := CombatResolver.visual_barricade_state(pct)
 	barricade_changed.emit(id, b.hp, pct, vis)
-	if multiplayer.has_multiplayer_peer() and multiplayer.is_server():
+	if Net.is_server(self):
 		rpc("_rpc_barricade_sync", id, b)
 	result["id"] = id
 	result["hp"] = b.hp
@@ -268,7 +268,7 @@ func repair_barricade(id: String, materials_spent: int) -> bool:
 	var pct := BarricadeSystem.average_pct(b)
 	barricade_changed.emit(id, b.hp, pct, CombatResolver.visual_barricade_state(pct))
 	_sync_economy()
-	if multiplayer.has_multiplayer_peer() and multiplayer.is_server():
+	if Net.is_server(self):
 		rpc("_rpc_barricade_sync", id, b)
 	return true
 
@@ -282,7 +282,7 @@ func set_barricade_hp_pct(id: String, pct: float) -> void:
 	BarricadeSystem.set_all_pct(b, pct)
 	barricades[id] = b
 	barricade_changed.emit(id, b.hp, barricade_pct(id), barricade_visual(id))
-	if multiplayer.has_multiplayer_peer() and multiplayer.is_server():
+	if Net.is_server(self):
 		rpc("_rpc_barricade_sync", id, b)
 
 
@@ -479,9 +479,12 @@ func resolve_night_end() -> String:
 
 
 func end_run(reason: String) -> void:
-	settle_survival()
 	game_over_reason = reason
 	night_active = false
+	settle_survival()
+	## Snapshot before the phase RPC so clients have game_over_reason when
+	## they handle "game_over" (settle_survival is a no-op if XP was already awarded).
+	_sync_full()
 	set_phase(Phase.GAME_OVER, "game_over")
 	log_event("game_over", {"reason": reason})
 
@@ -519,7 +522,7 @@ func settle_survival() -> Dictionary:
 	progression_changed.emit()
 	if not test_mode:
 		save_progression()
-	if multiplayer.has_multiplayer_peer() and multiplayer.is_server():
+	if Net.is_server(self):
 		_sync_full()
 	return rec
 
@@ -621,7 +624,7 @@ func perform_search(building_id: String, duration: float) -> Dictionary:
 	search_budget = max(0.0, search_budget - duration)
 	var loot := roll_loot(building_id, duration)
 	apply_loot(loot)
-	if multiplayer.has_multiplayer_peer() and multiplayer.is_server():
+	if Net.is_server(self):
 		rpc("_rpc_search_result", loot, search_budget)
 	return loot
 
@@ -634,7 +637,7 @@ func _rpc_search_result(loot: Dictionary, budget: float) -> void:
 
 
 func request_search(building_id: String, duration: float) -> void:
-	if multiplayer.has_multiplayer_peer() and not multiplayer.is_server():
+	if Net.has_peer(self) and not Net.is_server(self):
 		rpc_id(1, "_rpc_request_search", building_id, duration)
 	else:
 		perform_search(building_id, duration)
@@ -642,7 +645,7 @@ func request_search(building_id: String, duration: float) -> void:
 
 @rpc("any_peer", "call_remote", "reliable")
 func _rpc_request_search(building_id: String, duration: float) -> void:
-	if multiplayer.is_server():
+	if Net.is_server(self):
 		perform_search(building_id, duration)
 
 
@@ -735,7 +738,7 @@ func _emit_all_barricades() -> void:
 
 
 func _sync_economy() -> void:
-	if multiplayer.has_multiplayer_peer() and multiplayer.is_server():
+	if Net.is_server(self):
 		rpc("_rpc_economy", shared_inventory, unlocked_weapons, search_budget)
 
 
@@ -749,7 +752,7 @@ func _rpc_economy(inv: Dictionary, weapons: Array, budget: float) -> void:
 
 
 func _sync_players() -> void:
-	if multiplayer.has_multiplayer_peer() and multiplayer.is_server():
+	if Net.is_server(self):
 		rpc("_rpc_players", player_runtime)
 
 
@@ -760,7 +763,7 @@ func _rpc_players(rt: Dictionary) -> void:
 
 
 func _sync_full() -> void:
-	if multiplayer.has_multiplayer_peer() and multiplayer.is_server():
+	if Net.is_server(self):
 		rpc("_rpc_full_snapshot", _snapshot())
 
 

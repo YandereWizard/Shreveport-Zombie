@@ -34,7 +34,7 @@ func _enter_tree() -> void:
 	peer_id = int(str(name))
 	if peer_id <= 0:
 		peer_id = 1
-	if multiplayer.has_multiplayer_peer():
+	if Net.has_peer(self):
 		set_multiplayer_authority(peer_id)
 
 
@@ -54,8 +54,13 @@ func _ready() -> void:
 	remote_target = global_position
 
 
+func _exit_tree() -> void:
+	set_physics_process(false)
+	set_process(false)
+
+
 func _is_local_authority() -> bool:
-	if not multiplayer.has_multiplayer_peer():
+	if not is_inside_tree() or not Net.has_peer(self):
 		return true
 	return is_multiplayer_authority()
 
@@ -84,7 +89,7 @@ func is_reloading() -> bool:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if not _is_local_authority():
+	if not is_inside_tree() or not _is_local_authority():
 		return
 	if event.is_action_pressed("fire"):
 		if _hud_blocks_shot():
@@ -101,6 +106,8 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _process(delta: float) -> void:
+	if not is_inside_tree():
+		return
 	if _is_local_authority():
 		_aim_from_mouse()
 		recoil_kick = ShootingFeel.recover_kick(recoil_kick, delta)
@@ -122,6 +129,8 @@ func _process(delta: float) -> void:
 
 
 func _physics_process(delta: float) -> void:
+	if not is_inside_tree():
+		return
 	if not _is_local_authority():
 		return
 	var rt: Dictionary = GameState.ensure_player(peer_id, character_id)
@@ -205,7 +214,7 @@ func _physics_process(delta: float) -> void:
 	last_sync += delta
 	if last_sync >= 0.033:
 		last_sync = 0.0
-		if multiplayer.has_multiplayer_peer():
+		if Net.has_peer(self):
 			rpc("_sync_pose", global_position, facing, aim_angle, walk_frame)
 
 
@@ -224,6 +233,8 @@ func _aim_from_mouse() -> void:
 
 
 func _try_shoot() -> bool:
+	if not is_inside_tree():
+		return false
 	if muzzle:
 		aim_angle = ShootingFeel.mouse_aim(muzzle.global_position, _cursor_world_pos())
 		muzzle.rotation = aim_angle
@@ -244,14 +255,14 @@ func _try_shoot() -> bool:
 		flash.modulate = w.tracer_color
 	AudioDirector.play_weapon(w.id)
 	var origin := muzzle.global_position if muzzle else global_position
-	if multiplayer.has_multiplayer_peer() and multiplayer.is_server():
+	if Net.is_server(self):
 		GameState._sync_players()
-	if multiplayer.has_multiplayer_peer() and not multiplayer.is_server():
+	if Net.has_peer(self) and not Net.is_server(self):
 		rpc_id(1, "server_fire", aim_angle, w.id)
 		_local_shot_fx(origin, aim_angle, w)
 	else:
 		_resolve_shots(aim_angle, w)
-	if multiplayer.has_multiplayer_peer():
+	if Net.has_peer(self):
 		rpc("_rpc_shot_fx", origin, aim_angle, w.id)
 	_maybe_auto_reload()
 	return true
@@ -271,7 +282,7 @@ func _maybe_auto_reload() -> void:
 
 func _finish_reload() -> void:
 	GameState.try_reload(peer_id)
-	if multiplayer.has_multiplayer_peer() and not multiplayer.is_server():
+	if Net.has_peer(self) and not Net.is_server(self):
 		rpc_id(1, "server_reload")
 
 
@@ -329,9 +340,10 @@ func _cycle_weapon(dir: int) -> void:
 
 @rpc("any_peer", "call_remote", "reliable")
 func server_fire(angle: float, weapon_id: String) -> void:
-	if not multiplayer.is_server():
+	if not Net.is_server(self):
 		return
-	var sender := multiplayer.get_remote_sender_id()
+	var mp := Net.api(self)
+	var sender := mp.get_remote_sender_id() if mp else 0
 	if sender != 0 and sender != peer_id:
 		return
 	var w: WeaponData = Catalog.get_weapon(weapon_id)
@@ -346,9 +358,10 @@ func server_fire(angle: float, weapon_id: String) -> void:
 
 @rpc("any_peer", "call_remote", "reliable")
 func server_reload() -> void:
-	if not multiplayer.is_server():
+	if not Net.is_server(self):
 		return
-	var sender := multiplayer.get_remote_sender_id()
+	var mp := Net.api(self)
+	var sender := mp.get_remote_sender_id() if mp else 0
 	if sender != 0 and sender != peer_id:
 		return
 	GameState.try_reload(peer_id)
@@ -428,7 +441,7 @@ func _spawn_tracer(from: Vector2, to: Vector2, color: Color, _hit: bool) -> void
 
 @rpc("unreliable", "any_peer", "call_remote")
 func _rpc_shot_fx(origin: Vector2, angle: float, weapon_id: String) -> void:
-	if _is_local_authority():
+	if not is_inside_tree() or _is_local_authority():
 		return
 	var w: WeaponData = Catalog.get_weapon(weapon_id)
 	var color := w.tracer_color if w else Color(1.0, 0.82, 0.35, 0.85)
@@ -444,7 +457,9 @@ func _rpc_shot_fx(origin: Vector2, angle: float, weapon_id: String) -> void:
 
 @rpc("unreliable", "any_peer", "call_remote")
 func _sync_pose(pos: Vector2, face: float, aim: float, frame: float) -> void:
-	if is_multiplayer_authority():
+	if not is_inside_tree():
+		return
+	if Net.has_peer(self) and is_multiplayer_authority():
 		return
 	remote_target = pos
 	has_remote_pose = true

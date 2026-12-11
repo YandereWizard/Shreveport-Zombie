@@ -161,6 +161,31 @@ func _run_host() -> void:
 	var res := GameState.resolve_night_end()
 	_mark("coop_one_down_survives", res == "advance")
 	await _wait(0.5)
+	GameState.ensure_player(1, "convict")
+	GameState.ensure_player(other, "big_mike")
+	GameState.apply_player_damage(1, 999)
+	GameState.apply_player_damage(other, 999)
+	_mark("wipe_all_downed", GameState.all_players_downed())
+	_mark("wipe_game_over", GameState.phase == GameState.Phase.GAME_OVER, "phase=%s reason=%s" % [GameState.phase, GameState.game_over_reason])
+	_mark("wipe_reason_all_downed", GameState.game_over_reason == "all_downed")
+	await _wait(0.25)
+	var host_p := _find_player(1)
+	if host_p:
+		host_p._physics_process(0.016)
+		host_p._process(0.016)
+	if night:
+		night._on_phase("game_over")
+	if host_p and host_p.get_parent():
+		var par: Node = host_p.get_parent()
+		par.remove_child(host_p)
+		host_p._physics_process(0.016)
+		host_p._process(0.016)
+		host_p._try_shoot()
+		_mark("host_detached_player_no_crash", true)
+		host_p.queue_free()
+	else:
+		_mark("host_detached_player_no_crash", host_p != null)
+	await _wait(0.4)
 	done = true
 
 
@@ -223,6 +248,26 @@ func _run_join() -> void:
 	while GameState.last_night_result == "" and Time.get_ticks_msec() - t0 < 8000:
 		await get_tree().process_frame
 	_mark("coop_rule_observed", GameState.last_night_result == "advance" or GameState.phase == GameState.Phase.PREP)
+	t0 = Time.get_ticks_msec()
+	while (GameState.phase != GameState.Phase.GAME_OVER or GameState.game_over_reason != "all_downed") and Time.get_ticks_msec() - t0 < 8000:
+		await get_tree().process_frame
+	_mark("client_sees_wipe_game_over", GameState.phase == GameState.Phase.GAME_OVER, "phase=%s" % GameState.phase)
+	_mark("client_wipe_reason", GameState.game_over_reason == "all_downed", str(GameState.game_over_reason))
+	var me2 := _find_player(Net.local_id())
+	if me2:
+		me2._physics_process(0.016)
+		me2._process(0.016)
+		if me2.get_parent():
+			var par: Node = me2.get_parent()
+			par.remove_child(me2)
+			me2._physics_process(0.016)
+			me2._try_shoot()
+			_mark("client_detached_player_no_crash", true)
+			me2.queue_free()
+		else:
+			_mark("client_detached_player_no_crash", true)
+	else:
+		_mark("client_detached_player_no_crash", false, "missing player")
 	done = true
 
 

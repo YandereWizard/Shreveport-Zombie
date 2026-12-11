@@ -18,7 +18,7 @@ func _ready() -> void:
 	_setup_inputs()
 	if pause_menu and pause_menu.has_method("set_local_only"):
 		pause_menu.set_local_only(true)
-	if multiplayer.has_multiplayer_peer() and multiplayer.is_server() or not multiplayer.has_multiplayer_peer():
+	if Net.is_server(self) or not Net.has_peer(self):
 		_spawn_players()
 		_spawn_survivors()
 		if not GameState.test_mode:
@@ -29,7 +29,8 @@ func _ready() -> void:
 		DialogueDirector.night_start_banter()
 	if hud and hud.has_method("bind"):
 		hud.bind()
-	GameState.phase_changed.connect(_on_phase)
+	if not GameState.phase_changed.is_connected(_on_phase):
+		GameState.phase_changed.connect(_on_phase)
 
 
 func _setup_camera() -> void:
@@ -88,7 +89,8 @@ func _spawn_players() -> void:
 		var spawns: Array = map_info.get("player_spawns", [BarricadeSystem.player_spawn(0), BarricadeSystem.player_spawn(1)])
 		p.position = spawns[i % spawns.size()]
 		players_root.add_child(p, true)
-		p.set_multiplayer_authority(int(pid))
+		if Net.has_peer(p):
+			p.set_multiplayer_authority(int(pid))
 		i += 1
 
 
@@ -124,8 +126,13 @@ func spawn_test_zombie(type_id: String = "standard", lane: int = 0, force_sprint
 	return waves.spawn_one(type_id, lane, force_sprinter)
 
 
+func _exit_tree() -> void:
+	if GameState.phase_changed.is_connected(_on_phase):
+		GameState.phase_changed.disconnect(_on_phase)
+
+
 func _on_phase(name: String) -> void:
-	if GameState.test_mode:
+	if GameState.test_mode or not is_inside_tree():
 		return
 	match name:
 		"prep":

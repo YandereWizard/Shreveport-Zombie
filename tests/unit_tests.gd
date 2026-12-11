@@ -31,6 +31,7 @@ func run(args: PackedStringArray) -> void:
 	await _test_zombie_barricade_attack_and_death()
 	await _test_live_night_defense_melee_breaks_section()
 	await _test_night_scene_smoke()
+	await _test_death_game_over_and_multiplayer_guards()
 	await _test_auto_fire_and_reload()
 	await _test_threat_camera_zoom()
 	_test_world_art_loads()
@@ -67,6 +68,7 @@ func _test_scene_boot() -> void:
 		"res://scenes/ui/prep.tscn",
 		"res://scenes/ui/location_select.tscn",
 		"res://scenes/ui/unlocks.tscn",
+		"res://scenes/ui/game_over.tscn",
 		"res://scenes/world/night_defense.tscn",
 		"res://scenes/entities/player.tscn",
 		"res://scenes/entities/zombie.tscn",
@@ -1473,6 +1475,94 @@ func _test_threat_camera_zoom() -> void:
 			_ok("cam_ignores_player_walk", is_equal_approx(cam.current_target_zoom(), ThreatCamera.BASE_ZOOM) or cam.current_target_zoom() > ThreatCamera.WIDE_ZOOM + 0.02, "z=%s" % cam.current_target_zoom())
 			p.global_position.x = px0
 	night.queue_free()
+	await get_tree().process_frame
+
+
+func _test_death_game_over_and_multiplayer_guards() -> void:
+	var orphan := Node.new()
+	_ok("orphan_multiplayer_api_null", Net.api(orphan) == null)
+	_ok("orphan_has_peer_false", Net.has_peer(orphan) == false)
+	_ok("orphan_is_server_false", Net.is_server(orphan) == false)
+	_ok("orphan_local_id_offline", Net.local_id(orphan) == 1)
+	orphan.free()
+	Net.leave()
+	_ok("autoload_api_present_after_leave", Net.api() != null)
+	_ok("leave_has_peer_false", Net.has_peer() == false)
+	_ok("leave_is_server_false", Net.is_server() == false)
+	GameState.test_mode = true
+	GameState.reset_run_economy()
+	GameState.ensure_player(1, "convict")
+	GameState.start_night()
+	GameState.apply_player_damage(1, 999)
+	_ok("solo_host_wipe_game_over", GameState.phase == GameState.Phase.GAME_OVER and GameState.game_over_reason == "all_downed")
+	GameState._sync_players()
+	GameState._sync_full()
+	GameState.set_phase(GameState.Phase.GAME_OVER, "game_over")
+	GameState.end_run("all_downed")
+	_ok("game_over_network_sync_without_peer", GameState.phase == GameState.Phase.GAME_OVER)
+	GameState.location_id = "residential"
+	GameState.night_index = 1
+	GameState.reset_run_economy()
+	GameState.ensure_player(1, "convict")
+	var night: Node = load("res://scenes/world/night_defense.tscn").instantiate()
+	add_child(night)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	GameState.set_barricade_hp_pct("front", 0)
+	_ok("death_path_barricade_breached", GameState.barricades.get("front", {}).get("breached", false) and GameState.all_barricades_breached())
+	var player: Node = null
+	for n in night.get_tree().get_nodes_in_group("players"):
+		player = n
+		break
+	_ok("death_path_player_spawned", player != null)
+	var z: Node = night.spawn_test_zombie("standard", 0)
+	await get_tree().process_frame
+	_ok("death_path_zombie_spawned", z != null)
+	if player and z:
+		var rt: Dictionary = GameState.ensure_player(1, "convict")
+		rt.hp = 8.0
+		rt.downed = false
+		GameState.player_runtime[1] = rt
+		z.global_position = player.global_position + Vector2(-18.0, 0.0)
+		z.attack_cd = 0.0
+		z._attack_player(player)
+		_ok("zombie_melee_hits_player", float(GameState.ensure_player(1).hp) < 8.0 or GameState.ensure_player(1).downed)
+		if not GameState.ensure_player(1).downed:
+			GameState.apply_player_damage(1, 999)
+		_ok("zombie_kill_downs_player", GameState.ensure_player(1).downed == true)
+		_ok("zombie_kill_triggers_game_over", GameState.phase == GameState.Phase.GAME_OVER)
+		for i in range(4):
+			await get_tree().physics_frame
+		_ok("game_over_frames_without_crash", GameState.phase == GameState.Phase.GAME_OVER)
+		remove_child(night)
+		player._physics_process(0.016)
+		player._process(0.016)
+		player._try_shoot()
+		player._is_local_authority()
+		player.server_fire(0.0, "pistol")
+		player.server_reload()
+		z._physics_process(0.016)
+		z.take_hit(Catalog.get_weapon("pistol"), "body", 1)
+		z._attack_player(player)
+		night._on_phase("game_over")
+		var saved_test: bool = GameState.test_mode
+		GameState.test_mode = false
+		night._on_phase("game_over")
+		GameState.test_mode = saved_test
+		GameState._sync_players()
+		GameState.end_run("all_downed")
+		_ok("detached_death_path_no_crash", true)
+		_ok("detached_game_over_resync", GameState.phase == GameState.Phase.GAME_OVER)
+	night.queue_free()
+	await get_tree().process_frame
+	GameState.game_over_reason = "all_downed"
+	var go: Node = load("res://scenes/ui/game_over.tscn").instantiate()
+	add_child(go)
+	await get_tree().process_frame
+	_ok("game_over_ui_ready", go != null)
+	go.queue_free()
+	GameState.test_mode = true
+	GameState.reset_run_economy()
 	await get_tree().process_frame
 
 

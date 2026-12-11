@@ -100,7 +100,7 @@ func _refresh() -> void:
 
 
 func _start_night() -> void:
-	if multiplayer.has_multiplayer_peer():
+	if Net.has_peer(self):
 		rpc("_rpc_go_night")
 	else:
 		_rpc_go_night()
@@ -108,4 +108,5 @@ func _start_night() -> void:
 
 @rpc("any_peer", "call_local", "reliable")
 func _rpc_go_night() -> void:
-	get_tree().change_scene_to_file("res://scenes/world/night_defense.tscn")
+	if is_inside_tree():
+		get_tree().change_scene_to_file("res://scenes/world/night_defense.tscn")

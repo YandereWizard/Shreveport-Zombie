@@ -52,9 +52,13 @@ func _ready() -> void:
 		starts_running = true
 		is_running = true
 	_setup_animation()
-	if multiplayer.has_multiplayer_peer() and not multiplayer.is_server():
+	if Net.has_peer(self) and not Net.is_server(self):
 		set_physics_process(true)
 	groan_cd = randf_range(data.groan_interval_min, data.groan_interval_max)
+
+
+func _exit_tree() -> void:
+	set_physics_process(false)
 
 
 func _setup_animation() -> void:
@@ -81,6 +85,8 @@ func _setup_animation() -> void:
 
 
 func _physics_process(delta: float) -> void:
+	if not is_inside_tree():
+		return
 	if dying or not alive:
 		_tick_death(delta)
 		return
@@ -89,7 +95,7 @@ func _physics_process(delta: float) -> void:
 	if groan_cd <= 0.0:
 		groan_cd = randf_range(data.groan_interval_min, data.groan_interval_max)
 		AudioDirector.play("groan" if randf() > 0.25 else "scream")
-	if multiplayer.has_multiplayer_peer() and not multiplayer.is_server():
+	if Net.has_peer(self) and not Net.is_server(self):
 		_update_anim(delta)
 		return
 	attack_cd = max(0.0, attack_cd - delta)
@@ -161,7 +167,7 @@ func _physics_process(delta: float) -> void:
 				velocity = Vector2.ZERO
 			_maybe_attack_survivor()
 	_update_anim(delta)
-	if multiplayer.has_multiplayer_peer() and multiplayer.is_server():
+	if Net.is_server(self):
 		rpc("_sync_z", global_position, hp, helmet_hp, alive, velocity.x, is_running)
 
 
@@ -246,7 +252,7 @@ func _attack_barricade() -> void:
 	_face_barricade()
 	if anim_sm:
 		anim_sm.notify_attack()
-	if multiplayer.has_multiplayer_peer() and multiplayer.is_server():
+	if Net.is_server(self):
 		rpc("_net_attack")
 
 
@@ -276,7 +282,7 @@ func _attack_player(p: Node2D) -> void:
 	GameState.apply_player_damage(pid, data.player_attack_damage)
 	if anim_sm:
 		anim_sm.notify_attack()
-	if multiplayer.has_multiplayer_peer() and multiplayer.is_server():
+	if Net.is_server(self):
 		rpc("_net_attack")
 
 
@@ -300,7 +306,7 @@ func _maybe_attack_survivor() -> void:
 func take_hit(weapon: WeaponData, zone: String, _from_peer: int = 1) -> void:
 	if not alive or dying:
 		return
-	if multiplayer.has_multiplayer_peer() and not multiplayer.is_server():
+	if Net.has_peer(self) and not Net.is_server(self):
 		rpc_id(1, "server_hit", weapon.id, zone)
 		return
 	_apply_weapon_hit(weapon, zone)
@@ -308,7 +314,7 @@ func take_hit(weapon: WeaponData, zone: String, _from_peer: int = 1) -> void:
 
 @rpc("any_peer", "call_remote", "reliable")
 func server_hit(weapon_id: String, zone: String) -> void:
-	if not multiplayer.is_server():
+	if not Net.is_server(self):
 		return
 	_apply_weapon_hit(Catalog.get_weapon(weapon_id), zone)
 
@@ -327,7 +333,7 @@ func _apply_weapon_hit(weapon: WeaponData, zone: String) -> void:
 	else:
 		if anim_sm:
 			anim_sm.notify_hit(zone)
-		if multiplayer.has_multiplayer_peer() and multiplayer.is_server():
+		if Net.is_server(self):
 			rpc("_net_hit", zone)
 			rpc("_sync_z", global_position, hp, helmet_hp, alive, velocity.x, is_running)
 
@@ -339,7 +345,7 @@ func _die() -> void:
 	GameState.zombies_alive = max(0, GameState.zombies_alive - 1)
 	log_event_death()
 	_begin_death()
-	if multiplayer.has_multiplayer_peer() and multiplayer.is_server():
+	if Net.is_server(self):
 		rpc("_net_death")
 		rpc("_sync_z", global_position, hp, helmet_hp, false, 0.0, false)
 
@@ -406,7 +412,7 @@ func _refresh_sprite() -> void:
 
 @rpc("unreliable", "authority", "call_remote")
 func _sync_z(pos: Vector2, p_hp: float, p_helm: float, p_alive: bool, vx: float = 0.0, p_running: bool = false) -> void:
-	if dying or _death_started:
+	if not is_inside_tree() or dying or _death_started:
 		return
 	global_position = pos
 	hp = p_hp
@@ -428,7 +434,7 @@ func _sync_z(pos: Vector2, p_hp: float, p_helm: float, p_alive: bool, vx: float 
 
 @rpc("authority", "call_remote", "reliable")
 func _net_death() -> void:
-	if _death_started:
+	if not is_inside_tree() or _death_started:
 		return
 	alive = false
 	_begin_death()
@@ -436,11 +442,15 @@ func _net_death() -> void:
 
 @rpc("unreliable", "authority", "call_remote")
 func _net_hit(zone: String) -> void:
+	if not is_inside_tree():
+		return
 	if anim_sm and alive and not dying:
 		anim_sm.notify_hit(zone)
 
 
 @rpc("unreliable", "authority", "call_remote")
 func _net_attack() -> void:
+	if not is_inside_tree():
+		return
 	if anim_sm and alive and not dying:
 		anim_sm.notify_attack()

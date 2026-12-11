@@ -21,21 +21,44 @@ var in_session: bool = false
 
 
 func _ready() -> void:
-	multiplayer.peer_connected.connect(_on_peer_connected)
-	multiplayer.peer_disconnected.connect(_on_peer_disconnected)
-	multiplayer.connected_to_server.connect(_on_connected_to_server)
-	multiplayer.connection_failed.connect(_on_connection_failed)
-	multiplayer.server_disconnected.connect(_on_server_disconnected)
+	var mp := api()
+	if mp == null:
+		return
+	mp.peer_connected.connect(_on_peer_connected)
+	mp.peer_disconnected.connect(_on_peer_disconnected)
+	mp.connected_to_server.connect(_on_connected_to_server)
+	mp.connection_failed.connect(_on_connection_failed)
+	mp.server_disconnected.connect(_on_server_disconnected)
 
 
-func is_host() -> bool:
-	return multiplayer.has_multiplayer_peer() and multiplayer.is_server()
+## SceneTree MultiplayerAPI is null when a node is outside the tree (scene
+## change, queue_free, peer teardown). Never call multiplayer.* without this.
+func api(n: Node = null) -> MultiplayerAPI:
+	var node: Node = self if n == null else n
+	if node == null or not is_instance_valid(node) or not node.is_inside_tree():
+		return null
+	return node.multiplayer
 
 
-func local_id() -> int:
-	if not multiplayer.has_multiplayer_peer():
+func has_peer(n: Node = null) -> bool:
+	var mp := api(n)
+	return mp != null and mp.has_multiplayer_peer()
+
+
+func is_server(n: Node = null) -> bool:
+	var mp := api(n)
+	return mp != null and mp.has_multiplayer_peer() and mp.is_server()
+
+
+func is_host(n: Node = null) -> bool:
+	return is_server(n)
+
+
+func local_id(n: Node = null) -> int:
+	var mp := api(n)
+	if mp == null or not mp.has_multiplayer_peer():
 		return 1
-	return multiplayer.get_unique_id()
+	return mp.get_unique_id()
 
 
 func host_game(port: int = DEFAULT_PORT) -> Error:
@@ -47,7 +70,13 @@ func host_game(port: int = DEFAULT_PORT) -> Error:
 		last_error = "Could not host on port %d (error %d)" % [port, err]
 		peer = null
 		return err
-	multiplayer.multiplayer_peer = peer
+	var mp := api()
+	if mp == null:
+		last_error = "Multiplayer API unavailable"
+		peer.close()
+		peer = null
+		return ERR_UNAVAILABLE
+	mp.multiplayer_peer = peer
 	in_session = true
 	local_character = "convict"
 	local_ready = false
@@ -67,7 +96,13 @@ func join_game(ip: String, port: int = DEFAULT_PORT) -> Error:
 		last_error = "Could not join %s:%d (error %d)" % [ip, port, err]
 		peer = null
 		return err
-	multiplayer.multiplayer_peer = peer
+	var mp := api()
+	if mp == null:
+		last_error = "Multiplayer API unavailable"
+		peer.close()
+		peer = null
+		return ERR_UNAVAILABLE
+	mp.multiplayer_peer = peer
 	in_session = true
 	local_character = "big_mike"
 	local_ready = false
@@ -78,8 +113,9 @@ func leave() -> void:
 	in_session = false
 	players.clear()
 	local_ready = false
-	if multiplayer.has_multiplayer_peer():
-		multiplayer.multiplayer_peer = null
+	var mp := api()
+	if mp != null and mp.has_multiplayer_peer():
+		mp.multiplayer_peer = null
 	if peer != null:
 		peer.close()
 		peer = null
@@ -114,7 +150,7 @@ func connected_peer_ids() -> Array:
 func _push_local_state() -> void:
 	var id := local_id()
 	_register_player(id, local_character, local_ready)
-	if multiplayer.has_multiplayer_peer():
+	if has_peer():
 		rpc_id(0, "_rpc_player_state", id, local_character, local_ready)
 	player_list_changed.emit()
 
@@ -150,14 +186,16 @@ func _rpc_full_list(list: Dictionary) -> void:
 
 
 func _broadcast_full_list() -> void:
-	rpc("_rpc_full_list", players)
+	if has_peer():
+		rpc("_rpc_full_list", players)
 
 
 func _on_peer_connected(id: int) -> void:
 	if is_host():
 		_register_player(id, "big_mike", false)
 		_broadcast_full_list()
-		rpc_id(id, "_rpc_full_list", players)
+		if has_peer():
+			rpc_id(id, "_rpc_full_list", players)
 	player_list_changed.emit()
 
 
@@ -171,7 +209,8 @@ func _on_peer_disconnected(id: int) -> void:
 
 func _on_connected_to_server() -> void:
 	_register_player(local_id(), local_character, local_ready)
-	rpc_id(1, "_rpc_player_state", local_id(), local_character, local_ready)
+	if has_peer():
+		rpc_id(1, "_rpc_player_state", local_id(), local_character, local_ready)
 	connected_to_host.emit()
 	player_list_changed.emit()
 
