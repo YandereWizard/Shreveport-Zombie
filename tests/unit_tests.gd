@@ -21,6 +21,7 @@ func run(args: PackedStringArray) -> void:
 	_test_shooting_feel()
 	_test_barricade_states()
 	_test_barricade_sections()
+	_test_barricade_art_stages()
 	_test_last_stand_layout()
 	_test_scavenge_and_survivors()
 	_test_nights_and_locations()
@@ -29,6 +30,8 @@ func run(args: PackedStringArray) -> void:
 	await _test_zombie_barricade_attack_and_death()
 	await _test_night_scene_smoke()
 	await _test_auto_fire_and_reload()
+	await _test_threat_camera_zoom()
+	_test_world_art_loads()
 	_write_out()
 	print("UNIT TESTS  passed=%d  failed=%d" % [passed, failed])
 	get_tree().quit(0 if failed == 0 else 1)
@@ -967,6 +970,136 @@ func _test_zombie_barricade_attack_and_death() -> void:
 			await get_tree().physics_frame
 			await get_tree().process_frame
 		_ok("zombie_cleanup_after_collapse", not is_instance_valid(dying_z) or not dying_z.is_inside_tree())
+	night.queue_free()
+	await get_tree().process_frame
+
+
+func _test_barricade_art_stages() -> void:
+	_ok("stage_full", BarricadeSystem.damage_stage_for_ratio(1.0) == 1)
+	_ok("stage_near_full", BarricadeSystem.damage_stage_for_ratio(0.67) == 1)
+	_ok("stage_at_high", BarricadeSystem.damage_stage_for_ratio(0.66) == 2)
+	_ok("stage_mid", BarricadeSystem.damage_stage_for_ratio(0.50) == 2)
+	_ok("stage_just_above_mid", BarricadeSystem.damage_stage_for_ratio(0.34) == 2)
+	_ok("stage_at_mid", BarricadeSystem.damage_stage_for_ratio(0.33) == 3)
+	_ok("stage_low", BarricadeSystem.damage_stage_for_ratio(0.10) == 3)
+	_ok("stage_just_alive", BarricadeSystem.damage_stage_for_ratio(0.001) == 3)
+	_ok("stage_broken", BarricadeSystem.damage_stage_for_ratio(0.0) == 0)
+	_ok("stage_negative", BarricadeSystem.damage_stage_for_ratio(-0.2) == 0)
+	_ok("stage_from_hp_100", BarricadeSystem.section_stage_from_hp(100.0) == 1)
+	_ok("stage_from_hp_60", BarricadeSystem.section_stage_from_hp(60.0) == 2)
+	_ok("stage_from_hp_20", BarricadeSystem.section_stage_from_hp(20.0) == 3)
+	_ok("stage_from_hp_0", BarricadeSystem.section_stage_from_hp(0.0) == 0)
+	_ok("helper_on_barricade_script", load("res://scripts/world/barricade.gd") != null)
+	for path in BarricadeSystem.all_section_sprite_paths():
+		var tex: Texture2D = load(path) as Texture2D
+		_ok("barricade_tex:" + path.get_file(), tex != null, path)
+		if tex:
+			var img: Image = tex.get_image()
+			_ok("barricade_tex_size:" + path.get_file(), img != null and img.get_width() > 16 and img.get_height() > 16)
+			_ok("barricade_tex_alpha:" + path.get_file(), img != null and img.get_pixel(0, 0).a < 0.1)
+
+
+func _test_world_art_loads() -> void:
+	for path in MapBuilder.world_texture_paths():
+		var tex: Texture2D = load(path) as Texture2D
+		_ok("world_tex:" + path.get_file(), tex != null, path)
+		if tex:
+			var img: Image = tex.get_image()
+			_ok("world_tex_size:" + path.get_file(), img != null and img.get_width() > 8 and img.get_height() > 8)
+
+
+func _test_threat_camera_zoom() -> void:
+	_ok("zoom_far_is_base", is_equal_approx(ThreatCamera.target_zoom_for_distance(999.0), ThreatCamera.BASE_ZOOM))
+	_ok("zoom_none_is_base", is_equal_approx(ThreatCamera.target_zoom_for_distance(INF), ThreatCamera.BASE_ZOOM))
+	_ok("zoom_close_is_wide", is_equal_approx(ThreatCamera.target_zoom_for_distance(40.0), ThreatCamera.WIDE_ZOOM))
+	_ok("zoom_close_widens", ThreatCamera.target_zoom_for_distance(80.0) < ThreatCamera.BASE_ZOOM)
+	_ok("zoom_mid_between", ThreatCamera.target_zoom_for_distance(300.0) > ThreatCamera.WIDE_ZOOM and ThreatCamera.target_zoom_for_distance(300.0) < ThreatCamera.BASE_ZOOM)
+	GameState.reset_run_economy()
+	GameState.test_mode = true
+	GameState.location_id = "residential"
+	GameState.night_index = 1
+	GameState._init_barricades_for_location()
+	var night: Node = load("res://scenes/world/night_defense.tscn").instantiate()
+	add_child(night)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var cam: Camera2D = night.get_node_or_null("Camera2D")
+	_ok("threat_cam_present", cam != null)
+	_ok("threat_cam_script", cam != null and cam is ThreatCamera)
+	if cam and cam.has_method("current_target_zoom"):
+		_ok("threat_cam_idle_base", is_equal_approx(cam.current_target_zoom(), ThreatCamera.BASE_ZOOM) or cam.current_target_zoom() >= ThreatCamera.WIDE_ZOOM)
+	var bar: Node = null
+	for n in night.get_tree().get_nodes_in_group("barricades"):
+		bar = n
+		break
+	_ok("art_barricade_present", bar != null)
+	if bar:
+		_ok("art_stage_helper", bar.has_method("damage_stage_for_ratio") and bar.damage_stage_for_ratio(1.0) == 1)
+		_ok("art_stage_mid_helper", bar.damage_stage_for_ratio(0.5) == 2)
+		_ok("art_stage_low_helper", bar.damage_stage_for_ratio(0.2) == 3)
+		_ok("art_stage_zero_helper", bar.damage_stage_for_ratio(0.0) == 0)
+		for i in range(4):
+			var holder: Node = bar.get_node_or_null("Section%d" % i)
+			var spr: Sprite2D = holder.get_node_or_null("Sprite") if holder else null
+			_ok("section_sprite_%d" % i, spr != null and spr.texture != null)
+			_ok("section_stage1_full_%d" % i, bar.section_stage(i) == 1)
+		GameState.damage_barricade_section("front", 1, 40.0)
+		await get_tree().process_frame
+		_ok("section_swaps_to_stage2", bar.section_stage(1) == 2)
+		var spr2: Sprite2D = bar.get_node("Section1/Sprite")
+		_ok("stage2_texture_loaded", spr2.texture != null and str(spr2.texture.resource_path).contains("stage_2"))
+		_ok("other_section_still_stage1", bar.section_stage(0) == 1)
+		GameState.damage_barricade_section("front", 1, 30.0)
+		await get_tree().process_frame
+		_ok("section_swaps_to_stage3", bar.section_stage(1) == 3, "stage=%s hp=%s" % [bar.section_stage(1), GameState.barricade_section_hp("front", 1)])
+		var spr3: Sprite2D = bar.get_node("Section1/Sprite")
+		_ok("stage3_texture_loaded", spr3.texture != null and str(spr3.texture.resource_path).contains("stage_3"))
+		GameState.damage_barricade_section("front", 1, 999.0)
+		await get_tree().process_frame
+		_ok("section_swaps_to_rubble", bar.section_stage(1) == 0)
+		var spr0: Sprite2D = bar.get_node("Section1/Sprite")
+		_ok("rubble_texture_loaded", spr0.texture != null and str(spr0.texture.resource_path).contains("rubble"))
+		var body: StaticBody2D = bar.get_node_or_null("Section1/Body")
+		_ok("rubble_opens_gap_collision", body != null and int(body.collision_layer) == 0)
+		_ok("gap_index_preserved", GameState.barricade_gap_index("front") == 1)
+	var world: Node = night.get_node_or_null("World")
+	if world:
+		_ok("street_sprite_present", world.get_node_or_null("Street") != null and (world.get_node("Street") as Sprite2D).texture != null)
+		_ok("lawn_sprite_present", world.get_node_or_null("FrontLawn") != null and (world.get_node("FrontLawn") as Sprite2D).texture != null)
+		_ok("backdrop_sprite_present", world.get_node_or_null("NeighborhoodBackdrop") != null and (world.get_node("NeighborhoodBackdrop") as Sprite2D).texture != null)
+		_ok("sky_sprite_present", world.get_node_or_null("Sky") != null and (world.get_node("Sky") as Sprite2D).texture != null)
+		_ok("layout_x_unchanged", is_equal_approx(float(night.map_info.get("barricade_x", 0)), BarricadeSystem.BARRICADE_X))
+	var z: Node = night.spawn_test_zombie("standard", 0)
+	await get_tree().process_frame
+	_ok("cam_zombie_spawned", z != null)
+	if z and cam and cam.has_method("current_target_zoom"):
+		z.global_position = Vector2(80.0, BarricadeSystem.section_center_y(0))
+		await get_tree().process_frame
+		var far_z: float = cam.current_target_zoom()
+		_ok("cam_far_zombie_standard", far_z >= ThreatCamera.WIDE_ZOOM + 0.02, "z=%s" % far_z)
+		z.global_position = Vector2(BarricadeSystem.BARRICADE_X - 60.0, BarricadeSystem.section_center_y(1))
+		await get_tree().process_frame
+		var close_z: float = cam.current_target_zoom()
+		_ok("cam_close_zombie_widens", close_z < far_z and close_z <= ThreatCamera.WIDE_ZOOM + 0.001, "close=%s far=%s" % [close_z, far_z])
+		var p: Node2D = null
+		for n in night.get_tree().get_nodes_in_group("players"):
+			p = n
+			break
+		if p:
+			z.global_position = p.global_position + Vector2(-40, 0)
+			await get_tree().process_frame
+			_ok("cam_close_to_player_widens", cam.current_target_zoom() <= ThreatCamera.WIDE_ZOOM + 0.001)
+		z.alive = false
+		await get_tree().process_frame
+		_ok("cam_dead_zombie_ignored", is_equal_approx(cam.current_target_zoom(), ThreatCamera.BASE_ZOOM), "z=%s" % cam.current_target_zoom())
+		z.alive = true
+		z.global_position = Vector2(80.0, BarricadeSystem.section_center_y(2))
+		if p:
+			var px0: float = p.global_position.x
+			p.global_position.x = clampf(px0 + 40.0, BarricadeSystem.DEFENSE_MIN_X, BarricadeSystem.DEFENSE_MAX_X)
+			await get_tree().process_frame
+			_ok("cam_ignores_player_walk", is_equal_approx(cam.current_target_zoom(), ThreatCamera.BASE_ZOOM) or cam.current_target_zoom() > ThreatCamera.WIDE_ZOOM + 0.02, "z=%s" % cam.current_target_zoom())
+			p.global_position.x = px0
 	night.queue_free()
 	await get_tree().process_frame
 

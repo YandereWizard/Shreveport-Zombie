@@ -121,9 +121,16 @@ func _run_host() -> void:
 			_mark("zombie_lane_switch_host", int(plan_a.get("section", -1)) != int(plan_b.get("section", -1)) or not is_equal_approx(float(plan_a.get("target_y", 0.0)), float(plan_b.get("target_y", 0.0))), "a=%s b=%s" % [plan_a, plan_b])
 	GameState.damage_barricade_section("front", 2, 55.0)
 	_mark("section_independent_host", GameState.barricade_section_hp("front", 2) < 50.0 and is_equal_approx(GameState.barricade_section_hp("front", 0), 100.0))
+	_mark("host_section_stage_mid", BarricadeSystem.section_stage_from_hp(GameState.barricade_section_hp("front", 2)) == 2)
+	if night:
+		for b in night.get_tree().get_nodes_in_group("barricades"):
+			if str(b.get("barricade_id")) == "front" and b.has_method("section_stage"):
+				_mark("host_sprite_stage_mid", int(b.section_stage(2)) == 2)
+				break
 	GameState.damage_barricade_section("front", 2, 999.0)
 	_mark("first_section_gap_host", GameState.barricade_gap_index("front") == 2)
 	_mark("other_boxes_still_up", GameState.barricade_section_hp("front", 1) > 0.0)
+	_mark("host_section_stage_rubble", BarricadeSystem.section_stage_from_hp(GameState.barricade_section_hp("front", 2)) == 0)
 	if night:
 		var gz: Node = night.spawn_test_zombie("standard", 0)
 		if gz:
@@ -189,6 +196,13 @@ func _run_join() -> void:
 	_mark("client_sees_section_gap", GameState.barricade_gap_index("front") >= 0, "gap=%s" % GameState.barricade_gap_index("front"))
 	if GameState.barricades.has("front"):
 		_mark("client_four_sections", GameState.barricades["front"].get("sections", []).size() == 4)
+		var gap_i := GameState.barricade_gap_index("front")
+		_mark("client_gap_stage_rubble", gap_i < 0 or BarricadeSystem.section_stage_from_hp(GameState.barricade_section_hp("front", gap_i)) == 0)
+		if night:
+			for b in night.get_tree().get_nodes_in_group("barricades"):
+				if str(b.get("barricade_id")) == "front" and b.has_method("section_stage") and gap_i >= 0:
+					_mark("client_sprite_stage_rubble", int(b.section_stage(gap_i)) == 0)
+					break
 	if hostp:
 		_mark("client_sees_host_on_right", hostp.global_position.x > BarricadeSystem.BARRICADE_X - 80.0, "x=%s" % hostp.global_position.x)
 	t0 = Time.get_ticks_msec()

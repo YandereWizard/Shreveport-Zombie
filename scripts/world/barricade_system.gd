@@ -27,6 +27,40 @@ const GAP_PASS_X := 14.0
 const SWITCH_EVERY_PX := 130.0
 const WEAVE_AMP := 22.0
 const CAMERA_CENTER := Vector2(PLAYFIELD_WIDTH * 0.5, PLAYFIELD_HEIGHT * 0.5)
+## Visual damage stages for box-and-chair section sprites (hp / max_hp).
+## 1 = intact (>66%), 2 = damaged (>33%..66%], 3 = collapsing (>0%..33%], 0 = rubble/gap.
+const STAGE_HIGH := 0.66
+const STAGE_MID := 0.33
+
+
+static func damage_stage_for_ratio(ratio: float) -> int:
+	if ratio <= 0.0:
+		return 0
+	if ratio <= STAGE_MID:
+		return 3
+	if ratio <= STAGE_HIGH:
+		return 2
+	return 1
+
+
+static func section_stage_from_hp(hp: float, max_hp: float = SECTION_MAX_HP) -> int:
+	return damage_stage_for_ratio(hp / maxf(max_hp, 0.0001))
+
+
+static func section_sprite_path(section_index: int, stage: int) -> String:
+	var i := posmod(section_index, SECTION_COUNT)
+	if stage <= 0:
+		return "res://assets/sprites/barricade/section_%d_rubble.png" % i
+	return "res://assets/sprites/barricade/section_%d_stage_%d.png" % [i, clampi(stage, 1, 3)]
+
+
+static func all_section_sprite_paths() -> PackedStringArray:
+	var paths := PackedStringArray()
+	for i in range(SECTION_COUNT):
+		for stage in range(1, 4):
+			paths.append(section_sprite_path(i, stage))
+		paths.append(section_sprite_path(i, 0))
+	return paths
 
 
 static func make_line(id: String) -> Dictionary:
