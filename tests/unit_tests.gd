@@ -28,6 +28,7 @@ func run(args: PackedStringArray) -> void:
 	_test_pause_does_not_freeze()
 	await _test_skinny_zombie_anims()
 	await _test_zombie_barricade_attack_and_death()
+	await _test_live_night_defense_melee_breaks_section()
 	await _test_night_scene_smoke()
 	await _test_auto_fire_and_reload()
 	await _test_threat_camera_zoom()
@@ -372,6 +373,14 @@ func _test_barricade_sections() -> void:
 	var at_contact := BarricadeSystem.plan_zombie_move(Vector2(contact_x, BarricadeSystem.section_center_y(1)), GameState.barricades["front"], bx, player_pos, 1)
 	_ok("zombie_attacks_at_collision_plane", str(at_contact.action) == "attack" and int(at_contact.section) == 1, "x=%s plan=%s standoff=%s" % [contact_x, at_contact, BarricadeSystem.attack_standoff()])
 	_ok("melee_range_beyond_box_face", BarricadeSystem.attack_standoff() >= BarricadeSystem.SECTION_WIDTH * 0.5 + BarricadeSystem.ZOMBIE_BODY_HALF)
+	_ok("melee_reach_covers_approach_deadzone", BarricadeSystem.melee_reach() >= BarricadeSystem.attack_standoff() + 4.0)
+	var stall_x: float = bx - BarricadeSystem.attack_standoff() - 4.0
+	var at_stall := BarricadeSystem.plan_zombie_move(Vector2(stall_x, BarricadeSystem.section_center_y(1)), GameState.barricades["front"], bx, player_pos, 1)
+	_ok("zombie_attacks_inside_approach_deadzone", str(at_stall.action) == "attack" and int(at_stall.section) == 1, "x=%s plan=%s reach=%s" % [stall_x, at_stall, BarricadeSystem.melee_reach()])
+	_ok("section_index_at_y_top", BarricadeSystem.section_index_at_y(BarricadeSystem.section_center_y(0)) == 0)
+	_ok("section_index_at_y_second", BarricadeSystem.section_index_at_y(BarricadeSystem.section_center_y(1)) == 1)
+	var y_hit := BarricadeSystem.melee_section_for(Vector2(stall_x, BarricadeSystem.section_center_y(2)), GameState.barricades["front"], 0)
+	_ok("melee_section_uses_standing_lane", y_hit == 2, "got=%s" % y_hit)
 
 
 func _test_last_stand_layout() -> void:
@@ -970,6 +979,119 @@ func _test_zombie_barricade_attack_and_death() -> void:
 			await get_tree().physics_frame
 			await get_tree().process_frame
 		_ok("zombie_cleanup_after_collapse", not is_instance_valid(dying_z) or not dying_z.is_inside_tree())
+	night.queue_free()
+	await get_tree().process_frame
+
+
+func _test_live_night_defense_melee_breaks_section() -> void:
+	## End-to-end: a real night_defense zombie must WALK up to a real section,
+	## enter attack, drop that section's HP through stages 1→2→3→0, open the
+	## gap, and then advance past BARRICADE_X. Teleporting into melee is not
+	## enough — that hid the approach-deadzone stall on main.
+	GameState.reset_run_economy()
+	GameState.test_mode = true
+	GameState.location_id = "residential"
+	GameState.night_index = 1
+	GameState._init_barricades_for_location()
+	var night: Node = load("res://scenes/world/night_defense.tscn").instantiate()
+	add_child(night)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var bar: Node = null
+	for n in night.get_tree().get_nodes_in_group("barricades"):
+		if str(n.get("barricade_id")) == "front":
+			bar = n
+			break
+	_ok("live_barricade_present", bar != null)
+	var z: Node = night.spawn_test_zombie("standard", 1)
+	await get_tree().process_frame
+	_ok("live_walkup_zombie_spawned", z != null)
+	if z == null or bar == null:
+		night.queue_free()
+		await get_tree().process_frame
+		return
+	var section_i := 1
+	var section_y := BarricadeSystem.section_center_y(section_i)
+	var start_x: float = BarricadeSystem.BARRICADE_X - 140.0
+	z.target_section = section_i
+	z.target_barricade = "front"
+	z.global_position = Vector2(start_x, section_y)
+	z.attack_cd = 0.0
+	if z.data:
+		var zd: ZombieData = z.data.duplicate() as ZombieData
+		zd.attack_interval = 0.05
+		z.data = zd
+	_ok("live_starts_outside_melee", not BarricadeSystem.in_melee_range(z.global_position.x, BarricadeSystem.BARRICADE_X), "x=%s" % z.global_position.x)
+	for i in range(4):
+		_ok("live_section_full_%d" % i, is_equal_approx(GameState.barricade_section_hp("front", i), 100.0))
+		_ok("live_section_stage1_%d" % i, bar.section_stage(i) == 1)
+	var saw_walk := false
+	var saw_attack := false
+	var saw_attack_right := false
+	var saw_sprite_attack := false
+	var hp_dropped := false
+	var stages_seen: Dictionary = {}
+	var hit_section := -1
+	var hp_min := 100.0
+	var max_x: float = z.global_position.x
+	var collision_off := false
+	var past_wall := false
+	var last_detail := ""
+	for i in range(540):
+		await get_tree().physics_frame
+		if not is_instance_valid(z):
+			last_detail = "zombie freed at frame %d" % i
+			break
+		if z.global_position.x > start_x + 8.0:
+			saw_walk = true
+		max_x = maxf(max_x, z.global_position.x)
+		var plan_i: Dictionary = z.last_plan
+		var action_i := str(plan_i.get("action", ""))
+		if action_i == "attack":
+			saw_attack = true
+			if hit_section < 0:
+				hit_section = int(plan_i.get("section", section_i))
+		if z.get("anim_sm") != null and str(z.anim_sm.current_animation()) == "attack_right":
+			saw_attack_right = true
+		var spr_i: Node = z.get_node_or_null("Sprite")
+		if spr_i is AnimatedSprite2D and str((spr_i as AnimatedSprite2D).animation) == "attack_right":
+			saw_sprite_attack = true
+		var track := hit_section if hit_section >= 0 else section_i
+		var hp_now: float = GameState.barricade_section_hp("front", track)
+		hp_min = minf(hp_min, hp_now)
+		if hp_now < 99.5:
+			hp_dropped = true
+		var st: int = bar.section_stage(track)
+		stages_seen[st] = true
+		var body: StaticBody2D = bar.get_node_or_null("Section%d/Body" % track)
+		var shape: CollisionShape2D = bar.get_node_or_null("Section%d/Body/Shape" % track)
+		if hp_now <= 0.0:
+			collision_off = body != null and int(body.collision_layer) == 0 and (shape == null or shape.disabled)
+		if z.global_position.x > BarricadeSystem.BARRICADE_X:
+			past_wall = true
+		last_detail = "frame=%d x=%.1f action=%s hp=%.1f stage=%s hit=%s stages=%s" % [
+			i, z.global_position.x, action_i, hp_now, st, hit_section, stages_seen.keys()
+		]
+		if past_wall and collision_off and stages_seen.get(0, false) and stages_seen.get(1, false) and stages_seen.get(2, false) and stages_seen.get(3, false):
+			break
+	_ok("live_zombie_walks_toward_wall", saw_walk, last_detail)
+	_ok("live_zombie_enters_attack", saw_attack, last_detail)
+	_ok("live_zombie_plays_attack_right", saw_attack_right, last_detail)
+	_ok("live_zombie_sprite_attack_right", saw_sprite_attack, last_detail)
+	_ok("live_section_hp_drops", hp_dropped and hp_min < 99.0, last_detail)
+	_ok("live_stage1_seen", bool(stages_seen.get(1, false)), last_detail)
+	_ok("live_stage2_seen", bool(stages_seen.get(2, false)), last_detail)
+	_ok("live_stage3_seen", bool(stages_seen.get(3, false)), last_detail)
+	_ok("live_stage0_rubble_seen", bool(stages_seen.get(0, false)), last_detail)
+	if hit_section >= 0:
+		_ok("live_section_reaches_zero", GameState.barricade_section_hp("front", hit_section) <= 0.0, last_detail)
+		_ok("live_gap_is_hit_section", GameState.barricade_gap_index("front") == hit_section, "gap=%s hit=%s" % [GameState.barricade_gap_index("front"), hit_section])
+		var spr0: Sprite2D = bar.get_node_or_null("Section%d/Sprite" % hit_section)
+		_ok("live_rubble_texture", spr0 != null and spr0.texture != null and str(spr0.texture.resource_path).contains("rubble"), spr0.texture.resource_path if spr0 and spr0.texture else "")
+		var lab: Label = bar.get_node_or_null("Section%d/Label" % hit_section)
+		_ok("live_section_label_gap", lab != null and str(lab.text).contains("GAP"), lab.text if lab else "")
+	_ok("live_collision_disabled_at_zero", collision_off, last_detail)
+	_ok("live_zombie_walks_through_gap", past_wall, "max_x=%s %s" % [max_x, last_detail])
 	night.queue_free()
 	await get_tree().process_frame
 
