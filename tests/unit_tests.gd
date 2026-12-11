@@ -25,6 +25,7 @@ func run(args: PackedStringArray) -> void:
 	_test_scavenge_and_survivors()
 	_test_nights_and_locations()
 	_test_pause_does_not_freeze()
+	await _test_skinny_zombie_anims()
 	await _test_night_scene_smoke()
 	_write_out()
 	print("UNIT TESTS  passed=%d  failed=%d" % [passed, failed])
@@ -516,7 +517,12 @@ func _test_night_scene_smoke() -> void:
 	_ok("zombie_spawned", z != null)
 	if z:
 		_ok("live_zombie_from_left", z.global_position.x < 200.0, "x=%s" % z.global_position.x)
-	if z:
+		for i in range(8):
+			await get_tree().physics_frame
+		if z.get("anim_sm") != null:
+			_ok("live_zombie_faces_right", z.anim_sm.facing_left == false, "facing_left=%s anim=%s vx=%s" % [z.anim_sm.facing_left, z.anim_sm.current_animation(), z.velocity.x])
+			_ok("live_zombie_walk_right", str(z.anim_sm.current_animation()) == "walk_right", str(z.anim_sm.current_animation()))
+	if z and z.alive:
 		var w: WeaponData = Catalog.get_weapon("pistol")
 		var hp0: float = z.hp
 		z.take_hit(w, "body", 1)
@@ -585,6 +591,163 @@ func _test_night_scene_smoke() -> void:
 	var comm_bars := comm.get_tree().get_nodes_in_group("barricades")
 	_ok("commercial_two_vertical_walls", comm_bars.size() >= 2)
 	comm.queue_free()
+
+
+func _test_skinny_zombie_anims() -> void:
+	var tex: Texture2D = load("res://assets/sprites/zombies/skinny_zombie_sheet.png")
+	_ok("skinny_sheet_loads", tex != null)
+	var img: Image = tex.get_image() if tex else null
+	_ok("skinny_sheet_has_size", img != null and img.get_width() > 8 and img.get_height() > 8)
+	var has_alpha := img != null and img.detect_alpha() != Image.ALPHA_NONE
+	_ok("skinny_sheet_rgba", img != null and (img.get_format() == Image.FORMAT_RGBA8 or has_alpha))
+	_ok("skinny_sheet_transparent_corner", img != null and img.get_pixel(0, 0).a < 0.08)
+	var found_opaque := false
+	var y: int = 0
+	while y < img.get_height() and not found_opaque:
+		var x: int = 0
+		while x < img.get_width():
+			if img.get_pixel(x, y).a > 0.5:
+				found_opaque = true
+				break
+			x += 11
+		y += 11
+	_ok("skinny_sheet_has_opaque", found_opaque)
+
+	_ok("lib_default_skinny", ZombieAnimationLibrary.DEFAULT_SET == "skinny")
+	_ok("lib_has_skinny", ZombieAnimationLibrary.has_set("skinny"))
+	_ok("lib_standard_maps_skinny", ZombieAnimationLibrary.set_for_type("standard") == "skinny")
+	_ok("lib_skinny_maps_skinny", ZombieAnimationLibrary.set_for_type("skinny") == "skinny")
+
+	var expected: Array = [
+		"walk_left", "walk_right", "idle",
+		"attack_left", "attack_right",
+		"injured_torso", "injured_arm", "injured_leg",
+		"hit_recoil", "hit_body_left", "hit_body_right",
+		"hit_head_left", "hit_head_right",
+		"death", "fall",
+	]
+	var counts := {
+		"walk_left": 6, "walk_right": 6, "idle": 4,
+		"attack_left": 4, "attack_right": 4,
+		"injured_torso": 4, "injured_arm": 4, "injured_leg": 4,
+		"hit_recoil": 4, "hit_body_left": 4, "hit_body_right": 4,
+		"hit_head_left": 4, "hit_head_right": 4,
+		"death": 6, "fall": 6,
+	}
+	var names := ZombieAnimationLibrary.animation_names()
+	for n in expected:
+		_ok("lib_defines:" + str(n), str(n) in names)
+
+	var factory_sf: SpriteFrames = SpriteFactory.zombie_sprite_frames("skinny")
+	_ok("factory_frames", factory_sf != null and factory_sf.has_animation("idle"))
+
+	var sf: SpriteFrames = ZombieAnimationLibrary.sprite_frames_for("skinny")
+	_ok("lib_frames_built", sf != null)
+	if sf:
+		for n in expected:
+			_ok("sf_has:" + str(n), sf.has_animation(n))
+			_ok("sf_count:" + str(n), sf.get_frame_count(n) == int(counts[n]), "got=%s" % sf.get_frame_count(n))
+
+	ZombieAnimationLibrary.register_set(
+		"bulky",
+		"res://assets/sprites/zombies/skinny_zombie_sheet.png",
+		"res://assets/sprites/zombies/skinny_zombie_sheet.json"
+	)
+	_ok("plug_bulky_has", ZombieAnimationLibrary.has_set("bulky"))
+	_ok("plug_bulky_type", ZombieAnimationLibrary.set_for_type("bulky") == "bulky")
+	var bulky_sf: SpriteFrames = ZombieAnimationLibrary.sprite_frames_for("bulky")
+	_ok("plug_bulky_walk", bulky_sf != null and bulky_sf.has_animation("walk_left") and bulky_sf.get_frame_count("walk_left") == 6)
+	_ok("plug_bulky_death", bulky_sf != null and bulky_sf.has_animation("death") and bulky_sf.get_frame_count("death") == 6)
+	_ok("plug_fat_falls_back", ZombieAnimationLibrary.set_for_type("fat") == "fat" or ZombieAnimationLibrary.set_for_type("fat") == "skinny")
+	ZombieAnimationLibrary.unregister_set("bulky")
+	_ok("unplug_bulky", not ZombieAnimationLibrary.has_set("bulky"))
+
+	var sm := ZombieAnimStateMachine.new()
+	sm.set_moving(true)
+	sm.set_facing_x(-1.0)
+	sm.tick(0.016)
+	_ok("sm_walk_left", sm.current_animation() == "walk_left")
+	sm.set_facing_x(1.0)
+	sm.tick(0.016)
+	_ok("sm_walk_right", sm.current_animation() == "walk_right")
+	sm.set_moving(false)
+	sm.tick(0.016)
+	_ok("sm_idle", sm.current_animation() == "idle")
+	sm.notify_attack()
+	_ok("sm_attack_right", sm.current_animation() == "attack_right")
+	sm.tick(2.0)
+	_ok("sm_after_attack_idle", sm.current_animation() == "idle")
+	sm.notify_hit("body")
+	_ok("sm_hit_body_right", sm.current_animation() == "hit_body_right")
+	sm.tick(2.0)
+	sm.set_moving(true)
+	sm.tick(0.016)
+	_ok("sm_injured_torso", sm.current_animation() == "injured_torso")
+	sm.notify_hit("arm")
+	_ok("sm_hit_recoil", sm.current_animation() == "hit_recoil")
+	sm.tick(2.0)
+	sm.tick(0.016)
+	_ok("sm_injured_arm", sm.current_animation() == "injured_arm")
+	sm.notify_hit("leg")
+	sm.tick(2.0)
+	sm.tick(0.016)
+	_ok("sm_injured_leg", sm.current_animation() == "injured_leg")
+	sm.set_facing_x(-1.0)
+	sm.notify_hit("head")
+	_ok("sm_hit_head_left", sm.current_animation() == "hit_head_left")
+	sm.tick(2.0)
+	sm.set_facing_x(1.0)
+	sm.notify_hit("head")
+	_ok("sm_hit_head_right", sm.current_animation() == "hit_head_right")
+	sm.notify_death()
+	_ok("sm_death", sm.current_animation() == "death")
+	sm.notify_hit("body")
+	_ok("sm_death_locked", sm.current_animation() == "death")
+	sm.tick(2.0)
+	_ok("sm_death_finished", sm.death_done)
+
+	var scn: PackedScene = load("res://scenes/entities/zombie.tscn")
+	_ok("zombie_scene_loads", scn != null)
+	if scn == null:
+		return
+	var z: Node = scn.instantiate()
+	add_child(z)
+	await get_tree().process_frame
+	var spr: Node = z.get_node_or_null("Sprite")
+	_ok("zombie_sprite_is_animated", spr is AnimatedSprite2D)
+	if spr is AnimatedSprite2D:
+		var as2: AnimatedSprite2D = spr
+		_ok("zombie_frames_assigned", as2.sprite_frames != null)
+		if as2.sprite_frames:
+			for n in expected:
+				_ok("zombie_has:" + str(n), as2.sprite_frames.has_animation(n))
+				_ok("zombie_count:" + str(n), as2.sprite_frames.get_frame_count(n) == int(counts[n]), "got=%s" % as2.sprite_frames.get_frame_count(n))
+	_ok("zombie_uses_library_sm", z.get("anim_sm") != null)
+	_ok("zombie_default_set_skinny", str(z.get("sprite_set_id")) == "skinny")
+	if z.get("anim_sm") != null:
+		z.velocity = Vector2(40.0, 0.0)
+		z._update_anim(0.016)
+		_ok("zombie_advance_walk_right", str(z.anim_sm.current_animation()) == "walk_right", str(z.anim_sm.current_animation()))
+		_ok("zombie_advance_not_facing_left", z.anim_sm.facing_left == false)
+		z.velocity = Vector2(18.0, 32.0)
+		z._update_anim(0.016)
+		_ok("zombie_lane_switch_faces_right", z.anim_sm.facing_left == false and str(z.anim_sm.current_animation()) == "walk_right", str(z.anim_sm.current_animation()))
+		z.velocity = Vector2.ZERO
+		z.last_plan = {"action": "attack", "target_x": BarricadeSystem.BARRICADE_X}
+		z._update_anim(0.016)
+		_ok("zombie_attack_faces_right", z.anim_sm.facing_left == false)
+		z.velocity = Vector2(-40.0, 0.0)
+		z._update_anim(0.016)
+		_ok("zombie_leftward_walk_left", str(z.anim_sm.current_animation()) == "walk_left", str(z.anim_sm.current_animation()))
+		z.velocity = Vector2.ZERO
+	if z.has_method("take_hit") and "hp" in z:
+		var hp0: float = float(z.hp)
+		z.take_hit(Catalog.get_weapon("pistol"), "body", 1)
+		_ok("zombie_hit_keeps_combat", float(z.hp) < hp0)
+		if z.get("anim_sm") != null:
+			_ok("zombie_hit_plays_body", str(z.anim_sm.current_animation()).begins_with("hit_body"))
+	z.queue_free()
+	await get_tree().process_frame
 
 
 func _write_out() -> void:

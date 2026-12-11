@@ -18,7 +18,8 @@ script = ExtResource("1")
 position = Vector2(0, -29)
 shape = SubResource("RectangleShape2D_body")
 
-[node name="Sprite" type="Sprite2D" parent="."]
+[node name="Sprite" type="AnimatedSprite2D" parent="."]
+texture_filter = 2
 position = Vector2(0, -40)
 
 [node name="Head" type="Area2D" parent="."]

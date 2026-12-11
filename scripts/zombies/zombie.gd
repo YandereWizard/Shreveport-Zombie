@@ -14,8 +14,11 @@ var attacking_players: bool = false
 var alive: bool = true
 var target_section: int = 0
 var last_plan: Dictionary = {}
+var anim_sm: ZombieAnimStateMachine
+var sprite_set_id: String = ZombieAnimationLibrary.DEFAULT_SET
+var _death_started: bool = false
 
-@onready var sprite: Sprite2D = $Sprite
+@onready var sprite: AnimatedSprite2D = $Sprite
 @onready var head: Area2D = $Head
 @onready var body: Area2D = $Body
 
@@ -38,23 +41,48 @@ func _ready() -> void:
 		body.set_meta("hit_zone", "body")
 		body.collision_layer = 32
 		body.collision_mask = 0
-	_refresh_sprite()
+	_setup_animation()
 	if multiplayer.has_multiplayer_peer() and not multiplayer.is_server():
 		set_physics_process(true)
 	groan_cd = randf_range(data.groan_interval_min, data.groan_interval_max)
 
 
+func _setup_animation() -> void:
+	sprite_set_id = ZombieAnimationLibrary.set_for_type(type_id)
+	if sprite:
+		sprite.sprite_frames = SpriteFactory.zombie_sprite_frames(sprite_set_id)
+		sprite.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+		var meta := ZombieAnimationLibrary.sheet_meta(sprite_set_id)
+		if not meta.is_empty():
+			var cell_h := float(meta.get("cell_height", 128.0))
+			var baseline := float(meta.get("baseline", cell_h - 8.0))
+			sprite.centered = true
+			sprite.position = Vector2(0.0, cell_h * 0.5 - baseline)
+		else:
+			sprite.centered = true
+			sprite.position = Vector2(0.0, -40.0)
+	anim_sm = ZombieAnimStateMachine.new()
+	anim_sm.bind(sprite)
+	anim_sm.set_facing_x(1.0)
+	if not anim_sm.death_finished.is_connected(_on_death_anim_finished):
+		anim_sm.death_finished.connect(_on_death_anim_finished)
+	_refresh_sprite()
+
+
 func _physics_process(delta: float) -> void:
 	if not alive:
+		if anim_sm:
+			anim_sm.tick(delta)
+			if anim_sm.death_done:
+				queue_free()
 		return
 	walk_frame += delta * 5.0
-	if int(walk_frame) % 4 == 0:
-		_refresh_sprite()
 	groan_cd -= delta
 	if groan_cd <= 0.0:
 		groan_cd = randf_range(data.groan_interval_min, data.groan_interval_max)
 		AudioDirector.play("groan" if randf() > 0.25 else "scream")
 	if multiplayer.has_multiplayer_peer() and not multiplayer.is_server():
+		_update_anim(delta)
 		return
 	attack_cd = max(0.0, attack_cd - delta)
 	var loc: LocationData = Catalog.get_location(GameState.location_id)
@@ -104,8 +132,24 @@ func _physics_process(delta: float) -> void:
 			else:
 				velocity = Vector2.ZERO
 			_maybe_attack_survivor()
+	_update_anim(delta)
 	if multiplayer.has_multiplayer_peer() and multiplayer.is_server():
-		rpc("_sync_z", global_position, hp, helmet_hp, alive)
+		rpc("_sync_z", global_position, hp, helmet_hp, alive, velocity.x)
+
+
+func _update_anim(delta: float) -> void:
+	if anim_sm == null:
+		return
+	var face_x := velocity.x
+	if absf(face_x) <= 0.12:
+		var toward := float(last_plan.get("target_x", BarricadeSystem.BARRICADE_X))
+		if str(last_plan.get("action", "")) == "pursue" and toward < global_position.x - 8.0:
+			face_x = -1.0
+		else:
+			face_x = 1.0
+	anim_sm.set_facing_x(face_x)
+	anim_sm.set_moving(velocity.length() > 3.0)
+	anim_sm.tick(delta)
 
 
 func _barricade_x() -> float:
@@ -126,6 +170,10 @@ func _attack_barricade() -> void:
 	if idx < 0:
 		idx = target_section
 	GameState.damage_barricade_section(target_barricade, idx, data.attack_damage)
+	if anim_sm:
+		anim_sm.notify_attack()
+	if multiplayer.has_multiplayer_peer() and multiplayer.is_server():
+		rpc("_net_attack")
 
 
 func _nearest_player() -> Node2D:
@@ -150,6 +198,10 @@ func _attack_player(p: Node2D) -> void:
 	attack_cd = data.attack_interval
 	var pid: int = int(p.get("peer_id")) if "peer_id" in p else int(str(p.name))
 	GameState.apply_player_damage(pid, data.player_attack_damage)
+	if anim_sm:
+		anim_sm.notify_attack()
+	if multiplayer.has_multiplayer_peer() and multiplayer.is_server():
+		rpc("_net_attack")
 
 
 func _maybe_attack_survivor() -> void:
@@ -162,6 +214,8 @@ func _maybe_attack_survivor() -> void:
 			GameState.damage_survivor(str(s.id), data.survivor_attack_damage)
 			attack_cd = data.attack_interval * 1.4
 			AudioDirector.play("gun_pistol")
+			if anim_sm:
+				anim_sm.notify_attack()
 			return
 
 
@@ -192,14 +246,42 @@ func _apply_weapon_hit(weapon: WeaponData, zone: String) -> void:
 		_refresh_sprite()
 	if hp <= 0.0:
 		_die()
-	elif multiplayer.has_multiplayer_peer() and multiplayer.is_server():
-		rpc("_sync_z", global_position, hp, helmet_hp, alive)
+	else:
+		if anim_sm:
+			anim_sm.notify_hit(zone)
+		if multiplayer.has_multiplayer_peer() and multiplayer.is_server():
+			rpc("_net_hit", zone)
+			rpc("_sync_z", global_position, hp, helmet_hp, alive, velocity.x)
 
 
 func _die() -> void:
+	if not alive:
+		return
 	alive = false
 	GameState.zombies_alive = max(0, GameState.zombies_alive - 1)
 	log_event_death()
+	_begin_death()
+
+
+func _begin_death() -> void:
+	if _death_started:
+		return
+	_death_started = true
+	alive = false
+	velocity = Vector2.ZERO
+	collision_layer = 0
+	collision_mask = 0
+	if head:
+		head.collision_layer = 0
+	if body:
+		body.collision_layer = 0
+	if anim_sm:
+		anim_sm.notify_death()
+	else:
+		queue_free()
+
+
+func _on_death_anim_finished() -> void:
 	queue_free()
 
 
@@ -210,19 +292,40 @@ func log_event_death() -> void:
 func _refresh_sprite() -> void:
 	if sprite == null:
 		return
-	var kind := type_id
-	if type_id == "armored" and helmet_hp <= 0.0:
-		kind = "standard"
-	sprite.texture = SpriteFactory.zombie_texture(kind, int(walk_frame) % 4)
-	sprite.flip_h = true
+	if type_id == "armored":
+		var visual := "standard" if helmet_hp <= 0.0 else "armored"
+		sprite.sprite_frames = ZombieAnimationLibrary.procedural_frames(visual)
+		if anim_sm:
+			anim_sm.bind(sprite)
+			anim_sm.set_facing_x(1.0 if absf(velocity.x) <= 0.12 else velocity.x)
 
 
 @rpc("unreliable", "authority", "call_remote")
-func _sync_z(pos: Vector2, p_hp: float, p_helm: float, p_alive: bool) -> void:
+func _sync_z(pos: Vector2, p_hp: float, p_helm: float, p_alive: bool, vx: float = 0.0) -> void:
 	global_position = pos
 	hp = p_hp
 	helmet_hp = p_helm
+	velocity.x = vx
+	if not p_alive:
+		if not _death_started:
+			alive = false
+			_begin_death()
+		return
 	alive = p_alive
-	_refresh_sprite()
-	if not alive:
-		queue_free()
+	if anim_sm:
+		anim_sm.set_facing_x(vx if absf(vx) > 0.12 else 1.0)
+		anim_sm.set_moving(absf(vx) > 3.0)
+	if type_id == "armored":
+		_refresh_sprite()
+
+
+@rpc("unreliable", "authority", "call_remote")
+func _net_hit(zone: String) -> void:
+	if anim_sm and alive:
+		anim_sm.notify_hit(zone)
+
+
+@rpc("unreliable", "authority", "call_remote")
+func _net_attack() -> void:
+	if anim_sm and alive:
+		anim_sm.notify_attack()

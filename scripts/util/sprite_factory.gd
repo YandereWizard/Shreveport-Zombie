@@ -37,6 +37,10 @@ static func character_texture(id: String, frame: int = 0) -> Texture2D:
 	return ImageTexture.create_from_image(img)
 
 
+static func zombie_sprite_frames(kind: String = "skinny") -> SpriteFrames:
+	return ZombieAnimationLibrary.sprite_frames_for(ZombieAnimationLibrary.set_for_type(kind))
+
+
 static func zombie_texture(kind: String, frame: int = 0) -> Texture2D:
 	var w := 48
 	var h := 80
