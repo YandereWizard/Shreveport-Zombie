@@ -696,19 +696,88 @@ func _test_auto_fire_and_reload() -> void:
 		_ok("auto_fire_aimed_at_zombie", player.shots_fired > shots0)
 	var mag_after: int = int(GameState.ensure_player(int(player.peer_id)).mag)
 	_ok("auto_fire_consumes_magazine", mag_after < p_mag, "mag=%s was=%s shots=%s" % [mag_after, p_mag, player.shots_fired])
-	_ok("auto_fire_does_not_auto_reload", player.reload_left <= 0.0)
 	if z and z.alive:
 		_ok("auto_fire_hit_or_shot", float(z.hp) < hp0 or player.shots_fired > shots0, "hp=%s hp0=%s" % [z.hp, hp0])
+	if z == null or not is_instance_valid(z) or not bool(z.get("alive")):
+		z = night.spawn_test_zombie("standard", 0)
+		await get_tree().process_frame
+	if z:
+		z.global_position = Vector2(player.global_position.x - 80.0, player.global_position.y)
+		z.velocity = Vector2.ZERO
+		z.hp = 90.0
+	player.set_auto_fire(true)
+	player.reload_left = 0.0
 	GameState.ensure_player(int(player.peer_id)).mag = 0
-	var shots_at_empty: int = int(player.shots_fired)
+	var shots_before_autoreload: int = int(player.shots_fired)
+	for i in range(12):
+		await get_tree().physics_frame
+		if player.reload_left > 0.0:
+			break
+	_ok(
+		"auto_fire_empty_starts_reload",
+		player.reload_left > 0.0 and int(GameState.ensure_player(int(player.peer_id)).mag) == 0,
+		"reload_left=%s mag=%s" % [player.reload_left, GameState.ensure_player(int(player.peer_id)).mag]
+	)
+	_ok(
+		"auto_fire_reload_uses_weapon_duration",
+		player.reload_left > pistol.reload_seconds * 0.4,
+		"reload_left=%s expected=%s" % [player.reload_left, pistol.reload_seconds]
+	)
+	_ok(
+		"auto_fire_no_shots_while_reloading",
+		int(player.shots_fired) == shots_before_autoreload,
+		"shots=%s was=%s" % [player.shots_fired, shots_before_autoreload]
+	)
+	var wait_reload := 0
+	while player.reload_left > 0.0 and wait_reload < 180:
+		await get_tree().physics_frame
+		wait_reload += 1
+	var mag_after_reload: int = int(GameState.ensure_player(int(player.peer_id)).mag)
+	_ok(
+		"auto_fire_reload_completed",
+		player.reload_left <= 0.0,
+		"reload_left=%s mag=%s" % [player.reload_left, mag_after_reload]
+	)
+	_ok(
+		"auto_fire_reload_refills_mag",
+		mag_after_reload > 0 and mag_after_reload >= pistol.mag_size - 1,
+		"mag=%s size=%s" % [mag_after_reload, pistol.mag_size]
+	)
+	if z and is_instance_valid(z):
+		z.global_position = Vector2(player.global_position.x - 80.0, player.global_position.y)
+		z.velocity = Vector2.ZERO
+		z.hp = 90.0
+	var shots_after_reload: int = int(player.shots_fired)
+	for i in range(70):
+		await get_tree().physics_frame
+		if int(player.shots_fired) > shots_after_reload:
+			break
+	_ok(
+		"auto_fire_resumes_after_reload",
+		int(player.shots_fired) > shots_after_reload,
+		"shots=%s was=%s mag=%s target=%s" % [player.shots_fired, shots_after_reload, GameState.ensure_player(int(player.peer_id)).mag, player.auto_fire_target]
+	)
+	player.set_auto_fire(false)
+	player.reload_left = 0.0
+	GameState.ensure_player(int(player.peer_id)).mag = 0
+	var shots_manual: int = int(player.shots_fired)
 	for i in range(20):
 		await get_tree().physics_frame
-	_ok("auto_fire_stops_when_empty", int(GameState.ensure_player(int(player.peer_id)).mag) == 0 and int(player.shots_fired) == shots_at_empty, "mag=%s shots=%s" % [GameState.ensure_player(int(player.peer_id)).mag, player.shots_fired])
-	player.set_auto_fire(false)
+	_ok(
+		"manual_fire_empty_does_not_auto_reload",
+		player.reload_left <= 0.0 and int(GameState.ensure_player(int(player.peer_id)).mag) == 0,
+		"reload_left=%s mag=%s" % [player.reload_left, GameState.ensure_player(int(player.peer_id)).mag]
+	)
+	_ok(
+		"manual_fire_empty_blocks_shots",
+		int(player.shots_fired) == shots_manual and not GameState.try_fire(int(player.peer_id)).get("ok", true),
+		"shots=%s mag=%s" % [player.shots_fired, GameState.ensure_player(int(player.peer_id)).mag]
+	)
 	_ok("player_reload_api", player.request_reload() and player.reload_left > 0.0)
 	player.reload_left = 0.0
 	GameState.try_reload(int(player.peer_id))
 	_ok("reload_api_refills_mag", int(GameState.ensure_player(int(player.peer_id)).mag) == pistol.mag_size)
+	player.set_auto_fire(false)
 	GameState.ensure_player(int(player.peer_id)).mag = 2
 	player.reload_left = 0.0
 	if night_hud and night_hud.has_method("request_reload"):
@@ -727,6 +796,13 @@ func _test_auto_fire_and_reload() -> void:
 	reload_ev.physical_keycode = KEY_R
 	player._unhandled_input(reload_ev)
 	_ok("r_key_starts_reload", player.reload_left > 0.0, "reload_left=%s mag=%s action=%s" % [player.reload_left, GameState.ensure_player(int(player.peer_id)).mag, reload_ev.is_action("reload")])
+	var other: Node = (load("res://scenes/entities/player.tscn") as PackedScene).instantiate()
+	other.name = "2"
+	night.add_child(other)
+	await get_tree().process_frame
+	other.set_auto_fire(false)
+	player.set_auto_fire(true)
+	_ok("per_peer_auto_fire_independent", player.is_auto_fire() and not other.is_auto_fire())
 	night.queue_free()
 	await get_tree().process_frame
 
