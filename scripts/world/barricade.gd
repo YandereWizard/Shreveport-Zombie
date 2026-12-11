@@ -5,46 +5,99 @@ extends Node2D
 
 var visual: String = "intact"
 var pct: float = 100.0
+var gap_index: int = -1
 
-@onready var label: Label = $Label
-@onready var body: ColorRect = $Body
-@onready var posts: ColorRect = $Posts
+const BOX_COLORS := {
+	"intact": Color(0.42, 0.30, 0.18, 0.96),
+	"minor": Color(0.38, 0.24, 0.12, 0.92),
+	"significant": Color(0.34, 0.18, 0.10, 0.84),
+	"near_collapse": Color(0.30, 0.12, 0.08, 0.72),
+	"destroyed": Color(0.10, 0.07, 0.05, 0.28),
+}
 
 
 func _ready() -> void:
 	add_to_group("barricades")
 	set_meta("barricade_id", barricade_id)
+	_ensure_sections()
 	GameState.barricade_changed.connect(_on_changed)
-	_apply(GameState.barricade_pct(barricade_id), GameState.barricade_visual(barricade_id))
+	GameState.snapshot_applied.connect(_refresh_from_state)
+	_refresh_from_state()
+
+
+func _ensure_sections() -> void:
+	for i in range(BarricadeSystem.SECTION_COUNT):
+		var name_i := "Section%d" % i
+		if get_node_or_null(name_i) != null:
+			continue
+		var holder := Node2D.new()
+		holder.name = name_i
+		holder.position = Vector2(0, BarricadeSystem.section_local_y(i) + BarricadeSystem.SECTION_HEIGHT * 0.5)
+		var box := ColorRect.new()
+		box.name = "Box"
+		box.size = Vector2(BarricadeSystem.SECTION_WIDTH, BarricadeSystem.SECTION_HEIGHT - 2.0)
+		box.position = Vector2(-BarricadeSystem.SECTION_WIDTH * 0.5, -BarricadeSystem.SECTION_HEIGHT * 0.5)
+		box.color = BOX_COLORS["intact"]
+		holder.add_child(box)
+		var lab := Label.new()
+		lab.name = "Label"
+		lab.position = Vector2(-32, -8)
+		lab.add_theme_font_size_override("font_size", 10)
+		lab.add_theme_color_override("font_color", Color(0.92, 0.82, 0.55))
+		holder.add_child(lab)
+		var body := StaticBody2D.new()
+		body.name = "Body"
+		body.collision_layer = 8
+		body.collision_mask = 0
+		var sh := CollisionShape2D.new()
+		sh.name = "Shape"
+		var rect := RectangleShape2D.new()
+		rect.size = Vector2(BarricadeSystem.SECTION_WIDTH, BarricadeSystem.SECTION_HEIGHT - 2.0)
+		sh.shape = rect
+		body.add_child(sh)
+		holder.add_child(body)
+		add_child(holder)
 
 
 func _on_changed(id: String, _hp: float, p: float, vis: String) -> void:
 	if id != barricade_id:
 		return
-	_apply(p, vis)
-
-
-func _apply(p: float, vis: String) -> void:
 	pct = p
 	visual = vis
-	if label:
-		label.text = "%s  %d%%" % [barricade_id.capitalize(), int(round(p))]
-	if body:
-		match vis:
-			"intact":
-				body.color = Color(0.38, 0.28, 0.18, 0.95)
-				body.size.y = 86
-			"minor":
-				body.color = Color(0.36, 0.24, 0.14, 0.9)
-				body.size.y = 78
-			"significant":
-				body.color = Color(0.32, 0.18, 0.1, 0.82)
-				body.size.y = 64
-			"near_collapse":
-				body.color = Color(0.28, 0.12, 0.08, 0.7)
-				body.size.y = 42
-			"destroyed":
-				body.color = Color(0.12, 0.08, 0.06, 0.35)
-				body.size.y = 16
-		body.position.y = -body.size.y
-	modulate.a = 0.35 if vis == "destroyed" else 1.0
+	_apply_sections()
+
+
+func _refresh_from_state() -> void:
+	pct = GameState.barricade_pct(barricade_id)
+	visual = GameState.barricade_visual(barricade_id)
+	_apply_sections()
+
+
+func _apply_sections() -> void:
+	gap_index = GameState.barricade_gap_index(barricade_id)
+	for i in range(BarricadeSystem.SECTION_COUNT):
+		var holder := get_node_or_null("Section%d" % i)
+		if holder == null:
+			continue
+		var hp := GameState.barricade_section_hp(barricade_id, i)
+		var spct := 100.0 * hp / BarricadeSystem.SECTION_MAX_HP
+		var vis := CombatResolver.visual_barricade_state(spct)
+		var box: ColorRect = holder.get_node_or_null("Box")
+		var lab: Label = holder.get_node_or_null("Label")
+		var body: StaticBody2D = holder.get_node_or_null("Body")
+		if box:
+			box.color = BOX_COLORS.get(vis, BOX_COLORS["intact"])
+			box.size.y = 6.0 if vis == "destroyed" else BarricadeSystem.SECTION_HEIGHT - 2.0
+			box.modulate.a = 0.35 if vis == "destroyed" else 1.0
+		if lab:
+			lab.text = "%s%d %d%%" % [barricade_id.substr(0, 1).to_upper(), i + 1, int(round(spct))]
+			if i == gap_index:
+				lab.text = "GAP"
+				lab.add_theme_color_override("font_color", Color(0.95, 0.35, 0.2))
+			else:
+				lab.add_theme_color_override("font_color", Color(0.92, 0.82, 0.55))
+		if body:
+			body.collision_layer = 0 if vis == "destroyed" else 8
+			for c in body.get_children():
+				if c is CollisionShape2D:
+					c.disabled = vis == "destroyed"

@@ -18,6 +18,8 @@ extends Resource
 @export var tracer_color: Color = Color(1.0, 0.82, 0.35, 0.85)
 @export var muzzle_size: float = 1.0
 @export var swing_seconds: float = 0.55
+@export var automatic: bool = false
+@export var recoil_degrees: float = 0.0
 
 
 func shots_per_second() -> float:

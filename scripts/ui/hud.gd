@@ -56,10 +56,24 @@ func _process(_d: float) -> void:
 		else:
 			ammo_label.text = "%s  %d | %d" % [w.display_name, int(rt.get("mag", 0)), GameState.ammo_for(w.id)]
 		weapon_label.text = w.description
-	night_label.text = "Night %d  •  %s  •  zombies %d" % [GameState.night_index, Catalog.get_location(GameState.location_id).display_name, GameState.zombies_alive]
+	var survived := int(GameState.current_survival_seconds)
+	night_label.text = "Night %d  •  %s  •  zombies %d  •  %02d:%02d  •  XP %d" % [
+		GameState.night_index,
+		Catalog.get_location(GameState.location_id).display_name,
+		GameState.zombies_alive,
+		int(survived / 60.0),
+		survived % 60,
+		GameState.xp_total,
+	]
 	var bids: Array = GameState.barricades.keys()
 	if bids.size() > 0:
 		var parts: Array = []
 		for b in bids:
-			parts.append("%s %d%%" % [b, int(GameState.barricade_pct(str(b)))])
+			var bid := str(b)
+			var segs: Array = []
+			for i in range(BarricadeSystem.SECTION_COUNT):
+				segs.append("%d" % int(GameState.barricade_section_hp(bid, i)))
+			var gap := GameState.barricade_gap_index(bid)
+			var gap_txt := " GAP%d" % (gap + 1) if gap >= 0 else ""
+			parts.append("%s [%s]%s" % [bid, " ".join(segs), gap_txt])
 		bar_label.text = "  |  ".join(parts)

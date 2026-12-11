@@ -52,15 +52,18 @@ func _refresh() -> void:
 	for c in bar_box.get_children():
 		c.queue_free()
 	for id in GameState.barricades.keys():
+		var bid := str(id)
 		var row := HBoxContainer.new()
+		var segs: Array = []
+		for i in range(BarricadeSystem.SECTION_COUNT):
+			segs.append("S%d:%d" % [i + 1, int(GameState.barricade_section_hp(bid, i))])
 		var lab := Label.new()
-		lab.text = "%s  %d%%  [%s]" % [id, int(GameState.barricade_pct(str(id))), GameState.barricade_visual(str(id))]
-		lab.custom_minimum_size = Vector2(280, 28)
+		lab.text = "%s  %d%%  [%s]  %s" % [bid, int(GameState.barricade_pct(bid)), GameState.barricade_visual(bid), " ".join(segs)]
+		lab.custom_minimum_size = Vector2(420, 28)
 		row.add_child(lab)
 		var btn := Button.new()
 		btn.text = "Repair (-2 mat)"
 		btn.name = "Repair_%s" % id
-		var bid := str(id)
 		btn.pressed.connect(func(): GameState.repair_barricade(bid, 2); _refresh())
 		row.add_child(btn)
 		bar_box.add_child(row)

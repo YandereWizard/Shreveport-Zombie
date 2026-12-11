@@ -1,8 +1,5 @@
 extends CharacterBody2D
 
-const SPEED := 165.0
-const GRAVITY := 980.0
-
 @export var peer_id: int = 1
 @export var character_id: String = "convict"
 
@@ -13,6 +10,13 @@ var reload_left: float = 0.0
 var muzzle_flash: float = 0.0
 var walk_frame: float = 0.0
 var last_sync: float = 0.0
+var fire_buffer: float = 0.0
+var stamina: float = MovementFeel.STAMINA_MAX
+var exhausted: bool = false
+var sprinting: bool = false
+var recoil_kick: float = 0.0
+var remote_target: Vector2 = Vector2.ZERO
+var has_remote_pose: bool = false
 
 @onready var sprite: Sprite2D = $Sprite
 @onready var muzzle: Marker2D = $Muzzle
@@ -37,9 +41,12 @@ func _ready() -> void:
 	name_label.text = Catalog.get_character(character_id).display_name if Catalog.get_character(character_id) else character_id
 	collision_layer = 2
 	collision_mask = 1
+	floor_snap_length = MovementFeel.FLOOR_SNAP
+	motion_mode = MOTION_MODE_GROUNDED
 	add_to_group("players")
 	if flash:
 		flash.visible = false
+	remote_target = global_position
 
 
 func _is_local_authority() -> bool:
@@ -48,13 +55,44 @@ func _is_local_authority() -> bool:
 	return is_multiplayer_authority()
 
 
+func _unhandled_input(event: InputEvent) -> void:
+	if not _is_local_authority():
+		return
+	if event.is_action_pressed("fire"):
+		fire_buffer = ShootingFeel.FIRE_BUFFER
+		get_viewport().set_input_as_handled()
+	if event is InputEventMouseMotion:
+		_aim_from_mouse()
+
+
+func _process(delta: float) -> void:
+	if _is_local_authority():
+		_aim_from_mouse()
+		recoil_kick = ShootingFeel.recover_kick(recoil_kick, delta)
+		if muzzle:
+			muzzle.rotation = aim_angle
+			muzzle.position = Vector2(18.0 - recoil_kick, -38.0)
+		if muzzle_flash > 0.0:
+			muzzle_flash = maxf(0.0, muzzle_flash - delta)
+			if flash:
+				flash.visible = muzzle_flash > 0.0
+	else:
+		if has_remote_pose:
+			var t := 1.0 - exp(-18.0 * delta)
+			global_position = global_position.lerp(remote_target, t)
+			if muzzle:
+				muzzle.rotation = lerp_angle(muzzle.rotation, aim_angle, 1.0 - exp(-28.0 * delta))
+		_refresh_sprite()
+		_update_hp_bar()
+
+
 func _physics_process(delta: float) -> void:
 	if not _is_local_authority():
-		_update_hp_bar()
 		return
 	var rt: Dictionary = GameState.ensure_player(peer_id, character_id)
 	if rt.get("downed", false):
-		velocity.x = 0
+		velocity.x = MovementFeel.apply_horizontal(velocity.x, 0.0, is_on_floor(), false, delta)
+		velocity.y = MovementFeel.apply_gravity(velocity.y, is_on_floor(), delta)
 		move_and_slide()
 		_update_hp_bar()
 		return
@@ -63,30 +101,49 @@ func _physics_process(delta: float) -> void:
 	var max_x: float = loc.player_max_x if loc else 500.0
 	if GameState.any_barricade_standing() == false:
 		max_x = loc.breach_max_x if loc else 1180.0
-	if not is_on_floor():
-		velocity.y += GRAVITY * delta
+	var on_floor := is_on_floor()
+	velocity.y = MovementFeel.apply_gravity(velocity.y, on_floor, delta)
 	var dir := 0.0
 	if Input.is_action_pressed("move_left"):
 		dir -= 1.0
 	if Input.is_action_pressed("move_right"):
 		dir += 1.0
-	velocity.x = dir * SPEED
+	var stam := MovementFeel.tick_stamina(
+		stamina,
+		Input.is_action_pressed("sprint"),
+		dir != 0.0,
+		exhausted,
+		delta
+	)
+	stamina = float(stam.stamina)
+	exhausted = bool(stam.exhausted)
+	sprinting = bool(stam.sprinting)
+	velocity.x = MovementFeel.apply_horizontal(velocity.x, dir, on_floor, sprinting, delta)
 	if dir != 0.0:
-		facing = sign(dir)
-		walk_frame += delta * 8.0
-		_refresh_sprite()
+		facing = signf(dir)
+	walk_frame += MovementFeel.walk_frame_delta(velocity.x, delta)
+	_refresh_sprite()
 	move_and_slide()
 	global_position.x = clampf(global_position.x, min_x, max_x)
-	var mouse := get_global_mouse_position()
-	aim_angle = (mouse - muzzle.global_position).angle()
-	muzzle.rotation = aim_angle
-	fire_cooldown = max(0.0, fire_cooldown - delta)
+	if muzzle:
+		muzzle.rotation = aim_angle
+	fire_cooldown = maxf(0.0, fire_cooldown - delta)
 	if reload_left > 0.0:
 		reload_left -= delta
 		if reload_left <= 0.0:
 			GameState.try_reload(peer_id)
-	if Input.is_action_pressed("fire") and fire_cooldown <= 0.0 and reload_left <= 0.0:
-		_try_shoot()
+	var w: WeaponData = Catalog.get_weapon(str(rt.get("weapon", "pistol")))
+	var automatic := ShootingFeel.is_automatic(w)
+	fire_buffer = ShootingFeel.tick_buffer(
+		fire_buffer,
+		Input.is_action_just_pressed("fire"),
+		Input.is_action_pressed("fire"),
+		automatic,
+		delta
+	)
+	if ShootingFeel.wants_shot(fire_buffer, fire_cooldown, reload_left > 0.0, false):
+		if _try_shoot():
+			fire_buffer = 0.0
 	if Input.is_action_just_pressed("reload"):
 		_start_reload()
 	if Input.is_action_just_pressed("weapon_next"):
@@ -97,41 +154,61 @@ func _physics_process(delta: float) -> void:
 		if Input.is_action_just_pressed("weapon_%d" % (i + 1)):
 			var ids := ["pistol", "revolver", "hunting_rifle", "shotgun", "assault_rifle", "baseball_bat"]
 			GameState.equip_weapon(peer_id, ids[i])
-	if muzzle_flash > 0.0:
-		muzzle_flash -= delta
-		if flash:
-			flash.visible = muzzle_flash > 0.0
 	_update_hp_bar()
 	last_sync += delta
-	if last_sync >= 0.05:
+	if last_sync >= 0.033:
 		last_sync = 0.0
 		if multiplayer.has_multiplayer_peer():
 			rpc("_sync_pose", global_position, facing, aim_angle, walk_frame)
 
 
-func _try_shoot() -> void:
+func _aim_from_mouse() -> void:
+	if muzzle == null:
+		return
+	var desired := ShootingFeel.mouse_aim(muzzle.global_position, get_global_mouse_position())
+	var dt := maxf(get_process_delta_time(), 0.008)
+	aim_angle = ShootingFeel.track_aim(aim_angle, desired, dt)
+
+
+func _try_shoot() -> bool:
+	if muzzle:
+		aim_angle = ShootingFeel.mouse_aim(muzzle.global_position, get_global_mouse_position())
+		muzzle.rotation = aim_angle
 	var res: Dictionary = GameState.try_fire(peer_id)
 	if not res.get("ok", false):
 		if str(res.get("reason", "")) == "empty":
 			_start_reload()
-		return
+		return false
 	var w: WeaponData = Catalog.get_weapon(str(res.weapon))
-	fire_cooldown = w.fire_interval()
-	muzzle_flash = 0.08
+	if w == null:
+		return false
+	fire_cooldown = ShootingFeel.fire_interval(w)
+	muzzle_flash = ShootingFeel.MUZZLE_FLASH
+	recoil_kick = ShootingFeel.kick_pixels(w)
+	aim_angle = ShootingFeel.apply_recoil(aim_angle, ShootingFeel.recoil_degrees(w), facing)
 	if flash:
 		flash.visible = true
 		flash.modulate = w.tracer_color
 	AudioDirector.play_weapon(w.id)
+	var origin := muzzle.global_position if muzzle else global_position
+	if multiplayer.has_multiplayer_peer() and multiplayer.is_server():
+		GameState._sync_players()
 	if multiplayer.has_multiplayer_peer() and not multiplayer.is_server():
 		rpc_id(1, "server_fire", aim_angle, w.id)
+		_local_shot_fx(origin, aim_angle, w)
 	else:
 		_resolve_shots(aim_angle, w)
+	if multiplayer.has_multiplayer_peer():
+		rpc("_rpc_shot_fx", origin, aim_angle, w.id)
+	return true
 
 
 func _start_reload() -> void:
 	var rt := GameState.ensure_player(peer_id)
 	var w: WeaponData = Catalog.get_weapon(rt.weapon)
 	if w == null or w.is_melee:
+		return
+	if reload_left > 0.0:
 		return
 	reload_left = w.reload_seconds
 	AudioDirector.play("reload")
@@ -151,14 +228,21 @@ func _cycle_weapon(dir: int) -> void:
 func server_fire(angle: float, weapon_id: String) -> void:
 	if not multiplayer.is_server():
 		return
+	var sender := multiplayer.get_remote_sender_id()
+	if sender != 0 and sender != peer_id:
+		return
 	var w: WeaponData = Catalog.get_weapon(weapon_id)
 	if w == null:
 		return
+	# Host copy of ammo: consume once on the authority so mag stays synced.
+	if sender != 0:
+		GameState.try_fire(peer_id)
+		GameState._sync_players()
 	_resolve_shots(angle, w)
 
 
 func _resolve_shots(angle: float, w: WeaponData) -> void:
-	var origin := muzzle.global_position
+	var origin := muzzle.global_position if muzzle else global_position
 	var pellets := w.pellet_count
 	for i in range(pellets):
 		var spread := deg_to_rad(w.spread_degrees) * (randf() * 2.0 - 1.0)
@@ -167,6 +251,13 @@ func _resolve_shots(angle: float, w: WeaponData) -> void:
 			_melee(origin, dir, w)
 		else:
 			_hitscan(origin, dir, w)
+
+
+func _local_shot_fx(origin: Vector2, angle: float, w: WeaponData) -> void:
+	if w.is_melee:
+		return
+	var dir := Vector2.from_angle(angle)
+	_spawn_tracer(origin, origin + dir * minf(w.max_range, 420.0), w.tracer_color, false)
 
 
 func _hitscan(origin: Vector2, dir: Vector2, w: WeaponData) -> void:
@@ -178,7 +269,7 @@ func _hitscan(origin: Vector2, dir: Vector2, w: WeaponData) -> void:
 	query.exclude = [self]
 	var hit := space.intersect_ray(query)
 	if hit.is_empty():
-		_spawn_tracer(origin, origin + dir * 420.0, w.tracer_color, false)
+		_spawn_tracer(origin, origin + dir * minf(w.max_range, 420.0), w.tracer_color, false)
 		return
 	var collider = hit.collider
 	var zone := "body"
@@ -211,25 +302,44 @@ func _melee(origin: Vector2, dir: Vector2, w: WeaponData) -> void:
 
 func _spawn_tracer(from: Vector2, to: Vector2, color: Color, _hit: bool) -> void:
 	var line := Line2D.new()
-	line.width = 1.6
+	line.width = 2.1 if _hit else 1.6
 	line.default_color = color
 	line.add_point(from)
 	line.add_point(to)
 	line.z_index = 40
 	get_tree().current_scene.add_child(line)
-	var t := get_tree().create_timer(0.06)
+	var t := get_tree().create_timer(ShootingFeel.TRACER_LIFE)
 	t.timeout.connect(line.queue_free)
+
+
+@rpc("unreliable", "any_peer", "call_remote")
+func _rpc_shot_fx(origin: Vector2, angle: float, weapon_id: String) -> void:
+	if _is_local_authority():
+		return
+	var w: WeaponData = Catalog.get_weapon(weapon_id)
+	var color := w.tracer_color if w else Color(1.0, 0.82, 0.35, 0.85)
+	muzzle_flash = ShootingFeel.MUZZLE_FLASH
+	if flash:
+		flash.visible = true
+		flash.modulate = color
+	if w and not w.is_melee:
+		_spawn_tracer(origin, origin + Vector2.from_angle(angle) * 360.0, color, false)
+	if w:
+		AudioDirector.play_weapon(w.id)
 
 
 @rpc("unreliable", "any_peer", "call_remote")
 func _sync_pose(pos: Vector2, face: float, aim: float, frame: float) -> void:
 	if is_multiplayer_authority():
 		return
-	global_position = pos
+	remote_target = pos
+	has_remote_pose = true
 	facing = face
 	aim_angle = aim
 	walk_frame = frame
 	_refresh_sprite()
+	if global_position.distance_to(pos) > 80.0:
+		global_position = pos
 
 
 func _refresh_sprite() -> void:

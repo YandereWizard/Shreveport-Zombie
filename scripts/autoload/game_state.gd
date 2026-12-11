@@ -12,6 +12,7 @@ signal survivor_recruited(id: String)
 signal location_changed(id: String)
 signal weapon_unlocked(id: String)
 signal snapshot_applied
+signal progression_changed
 
 enum Phase { MENU, LOBBY, NIGHT, PREP, SCAVENGE, LOCATION_SELECT, GAME_OVER }
 
@@ -40,10 +41,26 @@ var pending_location_select: bool = false
 var seed_value: int = 1
 var events: Array = []
 
+## Career progression (tracking only — no level-up curve or unlock effects).
+var xp_total: int = 0
+var total_survival_seconds: float = 0.0
+var current_survival_seconds: float = 0.0
+var current_level_key: String = ""
+var last_awarded_xp: int = 0
+var survival_by_level: Dictionary = {}
+var _survival_awarded: bool = false
+
 
 func _ready() -> void:
 	rng.randomize()
 	reset_to_menu()
+	if not test_mode:
+		load_progression()
+
+
+func _process(delta: float) -> void:
+	if night_active:
+		add_survival_time(delta)
 
 
 func reset_to_menu() -> void:
@@ -115,25 +132,50 @@ func _init_barricades_for_location() -> void:
 	var loc: LocationData = Catalog.get_location(location_id)
 	var ids: PackedStringArray = loc.barricade_ids if loc else PackedStringArray(["front"])
 	for bid in ids:
-		barricades[bid] = {"id": bid, "hp": 100.0, "max_hp": 100.0, "breached": false}
+		barricades[bid] = BarricadeSystem.make_line(str(bid))
 	_emit_all_barricades()
 
 
+func _line(id: String) -> Dictionary:
+	if not barricades.has(id):
+		return {}
+	var b: Dictionary = barricades[id]
+	BarricadeSystem.ensure_sections(b)
+	barricades[id] = b
+	return b
+
+
 func barricade_pct(id: String) -> float:
-	var b: Dictionary = barricades.get(id, {})
+	var b: Dictionary = _line(id)
 	if b.is_empty():
 		return 0.0
-	return 100.0 * float(b.hp) / max(float(b.max_hp), 1.0)
+	return BarricadeSystem.average_pct(b)
 
 
 func barricade_visual(id: String) -> String:
 	return CombatResolver.visual_barricade_state(barricade_pct(id))
 
 
+func barricade_gap_index(id: String) -> int:
+	var b: Dictionary = _line(id)
+	if b.is_empty():
+		return -1
+	return BarricadeSystem.first_broken_index(b)
+
+
+func barricade_section_hp(id: String, index: int) -> float:
+	var b: Dictionary = _line(id)
+	if b.is_empty():
+		return 0.0
+	var s: Dictionary = BarricadeSystem.section_at(b, index)
+	return float(s.get("hp", 0.0))
+
+
 func all_barricades_breached() -> bool:
 	if barricades.is_empty():
 		return true
 	for b in barricades.values():
+		BarricadeSystem.ensure_sections(b)
 		if not b.get("breached", false):
 			return false
 	return true
@@ -141,6 +183,7 @@ func all_barricades_breached() -> bool:
 
 func any_barricade_standing() -> bool:
 	for b in barricades.values():
+		BarricadeSystem.ensure_sections(b)
 		if not b.get("breached", false):
 			return true
 	return false
@@ -148,40 +191,63 @@ func any_barricade_standing() -> bool:
 
 func damage_barricade(id: String, amount: float) -> Dictionary:
 	if not multiplayer.has_multiplayer_peer() or multiplayer.is_server() or test_mode:
-		return _apply_barricade_damage(id, amount)
-	rpc_id(1, "_rpc_request_barricade_damage", id, amount)
+		return _apply_barricade_damage(id, amount, -1)
+	rpc_id(1, "_rpc_request_section_damage", id, -1, amount)
+	return {}
+
+
+func damage_barricade_section(id: String, index: int, amount: float) -> Dictionary:
+	if not multiplayer.has_multiplayer_peer() or multiplayer.is_server() or test_mode:
+		return _apply_barricade_damage(id, amount, index)
+	rpc_id(1, "_rpc_request_section_damage", id, index, amount)
 	return {}
 
 
 @rpc("any_peer", "call_remote", "reliable")
 func _rpc_request_barricade_damage(id: String, amount: float) -> void:
 	if multiplayer.is_server():
-		_apply_barricade_damage(id, amount)
+		_apply_barricade_damage(id, amount, -1)
 
 
-func _apply_barricade_damage(id: String, amount: float) -> Dictionary:
+@rpc("any_peer", "call_remote", "reliable")
+func _rpc_request_section_damage(id: String, index: int, amount: float) -> void:
+	if multiplayer.is_server():
+		_apply_barricade_damage(id, amount, index)
+
+
+func _apply_barricade_damage(id: String, amount: float, section_index: int = -1) -> Dictionary:
 	if not barricades.has(id):
 		return {}
-	var b: Dictionary = barricades[id]
-	b.hp = max(0.0, float(b.hp) - amount)
-	var just_breached := false
-	if b.hp <= 0.0 and not b.breached:
-		b.breached = true
-		just_breached = true
-		log_event("barricade_breached", {"id": id})
+	var b: Dictionary = _line(id)
+	var before_gap := BarricadeSystem.first_broken_index(b)
+	var result: Dictionary
+	if section_index >= 0:
+		result = BarricadeSystem.damage_section(b, section_index, amount)
+	else:
+		result = BarricadeSystem.damage_line(b, amount)
 	barricades[id] = b
-	var pct := barricade_pct(id)
+	if before_gap < 0 and BarricadeSystem.has_gap(b):
+		log_event("barricade_breached", {"id": id, "gap_index": b.gap_index})
+		result["just_breached"] = true
+	var pct := BarricadeSystem.average_pct(b)
 	var vis := CombatResolver.visual_barricade_state(pct)
 	barricade_changed.emit(id, b.hp, pct, vis)
 	if multiplayer.has_multiplayer_peer() and multiplayer.is_server():
 		rpc("_rpc_barricade_sync", id, b)
-	return {"id": id, "hp": b.hp, "pct": pct, "visual": vis, "breached": b.breached, "just_breached": just_breached}
+	result["id"] = id
+	result["hp"] = b.hp
+	result["pct"] = pct
+	result["visual"] = vis
+	result["breached"] = b.breached
+	result["gap_index"] = int(b.get("gap_index", -1))
+	return result
 
 
 @rpc("authority", "call_remote", "reliable")
 func _rpc_barricade_sync(id: String, b: Dictionary) -> void:
+	BarricadeSystem.ensure_sections(b)
 	barricades[id] = b
-	var pct := barricade_pct(id)
+	var pct := BarricadeSystem.average_pct(b)
 	barricade_changed.emit(id, float(b.hp), pct, CombatResolver.visual_barricade_state(pct))
 
 
@@ -192,15 +258,15 @@ func repair_barricade(id: String, materials_spent: int) -> bool:
 		return false
 	shared_inventory["materials"] = int(shared_inventory["materials"]) - materials_spent
 	var heal: float = float(materials_spent) * 8.0
-	var b: Dictionary = barricades[id]
-	b.hp = min(float(b.max_hp), float(b.hp) + heal)
-	if b.hp > 0.0:
-		b.breached = false
+	var b: Dictionary = _line(id)
+	BarricadeSystem.repair_line(b, heal)
 	barricades[id] = b
 	inventory_changed.emit()
-	var pct := barricade_pct(id)
+	var pct := BarricadeSystem.average_pct(b)
 	barricade_changed.emit(id, b.hp, pct, CombatResolver.visual_barricade_state(pct))
 	_sync_economy()
+	if multiplayer.has_multiplayer_peer() and multiplayer.is_server():
+		rpc("_rpc_barricade_sync", id, b)
 	return true
 
 
@@ -208,12 +274,13 @@ func set_barricade_hp_pct(id: String, pct: float) -> void:
 	if not barricades.has(id):
 		_init_barricades_for_location()
 	if not barricades.has(id):
-		barricades[id] = {"id": id, "hp": 100.0, "max_hp": 100.0, "breached": false}
-	var b: Dictionary = barricades[id]
-	b.hp = clampf(pct, 0.0, 100.0) * float(b.max_hp) / 100.0
-	b.breached = b.hp <= 0.0
+		barricades[id] = BarricadeSystem.make_line(id)
+	var b: Dictionary = _line(id)
+	BarricadeSystem.set_all_pct(b, pct)
 	barricades[id] = b
 	barricade_changed.emit(id, b.hp, barricade_pct(id), barricade_visual(id))
+	if multiplayer.has_multiplayer_peer() and multiplayer.is_server():
+		rpc("_rpc_barricade_sync", id, b)
 
 
 func ensure_player(peer_id: int, character: String = "convict") -> Dictionary:
@@ -361,6 +428,10 @@ func start_night() -> void:
 	zombies_alive = 0
 	zombies_spawned_total = 0
 	last_night_result = ""
+	current_level_key = Progression.level_key(location_id, night_index)
+	current_survival_seconds = 0.0
+	last_awarded_xp = 0
+	_survival_awarded = false
 	for id in Net.players.keys():
 		var ch: String = str(Net.players[id].get("character", "convict"))
 		var p := ensure_player(int(id), ch)
@@ -375,6 +446,7 @@ func start_night() -> void:
 
 
 func resolve_night_end() -> String:
+	settle_survival()
 	night_active = false
 	if all_players_downed() and not player_runtime.is_empty():
 		last_night_result = "wipe"
@@ -397,10 +469,72 @@ func resolve_night_end() -> String:
 
 
 func end_run(reason: String) -> void:
+	settle_survival()
 	game_over_reason = reason
 	night_active = false
 	set_phase(Phase.GAME_OVER, "game_over")
 	log_event("game_over", {"reason": reason})
+
+
+func add_survival_time(seconds: float) -> void:
+	if seconds <= 0.0:
+		return
+	current_survival_seconds += seconds
+
+
+func level_survival(key: String = "") -> Dictionary:
+	var k := key if key != "" else current_level_key
+	if k == "":
+		k = Progression.level_key(location_id, night_index)
+	return survival_by_level.get(k, Progression.empty_level())
+
+
+func best_survival_seconds(key: String = "") -> float:
+	return float(level_survival(key).get("best_seconds", 0.0))
+
+
+func settle_survival() -> Dictionary:
+	if _survival_awarded:
+		return {"ok": false, "reason": "already_awarded", "xp_gained": 0}
+	var key := current_level_key
+	if key == "":
+		key = Progression.level_key(location_id, night_index)
+	_survival_awarded = true
+	var rec := Progression.apply_run(survival_by_level, key, current_survival_seconds)
+	var gained: int = int(rec.get("xp_gained", 0))
+	xp_total += gained
+	total_survival_seconds += maxf(0.0, current_survival_seconds)
+	last_awarded_xp = gained
+	log_event("survival_xp", rec)
+	progression_changed.emit()
+	if not test_mode:
+		save_progression()
+	if multiplayer.has_multiplayer_peer() and multiplayer.is_server():
+		_sync_full()
+	return rec
+
+
+func reset_progression() -> void:
+	xp_total = 0
+	total_survival_seconds = 0.0
+	current_survival_seconds = 0.0
+	current_level_key = ""
+	last_awarded_xp = 0
+	survival_by_level.clear()
+	_survival_awarded = false
+	progression_changed.emit()
+
+
+func save_progression(path: String = Progression.SAVE_PATH) -> Error:
+	return Progression.save(path, xp_total, total_survival_seconds, survival_by_level)
+
+
+func load_progression(path: String = Progression.SAVE_PATH) -> void:
+	var data := Progression.load_from(path)
+	xp_total = int(data.get("xp_total", 0))
+	total_survival_seconds = float(data.get("total_seconds", 0.0))
+	survival_by_level = data.get("levels", {})
+	progression_changed.emit()
 
 
 func select_location(id: String) -> void:
@@ -585,8 +719,9 @@ func weapon_in_any_loot_table(weapon_id: String) -> bool:
 
 func _emit_all_barricades() -> void:
 	for id in barricades.keys():
-		var pct := barricade_pct(id)
-		barricade_changed.emit(id, float(barricades[id].hp), pct, CombatResolver.visual_barricade_state(pct))
+		var b: Dictionary = _line(str(id))
+		var pct := BarricadeSystem.average_pct(b)
+		barricade_changed.emit(str(id), float(b.hp), pct, CombatResolver.visual_barricade_state(pct))
 
 
 func _sync_economy() -> void:
@@ -635,6 +770,12 @@ func _snapshot() -> Dictionary:
 		"game_over_reason": game_over_reason,
 		"zombies_alive": zombies_alive,
 		"night_active": night_active,
+		"xp_total": xp_total,
+		"total_survival_seconds": total_survival_seconds,
+		"current_survival_seconds": current_survival_seconds,
+		"current_level_key": current_level_key,
+		"survival_by_level": survival_by_level,
+		"last_awarded_xp": last_awarded_xp,
 	}
 
 
@@ -651,6 +792,10 @@ func _apply_snapshot(data: Dictionary) -> void:
 	shared_inventory = data.get("shared_inventory", shared_inventory)
 	unlocked_weapons = data.get("unlocked_weapons", unlocked_weapons)
 	barricades = data.get("barricades", barricades)
+	for bid in barricades.keys():
+		var line: Dictionary = barricades[bid]
+		BarricadeSystem.ensure_sections(line)
+		barricades[bid] = line
 	survivors = data.get("survivors", survivors)
 	player_runtime = data.get("player_runtime", player_runtime)
 	search_budget = float(data.get("search_budget", search_budget))
@@ -659,7 +804,15 @@ func _apply_snapshot(data: Dictionary) -> void:
 	game_over_reason = str(data.get("game_over_reason", game_over_reason))
 	zombies_alive = int(data.get("zombies_alive", zombies_alive))
 	night_active = bool(data.get("night_active", night_active))
+	xp_total = int(data.get("xp_total", xp_total))
+	total_survival_seconds = float(data.get("total_seconds", data.get("total_survival_seconds", total_survival_seconds)))
+	current_survival_seconds = float(data.get("current_survival_seconds", current_survival_seconds))
+	current_level_key = str(data.get("current_level_key", current_level_key))
+	survival_by_level = data.get("survival_by_level", survival_by_level)
+	last_awarded_xp = int(data.get("last_awarded_xp", last_awarded_xp))
 	inventory_changed.emit()
+	progression_changed.emit()
+	_emit_all_barricades()
 
 
 func begin_scavenge() -> void:

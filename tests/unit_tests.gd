@@ -9,12 +9,18 @@ var result_path: String = "res://test_results/unit.json"
 func run(args: PackedStringArray) -> void:
 	GameState.test_mode = true
 	GameState.seed_rng(42)
+	GameState.reset_progression()
 	result_path = _arg(args, "--result", ProjectSettings.globalize_path("res://test_results/unit.json"))
 	await get_tree().process_frame
-	_test_scene_boot()
+	await _test_scene_boot()
 	_test_settings_and_pause()
+	await _test_unlocks_menu()
+	_test_progression()
 	_test_weapons_and_combat()
+	_test_movement_feel()
+	_test_shooting_feel()
 	_test_barricade_states()
+	_test_barricade_sections()
 	_test_scavenge_and_survivors()
 	_test_nights_and_locations()
 	_test_pause_does_not_freeze()
@@ -51,6 +57,7 @@ func _test_scene_boot() -> void:
 		"res://scenes/ui/scavenge_map.tscn",
 		"res://scenes/ui/prep.tscn",
 		"res://scenes/ui/location_select.tscn",
+		"res://scenes/ui/unlocks.tscn",
 		"res://scenes/world/night_defense.tscn",
 		"res://scenes/entities/player.tscn",
 		"res://scenes/entities/zombie.tscn",
@@ -64,6 +71,8 @@ func _test_scene_boot() -> void:
 	_ok("main_menu_join", menu.get_node_or_null("JoinButton") != null)
 	_ok("main_menu_settings", menu.get_node_or_null("SettingsButton") != null)
 	_ok("main_menu_exit", menu.get_node_or_null("ExitButton") != null)
+	_ok("main_menu_unlocks", menu.get_node_or_null("UnlocksButton") != null)
+	_ok("main_menu_unlocks_wired", menu.has_method("_on_unlocks"))
 	_ok("main_menu_ip", menu.get_node_or_null("IpEdit") != null)
 	menu.queue_free()
 	var settings: Node = load("res://scenes/ui/settings.tscn").instantiate()
@@ -82,6 +91,87 @@ func _test_scene_boot() -> void:
 	_ok("pause_settings", pause.find_child("SettingsButton", true, false) != null)
 	_ok("pause_menu", pause.find_child("MainMenuButton", true, false) != null)
 	pause.queue_free()
+
+
+func _test_unlocks_menu() -> void:
+	var scn: PackedScene = load("res://scenes/ui/unlocks.tscn")
+	_ok("unlocks_scene_loads", scn != null)
+	if scn == null:
+		return
+	var unlocks: Node = scn.instantiate()
+	add_child(unlocks)
+	await get_tree().process_frame
+	var title: Label = unlocks.get_node_or_null("TitleLabel")
+	_ok("unlocks_placeholder_title", title != null and title.text == "UNLOCKS", str(title.text if title else "missing"))
+	var back: Button = unlocks.get_node_or_null("BackButton")
+	_ok("unlocks_back_button", back != null)
+	_ok("unlocks_back_wired", unlocks.has_method("_on_back"))
+	_ok("unlocks_empty_no_items", unlocks.get_node_or_null("ItemList") == null and unlocks.get_node_or_null("UnlockList") == null)
+	unlocks.queue_free()
+	await get_tree().process_frame
+
+
+func _test_progression() -> void:
+	GameState.reset_progression()
+	_ok("xp_rate_is_ten_per_minute", is_equal_approx(Progression.XP_PER_MINUTE, 10.0))
+	_ok("xp_per_minute_60s", Progression.xp_for_seconds(60.0) == 10)
+	_ok("xp_per_minute_30s", Progression.xp_for_seconds(30.0) == 5)
+	_ok("xp_per_minute_0s", Progression.xp_for_seconds(0.0) == 0)
+	_ok("xp_per_minute_90s", Progression.xp_for_seconds(90.0) == 15)
+	_ok("level_key_per_night", Progression.level_key("residential", 1) == "residential:1")
+	_ok("level_key_distinct", Progression.level_key("commercial", 1) != Progression.level_key("residential", 1))
+	GameState.location_id = "residential"
+	GameState.night_index = 1
+	GameState.start_night()
+	_ok("survival_clock_starts_zero", is_equal_approx(GameState.current_survival_seconds, 0.0))
+	_ok("survival_level_key", GameState.current_level_key == "residential:1")
+	GameState.add_survival_time(120.0)
+	_ok("survival_time_tracked", is_equal_approx(GameState.current_survival_seconds, 120.0))
+	var rec: Dictionary = GameState.settle_survival()
+	_ok("xp_awarded_from_time", int(rec.get("xp_gained", -1)) == 20 and GameState.xp_total == 20, str(rec))
+	_ok("per_level_last_seconds", is_equal_approx(float(GameState.level_survival("residential:1").seconds), 120.0))
+	_ok("per_level_best_seconds", is_equal_approx(GameState.best_survival_seconds("residential:1"), 120.0))
+	_ok("settle_is_idempotent", int(GameState.settle_survival().get("xp_gained", -1)) == 0 and GameState.xp_total == 20)
+	GameState.start_night()
+	GameState.add_survival_time(45.0)
+	GameState.settle_survival()
+	_ok("best_kept_on_shorter_run", is_equal_approx(GameState.best_survival_seconds("residential:1"), 120.0))
+	_ok("last_run_recorded", is_equal_approx(float(GameState.level_survival("residential:1").seconds), 45.0))
+	_ok("xp_accumulates", GameState.xp_total == 20 + Progression.xp_for_seconds(45.0))
+	_ok("total_survival_sums", GameState.total_survival_seconds >= 165.0)
+	var xp_before_reset: int = GameState.xp_total
+	GameState.reset_run_economy()
+	_ok("career_survives_run_reset", GameState.xp_total == xp_before_reset)
+	GameState.location_id = "commercial"
+	GameState.night_index = 2
+	GameState.start_night()
+	GameState.add_survival_time(60.0)
+	GameState.settle_survival()
+	_ok("per_level_independent", GameState.best_survival_seconds("residential:1") >= 120.0 and is_equal_approx(GameState.best_survival_seconds("commercial:2"), 60.0))
+	var path := ProjectSettings.globalize_path("res://test_results/progression_test.cfg")
+	DirAccess.make_dir_recursive_absolute(path.get_base_dir())
+	_ok("progression_saves", GameState.save_progression(path) == OK)
+	var saved_xp: int = GameState.xp_total
+	var saved_best: float = GameState.best_survival_seconds("residential:1")
+	GameState.reset_progression()
+	_ok("reset_clears_career", GameState.xp_total == 0 and GameState.survival_by_level.is_empty())
+	GameState.load_progression(path)
+	_ok("progression_load_xp", GameState.xp_total == saved_xp)
+	_ok("progression_load_best", is_equal_approx(GameState.best_survival_seconds("residential:1"), saved_best))
+	GameState.reset_progression()
+	GameState.location_id = "residential"
+	GameState.night_index = 1
+	GameState.reset_run_economy()
+	GameState.ensure_player(1, "convict")
+	GameState.start_night()
+	GameState.add_survival_time(30.0)
+	var night_res := GameState.resolve_night_end()
+	_ok("night_end_awards_xp", GameState.last_awarded_xp == 5 and GameState.xp_total == 5, "xp=%s res=%s" % [GameState.xp_total, night_res])
+	GameState.reset_progression()
+	GameState.reset_run_economy()
+	GameState.night_index = 1
+	GameState.location_id = "residential"
+	GameState.phase = GameState.Phase.MENU
 
 
 func _test_settings_and_pause() -> void:
@@ -150,6 +240,63 @@ func _test_weapons_and_combat() -> void:
 	_ok("headshot_after_helmet", float(after.damage) >= rifle.damage * rifle.headshot_multiplier * 0.9)
 
 
+func _test_movement_feel() -> void:
+	var dt := 1.0 / 60.0
+	var vx := 0.0
+	for i in range(8):
+		vx = MovementFeel.apply_horizontal(vx, 1.0, true, false, dt)
+	_ok("move_accel_snappy", vx >= MovementFeel.WALK_SPEED * 0.85, "vx=%s" % vx)
+	_ok("move_reached_walk", vx <= MovementFeel.WALK_SPEED + 0.1, "vx=%s" % vx)
+	var stopped := vx
+	for i in range(6):
+		stopped = MovementFeel.apply_horizontal(stopped, 0.0, true, false, dt)
+	_ok("move_decel_stops", absf(stopped) < 8.0, "vx=%s" % stopped)
+	var reverse := MovementFeel.WALK_SPEED
+	for i in range(6):
+		reverse = MovementFeel.apply_horizontal(reverse, -1.0, true, false, dt)
+	_ok("move_turn_immediate", reverse < 0.0, "vx=%s" % reverse)
+	var g1 := MovementFeel.apply_horizontal(0.0, 1.0, true, false, dt)
+	var a1 := MovementFeel.apply_horizontal(0.0, 1.0, false, false, dt)
+	_ok("move_air_less_accel_than_ground", a1 < g1, "air=%s ground=%s" % [a1, g1])
+	var fall := 0.0
+	for i in range(20):
+		fall = MovementFeel.apply_gravity(fall, false, dt)
+	_ok("gravity_commits_down", fall > 400.0, "vy=%s" % fall)
+	_ok("gravity_terminal", fall <= MovementFeel.MAX_FALL_SPEED + 0.1)
+	var grounded := MovementFeel.apply_gravity(40.0, true, dt)
+	_ok("grounded_kills_fall", grounded == 0.0)
+	var stam := MovementFeel.tick_stamina(1.0, true, true, false, 0.5)
+	_ok("sprint_drains_stamina", float(stam.stamina) < 1.0 and bool(stam.sprinting))
+	var empty := MovementFeel.tick_stamina(0.06, true, true, false, 0.2)
+	_ok("sprint_exhausts", bool(empty.exhausted) and not bool(empty.sprinting), str(empty))
+	_ok("walk_anim_idle", MovementFeel.walk_frame_delta(0.0, dt) == 0.0)
+	_ok("walk_anim_moving", MovementFeel.walk_frame_delta(MovementFeel.WALK_SPEED, dt) > 0.1)
+
+
+func _test_shooting_feel() -> void:
+	var pistol: WeaponData = Catalog.get_weapon("pistol")
+	var ar: WeaponData = Catalog.get_weapon("assault_rifle")
+	_ok("pistol_semi", not ShootingFeel.is_automatic(pistol))
+	_ok("ar_automatic", ShootingFeel.is_automatic(ar))
+	var buf := 0.0
+	buf = ShootingFeel.tick_buffer(buf, true, true, false, 1.0 / 60.0)
+	_ok("fire_buffer_on_press", buf >= ShootingFeel.FIRE_BUFFER - 0.001)
+	_ok("wants_shot_when_ready", ShootingFeel.wants_shot(buf, 0.0, false, false))
+	_ok("no_shot_during_cooldown", not ShootingFeel.wants_shot(buf, 0.2, false, false))
+	_ok("no_shot_reloading", not ShootingFeel.wants_shot(buf, 0.0, true, false))
+	buf = ShootingFeel.tick_buffer(ShootingFeel.FIRE_BUFFER, false, false, false, 0.2)
+	_ok("fire_buffer_expires", buf <= 0.0)
+	var auto_buf := ShootingFeel.tick_buffer(0.0, false, true, true, 1.0 / 60.0)
+	_ok("auto_hold_keeps_cadence", auto_buf > 0.0)
+	var kicked := ShootingFeel.apply_recoil(0.0, 4.0, 1.0)
+	_ok("recoil_kicks_aim", kicked != 0.0)
+	var tracked := ShootingFeel.track_aim(0.0, 1.2, 1.0 / 60.0)
+	_ok("aim_tracks_immediately", absf(tracked) > 0.4, "aim=%s" % tracked)
+	_ok("mouse_aim_right", absf(ShootingFeel.mouse_aim(Vector2.ZERO, Vector2(10, 0))) < 0.001)
+	_ok("pistol_recoil_present", ShootingFeel.recoil_degrees(pistol) > 1.0)
+	_ok("fire_interval_positive", ShootingFeel.fire_interval(pistol) > 0.0)
+
+
 func _test_barricade_states() -> void:
 	_ok("vis_100", CombatResolver.visual_barricade_state(100) == "intact")
 	_ok("vis_75", CombatResolver.visual_barricade_state(75) == "minor")
@@ -169,6 +316,38 @@ func _test_barricade_states() -> void:
 	_ok("breach_not_gameover", GameState.phase != GameState.Phase.GAME_OVER)
 	_ok("breach_flag", br.get("breached", false) and GameState.barricade_visual("front") == "destroyed")
 	_ok("breach_pursuit_mode", GameState.all_barricades_breached())
+
+
+func _test_barricade_sections() -> void:
+	GameState.reset_run_economy()
+	GameState.location_id = "residential"
+	GameState._init_barricades_for_location()
+	var line: Dictionary = GameState.barricades["front"]
+	_ok("four_sections", BarricadeSystem.SECTION_COUNT == 4 and line.sections.size() == 4)
+	for i in range(4):
+		_ok("section_full_%d" % i, is_equal_approx(GameState.barricade_section_hp("front", i), 100.0))
+	GameState.damage_barricade_section("front", 2, 40.0)
+	_ok("section_independent_hit", is_equal_approx(GameState.barricade_section_hp("front", 2), 60.0))
+	_ok("other_section_untouched", is_equal_approx(GameState.barricade_section_hp("front", 0), 100.0))
+	_ok("no_gap_until_zero", GameState.barricade_gap_index("front") < 0)
+	GameState.damage_barricade_section("front", 1, 25.0)
+	_ok("second_section_independent", is_equal_approx(GameState.barricade_section_hp("front", 1), 75.0))
+	var br := GameState.damage_barricade_section("front", 2, 999.0)
+	_ok("first_to_zero_breaks", GameState.barricade_gap_index("front") == 2, "gap=%s" % GameState.barricade_gap_index("front"))
+	_ok("gap_flag_breached", br.get("breached", false) and GameState.barricades["front"].breached)
+	_ok("remaining_sections_stand", GameState.barricade_section_hp("front", 0) > 0.0 and GameState.barricade_section_hp("front", 3) > 0.0)
+	_ok("just_breached_once", br.get("just_breached", false))
+	var plan := BarricadeSystem.plan_zombie_move(Vector2(600, 520), GameState.barricades["front"], 520.0, Vector2(180, 520), 0, 560.0)
+	_ok("zombie_plans_gap", str(plan.action) == "enter_gap" and int(plan.section) == 2, str(plan))
+	_ok("zombie_gap_pass_collision", bool(plan.pass_collision))
+	var past := BarricadeSystem.plan_zombie_move(Vector2(480, 520), GameState.barricades["front"], 520.0, Vector2(180, 520), 0, 560.0)
+	_ok("zombie_pursues_after_gap", str(past.action) == "pursue", str(past))
+	GameState.reset_run_economy()
+	GameState._init_barricades_for_location()
+	var wall := BarricadeSystem.plan_zombie_move(Vector2(600, 520), GameState.barricades["front"], 520.0, Vector2(180, 520), 3, 560.0)
+	_ok("zombie_approaches_intact", str(wall.action) == "approach")
+	var at_wall := BarricadeSystem.plan_zombie_move(Vector2(530, 520), GameState.barricades["front"], 520.0, Vector2(180, 520), 3, 560.0)
+	_ok("zombie_attacks_assigned_section", str(at_wall.action) == "attack" and int(at_wall.section) == 3, str(at_wall))
 
 
 func _test_scavenge_and_survivors() -> void:
@@ -272,6 +451,18 @@ func _test_night_scene_smoke() -> void:
 		_ok("armored_helmet_hit", armored.helmet_hp < helm0)
 	GameState.set_barricade_hp_pct("front", 0)
 	_ok("breach_visual_destroyed", GameState.barricade_visual("front") == "destroyed")
+	GameState.reset_run_economy()
+	GameState._init_barricades_for_location()
+	var runner: Node = night.spawn_test_zombie("standard", 0)
+	await get_tree().process_frame
+	if runner:
+		runner.global_position = Vector2(548, 520)
+		var x_before: float = runner.global_position.x
+		GameState.damage_barricade_section("front", 0, 999.0)
+		_ok("live_gap_opened", GameState.barricade_gap_index("front") == 0)
+		for i in range(70):
+			await get_tree().physics_frame
+		_ok("zombie_walks_through_gap", runner.global_position.x < 520.0 and runner.global_position.x < x_before, "x=%s" % runner.global_position.x)
 	night.queue_free()
 	GameState.location_id = "commercial"
 	GameState._init_barricades_for_location()

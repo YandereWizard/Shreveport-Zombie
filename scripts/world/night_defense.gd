@@ -34,6 +34,7 @@ func _ready() -> void:
 func _setup_inputs() -> void:
 	_ensure_key("move_left", [KEY_A, KEY_LEFT])
 	_ensure_key("move_right", [KEY_D, KEY_RIGHT])
+	_ensure_key("sprint", [KEY_SHIFT])
 	_ensure_key("fire", [KEY_J, MOUSE_BUTTON_LEFT], true)
 	_ensure_key("reload", [KEY_R])
 	_ensure_key("weapon_next", [KEY_E, KEY_PERIOD])

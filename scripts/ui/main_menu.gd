@@ -27,12 +27,15 @@ func _ready() -> void:
 	var set_btn := ThemeUtil.button(self, "Settings", Vector2(80, 444), Vector2(280, 40))
 	set_btn.pressed.connect(_on_settings)
 	set_btn.name = "SettingsButton"
-	var quit_btn := ThemeUtil.button(self, "Exit", Vector2(80, 496), Vector2(280, 40))
+	var unlocks_btn := ThemeUtil.button(self, "Unlocks", Vector2(80, 496), Vector2(280, 40))
+	unlocks_btn.pressed.connect(_on_unlocks)
+	unlocks_btn.name = "UnlocksButton"
+	var quit_btn := ThemeUtil.button(self, "Exit", Vector2(80, 548), Vector2(280, 40))
 	quit_btn.pressed.connect(func(): get_tree().quit())
 	quit_btn.name = "ExitButton"
-	status = ThemeUtil.label(self, "", Vector2(80, 560), 14, ThemeUtil.DANGER)
+	status = ThemeUtil.label(self, "", Vector2(80, 608), 14, ThemeUtil.DANGER)
 	status.name = "StatusLabel"
-	ThemeUtil.label(self, "A/D move  •  mouse aim  •  click/J fire  •  R reload  •  1-6 weapons  •  T radio  •  Esc pause", Vector2(80, 660), 13, ThemeUtil.DIM)
+	ThemeUtil.label(self, "A/D move  •  Shift sprint  •  mouse aim  •  click/J fire  •  R reload  •  1-6 weapons  •  T radio  •  Esc pause", Vector2(80, 660), 13, ThemeUtil.DIM)
 	var flavor := ThemeUtil.panel(self, "Flavor", Vector2(720, 220), Vector2(480, 320))
 	ThemeUtil.label(flavor, "Caddo Parish, after the sirens.", Vector2(20, 18), 16, ThemeUtil.AMBER)
 	ThemeUtil.label(flavor, "The Convict — just released, pager still\nbeeping for a ride that isn't coming.", Vector2(20, 60), 15, ThemeUtil.TEXT)
@@ -59,6 +62,10 @@ func _on_join() -> void:
 
 func _on_settings() -> void:
 	get_tree().change_scene_to_file("res://scenes/ui/settings.tscn")
+
+
+func _on_unlocks() -> void:
+	get_tree().change_scene_to_file("res://scenes/ui/unlocks.tscn")
 
 
 func _go_lobby() -> void:
