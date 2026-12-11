@@ -19,6 +19,7 @@ shape = SubResource("RectangleShape2D_body")
 
 [node name="Sprite" type="Sprite2D" parent="."]
 position = Vector2(0, -40)
+texture_filter = 1
 
 [node name="Head" type="Area2D" parent="."]
 collision_layer = 16

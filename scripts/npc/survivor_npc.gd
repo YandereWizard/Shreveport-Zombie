@@ -16,6 +16,8 @@ func _ready() -> void:
 	data = Catalog.survivors.get(survivor_id)
 	if sprite:
 		sprite.texture = SpriteFactory.survivor_texture(survivor_id)
+		sprite.flip_h = facing < 0.0
+		sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 
 
 func _process(delta: float) -> void:

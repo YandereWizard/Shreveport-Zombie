@@ -7,7 +7,7 @@ var duration: float = 30.0
 
 func _ready() -> void:
 	GameState.begin_scavenge()
-	ThemeUtil.paint_root(self)
+	ThemeUtil.paint_root(self, "res://assets/sprites/ui/scavenge_map.png")
 	ThemeUtil.label(self, "DAYLIGHT — NEIGHBORHOOD MAP", Vector2(48, 24), 26, ThemeUtil.AMBER)
 	ThemeUtil.label(self, "Pick a building. Time is shared. No one has to stay behind.", Vector2(48, 62), 14, ThemeUtil.DIM)
 	budget_label = ThemeUtil.label(self, "", Vector2(48, 90), 16, ThemeUtil.TEXT)

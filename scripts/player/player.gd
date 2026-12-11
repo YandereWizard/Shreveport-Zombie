@@ -35,11 +35,18 @@ func _ready() -> void:
 	GameState.ensure_player(peer_id, character_id)
 	_refresh_sprite()
 	name_label.text = Catalog.get_character(character_id).display_name if Catalog.get_character(character_id) else character_id
+	if character_id == "big_mike":
+		name_label.add_theme_color_override("font_color", Color(0.78, 0.22, 0.18))
+	else:
+		name_label.add_theme_color_override("font_color", Color(0.82, 0.55, 0.32))
 	collision_layer = 2
 	collision_mask = 1
 	add_to_group("players")
 	if flash:
 		flash.visible = false
+		if flash.texture == null:
+			flash.texture = SpriteFactory.muzzle_texture()
+		flash.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 
 
 func _is_local_authority() -> bool:
@@ -51,12 +58,14 @@ func _is_local_authority() -> bool:
 func _physics_process(delta: float) -> void:
 	if not _is_local_authority():
 		_update_hp_bar()
+		_refresh_sprite()
 		return
 	var rt: Dictionary = GameState.ensure_player(peer_id, character_id)
 	if rt.get("downed", false):
 		velocity.x = 0
 		move_and_slide()
 		_update_hp_bar()
+		_refresh_sprite()
 		return
 	var loc: LocationData = Catalog.get_location(GameState.location_id)
 	var min_x: float = loc.player_min_x if loc else 70.0
@@ -102,6 +111,7 @@ func _physics_process(delta: float) -> void:
 		if flash:
 			flash.visible = muzzle_flash > 0.0
 	_update_hp_bar()
+	_refresh_sprite()
 	last_sync += delta
 	if last_sync >= 0.05:
 		last_sync = 0.0
@@ -234,8 +244,20 @@ func _sync_pose(pos: Vector2, face: float, aim: float, frame: float) -> void:
 
 func _refresh_sprite() -> void:
 	if sprite:
-		sprite.texture = SpriteFactory.character_texture(character_id, int(walk_frame) % 4)
+		var row := 1
+		var p: Dictionary = GameState.player_runtime.get(peer_id, {})
+		if p.get("downed", false):
+			row = 3
+		elif _is_local_authority() and absf(velocity.x) < 8.0:
+			row = 0
+		sprite.texture = SpriteFactory.character_texture(character_id, int(walk_frame) % 4, row)
 		sprite.flip_h = facing < 0.0
+		sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	var weapon_spr: Sprite2D = get_node_or_null("Muzzle/Weapon") as Sprite2D
+	if weapon_spr:
+		var rt: Dictionary = GameState.player_runtime.get(peer_id, {})
+		weapon_spr.texture = SpriteFactory.weapon_texture(str(rt.get("weapon", "pistol")))
+		weapon_spr.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 
 
 func _update_hp_bar() -> void:

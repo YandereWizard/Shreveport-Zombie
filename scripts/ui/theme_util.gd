@@ -1,19 +1,29 @@
 class_name ThemeUtil
 extends RefCounted
 
-const BG := Color(0.07, 0.055, 0.05, 0.94)
-const PANEL := Color(0.1, 0.08, 0.07, 0.92)
-const AMBER := Color(0.82, 0.62, 0.28, 1)
-const TEXT := Color(0.86, 0.8, 0.7, 1)
-const DIM := Color(0.55, 0.5, 0.42, 1)
-const DANGER := Color(0.62, 0.18, 0.12, 1)
+const BG := Color(0.07, 0.075, 0.08, 0.88)
+const PANEL := Color(0.12, 0.13, 0.145, 0.92)
+const AMBER := Color(0.78, 0.74, 0.62, 1)
+const TEXT := Color(0.84, 0.84, 0.82, 1)
+const DIM := Color(0.52, 0.54, 0.56, 1)
+const DANGER := Color(0.78, 0.16, 0.14, 1)
 
 
-static func paint_root(root: Control) -> void:
+static func paint_root(root: Control, backdrop: String = "res://assets/sprites/ui/main_menu_bg.png") -> void:
 	root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	if backdrop != "" and ResourceLoader.exists(backdrop):
+		var tex := TextureRect.new()
+		tex.name = "Backdrop"
+		tex.texture = load(backdrop)
+		tex.set_anchors_preset(Control.PRESET_FULL_RECT)
+		tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		tex.stretch_mode = TextureRect.STRETCH_SCALE
+		tex.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		tex.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		root.add_child(tex)
 	var bg := ColorRect.new()
 	bg.name = "Scrim"
-	bg.color = Color(0.035, 0.028, 0.032, 1)
+	bg.color = Color(0.04, 0.04, 0.05, 0.58)
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
 	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(bg)
@@ -26,9 +36,9 @@ static func panel(parent: Control, name: String, pos: Vector2, size: Vector2) ->
 	p.size = size
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = PANEL
-	sb.border_color = Color(0.32, 0.22, 0.12, 0.8)
+	sb.border_color = Color(0.22, 0.16, 0.16, 0.9)
 	sb.set_border_width_all(1)
-	sb.set_corner_radius_all(2)
+	sb.set_corner_radius_all(0)
 	p.add_theme_stylebox_override("panel", sb)
 	parent.add_child(p)
 	return p
@@ -50,11 +60,12 @@ static func button(parent: Node, text: String, pos: Vector2, size: Vector2) -> B
 	b.position = pos
 	b.size = size
 	var n := StyleBoxFlat.new()
-	n.bg_color = Color(0.16, 0.12, 0.09, 1)
-	n.border_color = Color(0.45, 0.32, 0.16, 1)
+	n.bg_color = Color(0.14, 0.14, 0.16, 1)
+	n.border_color = Color(0.55, 0.18, 0.16, 1)
 	n.set_border_width_all(1)
+	n.set_corner_radius_all(0)
 	var h := n.duplicate()
-	h.bg_color = Color(0.22, 0.16, 0.1, 1)
+	h.bg_color = Color(0.22, 0.16, 0.16, 1)
 	b.add_theme_stylebox_override("normal", n)
 	b.add_theme_stylebox_override("hover", h)
 	b.add_theme_stylebox_override("pressed", h)

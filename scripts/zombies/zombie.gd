@@ -43,8 +43,7 @@ func _physics_process(delta: float) -> void:
 	if not alive:
 		return
 	walk_frame += delta * 5.0
-	if int(walk_frame) % 4 == 0:
-		_refresh_sprite()
+	_refresh_sprite()
 	groan_cd -= delta
 	if groan_cd <= 0.0:
 		groan_cd = randf_range(data.groan_interval_min, data.groan_interval_max)
@@ -181,8 +180,13 @@ func _refresh_sprite() -> void:
 		return
 	var kind := type_id
 	if type_id == "armored" and helmet_hp <= 0.0:
-		kind = "standard"
-	sprite.texture = SpriteFactory.zombie_texture(kind, int(walk_frame) % 4)
+		kind = "armored_broken"
+	var row := 0
+	if hp > 0.0 and data and hp < data.max_hp * 0.5:
+		row = 2
+	sprite.texture = SpriteFactory.zombie_texture(kind, int(walk_frame) % 4, row)
+	sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	sprite.modulate = Color(1.0, 0.72, 0.7) if row == 2 else Color.WHITE
 
 
 @rpc("unreliable", "authority", "call_remote")

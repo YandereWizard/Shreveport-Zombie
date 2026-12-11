@@ -47,13 +47,15 @@ Starter weapon is the **Pistol**. Revolver, hunting rifle, shotgun, assault rifl
 ## Project layout
 
 ```
-scenes/     UI, night defense, entities
-scripts/    Autoloads, combat, world, UI (one system per script)
-data/       Configurable .tres for weapons, zombies, buildings, locations
-art/        Original generated environment / character sheets
-audio/sfx/  Procedural WAV (tools/gen_audio.py)
-tools/      Asset generators + headless test runner
-tests/      Unit + two-process ENet session
+scenes/            UI, night defense, entities
+scripts/           Autoloads, combat, world, UI (one system per script)
+data/              Configurable .tres for weapons, zombies, buildings, locations
+assets/sprites/    Last Stand–style placeholder sprites (characters, zombies, props, fx, UI)
+assets/tilesets/   16×16 urban tileset (asphalt, curbs, walls, blood, cover)
+art/               Same generator output mirrored for older paths
+audio/sfx/         Procedural WAV (tools/gen_audio.py)
+tools/             Asset generators (`gen_art.py`) + headless test runner
+tests/             Unit + two-process ENet session
 ```
 
 ## Tests (Linux headless)
@@ -70,5 +72,5 @@ Covers menu/settings/pause integrity, all six weapons, headshot vs body, helmet 
 ## Known limits
 
 - Direct IP only (no Steam/EOS relay). Two PCs need UDP reachability to the host port.
-- Placeholder silhouettes (Convict, Big Mike, zombies) by design — distinct, not cartoon.
+- Placeholder silhouettes (Convict, Big Mike, zombies) by design — chunky Last Stand–style pixel art, distinct, not cartoon.
 - Headless CI has no GPU: automated screenshots use the GL compatibility renderer under Xvfb when available; atmospheric key art is also generated for the PR.

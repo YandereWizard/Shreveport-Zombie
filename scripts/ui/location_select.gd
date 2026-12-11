@@ -2,7 +2,7 @@ extends Control
 
 
 func _ready() -> void:
-	ThemeUtil.paint_root(self)
+	ThemeUtil.paint_root(self, "res://assets/sprites/ui/location_select.png")
 	ThemeUtil.label(self, "THREE NIGHTS. NOW PICK WHERE YOU RUN.", Vector2(48, 36), 26, ThemeUtil.AMBER)
 	ThemeUtil.label(self, "The Highland porch held. Barely. Choose the next hole in the map.", Vector2(48, 80), 15, ThemeUtil.DIM)
 	_card("residential", Vector2(80, 160), "RESIDENTIAL HOUSE", "One primary lane.\nFurniture, a yard, a street you know.\nYou can see them coming.")
