@@ -110,16 +110,26 @@ func _physics_process(delta: float) -> void:
 			var ty: float = float(last_plan.target_y)
 			var step: float = speed * (1.25 if action == "enter_gap" else 1.0)
 			var dx: float = tx - global_position.x
-			## Keep full forward speed while steering vertically. A normalized
-			## diagonal toward a far lane used to stall X just outside melee.
-			if absf(dx) > 4.0:
+			## Always keep closing on the wall during approach. Zeroing X once
+			## |dx| <= 4 used to stall ~4px outside melee (stop_x == standoff),
+			## while the 128px sprite still overlapped the boxes — so they
+			## looked like they were hitting but never called _attack_barricade().
+			if action == "approach":
+				velocity = Vector2(step, 0.0)
+			elif absf(dx) > 4.0:
 				velocity = Vector2(signf(dx) * step, 0.0)
 			else:
-				velocity = Vector2(step, 0.0) if action == "enter_gap" else Vector2.ZERO
+				velocity = Vector2(step, 0.0)
 			global_position.y = move_toward(global_position.y, ty, step * delta)
 			move_and_slide()
 			if action == "approach" and (_blocked_by_barricade() or BarricadeSystem.in_melee_range(global_position.x, bx)):
 				last_plan["action"] = "attack"
+				var lay_now: Dictionary = BarricadeSystem.layout_for(loc_id, target_barricade)
+				last_plan["section"] = BarricadeSystem.melee_section_for(
+					global_position, line, int(last_plan.get("section", target_section)),
+					float(lay_now.get("top", BarricadeSystem.PLAYABLE_TOP)),
+					float(lay_now.get("section_h", BarricadeSystem.SECTION_HEIGHT))
+				)
 				_face_barricade()
 				_attack_barricade()
 		"attack":
@@ -200,6 +210,15 @@ func _attack_barricade() -> void:
 	attack_cd = data.attack_interval
 	AudioDirector.play("bang")
 	var idx := int(last_plan.get("section", target_section))
+	var line: Dictionary = GameState.barricades.get(target_barricade, {})
+	if not line.is_empty():
+		var lay := BarricadeSystem.layout_for(GameState.location_id, target_barricade)
+		idx = BarricadeSystem.melee_section_for(
+			global_position, line, idx if idx >= 0 else target_section,
+			float(lay.get("top", BarricadeSystem.PLAYABLE_TOP)),
+			float(lay.get("section_h", BarricadeSystem.SECTION_HEIGHT))
+		)
+		last_plan["section"] = idx
 	if idx < 0:
 		idx = target_section
 	GameState.damage_barricade_section(target_barricade, idx, data.attack_damage)
