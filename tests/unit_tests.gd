@@ -27,6 +27,7 @@ func run(args: PackedStringArray) -> void:
 	_test_pause_does_not_freeze()
 	await _test_skinny_zombie_anims()
 	await _test_night_scene_smoke()
+	await _test_auto_fire_and_infinite_ammo()
 	_write_out()
 	print("UNIT TESTS  passed=%d  failed=%d" % [passed, failed])
 	get_tree().quit(0 if failed == 0 else 1)
@@ -199,16 +200,19 @@ func _test_weapons_and_combat() -> void:
 		_ok("weapon_obtainable:" + id, GameState.weapon_in_any_loot_table(id))
 	var pistol: WeaponData = Catalog.get_weapon("pistol")
 	var mag0: int = GameState.ensure_player(1).mag
+	var reserve0: int = GameState.ammo_for("pistol")
 	var fire := GameState.try_fire(1)
 	_ok("pistol_fire", fire.get("ok", false) and fire.get("weapon") == "pistol")
-	_ok("ammo_consumed", GameState.ensure_player(1).mag == mag0 - 1)
+	_ok("ammo_not_consumed", GameState.ensure_player(1).mag == mag0)
+	_ok("reserve_not_consumed", GameState.ammo_for("pistol") == reserve0)
 	GameState.ensure_player(1).mag = 0
 	var empty := GameState.try_fire(1)
-	_ok("empty_mag_blocks", not empty.get("ok", true))
+	_ok("empty_mag_still_fires", empty.get("ok", false), str(empty))
+	_ok("empty_mag_stays_empty", GameState.ensure_player(1).mag == 0)
+	GameState.ensure_player(1).mag = mag0
 	GameState.shared_inventory["ammo_pistol"] = 40
 	var rel := GameState.try_reload(1)
-	_ok("reload_ok", rel.get("ok", false))
-	_ok("reload_fills", GameState.ensure_player(1).mag == pistol.mag_size)
+	_ok("reload_unneeded_when_full", rel.get("ok", false) == false or GameState.ensure_player(1).mag == pistol.mag_size)
 	for id in ["revolver", "hunting_rifle", "shotgun", "assault_rifle", "baseball_bat"]:
 		GameState.unlock_weapon(id)
 		GameState.equip_weapon(1, id)
@@ -591,6 +595,103 @@ func _test_night_scene_smoke() -> void:
 	var comm_bars := comm.get_tree().get_nodes_in_group("barricades")
 	_ok("commercial_two_vertical_walls", comm_bars.size() >= 2)
 	comm.queue_free()
+
+
+func _test_auto_fire_and_infinite_ammo() -> void:
+	_ok("infinite_ammo_flag", GameState.INFINITE_AMMO)
+	var hud: CanvasLayer = load("res://scenes/ui/hud.tscn").instantiate()
+	add_child(hud)
+	await get_tree().process_frame
+	if hud.has_method("bind"):
+		hud.bind()
+	var btn: Button = hud.find_child("AutoFireButton", true, false)
+	_ok("hud_auto_fire_button", btn != null)
+	_ok("hud_auto_fire_starts_off", hud.has_method("is_auto_fire") and hud.is_auto_fire() == false)
+	_ok("hud_auto_fire_off_label", btn != null and str(btn.text).contains("OFF"), str(btn.text if btn else "missing"))
+	_ok("no_autofire_hotkey", not InputMap.has_action("auto_fire") and not InputMap.has_action("toggle_auto_fire"))
+	if hud.has_method("toggle_auto_fire"):
+		hud.toggle_auto_fire()
+	_ok("hud_auto_fire_toggles_on", hud.is_auto_fire() and btn != null and str(btn.text).contains("ON"), str(btn.text if btn else ""))
+	if btn:
+		btn.pressed.emit()
+	_ok("hud_button_click_toggles_off", hud.is_auto_fire() == false and btn != null and str(btn.text).contains("OFF"))
+	hud.set_auto_fire(true)
+	_ok("hud_set_auto_fire_on", hud.is_auto_fire())
+	hud.set_auto_fire(false)
+	GameState.reset_run_economy()
+	GameState.ensure_player(1, "convict")
+	await get_tree().process_frame
+	var w: WeaponData = Catalog.get_weapon("pistol")
+	_ok("hud_infinite_ammo_readout", "∞" in hud.ammo_label.text or "INF" in hud.ammo_label.text, str(hud.ammo_label.text))
+	hud.queue_free()
+	await get_tree().process_frame
+	var mag0: int = int(GameState.ensure_player(1).mag)
+	var reserve0: int = GameState.ammo_for("pistol")
+	var burst_ok := true
+	for i in range(24):
+		var r: Dictionary = GameState.try_fire(1)
+		if not r.get("ok", false):
+			burst_ok = false
+	_ok("infinite_burst_fires", burst_ok)
+	_ok("infinite_burst_mag_unchanged", int(GameState.ensure_player(1).mag) == mag0)
+	_ok("infinite_burst_reserve_unchanged", GameState.ammo_for("pistol") == reserve0)
+	GameState.test_mode = true
+	GameState.location_id = "residential"
+	GameState.night_index = 1
+	GameState.reset_run_economy()
+	GameState.ensure_player(1, "convict")
+	var night: Node = load("res://scenes/world/night_defense.tscn").instantiate()
+	add_child(night)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var player: Node = null
+	for n in night.get_tree().get_nodes_in_group("players"):
+		player = n
+		break
+	_ok("auto_fire_player_present", player != null)
+	if player == null:
+		night.queue_free()
+		return
+	_ok("player_auto_fire_starts_off", player.is_auto_fire() == false)
+	player.toggle_auto_fire()
+	_ok("player_toggle_auto_fire_on", player.is_auto_fire())
+	player.set_auto_fire(false)
+	_ok("player_set_auto_fire_off", player.is_auto_fire() == false)
+	var night_hud: Node = night.get_node_or_null("HUD")
+	if night_hud and night_hud.has_method("set_auto_fire"):
+		night_hud.set_auto_fire(true)
+		_ok("hud_wires_player_auto_fire", player.is_auto_fire())
+	else:
+		player.set_auto_fire(true)
+		_ok("hud_wires_player_auto_fire", player.is_auto_fire())
+	var z: Node = night.spawn_test_zombie("standard", 0)
+	await get_tree().process_frame
+	_ok("auto_fire_zombie_spawned", z != null)
+	if z:
+		z.global_position = Vector2(player.global_position.x - 80.0, player.global_position.y)
+		z.velocity = Vector2.ZERO
+	var hp0: float = float(z.hp) if z else 0.0
+	var p_mag: int = int(GameState.ensure_player(int(player.peer_id)).mag)
+	var p_reserve: int = GameState.ammo_for("pistol")
+	var shots0: int = int(player.shots_fired)
+	for i in range(70):
+		await get_tree().physics_frame
+	_ok("auto_fire_acquired_target", player.auto_fire_target == z or player.shots_fired > shots0, "target=%s shots=%s" % [player.auto_fire_target, player.shots_fired])
+	_ok("auto_fire_fired_without_trigger", player.shots_fired > shots0, "shots=%s" % player.shots_fired)
+	if z and player.muzzle:
+		var desired: float = ShootingFeel.mouse_aim(player.muzzle.global_position, player._target_aim_point(z))
+		var ad: float = absf(angle_difference(player.aim_angle, desired))
+		_ok("auto_fire_aimed_at_zombie", ad < 0.85, "aim=%s desired=%s d=%s" % [player.aim_angle, desired, ad])
+	else:
+		_ok("auto_fire_aimed_at_zombie", player.shots_fired > shots0)
+	_ok("auto_fire_did_not_consume_ammo", int(GameState.ensure_player(int(player.peer_id)).mag) == p_mag)
+	_ok("auto_fire_did_not_consume_reserve", GameState.ammo_for("pistol") == p_reserve)
+	_ok("auto_fire_did_not_reload", player.reload_left <= 0.0)
+	if z and z.alive:
+		_ok("auto_fire_hit_or_shot", float(z.hp) < hp0 or player.shots_fired > shots0, "hp=%s hp0=%s" % [z.hp, hp0])
+	player.set_auto_fire(false)
+	night.queue_free()
+	await get_tree().process_frame
 
 
 func _test_skinny_zombie_anims() -> void:

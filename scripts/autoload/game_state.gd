@@ -50,6 +50,9 @@ var last_awarded_xp: int = 0
 var survival_by_level: Dictionary = {}
 var _survival_awarded: bool = false
 
+## Temporary sandbox rule: magazines and reserves never deplete.
+const INFINITE_AMMO := true
+
 
 func _ready() -> void:
 	rng.randomize()
@@ -397,6 +400,8 @@ func try_fire(peer_id: int) -> Dictionary:
 		return {"ok": false, "reason": "no_weapon"}
 	if w.is_melee:
 		return {"ok": true, "reason": "melee", "weapon": w.id, "pellets": 1}
+	if INFINITE_AMMO:
+		return {"ok": true, "reason": "fired", "weapon": w.id, "pellets": w.pellet_count, "mag": int(p.mag)}
 	var res := CombatResolver.consume_shot(int(p.mag), ammo_for(w.id), w.mag_size)
 	if not res.ok:
 		return {"ok": false, "reason": res.reason, "weapon": w.id}

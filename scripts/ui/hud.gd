@@ -1,5 +1,8 @@
 extends CanvasLayer
 
+const AUTO_FIRE_OFF_TEXT := "AUTO-FIRE: OFF"
+const AUTO_FIRE_ON_TEXT := "AUTO-FIRE: ON"
+
 var hp_label: Label
 var ammo_label: Label
 var bar_label: Label
@@ -8,6 +11,9 @@ var radio_panel: Panel
 var radio_body: Label
 var dialogue_label: Label
 var weapon_label: Label
+var auto_fire_button: Button
+var auto_fire_fallback: bool = false
+var _auto_fire_button_lit: int = -1
 
 
 func _ready() -> void:
@@ -43,6 +49,13 @@ func bind() -> void:
 	RadioDirector.broadcast_changed.connect(func(e): radio_body.text = "%s\n%s" % [e.get("title", ""), e.get("body", "")])
 	DialogueDirector.line_spoken.connect(func(s, t): dialogue_label.text = "%s: %s" % [s, t])
 	GameState.barricade_changed.connect(func(_i, _h, p, v): bar_label.text = "Barricade %d%%  [%s]" % [int(p), v])
+	auto_fire_button = ThemeUtil.button(root, AUTO_FIRE_OFF_TEXT, Vector2(980, 616), Vector2(276, 52))
+	auto_fire_button.name = "AutoFireButton"
+	auto_fire_button.focus_mode = Control.FOCUS_NONE
+	auto_fire_button.mouse_filter = Control.MOUSE_FILTER_STOP
+	auto_fire_button.add_theme_font_size_override("font_size", 18)
+	auto_fire_button.pressed.connect(_on_auto_fire_pressed)
+	_refresh_auto_fire_button()
 
 
 func _process(_d: float) -> void:
@@ -51,11 +64,9 @@ func _process(_d: float) -> void:
 	hp_label.text = "HP %d%s" % [int(rt.get("hp", 100)), "  DOWN" if rt.get("downed", false) else ""]
 	var w: WeaponData = Catalog.get_weapon(str(rt.get("weapon", "pistol")))
 	if w:
-		if w.is_melee:
-			ammo_label.text = "%s  —  melee" % w.display_name
-		else:
-			ammo_label.text = "%s  %d | %d" % [w.display_name, int(rt.get("mag", 0)), GameState.ammo_for(w.id)]
+		ammo_label.text = ammo_readout(w, rt)
 		weapon_label.text = w.description
+	_refresh_auto_fire_button()
 	var survived := int(GameState.current_survival_seconds)
 	night_label.text = "Night %d  •  %s  •  zombies %d  •  %02d:%02d  •  XP %d" % [
 		GameState.night_index,
@@ -77,3 +88,72 @@ func _process(_d: float) -> void:
 			var gap_txt := " GAP%d" % (gap + 1) if gap >= 0 else ""
 			parts.append("%s [%s]%s" % [bid, " ".join(segs), gap_txt])
 		bar_label.text = "  |  ".join(parts)
+
+
+func ammo_readout(w: WeaponData, rt: Dictionary) -> String:
+	if w == null:
+		return ""
+	if w.is_melee:
+		return "%s  —  melee" % w.display_name
+	if GameState.INFINITE_AMMO:
+		return "%s  ∞ | INF" % w.display_name
+	return "%s  %d | %d" % [w.display_name, int(rt.get("mag", 0)), GameState.ammo_for(w.id)]
+
+
+func is_auto_fire() -> bool:
+	var p := _local_player()
+	if p and "auto_fire" in p:
+		return bool(p.auto_fire)
+	return auto_fire_fallback
+
+
+func set_auto_fire(on: bool) -> void:
+	auto_fire_fallback = on
+	var p := _local_player()
+	if p and p.has_method("set_auto_fire"):
+		p.set_auto_fire(on)
+	_refresh_auto_fire_button()
+
+
+func toggle_auto_fire() -> bool:
+	set_auto_fire(not is_auto_fire())
+	return is_auto_fire()
+
+
+func _on_auto_fire_pressed() -> void:
+	toggle_auto_fire()
+
+
+func _local_player() -> Node:
+	if not is_inside_tree():
+		return null
+	for n in get_tree().get_nodes_in_group("players"):
+		if n.has_method("_is_local_authority") and n._is_local_authority():
+			return n
+	var id := Net.local_id()
+	for n in get_tree().get_nodes_in_group("players"):
+		if "peer_id" in n and int(n.peer_id) == id:
+			return n
+	return null
+
+
+func _refresh_auto_fire_button() -> void:
+	if auto_fire_button == null:
+		return
+	var on := is_auto_fire()
+	auto_fire_button.text = AUTO_FIRE_ON_TEXT if on else AUTO_FIRE_OFF_TEXT
+	var lit := 1 if on else 0
+	if lit == _auto_fire_button_lit:
+		return
+	_auto_fire_button_lit = lit
+	var n := StyleBoxFlat.new()
+	n.set_border_width_all(2)
+	n.set_corner_radius_all(3)
+	n.bg_color = Color(0.28, 0.16, 0.08, 1) if on else Color(0.14, 0.11, 0.08, 1)
+	n.border_color = Color(0.92, 0.55, 0.18, 1) if on else Color(0.5, 0.38, 0.18, 1)
+	var h := n.duplicate()
+	h.bg_color = Color(0.36, 0.2, 0.09, 1) if on else Color(0.2, 0.15, 0.1, 1)
+	auto_fire_button.add_theme_stylebox_override("normal", n)
+	auto_fire_button.add_theme_stylebox_override("hover", h)
+	auto_fire_button.add_theme_stylebox_override("pressed", h)
+	auto_fire_button.add_theme_color_override("font_color", Color(1.0, 0.86, 0.45) if on else ThemeUtil.AMBER)
