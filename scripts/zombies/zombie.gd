@@ -20,6 +20,9 @@ var dying: bool = false
 var _death_started: bool = false
 var _corpse_linger: float = -1.0
 const CORPSE_LINGER := 0.45
+@export var starts_running: bool = false
+@export var is_sprinter: bool = false
+var is_running: bool = false
 
 @onready var sprite: AnimatedSprite2D = $Sprite
 @onready var head: Area2D = $Head
@@ -44,6 +47,10 @@ func _ready() -> void:
 		body.set_meta("hit_zone", "body")
 		body.collision_layer = 32
 		body.collision_mask = 0
+	if starts_running or is_sprinter:
+		is_sprinter = true
+		starts_running = true
+		is_running = true
 	_setup_animation()
 	if multiplayer.has_multiplayer_peer() and not multiplayer.is_server():
 		set_physics_process(true)
@@ -67,6 +74,7 @@ func _setup_animation() -> void:
 	anim_sm = ZombieAnimStateMachine.new()
 	anim_sm.bind(sprite)
 	anim_sm.set_facing_x(1.0)
+	anim_sm.set_running(is_running)
 	if not anim_sm.death_finished.is_connected(_on_death_anim_finished):
 		anim_sm.death_finished.connect(_on_death_anim_finished)
 	_refresh_sprite()
@@ -94,6 +102,7 @@ func _physics_process(delta: float) -> void:
 	var player := _nearest_player()
 	var player_pos := player.global_position if player else BarricadeSystem.player_spawn(0)
 	var bx := _barricade_x()
+	_update_running(bx, player)
 	var opts: Dictionary = BarricadeSystem.layout_for(loc_id, target_barricade)
 	opts["seed"] = target_section
 	last_plan = BarricadeSystem.plan_zombie_move(global_position, line, bx, player_pos, target_section, BarricadeSystem.PLAYABLE_BOTTOM, opts)
@@ -103,7 +112,7 @@ func _physics_process(delta: float) -> void:
 	else:
 		collision_mask = 1 + 8
 	var action := str(last_plan.action)
-	var speed: float = data.move_speed
+	var speed: float = current_move_speed()
 	match action:
 		"approach", "enter_gap":
 			var tx: float = float(last_plan.target_x)
@@ -153,7 +162,7 @@ func _physics_process(delta: float) -> void:
 			_maybe_attack_survivor()
 	_update_anim(delta)
 	if multiplayer.has_multiplayer_peer() and multiplayer.is_server():
-		rpc("_sync_z", global_position, hp, helmet_hp, alive, velocity.x)
+		rpc("_sync_z", global_position, hp, helmet_hp, alive, velocity.x, is_running)
 
 
 func _update_anim(delta: float) -> void:
@@ -171,7 +180,19 @@ func _update_anim(delta: float) -> void:
 			face_x = 1.0
 	anim_sm.set_facing_x(face_x)
 	anim_sm.set_moving(velocity.length() > 3.0)
+	anim_sm.set_running(is_running)
 	anim_sm.tick(delta)
+
+
+func current_move_speed() -> float:
+	var base := data.move_speed if data else 40.0
+	return ZombiePacing.move_speed(base, is_running)
+
+
+func _update_running(bx: float, player: Node2D) -> void:
+	var player_pos := player.global_position if player else Vector2(INF, INF)
+	var dist := ZombiePacing.threat_distance(global_position, bx, player_pos)
+	is_running = ZombiePacing.should_run_at_distance(dist, is_running, is_sprinter or starts_running)
 
 
 func _face_barricade() -> void:
@@ -308,7 +329,7 @@ func _apply_weapon_hit(weapon: WeaponData, zone: String) -> void:
 			anim_sm.notify_hit(zone)
 		if multiplayer.has_multiplayer_peer() and multiplayer.is_server():
 			rpc("_net_hit", zone)
-			rpc("_sync_z", global_position, hp, helmet_hp, alive, velocity.x)
+			rpc("_sync_z", global_position, hp, helmet_hp, alive, velocity.x, is_running)
 
 
 func _die() -> void:
@@ -320,7 +341,7 @@ func _die() -> void:
 	_begin_death()
 	if multiplayer.has_multiplayer_peer() and multiplayer.is_server():
 		rpc("_net_death")
-		rpc("_sync_z", global_position, hp, helmet_hp, false, 0.0)
+		rpc("_sync_z", global_position, hp, helmet_hp, false, 0.0, false)
 
 
 func _begin_death() -> void:
@@ -380,16 +401,18 @@ func _refresh_sprite() -> void:
 		if anim_sm:
 			anim_sm.bind(sprite)
 			anim_sm.set_facing_x(1.0 if absf(velocity.x) <= 0.12 else velocity.x)
+			anim_sm.set_running(is_running)
 
 
 @rpc("unreliable", "authority", "call_remote")
-func _sync_z(pos: Vector2, p_hp: float, p_helm: float, p_alive: bool, vx: float = 0.0) -> void:
+func _sync_z(pos: Vector2, p_hp: float, p_helm: float, p_alive: bool, vx: float = 0.0, p_running: bool = false) -> void:
 	if dying or _death_started:
 		return
 	global_position = pos
 	hp = p_hp
 	helmet_hp = p_helm
 	velocity.x = vx
+	is_running = p_running or is_sprinter or starts_running
 	if not p_alive:
 		alive = false
 		_begin_death()
@@ -398,6 +421,7 @@ func _sync_z(pos: Vector2, p_hp: float, p_helm: float, p_alive: bool, vx: float 
 	if anim_sm:
 		anim_sm.set_facing_x(vx if absf(vx) > 0.12 else 1.0)
 		anim_sm.set_moving(absf(vx) > 3.0)
+		anim_sm.set_running(is_running)
 	if type_id == "armored":
 		_refresh_sprite()
 

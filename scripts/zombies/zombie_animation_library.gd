@@ -11,9 +11,15 @@ const DEFAULT_SET := "skinny"
 const SKINNY_SHEET := "res://assets/sprites/zombies/skinny_zombie_sheet.png"
 const SKINNY_META := "res://assets/sprites/zombies/skinny_zombie_sheet.json"
 
+## Playback scale applied by ZombieAnimStateMachine on top of clip fps.
+const WALK_SPEED_SCALE := 0.8
+const RUN_SPEED_SCALE := 1.15
+
 ## Compact spec. Directional clips expand to *_left / *_right.
+## `run` reuses `walk` sheet rows when a sprite set has no dedicated run strip.
 const SPEC := {
 	"walk": {"frames": 6, "fps": 8.0, "loop": true, "directional": true},
+	"run": {"frames": 6, "fps": 13.0, "loop": true, "directional": true, "source": "walk"},
 	"idle": {"frames": 4, "fps": 4.0, "loop": true, "flip": true},
 	"attack": {"frames": 4, "fps": 10.0, "loop": false, "directional": true, "one_shot": true},
 	"injured_torso": {"frames": 4, "fps": 6.0, "loop": true, "flip": true},
@@ -177,6 +183,8 @@ static func _from_sheet(set_id: String) -> SpriteFrames:
 		if entry.is_empty() and anim == "fall":
 			entry = packed.get("death", {})
 		if entry.is_empty():
+			entry = _source_sheet_entry(anim, packed)
+		if entry.is_empty():
 			continue
 		var row := int(entry.get("row", 0))
 		var col0 := int(entry.get("col", 0))
@@ -188,6 +196,17 @@ static func _from_sheet(set_id: String) -> SpriteFrames:
 			atlas.region = Rect2(float((col0 + i) * cell_w), float(row * cell_h), float(cell_w), float(cell_h))
 			sf.add_frame(anim, atlas)
 	return sf
+
+
+static func _source_sheet_entry(anim: String, packed: Dictionary) -> Dictionary:
+	var source := str(spec_for(anim).get("source", ""))
+	if source == "":
+		return {}
+	if anim.ends_with("_left"):
+		return packed.get("%s_left" % source, packed.get(source, {}))
+	if anim.ends_with("_right"):
+		return packed.get("%s_right" % source, packed.get(source, {}))
+	return packed.get(source, {})
 
 
 static func _fill_empty_animations(sf: SpriteFrames) -> void:

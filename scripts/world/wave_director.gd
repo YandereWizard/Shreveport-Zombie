@@ -1,3 +1,4 @@
+class_name WaveDirector
 extends Node
 
 signal wave_complete
@@ -20,6 +21,16 @@ func configure(p_night: NightData, p_map: Dictionary) -> void:
 	spawn_queue.clear()
 	running = true
 	groan_played = false
+
+
+static func duration_for(p_night: NightData) -> float:
+	if p_night == null:
+		return 1.0
+	return p_night.duration_seconds()
+
+
+func night_duration() -> float:
+	return duration_for(night)
 
 
 func _process(delta: float) -> void:
@@ -66,19 +77,22 @@ func _drain_queue(_delta: float) -> void:
 	var remain: Array = []
 	for item in spawn_queue:
 		if elapsed >= float(item.at):
-			_spawn(str(item.type), int(item.lane))
+			_spawn(str(item.type), int(item.lane), false)
 		else:
 			remain.append(item)
 	spawn_queue = remain
 
 
-func _spawn(type_id: String, lane: int) -> void:
+func _spawn(type_id: String, lane: int, force_sprinter: bool = false) -> void:
 	var scene: PackedScene = load("res://scenes/entities/zombie.tscn")
 	if scene == null:
 		return
 	var z: Node2D = scene.instantiate()
 	z.type_id = type_id
 	z.lane = lane
+	var sprinter := force_sprinter or ZombiePacing.should_spawn_sprinter(elapsed, duration_for(night), randf())
+	z.is_sprinter = sprinter
+	z.starts_running = sprinter
 	var loc_id: String = str(map_info.get("location_id", GameState.location_id))
 	var bids: PackedStringArray = map_info.get("barricade_ids", PackedStringArray(["front"]))
 	var spawn_lane := posmod(lane + GameState.zombies_spawned_total, BarricadeSystem.SECTION_COUNT)
@@ -97,11 +111,11 @@ func _spawn(type_id: String, lane: int) -> void:
 	host.add_child(z, true)
 	GameState.zombies_spawned_total += 1
 	GameState.zombies_alive += 1
-	GameState.log_event("zombie_spawned", {"type": type_id, "lane": lane})
+	GameState.log_event("zombie_spawned", {"type": type_id, "lane": lane, "sprinter": sprinter})
 
 
-func spawn_one(type_id: String, lane: int = 0) -> Node:
-	_spawn(type_id, lane)
+func spawn_one(type_id: String, lane: int = 0, force_sprinter: bool = false) -> Node:
+	_spawn(type_id, lane, force_sprinter)
 	var host := get_parent().get_node_or_null("Entities/Zombies")
 	if host and host.get_child_count() > 0:
 		return host.get_child(host.get_child_count() - 1)

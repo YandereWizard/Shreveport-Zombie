@@ -22,6 +22,22 @@
       "fps": 8.0,
       "loop": true
     },
+    "run_left": {
+      "row": 0,
+      "col": 0,
+      "frames": 6,
+      "fps": 13.0,
+      "loop": true,
+      "source": "walk_left"
+    },
+    "run_right": {
+      "row": 1,
+      "col": 0,
+      "frames": 6,
+      "fps": 13.0,
+      "loop": true,
+      "source": "walk_right"
+    },
     "idle": {
       "row": 2,
       "col": 0,
