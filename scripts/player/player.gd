@@ -17,6 +17,9 @@ var sprinting: bool = false
 var recoil_kick: float = 0.0
 var remote_target: Vector2 = Vector2.ZERO
 var has_remote_pose: bool = false
+var auto_fire: bool = false
+var auto_fire_target: Node2D = null
+var shots_fired: int = 0
 
 @onready var sprite: Sprite2D = $Sprite
 @onready var muzzle: Marker2D = $Muzzle
@@ -55,19 +58,56 @@ func _is_local_authority() -> bool:
 	return is_multiplayer_authority()
 
 
+func is_auto_fire() -> bool:
+	return auto_fire
+
+
+func set_auto_fire(on: bool) -> void:
+	auto_fire = on
+	if not on:
+		auto_fire_target = null
+
+
+func toggle_auto_fire() -> bool:
+	set_auto_fire(not auto_fire)
+	return auto_fire
+
+
+func request_reload() -> bool:
+	return _start_reload()
+
+
+func is_reloading() -> bool:
+	return reload_left > 0.0
+
+
 func _unhandled_input(event: InputEvent) -> void:
 	if not _is_local_authority():
 		return
 	if event.is_action_pressed("fire"):
+		if _hud_blocks_shot():
+			return
 		fire_buffer = ShootingFeel.FIRE_BUFFER
 		get_viewport().set_input_as_handled()
-	if event is InputEventMouseMotion:
+	if event.is_action_pressed("reload") or _is_reload_key(event):
+		if _hud_blocks_shot() and not (event is InputEventKey):
+			return
+		request_reload()
+		get_viewport().set_input_as_handled()
+	if event is InputEventMouseMotion and not (auto_fire and auto_fire_target):
 		_aim_from_mouse()
 
 
 func _process(delta: float) -> void:
 	if _is_local_authority():
-		_aim_from_mouse()
+		if auto_fire:
+			_refresh_auto_fire_target()
+			if auto_fire_target:
+				_aim_at_target(auto_fire_target, false)
+			else:
+				_aim_from_mouse()
+		else:
+			_aim_from_mouse()
 		recoil_kick = ShootingFeel.recover_kick(recoil_kick, delta)
 		if muzzle:
 			muzzle.rotation = aim_angle
@@ -139,11 +179,19 @@ func _physics_process(delta: float) -> void:
 			GameState.try_reload(peer_id)
 	var w: WeaponData = Catalog.get_weapon(str(rt.get("weapon", "pistol")))
 	var automatic := ShootingFeel.is_automatic(w)
+	_refresh_auto_fire_target()
+	var hud_block := _hud_blocks_shot()
+	var just_pressed := (not hud_block) and Input.is_action_just_pressed("fire")
+	var holding := (not hud_block) and Input.is_action_pressed("fire")
+	var mag_ready := w == null or w.is_melee or int(rt.get("mag", 0)) > 0
+	var auto_hold := auto_fire and auto_fire_target != null and mag_ready and reload_left <= 0.0
+	if auto_hold:
+		_aim_at_target(auto_fire_target, false)
 	fire_buffer = ShootingFeel.tick_buffer(
 		fire_buffer,
-		Input.is_action_just_pressed("fire"),
-		Input.is_action_pressed("fire"),
-		automatic,
+		just_pressed,
+		holding or auto_hold,
+		automatic or auto_hold,
 		delta
 	)
 	if ShootingFeel.wants_shot(fire_buffer, fire_cooldown, reload_left > 0.0, false):
@@ -176,13 +224,13 @@ func _aim_from_mouse() -> void:
 
 
 func _try_shoot() -> bool:
-	if muzzle:
+	if auto_fire and auto_fire_target and is_instance_valid(auto_fire_target):
+		_aim_at_target(auto_fire_target, true)
+	elif muzzle:
 		aim_angle = ShootingFeel.mouse_aim(muzzle.global_position, get_global_mouse_position())
 		muzzle.rotation = aim_angle
 	var res: Dictionary = GameState.try_fire(peer_id)
 	if not res.get("ok", false):
-		if str(res.get("reason", "")) == "empty":
-			_start_reload()
 		return false
 	var w: WeaponData = Catalog.get_weapon(str(res.weapon))
 	if w == null:
@@ -191,6 +239,7 @@ func _try_shoot() -> bool:
 	muzzle_flash = ShootingFeel.MUZZLE_FLASH
 	recoil_kick = ShootingFeel.kick_pixels(w)
 	aim_angle = ShootingFeel.apply_recoil(aim_angle, ShootingFeel.recoil_degrees(w), facing)
+	shots_fired += 1
 	if flash:
 		flash.visible = true
 		flash.modulate = w.tracer_color
@@ -208,15 +257,96 @@ func _try_shoot() -> bool:
 	return true
 
 
-func _start_reload() -> void:
+func _start_reload() -> bool:
 	var rt := GameState.ensure_player(peer_id)
 	var w: WeaponData = Catalog.get_weapon(rt.weapon)
 	if w == null or w.is_melee:
-		return
+		return false
 	if reload_left > 0.0:
-		return
+		return false
+	if int(rt.get("mag", 0)) >= w.mag_size:
+		return false
 	reload_left = w.reload_seconds
 	AudioDirector.play("reload")
+	return true
+
+
+func _is_reload_key(event: InputEvent) -> bool:
+	if not (event is InputEventKey) or not event.pressed or event.echo:
+		return false
+	var k: InputEventKey = event
+	return k.physical_keycode == KEY_R or k.keycode == KEY_R
+
+
+func _hud_blocks_shot() -> bool:
+	var hovered := get_viewport().gui_get_hovered_control() if get_viewport() else null
+	var n: Node = hovered
+	while n:
+		if n is BaseButton:
+			return true
+		n = n.get_parent()
+	return false
+
+
+func _refresh_auto_fire_target() -> void:
+	if not auto_fire:
+		auto_fire_target = null
+		return
+	auto_fire_target = _find_auto_fire_target()
+
+
+func _find_auto_fire_target() -> Node2D:
+	if not is_inside_tree():
+		return null
+	var rt: Dictionary = GameState.ensure_player(peer_id, character_id)
+	var w: WeaponData = Catalog.get_weapon(str(rt.get("weapon", "pistol")))
+	var max_r: float = 900.0
+	if w:
+		max_r = w.melee_range if w.is_melee else w.max_range
+	var origin: Vector2 = muzzle.global_position if muzzle else global_position
+	var best: Node2D = null
+	var best_pri: int = 99
+	var best_dist: float = 1.0e12
+	for node in get_tree().get_nodes_in_group("zombies"):
+		if not (node is Node2D):
+			continue
+		var zomb: Node2D = node
+		if "alive" in zomb and not bool(zomb.get("alive")):
+			continue
+		var aim_pt: Vector2 = _target_aim_point(zomb)
+		var dist: float = origin.distance_to(aim_pt)
+		if dist > max_r:
+			continue
+		var approaching: bool = zomb.global_position.x < BarricadeSystem.BARRICADE_X + 8.0
+		var pri: int = 0 if approaching else 1
+		if pri < best_pri or (pri == best_pri and dist < best_dist):
+			best_pri = pri
+			best_dist = dist
+			best = zomb
+	return best
+
+
+func _target_aim_point(zombie: Node) -> Vector2:
+	if zombie == null or not is_instance_valid(zombie):
+		return global_position
+	var body_n := zombie.get_node_or_null("Body")
+	if body_n is Node2D:
+		return (body_n as Node2D).global_position
+	if zombie is Node2D:
+		return (zombie as Node2D).global_position + Vector2(0, -40.0)
+	return global_position
+
+
+func _aim_at_target(zombie: Node, snap: bool) -> void:
+	if muzzle == null or zombie == null or not is_instance_valid(zombie):
+		return
+	var desired := ShootingFeel.mouse_aim(muzzle.global_position, _target_aim_point(zombie))
+	if snap:
+		aim_angle = desired
+	else:
+		var dt := maxf(get_process_delta_time(), 0.008)
+		aim_angle = ShootingFeel.track_aim(aim_angle, desired, dt)
+	muzzle.rotation = aim_angle
 
 
 func _cycle_weapon(dir: int) -> void:

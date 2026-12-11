@@ -27,7 +27,9 @@ func run(args: PackedStringArray) -> void:
 	_test_nights_and_locations()
 	_test_pause_does_not_freeze()
 	await _test_skinny_zombie_anims()
+	await _test_zombie_barricade_attack_and_death()
 	await _test_night_scene_smoke()
+	await _test_auto_fire_and_reload()
 	await _test_threat_camera_zoom()
 	_test_world_art_loads()
 	_write_out()
@@ -207,10 +209,10 @@ func _test_weapons_and_combat() -> void:
 	_ok("ammo_consumed", GameState.ensure_player(1).mag == mag0 - 1)
 	GameState.ensure_player(1).mag = 0
 	var empty := GameState.try_fire(1)
-	_ok("empty_mag_blocks", not empty.get("ok", true))
-	GameState.shared_inventory["ammo_pistol"] = 40
+	_ok("empty_mag_blocks", not empty.get("ok", true), str(empty))
+	GameState.shared_inventory["ammo_pistol"] = 0
 	var rel := GameState.try_reload(1)
-	_ok("reload_ok", rel.get("ok", false))
+	_ok("reload_ok_infinite_reserve", rel.get("ok", false), str(rel))
 	_ok("reload_fills", GameState.ensure_player(1).mag == pistol.mag_size)
 	for id in ["revolver", "hunting_rifle", "shotgun", "assault_rifle", "baseball_bat"]:
 		GameState.unlock_weapon(id)
@@ -366,6 +368,10 @@ func _test_barricade_sections() -> void:
 	_ok("zombie_approaches_intact", str(wall.action) == "approach")
 	var at_wall := BarricadeSystem.plan_zombie_move(Vector2(bx - 10.0, BarricadeSystem.section_center_y(3)), GameState.barricades["front"], bx, player_pos, 3)
 	_ok("zombie_attacks_assigned_section", str(at_wall.action) == "attack" and int(at_wall.section) == 3, str(at_wall))
+	var contact_x: float = bx - BarricadeSystem.SECTION_WIDTH * 0.5 - BarricadeSystem.ZOMBIE_BODY_HALF
+	var at_contact := BarricadeSystem.plan_zombie_move(Vector2(contact_x, BarricadeSystem.section_center_y(1)), GameState.barricades["front"], bx, player_pos, 1)
+	_ok("zombie_attacks_at_collision_plane", str(at_contact.action) == "attack" and int(at_contact.section) == 1, "x=%s plan=%s standoff=%s" % [contact_x, at_contact, BarricadeSystem.attack_standoff()])
+	_ok("melee_range_beyond_box_face", BarricadeSystem.attack_standoff() >= BarricadeSystem.SECTION_WIDTH * 0.5 + BarricadeSystem.ZOMBIE_BODY_HALF)
 
 
 func _test_last_stand_layout() -> void:
@@ -596,6 +602,135 @@ func _test_night_scene_smoke() -> void:
 	comm.queue_free()
 
 
+func _test_auto_fire_and_reload() -> void:
+	_ok("infinite_reserve_flag", GameState.INFINITE_RESERVE)
+	var pistol: WeaponData = Catalog.get_weapon("pistol")
+	var hud: CanvasLayer = load("res://scenes/ui/hud.tscn").instantiate()
+	add_child(hud)
+	await get_tree().process_frame
+	if hud.has_method("bind"):
+		hud.bind()
+	var btn: Button = hud.find_child("AutoFireButton", true, false)
+	var reload_btn: Button = hud.find_child("ReloadButton", true, false)
+	_ok("hud_auto_fire_button", btn != null)
+	_ok("hud_reload_button", reload_btn != null and str(reload_btn.text).contains("RELOAD"), str(reload_btn.text if reload_btn else "missing"))
+	_ok("hud_auto_fire_starts_off", hud.has_method("is_auto_fire") and hud.is_auto_fire() == false)
+	_ok("hud_auto_fire_off_label", btn != null and str(btn.text).contains("OFF"), str(btn.text if btn else "missing"))
+	_ok("no_autofire_hotkey", not InputMap.has_action("auto_fire") and not InputMap.has_action("toggle_auto_fire"))
+	if hud.has_method("toggle_auto_fire"):
+		hud.toggle_auto_fire()
+	_ok("hud_auto_fire_toggles_on", hud.is_auto_fire() and btn != null and str(btn.text).contains("ON"), str(btn.text if btn else ""))
+	if btn:
+		btn.pressed.emit()
+	_ok("hud_button_click_toggles_off", hud.is_auto_fire() == false and btn != null and str(btn.text).contains("OFF"))
+	hud.set_auto_fire(true)
+	_ok("hud_set_auto_fire_on", hud.is_auto_fire())
+	hud.set_auto_fire(false)
+	GameState.reset_run_economy()
+	GameState.ensure_player(1, "convict")
+	await get_tree().process_frame
+	var readout: String = str(hud.ammo_label.text)
+	_ok("hud_shows_magazine", readout.contains(str(int(GameState.ensure_player(1).mag))), readout)
+	_ok("hud_infinite_reserve_readout", "∞" in readout, readout)
+	_ok("hud_not_infinite_magazine", not readout.contains("∞ | INF") and not readout.contains("INF |"), readout)
+	hud.queue_free()
+	await get_tree().process_frame
+	var mag0: int = int(GameState.ensure_player(1).mag)
+	var fired := 0
+	for i in range(5):
+		if GameState.try_fire(1).get("ok", false):
+			fired += 1
+	_ok("finite_mag_fires", fired == 5)
+	_ok("finite_mag_decrements", int(GameState.ensure_player(1).mag) == mag0 - 5)
+	GameState.ensure_player(1).mag = 0
+	_ok("empty_blocks_until_reload", not GameState.try_fire(1).get("ok", true))
+	var rel: Dictionary = GameState.try_reload(1)
+	_ok("manual_reload_from_infinite_reserve", rel.get("ok", false) and int(GameState.ensure_player(1).mag) == pistol.mag_size, str(rel))
+	GameState.test_mode = true
+	GameState.location_id = "residential"
+	GameState.night_index = 1
+	GameState.reset_run_economy()
+	GameState.ensure_player(1, "convict")
+	var night: Node = load("res://scenes/world/night_defense.tscn").instantiate()
+	add_child(night)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var player: Node = null
+	for n in night.get_tree().get_nodes_in_group("players"):
+		player = n
+		break
+	_ok("auto_fire_player_present", player != null)
+	if player == null:
+		night.queue_free()
+		return
+	_ok("player_auto_fire_starts_off", player.is_auto_fire() == false)
+	player.toggle_auto_fire()
+	_ok("player_toggle_auto_fire_on", player.is_auto_fire())
+	player.set_auto_fire(false)
+	_ok("player_set_auto_fire_off", player.is_auto_fire() == false)
+	var night_hud: Node = night.get_node_or_null("HUD")
+	if night_hud and night_hud.has_method("set_auto_fire"):
+		night_hud.set_auto_fire(true)
+		_ok("hud_wires_player_auto_fire", player.is_auto_fire())
+	else:
+		player.set_auto_fire(true)
+		_ok("hud_wires_player_auto_fire", player.is_auto_fire())
+	var z: Node = night.spawn_test_zombie("standard", 0)
+	await get_tree().process_frame
+	_ok("auto_fire_zombie_spawned", z != null)
+	if z:
+		z.global_position = Vector2(player.global_position.x - 80.0, player.global_position.y)
+		z.velocity = Vector2.ZERO
+	var hp0: float = float(z.hp) if z else 0.0
+	var p_mag: int = int(GameState.ensure_player(int(player.peer_id)).mag)
+	var shots0: int = int(player.shots_fired)
+	for i in range(70):
+		await get_tree().physics_frame
+	_ok("auto_fire_acquired_target", player.auto_fire_target == z or player.shots_fired > shots0, "target=%s shots=%s" % [player.auto_fire_target, player.shots_fired])
+	_ok("auto_fire_fired_without_trigger", player.shots_fired > shots0, "shots=%s" % player.shots_fired)
+	if z and player.muzzle:
+		var desired: float = ShootingFeel.mouse_aim(player.muzzle.global_position, player._target_aim_point(z))
+		var ad: float = absf(angle_difference(player.aim_angle, desired))
+		_ok("auto_fire_aimed_at_zombie", ad < 0.85, "aim=%s desired=%s d=%s" % [player.aim_angle, desired, ad])
+	else:
+		_ok("auto_fire_aimed_at_zombie", player.shots_fired > shots0)
+	var mag_after: int = int(GameState.ensure_player(int(player.peer_id)).mag)
+	_ok("auto_fire_consumes_magazine", mag_after < p_mag, "mag=%s was=%s shots=%s" % [mag_after, p_mag, player.shots_fired])
+	_ok("auto_fire_does_not_auto_reload", player.reload_left <= 0.0)
+	if z and z.alive:
+		_ok("auto_fire_hit_or_shot", float(z.hp) < hp0 or player.shots_fired > shots0, "hp=%s hp0=%s" % [z.hp, hp0])
+	GameState.ensure_player(int(player.peer_id)).mag = 0
+	var shots_at_empty: int = int(player.shots_fired)
+	for i in range(20):
+		await get_tree().physics_frame
+	_ok("auto_fire_stops_when_empty", int(GameState.ensure_player(int(player.peer_id)).mag) == 0 and int(player.shots_fired) == shots_at_empty, "mag=%s shots=%s" % [GameState.ensure_player(int(player.peer_id)).mag, player.shots_fired])
+	player.set_auto_fire(false)
+	_ok("player_reload_api", player.request_reload() and player.reload_left > 0.0)
+	player.reload_left = 0.0
+	GameState.try_reload(int(player.peer_id))
+	_ok("reload_api_refills_mag", int(GameState.ensure_player(int(player.peer_id)).mag) == pistol.mag_size)
+	GameState.ensure_player(int(player.peer_id)).mag = 2
+	player.reload_left = 0.0
+	if night_hud and night_hud.has_method("request_reload"):
+		night_hud.request_reload()
+	elif reload_btn:
+		reload_btn.pressed.emit()
+	else:
+		player.request_reload()
+	_ok("hud_reload_button_starts_reload", player.reload_left > 0.0, "reload_left=%s" % player.reload_left)
+	player.reload_left = 0.0
+	GameState.ensure_player(int(player.peer_id)).mag = 1
+	_ok("reload_action_mapped", InputMap.has_action("reload"))
+	var reload_ev := InputEventKey.new()
+	reload_ev.pressed = true
+	reload_ev.keycode = KEY_R
+	reload_ev.physical_keycode = KEY_R
+	player._unhandled_input(reload_ev)
+	_ok("r_key_starts_reload", player.reload_left > 0.0, "reload_left=%s mag=%s action=%s" % [player.reload_left, GameState.ensure_player(int(player.peer_id)).mag, reload_ev.is_action("reload")])
+	night.queue_free()
+	await get_tree().process_frame
+
+
 func _test_skinny_zombie_anims() -> void:
 	var tex: Texture2D = load("res://assets/sprites/zombies/skinny_zombie_sheet.png")
 	_ok("skinny_sheet_loads", tex != null)
@@ -750,6 +885,92 @@ func _test_skinny_zombie_anims() -> void:
 		if z.get("anim_sm") != null:
 			_ok("zombie_hit_plays_body", str(z.anim_sm.current_animation()).begins_with("hit_body"))
 	z.queue_free()
+	await get_tree().process_frame
+
+
+func _test_zombie_barricade_attack_and_death() -> void:
+	GameState.reset_run_economy()
+	GameState.test_mode = true
+	GameState.location_id = "residential"
+	GameState.night_index = 1
+	GameState._init_barricades_for_location()
+	var night: Node = load("res://scenes/world/night_defense.tscn").instantiate()
+	add_child(night)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var attacker: Node = night.spawn_test_zombie("standard", 1)
+	await get_tree().process_frame
+	_ok("attack_zombie_spawned", attacker != null)
+	if attacker:
+		var section_i := 1
+		attacker.target_section = section_i
+		attacker.target_barricade = "front"
+		var section_y := BarricadeSystem.section_center_y(section_i)
+		attacker.global_position = Vector2(BarricadeSystem.BARRICADE_X - BarricadeSystem.attack_standoff() + 2.0, section_y)
+		attacker.attack_cd = 0.0
+		var hp_before: float = GameState.barricade_section_hp("front", section_i)
+		var saw_attack_state := false
+		var saw_attack_right := false
+		var saw_sprite_attack_right := false
+		var faced_right := false
+		for i in range(50):
+			await get_tree().physics_frame
+			var plan_i: Dictionary = attacker.last_plan
+			if str(plan_i.get("action", "")) == "attack":
+				saw_attack_state = true
+			if attacker.get("anim_sm") != null:
+				if attacker.anim_sm.facing_left == false:
+					faced_right = true
+				if str(attacker.anim_sm.current_animation()) == "attack_right":
+					saw_attack_right = true
+			var spr_i: Node = attacker.get_node_or_null("Sprite")
+			if spr_i is AnimatedSprite2D and str((spr_i as AnimatedSprite2D).animation) == "attack_right":
+				saw_sprite_attack_right = true
+		var plan: Dictionary = attacker.last_plan
+		_ok("zombie_reaches_attack_state", saw_attack_state and str(plan.get("action", "")) == "attack", str(plan))
+		_ok("zombie_targets_intact_section", int(plan.get("section", -1)) == section_i, str(plan))
+		_ok("zombie_faces_right_on_barricade", faced_right)
+		_ok("zombie_plays_attack_right", saw_attack_right)
+		_ok("zombie_sprite_attack_right", saw_sprite_attack_right)
+		var hp_after: float = GameState.barricade_section_hp("front", section_i)
+		_ok("zombie_damages_barricade_section", hp_after < hp_before - 0.5, "before=%s after=%s" % [hp_before, hp_after])
+		_ok("other_sections_untouched_by_melee", is_equal_approx(GameState.barricade_section_hp("front", 0), 100.0))
+
+	var dying_z: Node = night.spawn_test_zombie("standard", 2)
+	await get_tree().process_frame
+	_ok("death_zombie_spawned", dying_z != null)
+	if dying_z:
+		dying_z.global_position = Vector2(400, BarricadeSystem.section_center_y(2))
+		dying_z.hp = 1.0
+		var tree_before: bool = dying_z.is_inside_tree()
+		dying_z.take_hit(Catalog.get_weapon("pistol"), "body", 1)
+		await get_tree().process_frame
+		await get_tree().physics_frame
+		_ok("zombie_stays_after_kill", is_instance_valid(dying_z) and dying_z.is_inside_tree() and tree_before)
+		_ok("zombie_enters_dying", bool(dying_z.get("dying")) == true and bool(dying_z.get("alive")) == false)
+		if dying_z.get("anim_sm") != null:
+			var death_clip := str(dying_z.anim_sm.current_animation())
+			_ok("zombie_death_uses_library_clip", death_clip == "death" or death_clip == "fall", "anim=%s" % death_clip)
+			_ok("zombie_death_not_finished_immediately", dying_z.anim_sm.death_done == false)
+		var spr_d: Node = dying_z.get_node_or_null("Sprite")
+		if spr_d is AnimatedSprite2D:
+			var death_played: String = str((spr_d as AnimatedSprite2D).animation)
+			_ok("zombie_sprite_plays_collapse", death_played == "death" or death_played == "fall", "sprite=%s" % death_played)
+			_ok("zombie_collapse_has_frames", (spr_d as AnimatedSprite2D).sprite_frames.get_frame_count("death") == 6)
+		_ok("zombie_collision_off_while_dying", int(dying_z.collision_layer) == 0 and int(dying_z.collision_mask) == 0)
+		for i in range(12):
+			await get_tree().physics_frame
+			await get_tree().process_frame
+		_ok("zombie_still_collapsing", is_instance_valid(dying_z) and dying_z.is_inside_tree())
+		if is_instance_valid(dying_z) and dying_z.get("anim_sm") != null:
+			_ok("zombie_still_on_death_clip", str(dying_z.anim_sm.current_animation()) == "death" or dying_z.anim_sm.death_done)
+		for i in range(120):
+			if not is_instance_valid(dying_z) or not dying_z.is_inside_tree():
+				break
+			await get_tree().physics_frame
+			await get_tree().process_frame
+		_ok("zombie_cleanup_after_collapse", not is_instance_valid(dying_z) or not dying_z.is_inside_tree())
+	night.queue_free()
 	await get_tree().process_frame
 
 

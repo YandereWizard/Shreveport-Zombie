@@ -50,6 +50,9 @@ var last_awarded_xp: int = 0
 var survival_by_level: Dictionary = {}
 var _survival_awarded: bool = false
 
+## Magazines are finite; reserve ammo is unlimited for now.
+const INFINITE_RESERVE := true
+
 
 func _ready() -> void:
 	rng.randomize()
@@ -410,6 +413,13 @@ func try_reload(peer_id: int) -> Dictionary:
 	var w: WeaponData = Catalog.get_weapon(p.weapon)
 	if w == null or w.is_melee:
 		return {"ok": false, "reason": "melee"}
+	if INFINITE_RESERVE:
+		if int(p.mag) >= w.mag_size:
+			return {"ok": false, "mag": int(p.mag), "reserve": -1, "reason": "full"}
+		p.mag = w.mag_size
+		player_runtime[peer_id] = p
+		_sync_players()
+		return {"ok": true, "mag": int(p.mag), "reserve": -1, "reason": "reloaded"}
 	var reserve := ammo_for(w.id)
 	var res := CombatResolver.reload_mag(int(p.mag), reserve, w.mag_size)
 	if res.ok:

@@ -18,7 +18,11 @@ const DEFENSE_MIN_X := 1044.0
 const DEFENSE_MAX_X := 1256.0
 const DEFENSE_SPAWN_X := 1124.0
 const ZOMBIE_SPAWN_X := 56.0
-const APPROACH_STOP := 30.0
+## Zombie CharacterBody2D capsule is 22px wide. Combined with SECTION_WIDTH/2
+## the solid box face sits ~37px left of BARRICADE_X. Melee range must be at
+## least that far out, or move_and_slide pins them in "approach" forever.
+const ZOMBIE_BODY_HALF := 12.0
+const APPROACH_STOP := 40.0
 const GAP_PASS_X := 14.0
 const SWITCH_EVERY_PX := 130.0
 const WEAVE_AMP := 22.0
@@ -339,6 +343,15 @@ static func weave_offset(pos_x: float, seed: int) -> float:
 	return sin(pos_x * 0.045 + float(seed) * 1.7) * WEAVE_AMP
 
 
+static func attack_standoff() -> float:
+	## Distance from barricade center at which a zombie is in melee range.
+	return maxf(APPROACH_STOP, SECTION_WIDTH * 0.5 + ZOMBIE_BODY_HALF + 2.0)
+
+
+static func in_melee_range(pos_x: float, barricade_x: float) -> bool:
+	return pos_x >= barricade_x - attack_standoff()
+
+
 static func player_spawn(index: int) -> Vector2:
 	var lane_a := 0
 	var lane_b := mini(2, SECTION_COUNT - 1)
@@ -382,12 +395,13 @@ static func plan_zombie_move(pos: Vector2, line: Dictionary, barricade_x: float,
 			"pass_collision": true,
 		}
 	var attack_i := intact_section_for(line, assigned_section)
-	if pos.x < barricade_x - APPROACH_STOP:
+	var stop_x: float = barricade_x - attack_standoff()
+	if not in_melee_range(pos.x, barricade_x):
 		var lane_i := approach_lane(pos.x, barricade_x, assigned_section, line, seed)
 		return {
 			"action": "approach",
 			"section": lane_i,
-			"target_x": barricade_x - APPROACH_STOP,
+			"target_x": stop_x,
 			"target_y": section_center_y(lane_i, top, sh) + weave_offset(pos.x, seed),
 			"pass_collision": false,
 		}
