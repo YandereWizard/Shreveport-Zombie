@@ -16,7 +16,10 @@ var target_section: int = 0
 var last_plan: Dictionary = {}
 var anim_sm: ZombieAnimStateMachine
 var sprite_set_id: String = ZombieAnimationLibrary.DEFAULT_SET
+var dying: bool = false
 var _death_started: bool = false
+var _corpse_linger: float = -1.0
+const CORPSE_LINGER := 0.45
 
 @onready var sprite: AnimatedSprite2D = $Sprite
 @onready var head: Area2D = $Head
@@ -70,11 +73,8 @@ func _setup_animation() -> void:
 
 
 func _physics_process(delta: float) -> void:
-	if not alive:
-		if anim_sm:
-			anim_sm.tick(delta)
-			if anim_sm.death_done:
-				queue_free()
+	if dying or not alive:
+		_tick_death(delta)
 		return
 	walk_frame += delta * 5.0
 	groan_cd -= delta
@@ -106,19 +106,28 @@ func _physics_process(delta: float) -> void:
 	var speed: float = data.move_speed
 	match action:
 		"approach", "enter_gap":
-			var dest := Vector2(float(last_plan.target_x), float(last_plan.target_y))
-			var to: Vector2 = dest - global_position
+			var tx: float = float(last_plan.target_x)
+			var ty: float = float(last_plan.target_y)
 			var step: float = speed * (1.25 if action == "enter_gap" else 1.0)
-			if to.length() > 4.0:
-				velocity = to.normalized() * step
+			var dx: float = tx - global_position.x
+			## Keep full forward speed while steering vertically. A normalized
+			## diagonal toward a far lane used to stall X just outside melee.
+			if absf(dx) > 4.0:
+				velocity = Vector2(signf(dx) * step, 0.0)
 			else:
 				velocity = Vector2(step, 0.0) if action == "enter_gap" else Vector2.ZERO
+			global_position.y = move_toward(global_position.y, ty, step * delta)
 			move_and_slide()
+			if action == "approach" and (_blocked_by_barricade() or BarricadeSystem.in_melee_range(global_position.x, bx)):
+				last_plan["action"] = "attack"
+				_face_barricade()
+				_attack_barricade()
 		"attack":
 			var ty: float = float(last_plan.target_y)
 			velocity = Vector2.ZERO
 			global_position.y = move_toward(global_position.y, ty, 90.0 * delta)
 			move_and_slide()
+			_face_barricade()
 			_attack_barricade()
 		"pursue":
 			if player:
@@ -138,18 +147,40 @@ func _physics_process(delta: float) -> void:
 
 
 func _update_anim(delta: float) -> void:
-	if anim_sm == null:
+	if anim_sm == null or dying:
 		return
+	var action := str(last_plan.get("action", ""))
 	var face_x := velocity.x
-	if absf(face_x) <= 0.12:
+	if action == "attack" and absf(face_x) <= 0.12:
+		face_x = 1.0
+	elif absf(face_x) <= 0.12:
 		var toward := float(last_plan.get("target_x", BarricadeSystem.BARRICADE_X))
-		if str(last_plan.get("action", "")) == "pursue" and toward < global_position.x - 8.0:
+		if action == "pursue" and toward < global_position.x - 8.0:
 			face_x = -1.0
 		else:
 			face_x = 1.0
 	anim_sm.set_facing_x(face_x)
 	anim_sm.set_moving(velocity.length() > 3.0)
 	anim_sm.tick(delta)
+
+
+func _face_barricade() -> void:
+	if anim_sm:
+		anim_sm.set_facing_x(1.0)
+
+
+func _blocked_by_barricade() -> bool:
+	for i in range(get_slide_collision_count()):
+		var col := get_slide_collision(i)
+		if col == null:
+			continue
+		var n: Object = col.get_collider()
+		var node := n as Node
+		while node:
+			if node.is_in_group("barricades"):
+				return true
+			node = node.get_parent()
+	return false
 
 
 func _barricade_x() -> float:
@@ -162,6 +193,8 @@ func _barricade_x() -> float:
 
 
 func _attack_barricade() -> void:
+	if dying or not alive:
+		return
 	if attack_cd > 0.0:
 		return
 	attack_cd = data.attack_interval
@@ -170,6 +203,7 @@ func _attack_barricade() -> void:
 	if idx < 0:
 		idx = target_section
 	GameState.damage_barricade_section(target_barricade, idx, data.attack_damage)
+	_face_barricade()
 	if anim_sm:
 		anim_sm.notify_attack()
 	if multiplayer.has_multiplayer_peer() and multiplayer.is_server():
@@ -193,6 +227,8 @@ func _nearest_player() -> Node2D:
 
 
 func _attack_player(p: Node2D) -> void:
+	if dying or not alive:
+		return
 	if attack_cd > 0.0:
 		return
 	attack_cd = data.attack_interval
@@ -205,6 +241,8 @@ func _attack_player(p: Node2D) -> void:
 
 
 func _maybe_attack_survivor() -> void:
+	if dying or not alive:
+		return
 	if not data.is_armed:
 		return
 	if attack_cd > 0.0:
@@ -220,7 +258,7 @@ func _maybe_attack_survivor() -> void:
 
 
 func take_hit(weapon: WeaponData, zone: String, _from_peer: int = 1) -> void:
-	if not alive:
+	if not alive or dying:
 		return
 	if multiplayer.has_multiplayer_peer() and not multiplayer.is_server():
 		rpc_id(1, "server_hit", weapon.id, zone)
@@ -261,28 +299,53 @@ func _die() -> void:
 	GameState.zombies_alive = max(0, GameState.zombies_alive - 1)
 	log_event_death()
 	_begin_death()
+	if multiplayer.has_multiplayer_peer() and multiplayer.is_server():
+		rpc("_net_death")
+		rpc("_sync_z", global_position, hp, helmet_hp, false, 0.0)
 
 
 func _begin_death() -> void:
 	if _death_started:
 		return
 	_death_started = true
+	dying = true
 	alive = false
 	velocity = Vector2.ZERO
 	collision_layer = 0
 	collision_mask = 0
 	if head:
 		head.collision_layer = 0
+		head.monitoring = false
+		head.monitorable = false
 	if body:
 		body.collision_layer = 0
+		body.monitoring = false
+		body.monitorable = false
+	var shape := get_node_or_null("CollisionShape2D") as CollisionShape2D
+	if shape:
+		shape.disabled = true
+	set_physics_process(true)
 	if anim_sm:
 		anim_sm.notify_death()
 	else:
-		queue_free()
+		_corpse_linger = CORPSE_LINGER
+
+
+func _tick_death(delta: float) -> void:
+	if anim_sm:
+		anim_sm.tick(delta)
+	if _corpse_linger >= 0.0:
+		_corpse_linger -= delta
+		if _corpse_linger <= 0.0:
+			queue_free()
+		return
+	if anim_sm == null or anim_sm.death_done:
+		_corpse_linger = CORPSE_LINGER
 
 
 func _on_death_anim_finished() -> void:
-	queue_free()
+	if _corpse_linger < 0.0:
+		_corpse_linger = CORPSE_LINGER
 
 
 func log_event_death() -> void:
@@ -302,14 +365,15 @@ func _refresh_sprite() -> void:
 
 @rpc("unreliable", "authority", "call_remote")
 func _sync_z(pos: Vector2, p_hp: float, p_helm: float, p_alive: bool, vx: float = 0.0) -> void:
+	if dying or _death_started:
+		return
 	global_position = pos
 	hp = p_hp
 	helmet_hp = p_helm
 	velocity.x = vx
 	if not p_alive:
-		if not _death_started:
-			alive = false
-			_begin_death()
+		alive = false
+		_begin_death()
 		return
 	alive = p_alive
 	if anim_sm:
@@ -319,13 +383,21 @@ func _sync_z(pos: Vector2, p_hp: float, p_helm: float, p_alive: bool, vx: float 
 		_refresh_sprite()
 
 
+@rpc("authority", "call_remote", "reliable")
+func _net_death() -> void:
+	if _death_started:
+		return
+	alive = false
+	_begin_death()
+
+
 @rpc("unreliable", "authority", "call_remote")
 func _net_hit(zone: String) -> void:
-	if anim_sm and alive:
+	if anim_sm and alive and not dying:
 		anim_sm.notify_hit(zone)
 
 
 @rpc("unreliable", "authority", "call_remote")
 func _net_attack() -> void:
-	if anim_sm and alive:
+	if anim_sm and alive and not dying:
 		anim_sm.notify_attack()

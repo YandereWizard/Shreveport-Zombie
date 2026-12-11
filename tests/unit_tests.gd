@@ -26,6 +26,7 @@ func run(args: PackedStringArray) -> void:
 	_test_nights_and_locations()
 	_test_pause_does_not_freeze()
 	await _test_skinny_zombie_anims()
+	await _test_zombie_barricade_attack_and_death()
 	await _test_night_scene_smoke()
 	await _test_auto_fire_and_reload()
 	_write_out()
@@ -364,6 +365,10 @@ func _test_barricade_sections() -> void:
 	_ok("zombie_approaches_intact", str(wall.action) == "approach")
 	var at_wall := BarricadeSystem.plan_zombie_move(Vector2(bx - 10.0, BarricadeSystem.section_center_y(3)), GameState.barricades["front"], bx, player_pos, 3)
 	_ok("zombie_attacks_assigned_section", str(at_wall.action) == "attack" and int(at_wall.section) == 3, str(at_wall))
+	var contact_x: float = bx - BarricadeSystem.SECTION_WIDTH * 0.5 - BarricadeSystem.ZOMBIE_BODY_HALF
+	var at_contact := BarricadeSystem.plan_zombie_move(Vector2(contact_x, BarricadeSystem.section_center_y(1)), GameState.barricades["front"], bx, player_pos, 1)
+	_ok("zombie_attacks_at_collision_plane", str(at_contact.action) == "attack" and int(at_contact.section) == 1, "x=%s plan=%s standoff=%s" % [contact_x, at_contact, BarricadeSystem.attack_standoff()])
+	_ok("melee_range_beyond_box_face", BarricadeSystem.attack_standoff() >= BarricadeSystem.SECTION_WIDTH * 0.5 + BarricadeSystem.ZOMBIE_BODY_HALF)
 
 
 func _test_last_stand_layout() -> void:
@@ -877,6 +882,92 @@ func _test_skinny_zombie_anims() -> void:
 		if z.get("anim_sm") != null:
 			_ok("zombie_hit_plays_body", str(z.anim_sm.current_animation()).begins_with("hit_body"))
 	z.queue_free()
+	await get_tree().process_frame
+
+
+func _test_zombie_barricade_attack_and_death() -> void:
+	GameState.reset_run_economy()
+	GameState.test_mode = true
+	GameState.location_id = "residential"
+	GameState.night_index = 1
+	GameState._init_barricades_for_location()
+	var night: Node = load("res://scenes/world/night_defense.tscn").instantiate()
+	add_child(night)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var attacker: Node = night.spawn_test_zombie("standard", 1)
+	await get_tree().process_frame
+	_ok("attack_zombie_spawned", attacker != null)
+	if attacker:
+		var section_i := 1
+		attacker.target_section = section_i
+		attacker.target_barricade = "front"
+		var section_y := BarricadeSystem.section_center_y(section_i)
+		attacker.global_position = Vector2(BarricadeSystem.BARRICADE_X - BarricadeSystem.attack_standoff() + 2.0, section_y)
+		attacker.attack_cd = 0.0
+		var hp_before: float = GameState.barricade_section_hp("front", section_i)
+		var saw_attack_state := false
+		var saw_attack_right := false
+		var saw_sprite_attack_right := false
+		var faced_right := false
+		for i in range(50):
+			await get_tree().physics_frame
+			var plan_i: Dictionary = attacker.last_plan
+			if str(plan_i.get("action", "")) == "attack":
+				saw_attack_state = true
+			if attacker.get("anim_sm") != null:
+				if attacker.anim_sm.facing_left == false:
+					faced_right = true
+				if str(attacker.anim_sm.current_animation()) == "attack_right":
+					saw_attack_right = true
+			var spr_i: Node = attacker.get_node_or_null("Sprite")
+			if spr_i is AnimatedSprite2D and str((spr_i as AnimatedSprite2D).animation) == "attack_right":
+				saw_sprite_attack_right = true
+		var plan: Dictionary = attacker.last_plan
+		_ok("zombie_reaches_attack_state", saw_attack_state and str(plan.get("action", "")) == "attack", str(plan))
+		_ok("zombie_targets_intact_section", int(plan.get("section", -1)) == section_i, str(plan))
+		_ok("zombie_faces_right_on_barricade", faced_right)
+		_ok("zombie_plays_attack_right", saw_attack_right)
+		_ok("zombie_sprite_attack_right", saw_sprite_attack_right)
+		var hp_after: float = GameState.barricade_section_hp("front", section_i)
+		_ok("zombie_damages_barricade_section", hp_after < hp_before - 0.5, "before=%s after=%s" % [hp_before, hp_after])
+		_ok("other_sections_untouched_by_melee", is_equal_approx(GameState.barricade_section_hp("front", 0), 100.0))
+
+	var dying_z: Node = night.spawn_test_zombie("standard", 2)
+	await get_tree().process_frame
+	_ok("death_zombie_spawned", dying_z != null)
+	if dying_z:
+		dying_z.global_position = Vector2(400, BarricadeSystem.section_center_y(2))
+		dying_z.hp = 1.0
+		var tree_before: bool = dying_z.is_inside_tree()
+		dying_z.take_hit(Catalog.get_weapon("pistol"), "body", 1)
+		await get_tree().process_frame
+		await get_tree().physics_frame
+		_ok("zombie_stays_after_kill", is_instance_valid(dying_z) and dying_z.is_inside_tree() and tree_before)
+		_ok("zombie_enters_dying", bool(dying_z.get("dying")) == true and bool(dying_z.get("alive")) == false)
+		if dying_z.get("anim_sm") != null:
+			var death_clip := str(dying_z.anim_sm.current_animation())
+			_ok("zombie_death_uses_library_clip", death_clip == "death" or death_clip == "fall", "anim=%s" % death_clip)
+			_ok("zombie_death_not_finished_immediately", dying_z.anim_sm.death_done == false)
+		var spr_d: Node = dying_z.get_node_or_null("Sprite")
+		if spr_d is AnimatedSprite2D:
+			var death_played: String = str((spr_d as AnimatedSprite2D).animation)
+			_ok("zombie_sprite_plays_collapse", death_played == "death" or death_played == "fall", "sprite=%s" % death_played)
+			_ok("zombie_collapse_has_frames", (spr_d as AnimatedSprite2D).sprite_frames.get_frame_count("death") == 6)
+		_ok("zombie_collision_off_while_dying", int(dying_z.collision_layer) == 0 and int(dying_z.collision_mask) == 0)
+		for i in range(12):
+			await get_tree().physics_frame
+			await get_tree().process_frame
+		_ok("zombie_still_collapsing", is_instance_valid(dying_z) and dying_z.is_inside_tree())
+		if is_instance_valid(dying_z) and dying_z.get("anim_sm") != null:
+			_ok("zombie_still_on_death_clip", str(dying_z.anim_sm.current_animation()) == "death" or dying_z.anim_sm.death_done)
+		for i in range(120):
+			if not is_instance_valid(dying_z) or not dying_z.is_inside_tree():
+				break
+			await get_tree().physics_frame
+			await get_tree().process_frame
+		_ok("zombie_cleanup_after_collapse", not is_instance_valid(dying_z) or not dying_z.is_inside_tree())
+	night.queue_free()
 	await get_tree().process_frame
 
 
