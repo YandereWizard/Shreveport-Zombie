@@ -45,6 +45,8 @@ Each barricade line is **four independent box sections**. The first section whos
 
 Starter weapon is the **Pistol**. Revolver, hunting rifle, shotgun, assault rifle, and baseball bat come off the neighborhood.
 
+Survival time is tracked per night/location (**10 XP per minute**). Main Menu → **Unlocks** is a placeholder; no rewards yet.
+
 ## Project layout
 
 ```

@@ -12,6 +12,7 @@ signal survivor_recruited(id: String)
 signal location_changed(id: String)
 signal weapon_unlocked(id: String)
 signal snapshot_applied
+signal progression_changed
 
 enum Phase { MENU, LOBBY, NIGHT, PREP, SCAVENGE, LOCATION_SELECT, GAME_OVER }
 
@@ -40,10 +41,26 @@ var pending_location_select: bool = false
 var seed_value: int = 1
 var events: Array = []
 
+## Career progression (tracking only — no level-up curve or unlock effects).
+var xp_total: int = 0
+var total_survival_seconds: float = 0.0
+var current_survival_seconds: float = 0.0
+var current_level_key: String = ""
+var last_awarded_xp: int = 0
+var survival_by_level: Dictionary = {}
+var _survival_awarded: bool = false
+
 
 func _ready() -> void:
 	rng.randomize()
 	reset_to_menu()
+	if not test_mode:
+		load_progression()
+
+
+func _process(delta: float) -> void:
+	if night_active:
+		add_survival_time(delta)
 
 
 func reset_to_menu() -> void:
@@ -411,6 +428,10 @@ func start_night() -> void:
 	zombies_alive = 0
 	zombies_spawned_total = 0
 	last_night_result = ""
+	current_level_key = Progression.level_key(location_id, night_index)
+	current_survival_seconds = 0.0
+	last_awarded_xp = 0
+	_survival_awarded = false
 	for id in Net.players.keys():
 		var ch: String = str(Net.players[id].get("character", "convict"))
 		var p := ensure_player(int(id), ch)
@@ -425,6 +446,7 @@ func start_night() -> void:
 
 
 func resolve_night_end() -> String:
+	settle_survival()
 	night_active = false
 	if all_players_downed() and not player_runtime.is_empty():
 		last_night_result = "wipe"
@@ -447,10 +469,72 @@ func resolve_night_end() -> String:
 
 
 func end_run(reason: String) -> void:
+	settle_survival()
 	game_over_reason = reason
 	night_active = false
 	set_phase(Phase.GAME_OVER, "game_over")
 	log_event("game_over", {"reason": reason})
+
+
+func add_survival_time(seconds: float) -> void:
+	if seconds <= 0.0:
+		return
+	current_survival_seconds += seconds
+
+
+func level_survival(key: String = "") -> Dictionary:
+	var k := key if key != "" else current_level_key
+	if k == "":
+		k = Progression.level_key(location_id, night_index)
+	return survival_by_level.get(k, Progression.empty_level())
+
+
+func best_survival_seconds(key: String = "") -> float:
+	return float(level_survival(key).get("best_seconds", 0.0))
+
+
+func settle_survival() -> Dictionary:
+	if _survival_awarded:
+		return {"ok": false, "reason": "already_awarded", "xp_gained": 0}
+	var key := current_level_key
+	if key == "":
+		key = Progression.level_key(location_id, night_index)
+	_survival_awarded = true
+	var rec := Progression.apply_run(survival_by_level, key, current_survival_seconds)
+	var gained: int = int(rec.get("xp_gained", 0))
+	xp_total += gained
+	total_survival_seconds += maxf(0.0, current_survival_seconds)
+	last_awarded_xp = gained
+	log_event("survival_xp", rec)
+	progression_changed.emit()
+	if not test_mode:
+		save_progression()
+	if multiplayer.has_multiplayer_peer() and multiplayer.is_server():
+		_sync_full()
+	return rec
+
+
+func reset_progression() -> void:
+	xp_total = 0
+	total_survival_seconds = 0.0
+	current_survival_seconds = 0.0
+	current_level_key = ""
+	last_awarded_xp = 0
+	survival_by_level.clear()
+	_survival_awarded = false
+	progression_changed.emit()
+
+
+func save_progression(path: String = Progression.SAVE_PATH) -> Error:
+	return Progression.save(path, xp_total, total_survival_seconds, survival_by_level)
+
+
+func load_progression(path: String = Progression.SAVE_PATH) -> void:
+	var data := Progression.load_from(path)
+	xp_total = int(data.get("xp_total", 0))
+	total_survival_seconds = float(data.get("total_seconds", 0.0))
+	survival_by_level = data.get("levels", {})
+	progression_changed.emit()
 
 
 func select_location(id: String) -> void:
@@ -686,6 +770,12 @@ func _snapshot() -> Dictionary:
 		"game_over_reason": game_over_reason,
 		"zombies_alive": zombies_alive,
 		"night_active": night_active,
+		"xp_total": xp_total,
+		"total_survival_seconds": total_survival_seconds,
+		"current_survival_seconds": current_survival_seconds,
+		"current_level_key": current_level_key,
+		"survival_by_level": survival_by_level,
+		"last_awarded_xp": last_awarded_xp,
 	}
 
 
@@ -714,7 +804,14 @@ func _apply_snapshot(data: Dictionary) -> void:
 	game_over_reason = str(data.get("game_over_reason", game_over_reason))
 	zombies_alive = int(data.get("zombies_alive", zombies_alive))
 	night_active = bool(data.get("night_active", night_active))
+	xp_total = int(data.get("xp_total", xp_total))
+	total_survival_seconds = float(data.get("total_seconds", data.get("total_survival_seconds", total_survival_seconds)))
+	current_survival_seconds = float(data.get("current_survival_seconds", current_survival_seconds))
+	current_level_key = str(data.get("current_level_key", current_level_key))
+	survival_by_level = data.get("survival_by_level", survival_by_level)
+	last_awarded_xp = int(data.get("last_awarded_xp", last_awarded_xp))
 	inventory_changed.emit()
+	progression_changed.emit()
 	_emit_all_barricades()
 
 

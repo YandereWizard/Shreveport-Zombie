@@ -9,10 +9,13 @@ var result_path: String = "res://test_results/unit.json"
 func run(args: PackedStringArray) -> void:
 	GameState.test_mode = true
 	GameState.seed_rng(42)
+	GameState.reset_progression()
 	result_path = _arg(args, "--result", ProjectSettings.globalize_path("res://test_results/unit.json"))
 	await get_tree().process_frame
-	_test_scene_boot()
+	await _test_scene_boot()
 	_test_settings_and_pause()
+	await _test_unlocks_menu()
+	_test_progression()
 	_test_weapons_and_combat()
 	_test_movement_feel()
 	_test_shooting_feel()
@@ -54,6 +57,7 @@ func _test_scene_boot() -> void:
 		"res://scenes/ui/scavenge_map.tscn",
 		"res://scenes/ui/prep.tscn",
 		"res://scenes/ui/location_select.tscn",
+		"res://scenes/ui/unlocks.tscn",
 		"res://scenes/world/night_defense.tscn",
 		"res://scenes/entities/player.tscn",
 		"res://scenes/entities/zombie.tscn",
@@ -67,6 +71,8 @@ func _test_scene_boot() -> void:
 	_ok("main_menu_join", menu.get_node_or_null("JoinButton") != null)
 	_ok("main_menu_settings", menu.get_node_or_null("SettingsButton") != null)
 	_ok("main_menu_exit", menu.get_node_or_null("ExitButton") != null)
+	_ok("main_menu_unlocks", menu.get_node_or_null("UnlocksButton") != null)
+	_ok("main_menu_unlocks_wired", menu.has_method("_on_unlocks"))
 	_ok("main_menu_ip", menu.get_node_or_null("IpEdit") != null)
 	menu.queue_free()
 	var settings: Node = load("res://scenes/ui/settings.tscn").instantiate()
@@ -85,6 +91,87 @@ func _test_scene_boot() -> void:
 	_ok("pause_settings", pause.find_child("SettingsButton", true, false) != null)
 	_ok("pause_menu", pause.find_child("MainMenuButton", true, false) != null)
 	pause.queue_free()
+
+
+func _test_unlocks_menu() -> void:
+	var scn: PackedScene = load("res://scenes/ui/unlocks.tscn")
+	_ok("unlocks_scene_loads", scn != null)
+	if scn == null:
+		return
+	var unlocks: Node = scn.instantiate()
+	add_child(unlocks)
+	await get_tree().process_frame
+	var title: Label = unlocks.get_node_or_null("TitleLabel")
+	_ok("unlocks_placeholder_title", title != null and title.text == "UNLOCKS", str(title.text if title else "missing"))
+	var back: Button = unlocks.get_node_or_null("BackButton")
+	_ok("unlocks_back_button", back != null)
+	_ok("unlocks_back_wired", unlocks.has_method("_on_back"))
+	_ok("unlocks_empty_no_items", unlocks.get_node_or_null("ItemList") == null and unlocks.get_node_or_null("UnlockList") == null)
+	unlocks.queue_free()
+	await get_tree().process_frame
+
+
+func _test_progression() -> void:
+	GameState.reset_progression()
+	_ok("xp_rate_is_ten_per_minute", is_equal_approx(Progression.XP_PER_MINUTE, 10.0))
+	_ok("xp_per_minute_60s", Progression.xp_for_seconds(60.0) == 10)
+	_ok("xp_per_minute_30s", Progression.xp_for_seconds(30.0) == 5)
+	_ok("xp_per_minute_0s", Progression.xp_for_seconds(0.0) == 0)
+	_ok("xp_per_minute_90s", Progression.xp_for_seconds(90.0) == 15)
+	_ok("level_key_per_night", Progression.level_key("residential", 1) == "residential:1")
+	_ok("level_key_distinct", Progression.level_key("commercial", 1) != Progression.level_key("residential", 1))
+	GameState.location_id = "residential"
+	GameState.night_index = 1
+	GameState.start_night()
+	_ok("survival_clock_starts_zero", is_equal_approx(GameState.current_survival_seconds, 0.0))
+	_ok("survival_level_key", GameState.current_level_key == "residential:1")
+	GameState.add_survival_time(120.0)
+	_ok("survival_time_tracked", is_equal_approx(GameState.current_survival_seconds, 120.0))
+	var rec: Dictionary = GameState.settle_survival()
+	_ok("xp_awarded_from_time", int(rec.get("xp_gained", -1)) == 20 and GameState.xp_total == 20, str(rec))
+	_ok("per_level_last_seconds", is_equal_approx(float(GameState.level_survival("residential:1").seconds), 120.0))
+	_ok("per_level_best_seconds", is_equal_approx(GameState.best_survival_seconds("residential:1"), 120.0))
+	_ok("settle_is_idempotent", int(GameState.settle_survival().get("xp_gained", -1)) == 0 and GameState.xp_total == 20)
+	GameState.start_night()
+	GameState.add_survival_time(45.0)
+	GameState.settle_survival()
+	_ok("best_kept_on_shorter_run", is_equal_approx(GameState.best_survival_seconds("residential:1"), 120.0))
+	_ok("last_run_recorded", is_equal_approx(float(GameState.level_survival("residential:1").seconds), 45.0))
+	_ok("xp_accumulates", GameState.xp_total == 20 + Progression.xp_for_seconds(45.0))
+	_ok("total_survival_sums", GameState.total_survival_seconds >= 165.0)
+	var xp_before_reset: int = GameState.xp_total
+	GameState.reset_run_economy()
+	_ok("career_survives_run_reset", GameState.xp_total == xp_before_reset)
+	GameState.location_id = "commercial"
+	GameState.night_index = 2
+	GameState.start_night()
+	GameState.add_survival_time(60.0)
+	GameState.settle_survival()
+	_ok("per_level_independent", GameState.best_survival_seconds("residential:1") >= 120.0 and is_equal_approx(GameState.best_survival_seconds("commercial:2"), 60.0))
+	var path := ProjectSettings.globalize_path("res://test_results/progression_test.cfg")
+	DirAccess.make_dir_recursive_absolute(path.get_base_dir())
+	_ok("progression_saves", GameState.save_progression(path) == OK)
+	var saved_xp: int = GameState.xp_total
+	var saved_best: float = GameState.best_survival_seconds("residential:1")
+	GameState.reset_progression()
+	_ok("reset_clears_career", GameState.xp_total == 0 and GameState.survival_by_level.is_empty())
+	GameState.load_progression(path)
+	_ok("progression_load_xp", GameState.xp_total == saved_xp)
+	_ok("progression_load_best", is_equal_approx(GameState.best_survival_seconds("residential:1"), saved_best))
+	GameState.reset_progression()
+	GameState.location_id = "residential"
+	GameState.night_index = 1
+	GameState.reset_run_economy()
+	GameState.ensure_player(1, "convict")
+	GameState.start_night()
+	GameState.add_survival_time(30.0)
+	var night_res := GameState.resolve_night_end()
+	_ok("night_end_awards_xp", GameState.last_awarded_xp == 5 and GameState.xp_total == 5, "xp=%s res=%s" % [GameState.xp_total, night_res])
+	GameState.reset_progression()
+	GameState.reset_run_economy()
+	GameState.night_index = 1
+	GameState.location_id = "residential"
+	GameState.phase = GameState.Phase.MENU
 
 
 func _test_settings_and_pause() -> void:
