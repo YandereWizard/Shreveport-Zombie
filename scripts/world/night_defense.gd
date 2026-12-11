@@ -120,8 +120,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		RadioDirector.toggle()
 
 
-func spawn_test_zombie(type_id: String = "standard", lane: int = 0) -> Node:
-	return waves.spawn_one(type_id, lane)
+func spawn_test_zombie(type_id: String = "standard", lane: int = 0, force_sprinter: bool = false) -> Node:
+	return waves.spawn_one(type_id, lane, force_sprinter)
 
 
 func _on_phase(name: String) -> void:

@@ -10,6 +10,7 @@ signal death_finished
 var sprite: AnimatedSprite2D
 var facing_left: bool = true
 var moving: bool = false
+var running: bool = false
 var wound: String = "" ## "", "torso", "arm", "leg"
 var state: String = "idle"
 var one_shot: String = ""
@@ -36,6 +37,10 @@ func set_facing_x(dx: float) -> void:
 
 func set_moving(p_moving: bool) -> void:
 	moving = p_moving
+
+
+func set_running(p_running: bool) -> void:
+	running = p_running
 
 
 func set_wound(zone: String) -> void:
@@ -123,12 +128,21 @@ func _resume_locomotion() -> void:
 	var next := "idle"
 	if moving:
 		var injured := _injured_anim()
-		next = injured if injured != "" else _dir("walk")
+		if injured != "":
+			next = injured
+		elif running:
+			next = _dir("run")
+			if sprite != null and sprite.sprite_frames != null and not _clip_has_frames(next):
+				next = _dir("walk")
+		else:
+			next = _dir("walk")
 	if next != state:
 		state = next
 		_play(next)
 	elif sprite != null and sprite.animation != next:
 		_play(next)
+	else:
+		_apply_speed_scale()
 
 
 func _start_one_shot(anim: String) -> void:
@@ -138,6 +152,20 @@ func _start_one_shot(anim: String) -> void:
 	_play(anim)
 
 
+func locomotion_speed_scale() -> float:
+	if locked or one_shot != "":
+		return 1.0
+	if running and moving:
+		return ZombieAnimationLibrary.RUN_SPEED_SCALE
+	return ZombieAnimationLibrary.WALK_SPEED_SCALE
+
+
+func _apply_speed_scale() -> void:
+	if sprite == null:
+		return
+	sprite.speed_scale = locomotion_speed_scale()
+
+
 func _play(anim: String) -> void:
 	if sprite == null or sprite.sprite_frames == null:
 		return
@@ -145,6 +173,7 @@ func _play(anim: String) -> void:
 	if play_name == "":
 		return
 	sprite.flip_h = (not facing_left) and ZombieAnimationLibrary.uses_flip(anim)
+	_apply_speed_scale()
 	if sprite.animation == play_name and sprite.is_playing() and not ZombieAnimationLibrary.is_one_shot(anim):
 		return
 	sprite.play(play_name)
@@ -177,6 +206,7 @@ func _restart_clip(anim: String) -> void:
 		_play(anim)
 		return
 	sprite.flip_h = (not facing_left) and ZombieAnimationLibrary.uses_flip(anim)
+	sprite.speed_scale = 1.0
 	sprite.stop()
 	sprite.animation = play_name
 	sprite.frame = 0

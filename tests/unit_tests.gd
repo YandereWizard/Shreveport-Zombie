@@ -27,6 +27,7 @@ func run(args: PackedStringArray) -> void:
 	_test_nights_and_locations()
 	_test_pause_does_not_freeze()
 	await _test_skinny_zombie_anims()
+	await _test_zombie_walk_run_pacing()
 	await _test_zombie_barricade_attack_and_death()
 	await _test_night_scene_smoke()
 	await _test_auto_fire_and_reload()
@@ -757,7 +758,7 @@ func _test_skinny_zombie_anims() -> void:
 	_ok("lib_skinny_maps_skinny", ZombieAnimationLibrary.set_for_type("skinny") == "skinny")
 
 	var expected: Array = [
-		"walk_left", "walk_right", "idle",
+		"walk_left", "walk_right", "run_left", "run_right", "idle",
 		"attack_left", "attack_right",
 		"injured_torso", "injured_arm", "injured_leg",
 		"hit_recoil", "hit_body_left", "hit_body_right",
@@ -765,7 +766,7 @@ func _test_skinny_zombie_anims() -> void:
 		"death", "fall",
 	]
 	var counts := {
-		"walk_left": 6, "walk_right": 6, "idle": 4,
+		"walk_left": 6, "walk_right": 6, "run_left": 6, "run_right": 6, "idle": 4,
 		"attack_left": 4, "attack_right": 4,
 		"injured_torso": 4, "injured_arm": 4, "injured_leg": 4,
 		"hit_recoil": 4, "hit_body_left": 4, "hit_body_right": 4,
@@ -808,6 +809,18 @@ func _test_skinny_zombie_anims() -> void:
 	sm.set_facing_x(1.0)
 	sm.tick(0.016)
 	_ok("sm_walk_right", sm.current_animation() == "walk_right")
+	_ok("sm_walk_speed_scale", is_equal_approx(sm.locomotion_speed_scale(), ZombieAnimationLibrary.WALK_SPEED_SCALE))
+	sm.set_running(true)
+	sm.tick(0.016)
+	_ok("sm_run_right", sm.current_animation() == "run_right")
+	_ok("sm_run_speed_scale", is_equal_approx(sm.locomotion_speed_scale(), ZombieAnimationLibrary.RUN_SPEED_SCALE))
+	sm.set_facing_x(-1.0)
+	sm.tick(0.016)
+	_ok("sm_run_left", sm.current_animation() == "run_left")
+	sm.set_running(false)
+	sm.set_facing_x(1.0)
+	sm.tick(0.016)
+	_ok("sm_walk_after_run", sm.current_animation() == "walk_right")
 	sm.set_moving(false)
 	sm.tick(0.016)
 	_ok("sm_idle", sm.current_animation() == "idle")
@@ -867,6 +880,12 @@ func _test_skinny_zombie_anims() -> void:
 		z._update_anim(0.016)
 		_ok("zombie_advance_walk_right", str(z.anim_sm.current_animation()) == "walk_right", str(z.anim_sm.current_animation()))
 		_ok("zombie_advance_not_facing_left", z.anim_sm.facing_left == false)
+		z.is_running = true
+		z._update_anim(0.016)
+		_ok("zombie_advance_run_right", str(z.anim_sm.current_animation()) == "run_right", str(z.anim_sm.current_animation()))
+		z.is_running = false
+		z._update_anim(0.016)
+		_ok("zombie_run_back_to_walk", str(z.anim_sm.current_animation()) == "walk_right", str(z.anim_sm.current_animation()))
 		z.velocity = Vector2(18.0, 32.0)
 		z._update_anim(0.016)
 		_ok("zombie_lane_switch_faces_right", z.anim_sm.facing_left == false and str(z.anim_sm.current_animation()) == "walk_right", str(z.anim_sm.current_animation()))
@@ -885,6 +904,109 @@ func _test_skinny_zombie_anims() -> void:
 		if z.get("anim_sm") != null:
 			_ok("zombie_hit_plays_body", str(z.anim_sm.current_animation()).begins_with("hit_body"))
 	z.queue_free()
+	await get_tree().process_frame
+
+
+func _test_zombie_walk_run_pacing() -> void:
+	_ok("run_proximity_in_band", ZombiePacing.RUN_PROXIMITY_PX >= 260.0 and ZombiePacing.RUN_PROXIMITY_PX <= 320.0)
+	_ok("walk_mult_slower", ZombiePacing.WALK_SPEED_MULT > 0.0 and ZombiePacing.WALK_SPEED_MULT < 0.6)
+	_ok("run_mult_full", is_equal_approx(ZombiePacing.RUN_SPEED_MULT, 1.0))
+	_ok("sprinter_chance_at_most_five", ZombiePacing.SPRINTER_CHANCE > 0.0 and ZombiePacing.SPRINTER_CHANCE <= 0.05)
+	_ok("sprinter_night_fraction_mid", ZombiePacing.SPRINTER_NIGHT_FRACTION >= 0.4 and ZombiePacing.SPRINTER_NIGHT_FRACTION <= 0.5)
+	_ok("walk_speed_slower_than_run", ZombiePacing.move_speed(40.0, false) < ZombiePacing.move_speed(40.0, true))
+	_ok("walk_noticeably_slower", ZombiePacing.move_speed(40.0, false) <= 40.0 * 0.55)
+	_ok("run_uses_base_speed", is_equal_approx(ZombiePacing.move_speed(40.0, true), 40.0))
+	_ok("run_at_threshold", ZombiePacing.should_run_at_distance(ZombiePacing.RUN_PROXIMITY_PX, false, false))
+	_ok("walk_beyond_threshold", not ZombiePacing.should_run_at_distance(ZombiePacing.RUN_PROXIMITY_PX + 1.0, false, false))
+	_ok("far_from_wall_walks", not ZombiePacing.should_run_at_distance(900.0, false, false))
+	_ok("latch_keeps_running", ZombiePacing.should_run_at_distance(900.0, true, false))
+	_ok("sprinter_runs_far", ZombiePacing.should_run_at_distance(900.0, false, true))
+	_ok(
+		"threat_uses_closer_of_wall_or_player",
+		is_equal_approx(
+			ZombiePacing.threat_distance(Vector2(700, 400), BarricadeSystem.BARRICADE_X, Vector2(720, 400)),
+			20.0
+		)
+	)
+	_ok(
+		"threat_falls_back_to_wall",
+		is_equal_approx(ZombiePacing.threat_distance(Vector2(728, 400), BarricadeSystem.BARRICADE_X), absf(728.0 - BarricadeSystem.BARRICADE_X))
+	)
+
+	var night1: NightData = Catalog.get_night(1)
+	var duration: float = night1.duration_seconds()
+	_ok("night1_duration_positive", duration >= 18.0)
+	_ok("wave_director_duration_matches", is_equal_approx(WaveDirector.duration_for(night1), duration))
+	var gate: float = ZombiePacing.sprinter_unlocks_at(duration)
+	_ok("sprinter_gate_is_fraction", is_equal_approx(gate, duration * ZombiePacing.SPRINTER_NIGHT_FRACTION))
+	_ok("sprinter_before_gate_zero_even_best_roll", not ZombiePacing.should_spawn_sprinter(0.0, duration, 0.0))
+	_ok("sprinter_just_before_gate_zero", not ZombiePacing.should_spawn_sprinter(gate - 0.001, duration, 0.0))
+	_ok("sprinter_at_gate_best_roll", ZombiePacing.should_spawn_sprinter(gate, duration, 0.0))
+	_ok("sprinter_after_gate_best_roll", ZombiePacing.should_spawn_sprinter(duration, duration, 0.0))
+	_ok("sprinter_at_gate_misses_on_chance", not ZombiePacing.should_spawn_sprinter(gate, duration, ZombiePacing.SPRINTER_CHANCE))
+	_ok("sprinter_at_gate_hits_just_under_chance", ZombiePacing.should_spawn_sprinter(gate, duration, ZombiePacing.SPRINTER_CHANCE - 0.0001))
+	_ok("sprinter_zero_duration_never", not ZombiePacing.should_spawn_sprinter(10.0, 0.0, 0.0))
+	_ok("lib_run_speed_scale_faster", ZombieAnimationLibrary.RUN_SPEED_SCALE > ZombieAnimationLibrary.WALK_SPEED_SCALE)
+
+	GameState.reset_run_economy()
+	GameState.test_mode = true
+	GameState.location_id = "residential"
+	GameState.night_index = 1
+	GameState._init_barricades_for_location()
+	var night: Node = load("res://scenes/world/night_defense.tscn").instantiate()
+	add_child(night)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var walker: Node = night.spawn_test_zombie("standard", 0)
+	await get_tree().process_frame
+	_ok("pacing_walker_spawned", walker != null)
+	if walker:
+		_ok("pacing_spawn_from_left", walker.global_position.x < 200.0, "x=%s" % walker.global_position.x)
+		_ok("pacing_spawn_not_sprinter", walker.is_sprinter == false and walker.starts_running == false)
+		for i in range(10):
+			await get_tree().physics_frame
+		var walk_speed: float = walker.current_move_speed()
+		_ok("pacing_far_is_walking", walker.is_running == false, "running=%s x=%s" % [walker.is_running, walker.global_position.x])
+		_ok("pacing_far_walk_speed", walk_speed < walker.data.move_speed * 0.6, "speed=%s" % walk_speed)
+		_ok("pacing_far_vx_walk", absf(walker.velocity.x) > 4.0 and absf(walker.velocity.x) <= walk_speed + 2.0, "vx=%s walk=%s" % [walker.velocity.x, walk_speed])
+		if walker.get("anim_sm") != null:
+			_ok("pacing_far_walk_anim", str(walker.anim_sm.current_animation()) == "walk_right", str(walker.anim_sm.current_animation()))
+			_ok("pacing_far_walk_scale", is_equal_approx(walker.anim_sm.locomotion_speed_scale(), ZombieAnimationLibrary.WALK_SPEED_SCALE))
+		var bx := BarricadeSystem.BARRICADE_X
+		walker.global_position.x = bx - (ZombiePacing.RUN_PROXIMITY_PX - 20.0)
+		for i in range(10):
+			await get_tree().physics_frame
+		var run_speed: float = walker.current_move_speed()
+		_ok("pacing_near_is_running", walker.is_running == true, "running=%s x=%s dist=%s" % [walker.is_running, walker.global_position.x, absf(walker.global_position.x - bx)])
+		_ok("pacing_near_run_speed", is_equal_approx(run_speed, walker.data.move_speed), "speed=%s base=%s" % [run_speed, walker.data.move_speed])
+		_ok("pacing_near_faster_than_walk", run_speed > walk_speed + 8.0)
+		_ok("pacing_near_vx_run", absf(walker.velocity.x) > walk_speed + 4.0, "vx=%s walk=%s" % [walker.velocity.x, walk_speed])
+		if walker.get("anim_sm") != null:
+			_ok("pacing_near_run_anim", str(walker.anim_sm.current_animation()) == "run_right", str(walker.anim_sm.current_animation()))
+			_ok("pacing_near_run_scale", is_equal_approx(walker.anim_sm.locomotion_speed_scale(), ZombieAnimationLibrary.RUN_SPEED_SCALE))
+		var far_again_x: float = bx - 700.0
+		walker.global_position.x = far_again_x
+		for i in range(6):
+			await get_tree().physics_frame
+		_ok("pacing_latches_run", walker.is_running == true, "running=%s x=%s" % [walker.is_running, walker.global_position.x])
+
+	var sprinter: Node = night.spawn_test_zombie("standard", 1, true)
+	await get_tree().process_frame
+	_ok("pacing_sprinter_spawned", sprinter != null)
+	if sprinter:
+		_ok("pacing_sprinter_flags", sprinter.is_sprinter == true and sprinter.starts_running == true)
+		_ok("pacing_sprinter_far_left", sprinter.global_position.x < 200.0, "x=%s" % sprinter.global_position.x)
+		_ok("pacing_sprinter_starts_running", sprinter.is_running == true)
+		for i in range(10):
+			await get_tree().physics_frame
+		_ok("pacing_sprinter_still_running_far", sprinter.is_running == true and sprinter.global_position.x < BarricadeSystem.BARRICADE_X - ZombiePacing.RUN_PROXIMITY_PX - 40.0, "x=%s" % sprinter.global_position.x)
+		_ok("pacing_sprinter_run_speed", is_equal_approx(sprinter.current_move_speed(), sprinter.data.move_speed))
+		_ok("pacing_sprinter_vx_run", absf(sprinter.velocity.x) > ZombiePacing.move_speed(sprinter.data.move_speed, false) + 4.0, "vx=%s" % sprinter.velocity.x)
+		if sprinter.get("anim_sm") != null:
+			_ok("pacing_sprinter_run_anim", str(sprinter.anim_sm.current_animation()) == "run_right", str(sprinter.anim_sm.current_animation()))
+			_ok("pacing_sprinter_run_scale", is_equal_approx(sprinter.anim_sm.locomotion_speed_scale(), ZombieAnimationLibrary.RUN_SPEED_SCALE))
+
+	night.queue_free()
 	await get_tree().process_frame
 
 
