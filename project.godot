@@ -6,8 +6,8 @@ config_version=5
 [application]
 
 config/name="Shreveport Zombie Survival"
-config/description="Gritty 2D side-scrolling zombie survival horror set in a fictional Shreveport, Louisiana neighborhood. Two-player online co-op via Godot ENet (direct IP)."
-config/version="0.7.0"
+config/description="Gritty 2D Last Stand-style zombie survival horror set in a fictional Shreveport, Louisiana neighborhood. Right-side defense, vertical barricade, two-player ENet co-op."
+config/version="0.8.0"
 run/main_scene="res://scenes/boot.tscn"
 config/features=PackedStringArray("4.4", "GL Compatibility")
 config/icon="res://icon.svg"

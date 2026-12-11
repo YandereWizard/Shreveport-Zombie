@@ -2,7 +2,7 @@ extends Node2D
 
 @export var survivor_id: String = "dee"
 @export var post_id: String = "front"
-@export var facing: float = 1.0
+@export var facing: float = -1.0
 
 var fire_cd: float = 0.6
 var data: SurvivorData

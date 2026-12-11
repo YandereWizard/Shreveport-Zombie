@@ -5,34 +5,44 @@ extends RefCounted
 static func build(parent: Node2D, location_id: String) -> Dictionary:
 	_clear_built(parent)
 	var loc: LocationData = Catalog.get_location(location_id)
-	var ground_y: float = loc.ground_y if loc else 560.0
+	var ground_y: float = loc.ground_y if loc else BarricadeSystem.PLAYABLE_BOTTOM
 	var info := {
 		"location_id": location_id,
 		"ground_y": ground_y,
 		"barricade_ids": loc.barricade_ids if loc else PackedStringArray(["front"]),
-		"lane_count": loc.lane_count if loc else 1,
+		"lane_count": loc.lane_count if loc else BarricadeSystem.SECTION_COUNT,
+		"barricade_x": BarricadeSystem.BARRICADE_X,
 		"spawn_points": [],
 		"player_spawns": [],
 		"posts": [],
 	}
 	_sky(parent, location_id)
-	_ground(parent, ground_y)
-	_houses(parent, ground_y, location_id)
-	_cars(parent, ground_y, location_id)
-	_fences(parent, ground_y)
-	_lights(parent, ground_y, location_id)
-	info.player_spawns = [Vector2(180, ground_y - 4), Vector2(240, ground_y - 4)]
+	_field(parent, location_id)
+	_bounds(parent)
+	_houses(parent, location_id)
+	_cars(parent, location_id)
+	_fences(parent)
+	_lights(parent, location_id)
+	info.player_spawns = [BarricadeSystem.player_spawn(0), BarricadeSystem.player_spawn(1)]
+	var bids: PackedStringArray = info.barricade_ids
 	if location_id == "commercial":
-		info.spawn_points = [Vector2(1240, ground_y - 40), Vector2(1240, ground_y - 40)]
-		info.posts = [{"id": "front", "pos": Vector2(390, ground_y - 8), "facing": 1.0}, {"id": "alley", "pos": Vector2(680, ground_y - 8), "facing": 1.0}]
-		_add_barricade(parent, "front", Vector2(470, ground_y), 0)
-		_add_barricade(parent, "alley", Vector2(760, ground_y), 1)
-		_label(parent, Vector2(520, 18), "LINE AVE — SMALL COMMERCIAL  •  two approaches")
+		var front_lay: Dictionary = BarricadeSystem.layout_for("commercial", "front")
+		var alley_lay: Dictionary = BarricadeSystem.layout_for("commercial", "alley")
+		info.posts = [
+			{"id": "front", "pos": Vector2(BarricadeSystem.DEFENSE_MIN_X + 36.0, BarricadeSystem.section_center_y(1, float(front_lay.top), float(front_lay.section_h))), "facing": -1.0},
+			{"id": "alley", "pos": Vector2(BarricadeSystem.DEFENSE_MIN_X + 36.0, BarricadeSystem.section_center_y(1, float(alley_lay.top), float(alley_lay.section_h))), "facing": -1.0},
+		]
+		_add_barricade(parent, "front", location_id)
+		_add_barricade(parent, "alley", location_id)
+		_label(parent, Vector2(24, 18), "LINE AVE — SMALL COMMERCIAL  •  front (upper) + alley (lower)")
 	else:
-		info.spawn_points = [Vector2(1260, ground_y - 40)]
-		info.posts = [{"id": "front", "pos": Vector2(430, ground_y - 8), "facing": 1.0}]
-		_add_barricade(parent, "front", Vector2(520, ground_y), 0)
-		_label(parent, Vector2(520, 18), "HIGHLAND — SHREVEPORT  •  hold the porch")
+		info.posts = [{"id": "front", "pos": Vector2(BarricadeSystem.DEFENSE_MIN_X + 40.0, BarricadeSystem.section_center_y(1)), "facing": -1.0}]
+		_add_barricade(parent, "front", location_id)
+		_label(parent, Vector2(24, 18), "HIGHLAND — SHREVEPORT  •  hold the right-side porch")
+	info.spawn_points = []
+	for i in range(BarricadeSystem.SECTION_COUNT):
+		var bid: String = str(bids[posmod(i, bids.size())])
+		info.spawn_points.append(BarricadeSystem.zombie_spawn(location_id, bid, i))
 	parent.set_meta("map_info", info)
 	return info
 
@@ -49,16 +59,16 @@ static func _tag(n: Node) -> void:
 
 static func _sky(parent: Node2D, location_id: String) -> void:
 	var sky := ColorRect.new()
-	sky.size = Vector2(1600, 720)
-	sky.position = Vector2(-80, -40)
+	sky.size = Vector2(BarricadeSystem.PLAYFIELD_WIDTH, BarricadeSystem.PLAYFIELD_HEIGHT)
+	sky.position = Vector2.ZERO
 	sky.color = Color(0.05, 0.045, 0.07, 1) if location_id == "residential" else Color(0.045, 0.04, 0.055, 1)
 	sky.z_index = -20
 	_tag(sky)
 	parent.add_child(sky)
 	var haze := ColorRect.new()
-	haze.size = Vector2(1600, 180)
-	haze.position = Vector2(-80, 300)
-	haze.color = Color(0.18, 0.1, 0.05, 0.18)
+	haze.size = Vector2(BarricadeSystem.PLAYFIELD_WIDTH, 220)
+	haze.position = Vector2(0, 200)
+	haze.color = Color(0.18, 0.1, 0.05, 0.16)
 	haze.z_index = -19
 	_tag(haze)
 	parent.add_child(haze)
@@ -69,36 +79,70 @@ static func _sky(parent: Node2D, location_id: String) -> void:
 	parent.add_child(mod)
 
 
-static func _ground(parent: Node2D, ground_y: float) -> void:
+static func _field(parent: Node2D, location_id: String) -> void:
 	var street := ColorRect.new()
-	street.size = Vector2(1600, 220)
-	street.position = Vector2(-80, ground_y)
+	street.size = Vector2(BarricadeSystem.BARRICADE_X - 8.0, BarricadeSystem.PLAYABLE_BOTTOM - BarricadeSystem.PLAYABLE_TOP)
+	street.position = Vector2(8, BarricadeSystem.PLAYABLE_TOP)
 	street.color = Color(0.09, 0.08, 0.07, 1)
 	street.z_index = -5
 	_tag(street)
 	parent.add_child(street)
+	var defense := ColorRect.new()
+	defense.size = Vector2(BarricadeSystem.PLAYFIELD_WIDTH - BarricadeSystem.DEFENSE_MIN_X + 8.0, BarricadeSystem.PLAYABLE_BOTTOM - BarricadeSystem.PLAYABLE_TOP)
+	defense.position = Vector2(BarricadeSystem.DEFENSE_MIN_X - 8.0, BarricadeSystem.PLAYABLE_TOP)
+	defense.color = Color(0.12, 0.10, 0.08, 1)
+	defense.z_index = -5
+	_tag(defense)
+	parent.add_child(defense)
 	var curb := ColorRect.new()
-	curb.size = Vector2(1600, 10)
-	curb.position = Vector2(-80, ground_y - 4)
+	curb.size = Vector2(10, BarricadeSystem.PLAYABLE_BOTTOM - BarricadeSystem.PLAYABLE_TOP)
+	curb.position = Vector2(BarricadeSystem.BARRICADE_X - 6.0, BarricadeSystem.PLAYABLE_TOP)
 	curb.color = Color(0.16, 0.14, 0.12, 1)
+	curb.z_index = -4
 	_tag(curb)
 	parent.add_child(curb)
-	var yard := ColorRect.new()
-	yard.size = Vector2(560, 16)
-	yard.position = Vector2(0, ground_y - 8)
-	yard.color = Color(0.1, 0.14, 0.08, 1)
-	_tag(yard)
-	parent.add_child(yard)
+	for i in range(BarricadeSystem.SECTION_COUNT + 1):
+		var y: float = BarricadeSystem.PLAYABLE_TOP + BarricadeSystem.SECTION_HEIGHT * float(i)
+		var stripe := ColorRect.new()
+		stripe.size = Vector2(BarricadeSystem.BARRICADE_X - 24.0, 2)
+		stripe.position = Vector2(16, y)
+		stripe.color = Color(0.22, 0.18, 0.12, 0.35)
+		stripe.z_index = -3
+		_tag(stripe)
+		parent.add_child(stripe)
+	if location_id == "commercial":
+		var mid := BarricadeSystem.PLAYABLE_TOP + BarricadeSystem.playable_span() * 0.5
+		var split := ColorRect.new()
+		split.size = Vector2(BarricadeSystem.BARRICADE_X - 16.0, 6)
+		split.position = Vector2(12, mid - 3.0)
+		split.color = Color(0.28, 0.12, 0.10, 0.55)
+		split.z_index = -2
+		_tag(split)
+		parent.add_child(split)
+		_label(parent, Vector2(20, BarricadeSystem.PLAYABLE_TOP + 8.0), "FRONT LOT")
+		_label(parent, Vector2(20, mid + 8.0), "ALLEY")
+
+
+static func _bounds(parent: Node2D) -> void:
 	var body := StaticBody2D.new()
-	var shape := CollisionShape2D.new()
-	var rect := RectangleShape2D.new()
-	rect.size = Vector2(2000, 40)
-	shape.shape = rect
-	body.position = Vector2(640, ground_y + 22)
+	body.name = "PlayBounds"
 	body.collision_layer = 1
-	body.add_child(shape)
+	body.collision_mask = 0
+	_add_bound_shape(body, Vector2(640, 20), Vector2(1320, 40))
+	_add_bound_shape(body, Vector2(640, 700), Vector2(1320, 40))
+	_add_bound_shape(body, Vector2(8, 360), Vector2(16, 760))
+	_add_bound_shape(body, Vector2(1272, 360), Vector2(16, 760))
 	_tag(body)
 	parent.add_child(body)
+
+
+static func _add_bound_shape(body: StaticBody2D, pos: Vector2, size: Vector2) -> void:
+	var sh := CollisionShape2D.new()
+	var rect := RectangleShape2D.new()
+	rect.size = size
+	sh.shape = rect
+	sh.position = pos
+	body.add_child(sh)
 
 
 static func _house(parent: Node2D, pos: Vector2, w: float, h: float, boarded: bool, porch: bool) -> void:
@@ -133,38 +177,36 @@ static func _house(parent: Node2D, pos: Vector2, w: float, h: float, boarded: bo
 			parent.add_child(board)
 	if porch:
 		var p := ColorRect.new()
-		p.size = Vector2(w * 0.7, 8)
-		p.position = pos + Vector2(10, h)
+		p.size = Vector2(12, h * 0.7)
+		p.position = pos + Vector2(-10, h * 0.15)
 		p.color = Color(0.18, 0.12, 0.08, 1)
 		_tag(p)
 		parent.add_child(p)
 
 
-static func _houses(parent: Node2D, ground_y: float, location_id: String) -> void:
+static func _houses(parent: Node2D, location_id: String) -> void:
+	## Structures sit in the right-side defense zone, behind the vertical wall.
 	if location_id == "commercial":
-		_house(parent, Vector2(40, ground_y - 168), 210, 168, true, false)
-		_house(parent, Vector2(270, ground_y - 128), 90, 128, true, false)
+		_house(parent, Vector2(1148, 90), 120, 200, true, false)
 		var store := ColorRect.new()
-		store.size = Vector2(280, 150)
-		store.position = Vector2(40, ground_y - 150)
+		store.size = Vector2(118, 240)
+		store.position = Vector2(1154, 320)
 		store.color = Color(0.16, 0.15, 0.16, 1)
 		store.z_index = -8
 		_tag(store)
 		parent.add_child(store)
 		var awning := ColorRect.new()
-		awning.size = Vector2(280, 14)
-		awning.position = Vector2(40, ground_y - 78)
+		awning.size = Vector2(14, 240)
+		awning.position = Vector2(1144, 320)
 		awning.color = Color(0.28, 0.12, 0.1, 1)
 		_tag(awning)
 		parent.add_child(awning)
 	else:
-		_house(parent, Vector2(36, ground_y - 176), 150, 176, true, true)
-		_house(parent, Vector2(640, ground_y - 150), 120, 150, true, false)
-		_house(parent, Vector2(790, ground_y - 132), 100, 132, true, false)
-		_house(parent, Vector2(960, ground_y - 160), 130, 160, true, false)
+		_house(parent, Vector2(1140, 100), 128, 220, true, true)
+		_house(parent, Vector2(1160, 360), 110, 180, true, false)
 		var bush := ColorRect.new()
-		bush.size = Vector2(40, 22)
-		bush.position = Vector2(200, ground_y - 22)
+		bush.size = Vector2(22, 40)
+		bush.position = Vector2(1118, 300)
 		bush.color = Color(0.08, 0.14, 0.07, 1)
 		_tag(bush)
 		parent.add_child(bush)
@@ -193,54 +235,54 @@ static func _car(parent: Node2D, pos: Vector2, wrecked: bool) -> void:
 		parent.add_child(wheel)
 
 
-static func _cars(parent: Node2D, ground_y: float, location_id: String) -> void:
-	_car(parent, Vector2(580, ground_y - 28), true)
-	_car(parent, Vector2(880, ground_y - 28), true)
+static func _cars(parent: Node2D, location_id: String) -> void:
+	_car(parent, Vector2(180, 160), true)
+	_car(parent, Vector2(420, 380), true)
+	_car(parent, Vector2(640, 520), true)
 	if location_id == "commercial":
-		_car(parent, Vector2(1040, ground_y - 28), true)
-		_car(parent, Vector2(300, ground_y - 28), false)
+		_car(parent, Vector2(260, 500), true)
+		_car(parent, Vector2(720, 140), false)
 
 
-static func _fences(parent: Node2D, ground_y: float) -> void:
-	for i in range(8):
+static func _fences(parent: Node2D) -> void:
+	for i in range(10):
 		var post := ColorRect.new()
-		post.size = Vector2(4, 36)
-		post.position = Vector2(250 + i * 28, ground_y - 36)
+		post.size = Vector2(4, 20)
+		post.position = Vector2(80 + i * 40, BarricadeSystem.PLAYABLE_TOP - 8)
 		post.color = Color(0.25, 0.22, 0.18, 1)
 		_tag(post)
 		parent.add_child(post)
 	var rail := ColorRect.new()
-	rail.size = Vector2(220, 3)
-	rail.position = Vector2(250, ground_y - 24)
+	rail.size = Vector2(380, 3)
+	rail.position = Vector2(80, BarricadeSystem.PLAYABLE_TOP + 4)
 	rail.color = Color(0.3, 0.26, 0.2, 1)
 	_tag(rail)
 	parent.add_child(rail)
 
 
-static func _lights(parent: Node2D, ground_y: float, location_id: String) -> void:
-	var spots: Array = [Vector2(160, ground_y - 150), Vector2(520, ground_y - 170), Vector2(900, ground_y - 170)]
+static func _lights(parent: Node2D, location_id: String) -> void:
+	var spots: Array = [Vector2(140, 90), Vector2(460, 90), Vector2(780, 90), Vector2(1100, 90)]
 	if location_id == "commercial":
-		spots.append(Vector2(760, ground_y - 150))
+		spots.append(Vector2(780, 380))
 	for i in range(spots.size()):
 		var pole := ColorRect.new()
-		pole.size = Vector2(4, 150)
+		pole.size = Vector2(4, 80)
 		pole.position = spots[i]
 		pole.color = Color(0.12, 0.12, 0.1, 1)
 		_tag(pole)
 		parent.add_child(pole)
 		var light := PointLight2D.new()
-		light.position = spots[i] + Vector2(2, 8)
+		light.position = spots[i] + Vector2(2, 40)
 		light.color = Color(1.0, 0.72, 0.38, 1) if i == 0 else Color(1.0, 0.78, 0.45, 1)
 		light.energy = 1.15 if i == 0 else 0.85
 		light.texture_scale = 2.4
 		light.z_index = 8
-		var tex := _light_tex()
-		light.texture = tex
+		light.texture = _light_tex()
 		_tag(light)
 		parent.add_child(light)
 		var glow := ColorRect.new()
 		glow.size = Vector2(90, 70)
-		glow.position = spots[i] + Vector2(-44, 8)
+		glow.position = spots[i] + Vector2(-44, 20)
 		glow.color = Color(1.0, 0.7, 0.3, 0.07)
 		glow.z_index = -3
 		_tag(glow)
@@ -259,16 +301,19 @@ static func _light_tex() -> Texture2D:
 	return ImageTexture.create_from_image(img)
 
 
-static func _add_barricade(parent: Node2D, id: String, pos: Vector2, lane: int) -> void:
+static func _add_barricade(parent: Node2D, id: String, location_id: String) -> void:
+	var lay: Dictionary = BarricadeSystem.layout_for(location_id, id)
 	var b := Node2D.new()
 	b.name = "Barricade_%s" % id
-	b.position = pos
+	b.position = Vector2(float(lay.x), 0.0)
 	b.set_script(load("res://scripts/world/barricade.gd"))
 	b.set("barricade_id", id)
-	b.set("lane", lane)
+	b.set("lane", 0 if id == "front" else 1)
+	b.set("line_top", float(lay.top))
+	b.set("section_h", float(lay.section_h))
 	var title := Label.new()
 	title.name = "Label"
-	title.position = Vector2(-48, -BarricadeSystem.SECTION_HEIGHT * BarricadeSystem.SECTION_COUNT - 22.0)
+	title.position = Vector2(-40, float(lay.top) - 22.0)
 	title.add_theme_font_size_override("font_size", 12)
 	title.add_theme_color_override("font_color", Color(0.9, 0.78, 0.5))
 	title.text = "%s  4-box" % id.capitalize()

@@ -1,15 +1,28 @@
 class_name BarricadeSystem
 extends RefCounted
 
-## Four independent box sections per barricade line. First section to 0 HP
-## opens a gap; zombies path through that gap toward the players.
+## Last Stand layout: zombies approach from the left, a tall vertical
+## 4-section barricade sits on the far right, and survivors defend behind it.
+## First section to 0 HP opens a gap; zombies steer through that lane.
 
 const SECTION_COUNT := 4
 const SECTION_MAX_HP := 100.0
-const SECTION_WIDTH := 74.0
-const SECTION_HEIGHT := 24.0
-const APPROACH_STOP := 18.0
-const GAP_PASS_X := 10.0
+const SECTION_WIDTH := 52.0
+const PLAYFIELD_WIDTH := 1280.0
+const PLAYFIELD_HEIGHT := 720.0
+const PLAYABLE_TOP := 72.0
+const PLAYABLE_BOTTOM := 656.0
+const SECTION_HEIGHT := 146.0
+const BARRICADE_X := 1008.0
+const DEFENSE_MIN_X := 1044.0
+const DEFENSE_MAX_X := 1256.0
+const DEFENSE_SPAWN_X := 1124.0
+const ZOMBIE_SPAWN_X := 56.0
+const APPROACH_STOP := 30.0
+const GAP_PASS_X := 14.0
+const SWITCH_EVERY_PX := 130.0
+const WEAVE_AMP := 22.0
+const CAMERA_CENTER := Vector2(PLAYFIELD_WIDTH * 0.5, PLAYFIELD_HEIGHT * 0.5)
 
 
 static func make_line(id: String) -> Dictionary:
@@ -220,27 +233,110 @@ static func intact_section_for(line: Dictionary, preferred: int) -> int:
 	return -1
 
 
-static func section_local_y(index: int) -> float:
-	## Stacked bottom-to-top; index 0 sits on the ground.
-	return -SECTION_HEIGHT * (0.5 + float(index))
+static func playable_span() -> float:
+	return PLAYABLE_BOTTOM - PLAYABLE_TOP
 
 
-static func gap_world_y(ground_y: float, gap_index: int) -> float:
-	return ground_y + section_local_y(gap_index)
+static func layout_for(location_id: String, barricade_id: String) -> Dictionary:
+	var span := playable_span()
+	if location_id == "commercial":
+		var half := span * 0.5
+		var top := PLAYABLE_TOP
+		if barricade_id == "alley":
+			top = PLAYABLE_TOP + half
+		return {
+			"top": top,
+			"section_h": half / float(SECTION_COUNT),
+			"x": BARRICADE_X,
+			"location_id": location_id,
+			"barricade_id": barricade_id,
+		}
+	return {
+		"top": PLAYABLE_TOP,
+		"section_h": span / float(SECTION_COUNT),
+		"x": BARRICADE_X,
+		"location_id": location_id,
+		"barricade_id": barricade_id,
+	}
+
+
+static func section_local_y(index: int, top: float = PLAYABLE_TOP, height: float = SECTION_HEIGHT) -> float:
+	## Index 0 at the top of the line, stacked downward.
+	return top + height * (0.5 + float(index))
+
+
+static func section_center_y(index: int, top: float = PLAYABLE_TOP, height: float = SECTION_HEIGHT) -> float:
+	return section_local_y(index, top, height)
+
+
+static func gap_world_y(gap_index: int, top: float = PLAYABLE_TOP, height: float = SECTION_HEIGHT) -> float:
+	return section_center_y(gap_index, top, height)
+
+
+static func lane_count() -> int:
+	return SECTION_COUNT
+
+
+static func intact_indices(line: Dictionary) -> Array:
+	ensure_sections(line)
+	var out: Array = []
+	for i in range(SECTION_COUNT):
+		if not bool(line.sections[i].get("breached", false)):
+			out.append(i)
+	return out
+
+
+## Periodic lane pick: weave across intact sections while closing in.
+## A broken section forces every zombie onto that gap lane.
+static func approach_lane(pos_x: float, barricade_x: float, assigned_section: int, line: Dictionary, seed: int = 0) -> int:
+	ensure_sections(line)
+	var gap := first_broken_index(line)
+	if gap >= 0:
+		return gap
+	var intact: Array = intact_indices(line)
+	if intact.is_empty():
+		return posmod(assigned_section, SECTION_COUNT)
+	var remaining := absf(barricade_x - pos_x)
+	var phase := int(floor(remaining / SWITCH_EVERY_PX))
+	return int(intact[posmod(assigned_section + phase + seed, intact.size())])
+
+
+static func weave_offset(pos_x: float, seed: int) -> float:
+	return sin(pos_x * 0.045 + float(seed) * 1.7) * WEAVE_AMP
+
+
+static func player_spawn(index: int) -> Vector2:
+	var lane_a := 0
+	var lane_b := mini(2, SECTION_COUNT - 1)
+	var y0 := section_center_y(lane_a)
+	var y1 := section_center_y(lane_b)
+	if index % 2 == 0:
+		return Vector2(DEFENSE_SPAWN_X, y0)
+	return Vector2(DEFENSE_SPAWN_X + 52.0, y1)
+
+
+static func zombie_spawn(location_id: String, barricade_id: String, lane: int) -> Vector2:
+	var lay := layout_for(location_id, barricade_id)
+	var idx := posmod(lane, SECTION_COUNT)
+	return Vector2(ZOMBIE_SPAWN_X, section_center_y(idx, float(lay.top), float(lay.section_h)))
 
 
 ## Deterministic zombie intent used by AI and unit tests.
 ## action: approach | attack | enter_gap | pursue
-static func plan_zombie_move(pos: Vector2, line: Dictionary, barricade_x: float, player_pos: Vector2, assigned_section: int, ground_y: float) -> Dictionary:
+## Zombies advance left → right. Lane-switching happens during approach.
+static func plan_zombie_move(pos: Vector2, line: Dictionary, barricade_x: float, player_pos: Vector2, assigned_section: int, ground_y: float = PLAYABLE_BOTTOM, opts: Dictionary = {}) -> Dictionary:
 	ensure_sections(line)
+	var top := float(opts.get("top", PLAYABLE_TOP))
+	var sh := float(opts.get("section_h", SECTION_HEIGHT))
+	var seed := int(opts.get("seed", assigned_section))
 	var gap := first_broken_index(line)
 	if gap >= 0:
-		var gap_y := gap_world_y(ground_y, gap)
-		if pos.x > barricade_x - GAP_PASS_X:
+		var gap_y := section_center_y(gap, top, sh)
+		if pos.x < barricade_x + GAP_PASS_X:
 			return {
 				"action": "enter_gap",
 				"section": gap,
-				"target_x": barricade_x - 40.0,
+				"target_x": barricade_x + 48.0,
 				"target_y": gap_y,
 				"pass_collision": true,
 			}
@@ -252,18 +348,19 @@ static func plan_zombie_move(pos: Vector2, line: Dictionary, barricade_x: float,
 			"pass_collision": true,
 		}
 	var attack_i := intact_section_for(line, assigned_section)
-	if pos.x > barricade_x + APPROACH_STOP:
+	if pos.x < barricade_x - APPROACH_STOP:
+		var lane_i := approach_lane(pos.x, barricade_x, assigned_section, line, seed)
 		return {
 			"action": "approach",
-			"section": attack_i,
-			"target_x": barricade_x + APPROACH_STOP,
-			"target_y": pos.y,
+			"section": lane_i,
+			"target_x": barricade_x - APPROACH_STOP,
+			"target_y": section_center_y(lane_i, top, sh) + weave_offset(pos.x, seed),
 			"pass_collision": false,
 		}
 	return {
 		"action": "attack",
 		"section": attack_i,
 		"target_x": pos.x,
-		"target_y": pos.y,
+		"target_y": section_center_y(attack_i if attack_i >= 0 else 0, top, sh),
 		"pass_collision": false,
 	}

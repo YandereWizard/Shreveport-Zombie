@@ -30,6 +30,8 @@ func _ready() -> void:
 func _ensure_default_inputs() -> void:
 	_act("move_left", [KEY_A, KEY_LEFT])
 	_act("move_right", [KEY_D, KEY_RIGHT])
+	_act("move_up", [KEY_W, KEY_UP])
+	_act("move_down", [KEY_S, KEY_DOWN])
 	if not InputMap.has_action("sprint"):
 		InputMap.add_action("sprint")
 	if InputMap.action_get_events("sprint").is_empty():

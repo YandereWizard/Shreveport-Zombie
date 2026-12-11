@@ -3,8 +3,8 @@ extends CharacterBody2D
 @export var peer_id: int = 1
 @export var character_id: String = "convict"
 
-var facing: float = 1.0
-var aim_angle: float = 0.0
+var facing: float = -1.0
+var aim_angle: float = PI
 var fire_cooldown: float = 0.0
 var reload_left: float = 0.0
 var muzzle_flash: float = 0.0
@@ -41,8 +41,8 @@ func _ready() -> void:
 	name_label.text = Catalog.get_character(character_id).display_name if Catalog.get_character(character_id) else character_id
 	collision_layer = 2
 	collision_mask = 1
-	floor_snap_length = MovementFeel.FLOOR_SNAP
-	motion_mode = MOTION_MODE_GROUNDED
+	floor_snap_length = 0.0
+	motion_mode = MOTION_MODE_FLOATING
 	add_to_group("players")
 	if flash:
 		flash.visible = false
@@ -71,7 +71,7 @@ func _process(delta: float) -> void:
 		recoil_kick = ShootingFeel.recover_kick(recoil_kick, delta)
 		if muzzle:
 			muzzle.rotation = aim_angle
-			muzzle.position = Vector2(18.0 - recoil_kick, -38.0)
+			muzzle.position = Vector2(facing * (18.0 - recoil_kick), -38.0)
 		if muzzle_flash > 0.0:
 			muzzle_flash = maxf(0.0, muzzle_flash - delta)
 			if flash:
@@ -91,40 +91,45 @@ func _physics_process(delta: float) -> void:
 		return
 	var rt: Dictionary = GameState.ensure_player(peer_id, character_id)
 	if rt.get("downed", false):
-		velocity.x = MovementFeel.apply_horizontal(velocity.x, 0.0, is_on_floor(), false, delta)
-		velocity.y = MovementFeel.apply_gravity(velocity.y, is_on_floor(), delta)
+		velocity = MovementFeel.apply_planar(velocity, Vector2.ZERO, false, delta)
 		move_and_slide()
 		_update_hp_bar()
 		return
 	var loc: LocationData = Catalog.get_location(GameState.location_id)
-	var min_x: float = loc.player_min_x if loc else 70.0
-	var max_x: float = loc.player_max_x if loc else 500.0
+	var min_x: float = loc.player_min_x if loc else BarricadeSystem.DEFENSE_MIN_X
+	var max_x: float = loc.player_max_x if loc else BarricadeSystem.DEFENSE_MAX_X
+	var min_y: float = loc.player_min_y if loc else BarricadeSystem.PLAYABLE_TOP + 8.0
+	var max_y: float = loc.player_max_y if loc else BarricadeSystem.PLAYABLE_BOTTOM - 16.0
 	if GameState.any_barricade_standing() == false:
-		max_x = loc.breach_max_x if loc else 1180.0
-	var on_floor := is_on_floor()
-	velocity.y = MovementFeel.apply_gravity(velocity.y, on_floor, delta)
-	var dir := 0.0
+		min_x = loc.breach_min_x if loc else BarricadeSystem.ZOMBIE_SPAWN_X
+		max_x = loc.breach_max_x if loc else BarricadeSystem.DEFENSE_MAX_X
+	var wish := Vector2.ZERO
 	if Input.is_action_pressed("move_left"):
-		dir -= 1.0
+		wish.x -= 1.0
 	if Input.is_action_pressed("move_right"):
-		dir += 1.0
+		wish.x += 1.0
+	if Input.is_action_pressed("move_up"):
+		wish.y -= 1.0
+	if Input.is_action_pressed("move_down"):
+		wish.y += 1.0
 	var stam := MovementFeel.tick_stamina(
 		stamina,
 		Input.is_action_pressed("sprint"),
-		dir != 0.0,
+		wish != Vector2.ZERO,
 		exhausted,
 		delta
 	)
 	stamina = float(stam.stamina)
 	exhausted = bool(stam.exhausted)
 	sprinting = bool(stam.sprinting)
-	velocity.x = MovementFeel.apply_horizontal(velocity.x, dir, on_floor, sprinting, delta)
-	if dir != 0.0:
-		facing = signf(dir)
-	walk_frame += MovementFeel.walk_frame_delta(velocity.x, delta)
+	velocity = MovementFeel.apply_planar(velocity, wish, sprinting, delta)
+	if wish.x != 0.0:
+		facing = signf(wish.x)
+	walk_frame += MovementFeel.walk_frame_delta(velocity.length(), delta)
 	_refresh_sprite()
 	move_and_slide()
 	global_position.x = clampf(global_position.x, min_x, max_x)
+	global_position.y = clampf(global_position.y, min_y, max_y)
 	if muzzle:
 		muzzle.rotation = aim_angle
 	fire_cooldown = maxf(0.0, fire_cooldown - delta)
