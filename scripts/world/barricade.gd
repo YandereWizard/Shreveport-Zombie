@@ -8,6 +8,7 @@ extends Node2D
 var visual: String = "intact"
 var pct: float = 100.0
 var gap_index: int = -1
+var section_stages: Array = [1, 1, 1, 1]
 
 const BOX_COLORS := {
 	"intact": Color(0.42, 0.30, 0.18, 0.96),
@@ -27,6 +28,16 @@ func _ready() -> void:
 	_refresh_from_state()
 
 
+func damage_stage_for_ratio(ratio: float) -> int:
+	return BarricadeSystem.damage_stage_for_ratio(ratio)
+
+
+func section_stage(index: int) -> int:
+	if index >= 0 and index < section_stages.size():
+		return int(section_stages[index])
+	return BarricadeSystem.section_stage_from_hp(GameState.barricade_section_hp(barricade_id, index))
+
+
 func _ensure_sections() -> void:
 	for i in range(BarricadeSystem.SECTION_COUNT):
 		var name_i := "Section%d" % i
@@ -40,10 +51,18 @@ func _ensure_sections() -> void:
 		box.size = Vector2(BarricadeSystem.SECTION_WIDTH, section_h - 4.0)
 		box.position = Vector2(-BarricadeSystem.SECTION_WIDTH * 0.5, -(section_h - 4.0) * 0.5)
 		box.color = BOX_COLORS["intact"]
+		box.visible = false
 		holder.add_child(box)
+		var spr := Sprite2D.new()
+		spr.name = "Sprite"
+		spr.centered = true
+		spr.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		spr.z_index = 1
+		holder.add_child(spr)
 		var lab := Label.new()
 		lab.name = "Label"
 		lab.position = Vector2(-28, -8)
+		lab.z_index = 2
 		lab.add_theme_font_size_override("font_size", 11)
 		lab.add_theme_color_override("font_color", Color(0.92, 0.82, 0.55))
 		holder.add_child(lab)
@@ -77,21 +96,30 @@ func _refresh_from_state() -> void:
 
 func _apply_sections() -> void:
 	gap_index = GameState.barricade_gap_index(barricade_id)
+	if section_stages.size() != BarricadeSystem.SECTION_COUNT:
+		section_stages.resize(BarricadeSystem.SECTION_COUNT)
 	for i in range(BarricadeSystem.SECTION_COUNT):
 		var holder := get_node_or_null("Section%d" % i)
 		if holder == null:
 			continue
 		var hp := GameState.barricade_section_hp(barricade_id, i)
-		var spct := 100.0 * hp / BarricadeSystem.SECTION_MAX_HP
+		var ratio := hp / BarricadeSystem.SECTION_MAX_HP
+		var stage := BarricadeSystem.damage_stage_for_ratio(ratio)
+		section_stages[i] = stage
+		var spct := 100.0 * ratio
 		var vis := CombatResolver.visual_barricade_state(spct)
 		var box: ColorRect = holder.get_node_or_null("Box")
+		var spr: Sprite2D = holder.get_node_or_null("Sprite")
 		var lab: Label = holder.get_node_or_null("Label")
 		var body: StaticBody2D = holder.get_node_or_null("Body")
+		_apply_section_sprite(spr, i, stage)
 		if box:
 			box.color = BOX_COLORS.get(vis, BOX_COLORS["intact"])
-			box.size.y = 8.0 if vis == "destroyed" else section_h - 4.0
-			box.position.y = -box.size.y * 0.5
-			box.modulate.a = 0.35 if vis == "destroyed" else 1.0
+			box.visible = spr == null or spr.texture == null
+			if box.visible:
+				box.size.y = 8.0 if vis == "destroyed" else section_h - 4.0
+				box.position.y = -box.size.y * 0.5
+				box.modulate.a = 0.35 if vis == "destroyed" else 1.0
 		if lab:
 			lab.text = "%s%d %d%%" % [barricade_id.substr(0, 1).to_upper(), i + 1, int(round(spct))]
 			if i == gap_index:
@@ -100,7 +128,27 @@ func _apply_sections() -> void:
 			else:
 				lab.add_theme_color_override("font_color", Color(0.92, 0.82, 0.55))
 		if body:
-			body.collision_layer = 0 if vis == "destroyed" else 8
+			var destroyed := stage <= 0 or vis == "destroyed"
+			body.collision_layer = 0 if destroyed else 8
 			for c in body.get_children():
 				if c is CollisionShape2D:
-					c.disabled = vis == "destroyed"
+					c.disabled = destroyed
+
+
+func _apply_section_sprite(spr: Sprite2D, index: int, stage: int) -> void:
+	if spr == null:
+		return
+	var path := BarricadeSystem.section_sprite_path(index, stage)
+	var tex: Texture2D = load(path) as Texture2D
+	spr.texture = tex
+	spr.visible = tex != null
+	if tex == null:
+		return
+	var tw := float(tex.get_width())
+	var th := float(tex.get_height())
+	if tw < 1.0 or th < 1.0:
+		return
+	var target_w := BarricadeSystem.SECTION_WIDTH + 10.0
+	var target_h := section_h - 2.0
+	spr.scale = Vector2(target_w / tw, target_h / th)
+	spr.modulate = Color(1, 1, 1, 1)

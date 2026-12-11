@@ -35,7 +35,7 @@ func _ready() -> void:
 func _setup_camera() -> void:
 	var cam: Camera2D = get_node_or_null("Camera2D")
 	if cam == null:
-		cam = Camera2D.new()
+		cam = ThreatCamera.new()
 		cam.name = "Camera2D"
 		add_child(cam)
 	cam.position = BarricadeSystem.CAMERA_CENTER

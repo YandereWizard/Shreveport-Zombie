@@ -1,6 +1,17 @@
 class_name MapBuilder
 extends RefCounted
 
+const ART_MARGIN := 240.0
+const SKY_PATH := "res://assets/sprites/world/sky_dusk.png"
+const BACKDROP_PATH := "res://assets/sprites/world/neighborhood_backdrop.png"
+const STREET_PATH := "res://assets/sprites/world/street.png"
+const LAWN_PATH := "res://assets/sprites/world/front_lawn.png"
+const CURB_PATH := "res://assets/sprites/world/curb.png"
+
+
+static func world_texture_paths() -> PackedStringArray:
+	return PackedStringArray([SKY_PATH, BACKDROP_PATH, STREET_PATH, LAWN_PATH, CURB_PATH])
+
 
 static func build(parent: Node2D, location_id: String) -> Dictionary:
 	_clear_built(parent)
@@ -19,9 +30,6 @@ static func build(parent: Node2D, location_id: String) -> Dictionary:
 	_sky(parent, location_id)
 	_field(parent, location_id)
 	_bounds(parent)
-	_houses(parent, location_id)
-	_cars(parent, location_id)
-	_fences(parent)
 	_lights(parent, location_id)
 	info.player_spawns = [BarricadeSystem.player_spawn(0), BarricadeSystem.player_spawn(1)]
 	var bids: PackedStringArray = info.barricade_ids
@@ -57,65 +65,93 @@ static func _tag(n: Node) -> void:
 	n.add_to_group("map_built")
 
 
+static func _place_sprite(parent: Node2D, path: String, pos: Vector2, size: Vector2, z: int, name: String = "") -> Sprite2D:
+	var spr := Sprite2D.new()
+	if name != "":
+		spr.name = name
+	spr.centered = false
+	spr.position = pos
+	spr.z_index = z
+	spr.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	var tex: Texture2D = load(path) as Texture2D
+	spr.texture = tex
+	if tex:
+		var tw := float(tex.get_width())
+		var th := float(tex.get_height())
+		if tw > 0.0 and th > 0.0:
+			spr.scale = Vector2(size.x / tw, size.y / th)
+	_tag(spr)
+	parent.add_child(spr)
+	return spr
+
+
 static func _sky(parent: Node2D, location_id: String) -> void:
-	var sky := ColorRect.new()
-	sky.size = Vector2(BarricadeSystem.PLAYFIELD_WIDTH, BarricadeSystem.PLAYFIELD_HEIGHT)
-	sky.position = Vector2.ZERO
-	sky.color = Color(0.05, 0.045, 0.07, 1) if location_id == "residential" else Color(0.045, 0.04, 0.055, 1)
-	sky.z_index = -20
-	_tag(sky)
-	parent.add_child(sky)
+	var cover := Vector2(BarricadeSystem.PLAYFIELD_WIDTH + ART_MARGIN * 2.0, BarricadeSystem.PLAYFIELD_HEIGHT + ART_MARGIN * 1.5)
+	var sky := _place_sprite(parent, SKY_PATH, Vector2(-ART_MARGIN, -ART_MARGIN * 0.75), cover, -20, "Sky")
+	sky.modulate = Color(0.78, 0.76, 0.82, 1) if location_id == "residential" else Color(0.72, 0.70, 0.78, 1)
+	var back_h := BarricadeSystem.PLAYABLE_TOP + 24.0 + ART_MARGIN * 0.75
+	var backdrop := _place_sprite(
+		parent,
+		BACKDROP_PATH,
+		Vector2(-ART_MARGIN, -ART_MARGIN * 0.75),
+		Vector2(cover.x, back_h),
+		-18,
+		"NeighborhoodBackdrop"
+	)
+	backdrop.modulate = Color(0.72, 0.70, 0.74, 1)
 	var haze := ColorRect.new()
-	haze.size = Vector2(BarricadeSystem.PLAYFIELD_WIDTH, 220)
-	haze.position = Vector2(0, 200)
-	haze.color = Color(0.18, 0.1, 0.05, 0.16)
-	haze.z_index = -19
+	haze.name = "Haze"
+	haze.size = Vector2(cover.x, 160)
+	haze.position = Vector2(-ART_MARGIN, 40)
+	haze.color = Color(0.16, 0.12, 0.10, 0.10)
+	haze.z_index = -17
 	_tag(haze)
 	parent.add_child(haze)
 	var mod := CanvasModulate.new()
-	mod.color = Color(0.42, 0.4, 0.48, 1)
+	mod.color = Color(0.50, 0.48, 0.56, 1)
 	mod.name = "NightModulate"
 	_tag(mod)
 	parent.add_child(mod)
 
 
 static func _field(parent: Node2D, location_id: String) -> void:
-	var street := ColorRect.new()
-	street.size = Vector2(BarricadeSystem.BARRICADE_X - 8.0, BarricadeSystem.PLAYABLE_BOTTOM - BarricadeSystem.PLAYABLE_TOP)
-	street.position = Vector2(8, BarricadeSystem.PLAYABLE_TOP)
-	street.color = Color(0.09, 0.08, 0.07, 1)
-	street.z_index = -5
-	_tag(street)
-	parent.add_child(street)
-	var defense := ColorRect.new()
-	defense.size = Vector2(BarricadeSystem.PLAYFIELD_WIDTH - BarricadeSystem.DEFENSE_MIN_X + 8.0, BarricadeSystem.PLAYABLE_BOTTOM - BarricadeSystem.PLAYABLE_TOP)
-	defense.position = Vector2(BarricadeSystem.DEFENSE_MIN_X - 8.0, BarricadeSystem.PLAYABLE_TOP)
-	defense.color = Color(0.12, 0.10, 0.08, 1)
-	defense.z_index = -5
-	_tag(defense)
-	parent.add_child(defense)
-	var curb := ColorRect.new()
-	curb.size = Vector2(10, BarricadeSystem.PLAYABLE_BOTTOM - BarricadeSystem.PLAYABLE_TOP)
-	curb.position = Vector2(BarricadeSystem.BARRICADE_X - 6.0, BarricadeSystem.PLAYABLE_TOP)
-	curb.color = Color(0.16, 0.14, 0.12, 1)
-	curb.z_index = -4
-	_tag(curb)
-	parent.add_child(curb)
-	for i in range(BarricadeSystem.SECTION_COUNT + 1):
-		var y: float = BarricadeSystem.PLAYABLE_TOP + BarricadeSystem.SECTION_HEIGHT * float(i)
-		var stripe := ColorRect.new()
-		stripe.size = Vector2(BarricadeSystem.BARRICADE_X - 24.0, 2)
-		stripe.position = Vector2(16, y)
-		stripe.color = Color(0.22, 0.18, 0.12, 0.35)
-		stripe.z_index = -3
-		_tag(stripe)
-		parent.add_child(stripe)
+	var top := BarricadeSystem.PLAYABLE_TOP - 12.0
+	var bottom := BarricadeSystem.PLAYABLE_BOTTOM + 80.0
+	var field_h := bottom - top
+	var bx := BarricadeSystem.BARRICADE_X
+	var street := _place_sprite(
+		parent,
+		STREET_PATH,
+		Vector2(-ART_MARGIN, top),
+		Vector2(bx + ART_MARGIN - 6.0, field_h),
+		-6,
+		"Street"
+	)
+	street.modulate = Color(0.82, 0.80, 0.84, 1)
+	var lawn := _place_sprite(
+		parent,
+		LAWN_PATH,
+		Vector2(bx + 6.0, top),
+		Vector2(BarricadeSystem.PLAYFIELD_WIDTH - bx + ART_MARGIN, field_h),
+		-6,
+		"FrontLawn"
+	)
+	lawn.modulate = Color(0.80, 0.82, 0.78, 1)
+	var curb := _place_sprite(
+		parent,
+		CURB_PATH,
+		Vector2(bx - 10.0, top),
+		Vector2(16.0, field_h),
+		-4,
+		"Curb"
+	)
+	curb.modulate = Color(0.86, 0.84, 0.82, 1)
 	if location_id == "commercial":
 		var mid := BarricadeSystem.PLAYABLE_TOP + BarricadeSystem.playable_span() * 0.5
 		var split := ColorRect.new()
-		split.size = Vector2(BarricadeSystem.BARRICADE_X - 16.0, 6)
-		split.position = Vector2(12, mid - 3.0)
-		split.color = Color(0.28, 0.12, 0.10, 0.55)
+		split.size = Vector2(bx - 16.0, 4)
+		split.position = Vector2(12, mid - 2.0)
+		split.color = Color(0.28, 0.12, 0.10, 0.40)
 		split.z_index = -2
 		_tag(split)
 		parent.add_child(split)
