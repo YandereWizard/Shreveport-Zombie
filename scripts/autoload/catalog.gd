@@ -85,6 +85,13 @@ func _build_defaults() -> void:
 	weapons["assault_rifle"] = _wpn("assault_rifle", "Assault Rifle", "Full auto. Sounds like hope until the mag runs dry.", 16, 1.85, 620, 30, 1.85, 4.2, 1, false, 0, 900, "ammo_assault", Color(1.0, 0.78, 0.32), 1.1)
 	weapons["baseball_bat"] = _wpn("baseball_bat", "Baseball Bat", "Emergency swing. When the cylinder clicks empty.", 34, 1.15, 0, 1, 0.0, 0.0, 1, true, 78, 78, "", Color(0.85, 0.8, 0.7), 0.2)
 	weapons["baseball_bat"].swing_seconds = 0.62
+	weapons["pistol"].recoil_degrees = 2.8
+	weapons["revolver"].recoil_degrees = 5.5
+	weapons["hunting_rifle"].recoil_degrees = 4.1
+	weapons["shotgun"].recoil_degrees = 7.2
+	weapons["assault_rifle"].recoil_degrees = 1.55
+	weapons["assault_rifle"].automatic = true
+	weapons["baseball_bat"].recoil_degrees = 0.0
 
 	zombies["standard"] = _zom("standard", "Standard Zombie", 40.0, 90.0, false, 0.0, false, 8.0, 1.2, 12.0, 20.0, Color(0.2, 0.24, 0.16), Color(0.7, 0.12, 0.08))
 	zombies["armored"] = _zom("armored", "Armored Zombie", 34.0, 130.0, true, 46.0, false, 10.0, 1.3, 14.0, 24.0, Color(0.18, 0.2, 0.22), Color(0.55, 0.1, 0.08))

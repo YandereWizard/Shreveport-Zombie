@@ -266,34 +266,13 @@ static func _add_barricade(parent: Node2D, id: String, pos: Vector2, lane: int) 
 	b.set_script(load("res://scripts/world/barricade.gd"))
 	b.set("barricade_id", id)
 	b.set("lane", lane)
-	var posts := ColorRect.new()
-	posts.name = "Posts"
-	posts.size = Vector2(18, 90)
-	posts.position = Vector2(-9, -90)
-	posts.color = Color(0.2, 0.14, 0.1, 1)
-	b.add_child(posts)
-	var body := ColorRect.new()
-	body.name = "Body"
-	body.size = Vector2(70, 86)
-	body.position = Vector2(-35, -86)
-	body.color = Color(0.38, 0.28, 0.18, 0.95)
-	b.add_child(body)
-	var lab := Label.new()
-	lab.name = "Label"
-	lab.position = Vector2(-40, -110)
-	lab.add_theme_font_size_override("font_size", 12)
-	lab.add_theme_color_override("font_color", Color(0.9, 0.78, 0.5))
-	b.add_child(lab)
-	var col := StaticBody2D.new()
-	var sh := CollisionShape2D.new()
-	var r := RectangleShape2D.new()
-	r.size = Vector2(70, 86)
-	sh.shape = r
-	col.position = Vector2(0, -43)
-	col.collision_layer = 8
-	col.collision_mask = 0
-	col.add_child(sh)
-	b.add_child(col)
+	var title := Label.new()
+	title.name = "Label"
+	title.position = Vector2(-48, -BarricadeSystem.SECTION_HEIGHT * BarricadeSystem.SECTION_COUNT - 22.0)
+	title.add_theme_font_size_override("font_size", 12)
+	title.add_theme_color_override("font_color", Color(0.9, 0.78, 0.5))
+	title.text = "%s  4-box" % id.capitalize()
+	b.add_child(title)
 	_tag(b)
 	parent.add_child(b)
 

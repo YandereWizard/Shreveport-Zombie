@@ -32,7 +32,7 @@ func _ready() -> void:
 	quit_btn.name = "ExitButton"
 	status = ThemeUtil.label(self, "", Vector2(80, 560), 14, ThemeUtil.DANGER)
 	status.name = "StatusLabel"
-	ThemeUtil.label(self, "A/D move  •  mouse aim  •  click/J fire  •  R reload  •  1-6 weapons  •  T radio  •  Esc pause", Vector2(80, 660), 13, ThemeUtil.DIM)
+	ThemeUtil.label(self, "A/D move  •  Shift sprint  •  mouse aim  •  click/J fire  •  R reload  •  1-6 weapons  •  T radio  •  Esc pause", Vector2(80, 660), 13, ThemeUtil.DIM)
 	var flavor := ThemeUtil.panel(self, "Flavor", Vector2(720, 220), Vector2(480, 320))
 	ThemeUtil.label(flavor, "Caddo Parish, after the sirens.", Vector2(20, 18), 16, ThemeUtil.AMBER)
 	ThemeUtil.label(flavor, "The Convict — just released, pager still\nbeeping for a ride that isn't coming.", Vector2(20, 60), 15, ThemeUtil.TEXT)

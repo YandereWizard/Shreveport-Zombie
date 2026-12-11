@@ -12,6 +12,8 @@ var groan_cd: float = 2.0
 var walk_frame: float = 0.0
 var attacking_players: bool = false
 var alive: bool = true
+var target_section: int = 0
+var last_plan: Dictionary = {}
 
 @onready var sprite: Sprite2D = $Sprite
 @onready var head: Area2D = $Head
@@ -25,6 +27,7 @@ func _ready() -> void:
 	helmet_hp = data.helmet_hp if data.has_helmet else 0.0
 	collision_layer = 4
 	collision_mask = 1 + 8
+	target_section = posmod(lane + GameState.zombies_spawned_total, BarricadeSystem.SECTION_COUNT)
 	if head:
 		head.set_meta("hit_zone", "head")
 		head.collision_layer = 16
@@ -54,29 +57,45 @@ func _physics_process(delta: float) -> void:
 	attack_cd = max(0.0, attack_cd - delta)
 	var loc: LocationData = Catalog.get_location(GameState.location_id)
 	var ground_y: float = loc.ground_y if loc else 560.0
-	global_position.y = ground_y - 40.0
-	attacking_players = GameState.barricades.get(target_barricade, {}).get("breached", false)
-	if not GameState.barricades.has(target_barricade):
-		attacking_players = GameState.all_barricades_breached()
-	if not attacking_players:
-		var bx := _barricade_x()
-		if global_position.x > bx + 18.0:
-			velocity.x = -data.move_speed
-			move_and_slide()
-		else:
-			velocity.x = 0
-			_attack_barricade()
+	var line: Dictionary = GameState.barricades.get(target_barricade, {})
+	if line.is_empty():
+		line = BarricadeSystem.make_line(target_barricade)
+	BarricadeSystem.ensure_sections(line)
+	var player := _nearest_player()
+	var player_pos := player.global_position if player else Vector2(180, ground_y - 40)
+	var bx := _barricade_x()
+	last_plan = BarricadeSystem.plan_zombie_move(global_position, line, bx, player_pos, target_section, ground_y)
+	attacking_players = str(last_plan.get("action", "")) in ["enter_gap", "pursue"]
+	if bool(last_plan.get("pass_collision", false)):
+		collision_mask = 1
 	else:
-		var target := _nearest_player()
-		if target:
-			var dx: float = target.global_position.x - global_position.x
-			if absf(dx) > 28.0:
-				velocity.x = sign(dx) * data.move_speed * 1.15
-				move_and_slide()
-			else:
-				velocity.x = 0
-				_attack_player(target)
-		_maybe_attack_survivor()
+		collision_mask = 1 + 8
+	var action := str(last_plan.action)
+	match action:
+		"approach", "enter_gap":
+			var tx: float = float(last_plan.target_x)
+			var ty: float = float(last_plan.target_y)
+			velocity.x = signf(tx - global_position.x) * data.move_speed * (1.2 if action == "enter_gap" else 1.0)
+			if absf(tx - global_position.x) < 4.0:
+				velocity.x = -data.move_speed if action == "enter_gap" else 0.0
+			global_position.y = move_toward(global_position.y, ty, data.move_speed * delta)
+			move_and_slide()
+		"attack":
+			velocity.x = 0
+			global_position.y = move_toward(global_position.y, ground_y - 40.0, 80.0 * delta)
+			move_and_slide()
+			_attack_barricade()
+		"pursue":
+			if player:
+				var dx: float = player.global_position.x - global_position.x
+				if absf(dx) > 28.0:
+					velocity.x = signf(dx) * data.move_speed * 1.15
+					move_and_slide()
+				else:
+					velocity.x = 0
+					_attack_player(player)
+			global_position.y = move_toward(global_position.y, ground_y - 40.0, 90.0 * delta)
+			_maybe_attack_survivor()
 	if multiplayer.has_multiplayer_peer() and multiplayer.is_server():
 		rpc("_sync_z", global_position, hp, helmet_hp, alive)
 
@@ -94,7 +113,10 @@ func _attack_barricade() -> void:
 		return
 	attack_cd = data.attack_interval
 	AudioDirector.play("bang")
-	GameState.damage_barricade(target_barricade, data.attack_damage)
+	var idx := int(last_plan.get("section", target_section))
+	if idx < 0:
+		idx = target_section
+	GameState.damage_barricade_section(target_barricade, idx, data.attack_damage)
 
 
 func _nearest_player() -> Node2D:

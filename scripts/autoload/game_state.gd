@@ -115,25 +115,50 @@ func _init_barricades_for_location() -> void:
 	var loc: LocationData = Catalog.get_location(location_id)
 	var ids: PackedStringArray = loc.barricade_ids if loc else PackedStringArray(["front"])
 	for bid in ids:
-		barricades[bid] = {"id": bid, "hp": 100.0, "max_hp": 100.0, "breached": false}
+		barricades[bid] = BarricadeSystem.make_line(str(bid))
 	_emit_all_barricades()
 
 
+func _line(id: String) -> Dictionary:
+	if not barricades.has(id):
+		return {}
+	var b: Dictionary = barricades[id]
+	BarricadeSystem.ensure_sections(b)
+	barricades[id] = b
+	return b
+
+
 func barricade_pct(id: String) -> float:
-	var b: Dictionary = barricades.get(id, {})
+	var b: Dictionary = _line(id)
 	if b.is_empty():
 		return 0.0
-	return 100.0 * float(b.hp) / max(float(b.max_hp), 1.0)
+	return BarricadeSystem.average_pct(b)
 
 
 func barricade_visual(id: String) -> String:
 	return CombatResolver.visual_barricade_state(barricade_pct(id))
 
 
+func barricade_gap_index(id: String) -> int:
+	var b: Dictionary = _line(id)
+	if b.is_empty():
+		return -1
+	return BarricadeSystem.first_broken_index(b)
+
+
+func barricade_section_hp(id: String, index: int) -> float:
+	var b: Dictionary = _line(id)
+	if b.is_empty():
+		return 0.0
+	var s: Dictionary = BarricadeSystem.section_at(b, index)
+	return float(s.get("hp", 0.0))
+
+
 func all_barricades_breached() -> bool:
 	if barricades.is_empty():
 		return true
 	for b in barricades.values():
+		BarricadeSystem.ensure_sections(b)
 		if not b.get("breached", false):
 			return false
 	return true
@@ -141,6 +166,7 @@ func all_barricades_breached() -> bool:
 
 func any_barricade_standing() -> bool:
 	for b in barricades.values():
+		BarricadeSystem.ensure_sections(b)
 		if not b.get("breached", false):
 			return true
 	return false
@@ -148,40 +174,63 @@ func any_barricade_standing() -> bool:
 
 func damage_barricade(id: String, amount: float) -> Dictionary:
 	if not multiplayer.has_multiplayer_peer() or multiplayer.is_server() or test_mode:
-		return _apply_barricade_damage(id, amount)
-	rpc_id(1, "_rpc_request_barricade_damage", id, amount)
+		return _apply_barricade_damage(id, amount, -1)
+	rpc_id(1, "_rpc_request_section_damage", id, -1, amount)
+	return {}
+
+
+func damage_barricade_section(id: String, index: int, amount: float) -> Dictionary:
+	if not multiplayer.has_multiplayer_peer() or multiplayer.is_server() or test_mode:
+		return _apply_barricade_damage(id, amount, index)
+	rpc_id(1, "_rpc_request_section_damage", id, index, amount)
 	return {}
 
 
 @rpc("any_peer", "call_remote", "reliable")
 func _rpc_request_barricade_damage(id: String, amount: float) -> void:
 	if multiplayer.is_server():
-		_apply_barricade_damage(id, amount)
+		_apply_barricade_damage(id, amount, -1)
 
 
-func _apply_barricade_damage(id: String, amount: float) -> Dictionary:
+@rpc("any_peer", "call_remote", "reliable")
+func _rpc_request_section_damage(id: String, index: int, amount: float) -> void:
+	if multiplayer.is_server():
+		_apply_barricade_damage(id, amount, index)
+
+
+func _apply_barricade_damage(id: String, amount: float, section_index: int = -1) -> Dictionary:
 	if not barricades.has(id):
 		return {}
-	var b: Dictionary = barricades[id]
-	b.hp = max(0.0, float(b.hp) - amount)
-	var just_breached := false
-	if b.hp <= 0.0 and not b.breached:
-		b.breached = true
-		just_breached = true
-		log_event("barricade_breached", {"id": id})
+	var b: Dictionary = _line(id)
+	var before_gap := BarricadeSystem.first_broken_index(b)
+	var result: Dictionary
+	if section_index >= 0:
+		result = BarricadeSystem.damage_section(b, section_index, amount)
+	else:
+		result = BarricadeSystem.damage_line(b, amount)
 	barricades[id] = b
-	var pct := barricade_pct(id)
+	if before_gap < 0 and BarricadeSystem.has_gap(b):
+		log_event("barricade_breached", {"id": id, "gap_index": b.gap_index})
+		result["just_breached"] = true
+	var pct := BarricadeSystem.average_pct(b)
 	var vis := CombatResolver.visual_barricade_state(pct)
 	barricade_changed.emit(id, b.hp, pct, vis)
 	if multiplayer.has_multiplayer_peer() and multiplayer.is_server():
 		rpc("_rpc_barricade_sync", id, b)
-	return {"id": id, "hp": b.hp, "pct": pct, "visual": vis, "breached": b.breached, "just_breached": just_breached}
+	result["id"] = id
+	result["hp"] = b.hp
+	result["pct"] = pct
+	result["visual"] = vis
+	result["breached"] = b.breached
+	result["gap_index"] = int(b.get("gap_index", -1))
+	return result
 
 
 @rpc("authority", "call_remote", "reliable")
 func _rpc_barricade_sync(id: String, b: Dictionary) -> void:
+	BarricadeSystem.ensure_sections(b)
 	barricades[id] = b
-	var pct := barricade_pct(id)
+	var pct := BarricadeSystem.average_pct(b)
 	barricade_changed.emit(id, float(b.hp), pct, CombatResolver.visual_barricade_state(pct))
 
 
@@ -192,15 +241,15 @@ func repair_barricade(id: String, materials_spent: int) -> bool:
 		return false
 	shared_inventory["materials"] = int(shared_inventory["materials"]) - materials_spent
 	var heal: float = float(materials_spent) * 8.0
-	var b: Dictionary = barricades[id]
-	b.hp = min(float(b.max_hp), float(b.hp) + heal)
-	if b.hp > 0.0:
-		b.breached = false
+	var b: Dictionary = _line(id)
+	BarricadeSystem.repair_line(b, heal)
 	barricades[id] = b
 	inventory_changed.emit()
-	var pct := barricade_pct(id)
+	var pct := BarricadeSystem.average_pct(b)
 	barricade_changed.emit(id, b.hp, pct, CombatResolver.visual_barricade_state(pct))
 	_sync_economy()
+	if multiplayer.has_multiplayer_peer() and multiplayer.is_server():
+		rpc("_rpc_barricade_sync", id, b)
 	return true
 
 
@@ -208,12 +257,13 @@ func set_barricade_hp_pct(id: String, pct: float) -> void:
 	if not barricades.has(id):
 		_init_barricades_for_location()
 	if not barricades.has(id):
-		barricades[id] = {"id": id, "hp": 100.0, "max_hp": 100.0, "breached": false}
-	var b: Dictionary = barricades[id]
-	b.hp = clampf(pct, 0.0, 100.0) * float(b.max_hp) / 100.0
-	b.breached = b.hp <= 0.0
+		barricades[id] = BarricadeSystem.make_line(id)
+	var b: Dictionary = _line(id)
+	BarricadeSystem.set_all_pct(b, pct)
 	barricades[id] = b
 	barricade_changed.emit(id, b.hp, barricade_pct(id), barricade_visual(id))
+	if multiplayer.has_multiplayer_peer() and multiplayer.is_server():
+		rpc("_rpc_barricade_sync", id, b)
 
 
 func ensure_player(peer_id: int, character: String = "convict") -> Dictionary:
@@ -585,8 +635,9 @@ func weapon_in_any_loot_table(weapon_id: String) -> bool:
 
 func _emit_all_barricades() -> void:
 	for id in barricades.keys():
-		var pct := barricade_pct(id)
-		barricade_changed.emit(id, float(barricades[id].hp), pct, CombatResolver.visual_barricade_state(pct))
+		var b: Dictionary = _line(str(id))
+		var pct := BarricadeSystem.average_pct(b)
+		barricade_changed.emit(str(id), float(b.hp), pct, CombatResolver.visual_barricade_state(pct))
 
 
 func _sync_economy() -> void:
@@ -651,6 +702,10 @@ func _apply_snapshot(data: Dictionary) -> void:
 	shared_inventory = data.get("shared_inventory", shared_inventory)
 	unlocked_weapons = data.get("unlocked_weapons", unlocked_weapons)
 	barricades = data.get("barricades", barricades)
+	for bid in barricades.keys():
+		var line: Dictionary = barricades[bid]
+		BarricadeSystem.ensure_sections(line)
+		barricades[bid] = line
 	survivors = data.get("survivors", survivors)
 	player_runtime = data.get("player_runtime", player_runtime)
 	search_budget = float(data.get("search_budget", search_budget))
@@ -660,6 +715,7 @@ func _apply_snapshot(data: Dictionary) -> void:
 	zombies_alive = int(data.get("zombies_alive", zombies_alive))
 	night_active = bool(data.get("night_active", night_active))
 	inventory_changed.emit()
+	_emit_all_barricades()
 
 
 func begin_scavenge() -> void:

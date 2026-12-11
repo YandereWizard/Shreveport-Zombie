@@ -14,7 +14,10 @@ func run(args: PackedStringArray) -> void:
 	_test_scene_boot()
 	_test_settings_and_pause()
 	_test_weapons_and_combat()
+	_test_movement_feel()
+	_test_shooting_feel()
 	_test_barricade_states()
+	_test_barricade_sections()
 	_test_scavenge_and_survivors()
 	_test_nights_and_locations()
 	_test_pause_does_not_freeze()
@@ -150,6 +153,63 @@ func _test_weapons_and_combat() -> void:
 	_ok("headshot_after_helmet", float(after.damage) >= rifle.damage * rifle.headshot_multiplier * 0.9)
 
 
+func _test_movement_feel() -> void:
+	var dt := 1.0 / 60.0
+	var vx := 0.0
+	for i in range(8):
+		vx = MovementFeel.apply_horizontal(vx, 1.0, true, false, dt)
+	_ok("move_accel_snappy", vx >= MovementFeel.WALK_SPEED * 0.85, "vx=%s" % vx)
+	_ok("move_reached_walk", vx <= MovementFeel.WALK_SPEED + 0.1, "vx=%s" % vx)
+	var stopped := vx
+	for i in range(6):
+		stopped = MovementFeel.apply_horizontal(stopped, 0.0, true, false, dt)
+	_ok("move_decel_stops", absf(stopped) < 8.0, "vx=%s" % stopped)
+	var reverse := MovementFeel.WALK_SPEED
+	for i in range(6):
+		reverse = MovementFeel.apply_horizontal(reverse, -1.0, true, false, dt)
+	_ok("move_turn_immediate", reverse < 0.0, "vx=%s" % reverse)
+	var g1 := MovementFeel.apply_horizontal(0.0, 1.0, true, false, dt)
+	var a1 := MovementFeel.apply_horizontal(0.0, 1.0, false, false, dt)
+	_ok("move_air_less_accel_than_ground", a1 < g1, "air=%s ground=%s" % [a1, g1])
+	var fall := 0.0
+	for i in range(20):
+		fall = MovementFeel.apply_gravity(fall, false, dt)
+	_ok("gravity_commits_down", fall > 400.0, "vy=%s" % fall)
+	_ok("gravity_terminal", fall <= MovementFeel.MAX_FALL_SPEED + 0.1)
+	var grounded := MovementFeel.apply_gravity(40.0, true, dt)
+	_ok("grounded_kills_fall", grounded == 0.0)
+	var stam := MovementFeel.tick_stamina(1.0, true, true, false, 0.5)
+	_ok("sprint_drains_stamina", float(stam.stamina) < 1.0 and bool(stam.sprinting))
+	var empty := MovementFeel.tick_stamina(0.06, true, true, false, 0.2)
+	_ok("sprint_exhausts", bool(empty.exhausted) and not bool(empty.sprinting), str(empty))
+	_ok("walk_anim_idle", MovementFeel.walk_frame_delta(0.0, dt) == 0.0)
+	_ok("walk_anim_moving", MovementFeel.walk_frame_delta(MovementFeel.WALK_SPEED, dt) > 0.1)
+
+
+func _test_shooting_feel() -> void:
+	var pistol: WeaponData = Catalog.get_weapon("pistol")
+	var ar: WeaponData = Catalog.get_weapon("assault_rifle")
+	_ok("pistol_semi", not ShootingFeel.is_automatic(pistol))
+	_ok("ar_automatic", ShootingFeel.is_automatic(ar))
+	var buf := 0.0
+	buf = ShootingFeel.tick_buffer(buf, true, true, false, 1.0 / 60.0)
+	_ok("fire_buffer_on_press", buf >= ShootingFeel.FIRE_BUFFER - 0.001)
+	_ok("wants_shot_when_ready", ShootingFeel.wants_shot(buf, 0.0, false, false))
+	_ok("no_shot_during_cooldown", not ShootingFeel.wants_shot(buf, 0.2, false, false))
+	_ok("no_shot_reloading", not ShootingFeel.wants_shot(buf, 0.0, true, false))
+	buf = ShootingFeel.tick_buffer(ShootingFeel.FIRE_BUFFER, false, false, false, 0.2)
+	_ok("fire_buffer_expires", buf <= 0.0)
+	var auto_buf := ShootingFeel.tick_buffer(0.0, false, true, true, 1.0 / 60.0)
+	_ok("auto_hold_keeps_cadence", auto_buf > 0.0)
+	var kicked := ShootingFeel.apply_recoil(0.0, 4.0, 1.0)
+	_ok("recoil_kicks_aim", kicked != 0.0)
+	var tracked := ShootingFeel.track_aim(0.0, 1.2, 1.0 / 60.0)
+	_ok("aim_tracks_immediately", absf(tracked) > 0.4, "aim=%s" % tracked)
+	_ok("mouse_aim_right", absf(ShootingFeel.mouse_aim(Vector2.ZERO, Vector2(10, 0))) < 0.001)
+	_ok("pistol_recoil_present", ShootingFeel.recoil_degrees(pistol) > 1.0)
+	_ok("fire_interval_positive", ShootingFeel.fire_interval(pistol) > 0.0)
+
+
 func _test_barricade_states() -> void:
 	_ok("vis_100", CombatResolver.visual_barricade_state(100) == "intact")
 	_ok("vis_75", CombatResolver.visual_barricade_state(75) == "minor")
@@ -169,6 +229,38 @@ func _test_barricade_states() -> void:
 	_ok("breach_not_gameover", GameState.phase != GameState.Phase.GAME_OVER)
 	_ok("breach_flag", br.get("breached", false) and GameState.barricade_visual("front") == "destroyed")
 	_ok("breach_pursuit_mode", GameState.all_barricades_breached())
+
+
+func _test_barricade_sections() -> void:
+	GameState.reset_run_economy()
+	GameState.location_id = "residential"
+	GameState._init_barricades_for_location()
+	var line: Dictionary = GameState.barricades["front"]
+	_ok("four_sections", BarricadeSystem.SECTION_COUNT == 4 and line.sections.size() == 4)
+	for i in range(4):
+		_ok("section_full_%d" % i, is_equal_approx(GameState.barricade_section_hp("front", i), 100.0))
+	GameState.damage_barricade_section("front", 2, 40.0)
+	_ok("section_independent_hit", is_equal_approx(GameState.barricade_section_hp("front", 2), 60.0))
+	_ok("other_section_untouched", is_equal_approx(GameState.barricade_section_hp("front", 0), 100.0))
+	_ok("no_gap_until_zero", GameState.barricade_gap_index("front") < 0)
+	GameState.damage_barricade_section("front", 1, 25.0)
+	_ok("second_section_independent", is_equal_approx(GameState.barricade_section_hp("front", 1), 75.0))
+	var br := GameState.damage_barricade_section("front", 2, 999.0)
+	_ok("first_to_zero_breaks", GameState.barricade_gap_index("front") == 2, "gap=%s" % GameState.barricade_gap_index("front"))
+	_ok("gap_flag_breached", br.get("breached", false) and GameState.barricades["front"].breached)
+	_ok("remaining_sections_stand", GameState.barricade_section_hp("front", 0) > 0.0 and GameState.barricade_section_hp("front", 3) > 0.0)
+	_ok("just_breached_once", br.get("just_breached", false))
+	var plan := BarricadeSystem.plan_zombie_move(Vector2(600, 520), GameState.barricades["front"], 520.0, Vector2(180, 520), 0, 560.0)
+	_ok("zombie_plans_gap", str(plan.action) == "enter_gap" and int(plan.section) == 2, str(plan))
+	_ok("zombie_gap_pass_collision", bool(plan.pass_collision))
+	var past := BarricadeSystem.plan_zombie_move(Vector2(480, 520), GameState.barricades["front"], 520.0, Vector2(180, 520), 0, 560.0)
+	_ok("zombie_pursues_after_gap", str(past.action) == "pursue", str(past))
+	GameState.reset_run_economy()
+	GameState._init_barricades_for_location()
+	var wall := BarricadeSystem.plan_zombie_move(Vector2(600, 520), GameState.barricades["front"], 520.0, Vector2(180, 520), 3, 560.0)
+	_ok("zombie_approaches_intact", str(wall.action) == "approach")
+	var at_wall := BarricadeSystem.plan_zombie_move(Vector2(530, 520), GameState.barricades["front"], 520.0, Vector2(180, 520), 3, 560.0)
+	_ok("zombie_attacks_assigned_section", str(at_wall.action) == "attack" and int(at_wall.section) == 3, str(at_wall))
 
 
 func _test_scavenge_and_survivors() -> void:
@@ -272,6 +364,18 @@ func _test_night_scene_smoke() -> void:
 		_ok("armored_helmet_hit", armored.helmet_hp < helm0)
 	GameState.set_barricade_hp_pct("front", 0)
 	_ok("breach_visual_destroyed", GameState.barricade_visual("front") == "destroyed")
+	GameState.reset_run_economy()
+	GameState._init_barricades_for_location()
+	var runner: Node = night.spawn_test_zombie("standard", 0)
+	await get_tree().process_frame
+	if runner:
+		runner.global_position = Vector2(548, 520)
+		var x_before: float = runner.global_position.x
+		GameState.damage_barricade_section("front", 0, 999.0)
+		_ok("live_gap_opened", GameState.barricade_gap_index("front") == 0)
+		for i in range(70):
+			await get_tree().physics_frame
+		_ok("zombie_walks_through_gap", runner.global_position.x < 520.0 and runner.global_position.x < x_before, "x=%s" % runner.global_position.x)
 	night.queue_free()
 	GameState.location_id = "commercial"
 	GameState._init_barricades_for_location()

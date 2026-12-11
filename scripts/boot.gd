@@ -30,6 +30,13 @@ func _ready() -> void:
 func _ensure_default_inputs() -> void:
 	_act("move_left", [KEY_A, KEY_LEFT])
 	_act("move_right", [KEY_D, KEY_RIGHT])
+	if not InputMap.has_action("sprint"):
+		InputMap.add_action("sprint")
+	if InputMap.action_get_events("sprint").is_empty():
+		var sh := InputEventKey.new()
+		sh.keycode = KEY_SHIFT
+		sh.physical_keycode = KEY_SHIFT
+		InputMap.action_add_event("sprint", sh)
 	_act("reload", [KEY_R])
 	_act("weapon_next", [KEY_E])
 	_act("weapon_prev", [KEY_Q])

@@ -20,6 +20,7 @@ Solo: Host Game, Ready, Start Night without a second player.
 | Action | Binding |
 | --- | --- |
 | Move | A/D or arrows |
+| Sprint | Shift |
 | Aim | Mouse |
 | Fire | Left click or J |
 | Reload | R |
@@ -33,7 +34,7 @@ Pause **never** sets `get_tree().paused` — the shared session keeps running.
 
 If at least one player is still standing when the night ends, **both** advance. The downed survivor is restored in prep. The run ends only if **both** are downed.
 
-Barricade at 0% is **not** an instant game over. They come into the yard. You keep shooting.
+Each barricade line is **four independent box sections**. The first section whose HP hits zero breaks open a gap; zombies path through that hole. Remaining boxes keep their own health. A destroyed line is **not** an instant game over — they come into the yard. You keep shooting.
 
 ## Loop
 

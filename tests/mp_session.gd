@@ -98,6 +98,21 @@ func _run_host() -> void:
 			z.take_hit(Catalog.get_weapon("hunting_rifle"), "head", 1)
 	GameState.damage_barricade("front", 40)
 	_mark("barricade_damaged", GameState.barricade_pct("front") < 100.0)
+	GameState.reset_run_economy()
+	GameState._init_barricades_for_location()
+	GameState._sync_full()
+	_mark("four_sections_host", GameState.barricades["front"].get("sections", []).size() == 4)
+	GameState.damage_barricade_section("front", 2, 55.0)
+	_mark("section_independent_host", GameState.barricade_section_hp("front", 2) < 50.0 and is_equal_approx(GameState.barricade_section_hp("front", 0), 100.0))
+	GameState.damage_barricade_section("front", 2, 999.0)
+	_mark("first_section_gap_host", GameState.barricade_gap_index("front") == 2)
+	_mark("other_boxes_still_up", GameState.barricade_section_hp("front", 1) > 0.0)
+	if night:
+		var gz: Node = night.spawn_test_zombie("standard", 0)
+		if gz:
+			gz.global_position = Vector2(548, 520)
+			await _wait(1.1)
+			_mark("zombie_paths_host_gap", gz.global_position.x < 530.0, "x=%s" % gz.global_position.x)
 	GameState.set_barricade_hp_pct("front", 0)
 	_mark("barricade_breach", GameState.barricades["front"].breached == true)
 	_mark("breach_not_wipe", GameState.phase != GameState.Phase.GAME_OVER)
@@ -146,6 +161,12 @@ func _run_join() -> void:
 		_mark("client_independent_move", true)
 	await _wait(1.2)
 	_mark("sees_zombie_or_damage", GameState.zombies_spawned_total >= 0)
+	t0 = Time.get_ticks_msec()
+	while GameState.barricade_gap_index("front") < 0 and Time.get_ticks_msec() - t0 < 8000:
+		await get_tree().process_frame
+	_mark("client_sees_section_gap", GameState.barricade_gap_index("front") >= 0, "gap=%s" % GameState.barricade_gap_index("front"))
+	if GameState.barricades.has("front"):
+		_mark("client_four_sections", GameState.barricades["front"].get("sections", []).size() == 4)
 	t0 = Time.get_ticks_msec()
 	while GameState.last_loot.is_empty() and Time.get_ticks_msec() - t0 < 8000:
 		await get_tree().process_frame

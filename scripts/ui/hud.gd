@@ -61,5 +61,11 @@ func _process(_d: float) -> void:
 	if bids.size() > 0:
 		var parts: Array = []
 		for b in bids:
-			parts.append("%s %d%%" % [b, int(GameState.barricade_pct(str(b)))])
+			var bid := str(b)
+			var segs: Array = []
+			for i in range(BarricadeSystem.SECTION_COUNT):
+				segs.append("%d" % int(GameState.barricade_section_hp(bid, i)))
+			var gap := GameState.barricade_gap_index(bid)
+			var gap_txt := " GAP%d" % (gap + 1) if gap >= 0 else ""
+			parts.append("%s [%s]%s" % [bid, " ".join(segs), gap_txt])
 		bar_label.text = "  |  ".join(parts)

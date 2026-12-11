@@ -82,6 +82,7 @@ func _spawn(type_id: String, lane: int) -> void:
 	var bids: PackedStringArray = map_info.get("barricade_ids", PackedStringArray(["front"]))
 	var bid: String = bids[clampi(lane, 0, bids.size() - 1)]
 	z.target_barricade = bid
+	z.target_section = posmod(GameState.zombies_spawned_total + lane, BarricadeSystem.SECTION_COUNT)
 	var spawns: Array = map_info.get("spawn_points", [Vector2(1260, 520)])
 	var sp: Vector2 = spawns[clampi(lane, 0, spawns.size() - 1)]
 	z.position = sp + Vector2(randf() * 40.0, 0)
