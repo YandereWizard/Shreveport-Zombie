@@ -75,10 +75,12 @@ func notify_attack() -> void:
 
 func notify_death() -> void:
 	locked = true
+	moving = false
 	one_shot = "death"
-	one_shot_left = ZombieAnimationLibrary.one_shot_duration("death")
+	one_shot_left = maxf(ZombieAnimationLibrary.one_shot_duration("death"), 0.5)
 	state = "death"
-	_play("death")
+	death_done = false
+	_restart_clip("death")
 
 
 func tick(delta: float) -> void:
@@ -87,6 +89,10 @@ func tick(delta: float) -> void:
 			one_shot_left -= delta
 			if one_shot_left <= 0.0:
 				_finish_death()
+			elif sprite != null and not sprite.is_playing():
+				var anim := str(sprite.animation)
+				if anim != "death" and anim != "fall":
+					_restart_clip("death")
 		return
 	if one_shot != "":
 		one_shot_left -= delta
@@ -135,10 +141,8 @@ func _start_one_shot(anim: String) -> void:
 func _play(anim: String) -> void:
 	if sprite == null or sprite.sprite_frames == null:
 		return
-	var play_name := anim
-	if anim == "death" and not sprite.sprite_frames.has_animation("death") and sprite.sprite_frames.has_animation("fall"):
-		play_name = "fall"
-	if not sprite.sprite_frames.has_animation(play_name):
+	var play_name := _resolve_clip(anim)
+	if play_name == "":
 		return
 	sprite.flip_h = (not facing_left) and ZombieAnimationLibrary.uses_flip(anim)
 	if sprite.animation == play_name and sprite.is_playing() and not ZombieAnimationLibrary.is_one_shot(anim):
@@ -146,8 +150,51 @@ func _play(anim: String) -> void:
 	sprite.play(play_name)
 
 
+func _resolve_clip(anim: String) -> String:
+	if sprite == null or sprite.sprite_frames == null:
+		return ""
+	var play_name := anim
+	if anim == "death" and not _clip_has_frames("death") and _clip_has_frames("fall"):
+		play_name = "fall"
+	if not _clip_has_frames(play_name):
+		return ""
+	return play_name
+
+
+func _clip_has_frames(anim: String) -> bool:
+	if sprite == null or sprite.sprite_frames == null:
+		return false
+	if not sprite.sprite_frames.has_animation(anim):
+		return false
+	return sprite.sprite_frames.get_frame_count(anim) > 0
+
+
+func _restart_clip(anim: String) -> void:
+	state = anim
+	one_shot = anim
+	var play_name := _resolve_clip(anim)
+	if play_name == "":
+		_play(anim)
+		return
+	sprite.flip_h = (not facing_left) and ZombieAnimationLibrary.uses_flip(anim)
+	sprite.stop()
+	sprite.animation = play_name
+	sprite.frame = 0
+	sprite.play(play_name)
+
+
 func _on_sprite_finished() -> void:
 	if locked:
+		## Ignore a stale finished signal from the clip we interrupted
+		## (hit/attack). Instant animation_finished on play() would otherwise
+		## queue_free the zombie before any collapse frames show.
+		if sprite != null:
+			var anim := str(sprite.animation)
+			if anim != "death" and anim != "fall":
+				_restart_clip("death")
+				return
+		if one_shot_left > 0.12:
+			return
 		_finish_death()
 		return
 	if one_shot != "":
