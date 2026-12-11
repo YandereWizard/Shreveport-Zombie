@@ -1,0 +1,66 @@
+; Engine configuration file.
+; Shreveport Zombie Survival — Godot 4.4–4.7.x compatible.
+
+config_version=5
+
+[application]
+
+config/name="Shreveport Zombie Survival"
+config/description="Gritty 2D side-scrolling zombie survival horror set in a fictional Shreveport, Louisiana neighborhood. Two-player online co-op via Godot ENet (direct IP)."
+config/version="0.6.0"
+run/main_scene="res://scenes/boot.tscn"
+config/features=PackedStringArray("4.4", "GL Compatibility")
+config/icon="res://icon.svg"
+
+[autoload]
+
+SettingsManager="*res://scripts/autoload/settings_manager.gd"
+Catalog="*res://scripts/autoload/catalog.gd"
+Net="*res://scripts/autoload/net.gd"
+GameState="*res://scripts/autoload/game_state.gd"
+AudioDirector="*res://scripts/autoload/audio_director.gd"
+DialogueDirector="*res://scripts/autoload/dialogue_director.gd"
+RadioDirector="*res://scripts/autoload/radio_director.gd"
+
+[display]
+
+window/size/viewport_width=1280
+window/size/viewport_height=720
+window/size/window_width_override=1280
+window/size/window_height_override=720
+window/stretch/mode="canvas_items"
+window/stretch/aspect="expand"
+window/vsync/vsync_mode=1
+
+[layer_names]
+
+2d_physics/layer_1="world"
+2d_physics/layer_2="player"
+2d_physics/layer_3="zombie"
+2d_physics/layer_4="barricade"
+2d_physics/layer_5="head"
+2d_physics/layer_6="body"
+2d_physics/layer_7="survivor"
+2d_render/layer_1="world"
+2d_render/layer_2="entities"
+2d_render/layer_3="lights"
+2d_render/layer_4="fx"
+
+[rendering]
+
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"
+textures/canvas_textures/default_texture_filter=0
+environment/defaults/default_clear_color=Color(0.043, 0.035, 0.047, 1)
+
+[audio]
+
+buses/default_bus_layout="res://default_bus_layout.tres"
+
+[physics]
+
+common/physics_ticks_per_second=60
+
+[debug]
+
+file_logging/enable_file_logging.pc=false

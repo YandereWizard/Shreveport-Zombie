@@ -1,0 +1,58 @@
+extends Node
+
+## Routes into the game or into automated tests based on user args.
+
+
+func _ready() -> void:
+	_ensure_default_inputs()
+	var args := OS.get_cmdline_user_args()
+	if "--run-tests" in args:
+		var t = load("res://tests/unit_tests.gd").new()
+		t.name = "UnitTests"
+		add_child(t)
+		await t.run(args)
+		return
+	if "--mp-test" in args:
+		var t = load("res://tests/mp_session.gd").new()
+		t.name = "MpSession"
+		add_child(t)
+		await t.run(args)
+		return
+	if "--capture-screenshots" in args:
+		var t = load("res://tests/capture_screenshots.gd").new()
+		t.name = "ShotCapture"
+		add_child(t)
+		await t.run(args)
+		return
+	get_tree().change_scene_to_file.call_deferred("res://scenes/ui/main_menu.tscn")
+
+
+func _ensure_default_inputs() -> void:
+	_act("move_left", [KEY_A, KEY_LEFT])
+	_act("move_right", [KEY_D, KEY_RIGHT])
+	_act("reload", [KEY_R])
+	_act("weapon_next", [KEY_E])
+	_act("weapon_prev", [KEY_Q])
+	_act("pause", [KEY_ESCAPE])
+	_act("radio_toggle", [KEY_T])
+	if not InputMap.has_action("fire"):
+		InputMap.add_action("fire")
+		var k := InputEventKey.new()
+		k.physical_keycode = KEY_J
+		InputMap.action_add_event("fire", k)
+		var m := InputEventMouseButton.new()
+		m.button_index = MOUSE_BUTTON_LEFT
+		InputMap.action_add_event("fire", m)
+	for i in range(6):
+		_act("weapon_%d" % (i + 1), [KEY_1 + i])
+
+
+func _act(name: String, keys: Array) -> void:
+	if not InputMap.has_action(name):
+		InputMap.add_action(name)
+	if InputMap.action_get_events(name).size() > 0:
+		return
+	for k in keys:
+		var ev := InputEventKey.new()
+		ev.physical_keycode = k
+		InputMap.action_add_event(name, ev)

@@ -1,0 +1,13 @@
+[gd_resource type="Resource" script_class="ZombieData" format=3]
+
+[ext_resource type="Script" path="res://scripts/data/zombie_data.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+id = "standard"
+display_name = "Standard Zombie"
+move_speed = 40.0
+max_hp = 90.0
+has_helmet = false
+is_armed = false
+attack_damage = 8.0

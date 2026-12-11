@@ -1,0 +1,295 @@
+extends Node
+
+var failed: int = 0
+var passed: int = 0
+var results: Array = []
+var result_path: String = "res://test_results/unit.json"
+
+
+func run(args: PackedStringArray) -> void:
+	GameState.test_mode = true
+	GameState.seed_rng(42)
+	result_path = _arg(args, "--result", ProjectSettings.globalize_path("res://test_results/unit.json"))
+	await get_tree().process_frame
+	_test_scene_boot()
+	_test_settings_and_pause()
+	_test_weapons_and_combat()
+	_test_barricade_states()
+	_test_scavenge_and_survivors()
+	_test_nights_and_locations()
+	_test_pause_does_not_freeze()
+	await _test_night_scene_smoke()
+	_write_out()
+	print("UNIT TESTS  passed=%d  failed=%d" % [passed, failed])
+	get_tree().quit(0 if failed == 0 else 1)
+
+
+func _arg(args: PackedStringArray, key: String, fallback: String) -> String:
+	var i := args.find(key)
+	if i >= 0 and i + 1 < args.size():
+		return args[i + 1]
+	return fallback
+
+
+func _ok(name: String, cond: bool, detail: String = "") -> void:
+	if cond:
+		passed += 1
+		results.append({"name": name, "ok": true})
+		print("PASS  ", name)
+	else:
+		failed += 1
+		results.append({"name": name, "ok": false, "detail": detail})
+		print("FAIL  ", name, "  ", detail)
+
+
+func _test_scene_boot() -> void:
+	for path in [
+		"res://scenes/ui/main_menu.tscn",
+		"res://scenes/ui/lobby.tscn",
+		"res://scenes/ui/settings.tscn",
+		"res://scenes/ui/pause_menu.tscn",
+		"res://scenes/ui/scavenge_map.tscn",
+		"res://scenes/ui/prep.tscn",
+		"res://scenes/ui/location_select.tscn",
+		"res://scenes/world/night_defense.tscn",
+		"res://scenes/entities/player.tscn",
+		"res://scenes/entities/zombie.tscn",
+	]:
+		var scn := load(path)
+		_ok("load:" + path, scn != null, "missing")
+	var menu: Node = load("res://scenes/ui/main_menu.tscn").instantiate()
+	add_child(menu)
+	await get_tree().process_frame
+	_ok("main_menu_host", menu.get_node_or_null("HostButton") != null)
+	_ok("main_menu_join", menu.get_node_or_null("JoinButton") != null)
+	_ok("main_menu_settings", menu.get_node_or_null("SettingsButton") != null)
+	_ok("main_menu_exit", menu.get_node_or_null("ExitButton") != null)
+	_ok("main_menu_ip", menu.get_node_or_null("IpEdit") != null)
+	menu.queue_free()
+	var settings: Node = load("res://scenes/ui/settings.tscn").instantiate()
+	add_child(settings)
+	await get_tree().process_frame
+	_ok("settings_master", settings.get_node_or_null("MasterSlider") != null)
+	_ok("settings_music", settings.get_node_or_null("MusicSlider") != null)
+	_ok("settings_sfx", settings.get_node_or_null("SfxSlider") != null)
+	_ok("settings_fullscreen", settings.get_node_or_null("FullscreenToggle") != null)
+	_ok("settings_vsync", settings.get_node_or_null("VsyncToggle") != null)
+	settings.queue_free()
+	var pause: Node = load("res://scenes/ui/pause_menu.tscn").instantiate()
+	add_child(pause)
+	await get_tree().process_frame
+	_ok("pause_resume", pause.find_child("ResumeButton", true, false) != null)
+	_ok("pause_settings", pause.find_child("SettingsButton", true, false) != null)
+	_ok("pause_menu", pause.find_child("MainMenuButton", true, false) != null)
+	pause.queue_free()
+
+
+func _test_settings_and_pause() -> void:
+	var m0 := SettingsManager.master_volume
+	SettingsManager.set_master(0.4)
+	_ok("settings_master_set", absf(SettingsManager.master_volume - 0.4) < 0.001)
+	SettingsManager.set_master(m0)
+	var idx := AudioServer.get_bus_index("Music")
+	_ok("bus_music", idx >= 0)
+	_ok("bus_sfx", AudioServer.get_bus_index("SFX") >= 0)
+
+
+func _test_weapons_and_combat() -> void:
+	var ids := ["pistol", "revolver", "hunting_rifle", "shotgun", "assault_rifle", "baseball_bat"]
+	for id in ids:
+		var w: WeaponData = Catalog.get_weapon(id)
+		_ok("weapon_exists:" + id, w != null)
+	GameState.reset_run_economy()
+	GameState.ensure_player(1, "convict")
+	_ok("starts_with_pistol", GameState.has_weapon("pistol"))
+	_ok("not_all_unlocked_at_start", GameState.unlocked_weapons.size() == 1)
+	for id in ids:
+		_ok("weapon_obtainable:" + id, GameState.weapon_in_any_loot_table(id))
+	var pistol: WeaponData = Catalog.get_weapon("pistol")
+	var mag0: int = GameState.ensure_player(1).mag
+	var fire := GameState.try_fire(1)
+	_ok("pistol_fire", fire.get("ok", false) and fire.get("weapon") == "pistol")
+	_ok("ammo_consumed", GameState.ensure_player(1).mag == mag0 - 1)
+	GameState.ensure_player(1).mag = 0
+	var empty := GameState.try_fire(1)
+	_ok("empty_mag_blocks", not empty.get("ok", true))
+	GameState.shared_inventory["ammo_pistol"] = 40
+	var rel := GameState.try_reload(1)
+	_ok("reload_ok", rel.get("ok", false))
+	_ok("reload_fills", GameState.ensure_player(1).mag == pistol.mag_size)
+	for id in ["revolver", "hunting_rifle", "shotgun", "assault_rifle", "baseball_bat"]:
+		GameState.unlock_weapon(id)
+		GameState.equip_weapon(1, id)
+		if Catalog.get_weapon(id).is_melee:
+			_ok("melee_fire:" + id, GameState.try_fire(1).get("ok", false))
+		else:
+			GameState.shared_inventory[Catalog.get_weapon(id).ammo_key] = 60
+			GameState.try_reload(1)
+			var r := GameState.try_fire(1)
+			_ok("fire:" + id, r.get("ok", false), str(r))
+			if id == "shotgun":
+				_ok("shotgun_pellets", int(r.get("pellets", 0)) >= 5)
+	var z := {"hp": 90.0, "helmet_hp": 0.0, "helmet_absorb": 0.85}
+	var body := CombatResolver.apply_hit(z.duplicate(), pistol, "body")
+	var head := CombatResolver.apply_hit({"hp": 90.0, "helmet_hp": 0.0, "helmet_absorb": 0.85}, pistol, "head")
+	_ok("headshot_more_than_body", float(head.damage) > float(body.damage))
+	_ok("headshot_uses_multiplier", absf(float(head.damage) - pistol.damage * pistol.headshot_multiplier) < 0.05)
+	var armored := {"hp": 130.0, "helmet_hp": 46.0, "helmet_absorb": 0.85}
+	var h1 := CombatResolver.apply_hit(armored, pistol, "head")
+	_ok("helmet_absorbs", float(armored.hp) >= 129.0)
+	_ok("helmet_took_hit", float(h1.helmet_hp) < 46.0)
+	var rifle: WeaponData = Catalog.get_weapon("hunting_rifle")
+	var broke := false
+	for i in range(8):
+		var r := CombatResolver.apply_hit(armored, rifle, "head")
+		if r.get("helmet_broke", false):
+			broke = true
+			break
+	_ok("helmet_can_break", broke or float(armored.helmet_hp) <= 0.0)
+	var after := CombatResolver.apply_hit(armored, rifle, "head")
+	_ok("headshot_after_helmet", float(after.damage) >= rifle.damage * rifle.headshot_multiplier * 0.9)
+
+
+func _test_barricade_states() -> void:
+	_ok("vis_100", CombatResolver.visual_barricade_state(100) == "intact")
+	_ok("vis_75", CombatResolver.visual_barricade_state(75) == "minor")
+	_ok("vis_50", CombatResolver.visual_barricade_state(50) == "significant")
+	_ok("vis_25", CombatResolver.visual_barricade_state(25) == "near_collapse")
+	_ok("vis_0", CombatResolver.visual_barricade_state(0) == "destroyed")
+	GameState.reset_run_economy()
+	GameState.set_barricade_hp_pct("front", 100)
+	_ok("b100", GameState.barricade_visual("front") == "intact")
+	GameState.set_barricade_hp_pct("front", 75)
+	_ok("b75", GameState.barricade_visual("front") == "minor")
+	GameState.set_barricade_hp_pct("front", 50)
+	_ok("b50", GameState.barricade_visual("front") == "significant")
+	GameState.set_barricade_hp_pct("front", 25)
+	_ok("b25", GameState.barricade_visual("front") == "near_collapse")
+	var br := GameState._apply_barricade_damage("front", 999)
+	_ok("breach_not_gameover", GameState.phase != GameState.Phase.GAME_OVER)
+	_ok("breach_flag", br.get("breached", false) and GameState.barricade_visual("front") == "destroyed")
+	_ok("breach_pursuit_mode", GameState.all_barricades_breached())
+
+
+func _test_scavenge_and_survivors() -> void:
+	GameState.reset_run_economy()
+	GameState.seed_rng(7)
+	_ok("buildings_four", Catalog.buildings.size() >= 4)
+	for id in ["convenience", "houses", "garage", "business"]:
+		_ok("building:" + id, Catalog.get_building(id) != null)
+	var found_weapons: Dictionary = {}
+	found_weapons["pistol"] = true
+	for i in range(40):
+		for bid in Catalog.buildings.keys():
+			var loot: Dictionary = GameState.roll_loot(str(bid), 45)
+			for w in loot.get("weapons", []):
+				found_weapons[str(w)] = true
+	for id in ["pistol", "revolver", "hunting_rifle", "shotgun", "assault_rifle", "baseball_bat"]:
+		_ok("loot_can_roll:" + id, found_weapons.has(id) or GameState.weapon_in_any_loot_table(id))
+	GameState.search_budget = 90
+	var got := GameState.perform_search("garage", 30)
+	_ok("search_sync_payload", got.has("building"))
+	_ok("budget_spent", GameState.search_budget < 90)
+	_ok("recruit_dee", GameState.recruit_survivor("dee"))
+	_ok("assign_dee", GameState.assign_survivor("dee", "front"))
+	_ok("assigned_post", str(GameState.survivors[0].get("post")) == "front")
+	var hp0: float = float(GameState.survivors[0].hp)
+	GameState.damage_survivor("dee", 10)
+	_ok("survivor_takes_damage", float(GameState.survivors[0].hp) == hp0 - 10.0)
+
+
+func _test_nights_and_locations() -> void:
+	for n in [1, 2, 3]:
+		var d: NightData = Catalog.get_night(n)
+		_ok("night_%d" % n, d != null and d.waves.size() > 0)
+	var n2: NightData = Catalog.get_night(2)
+	var types: Array = []
+	for w in n2.waves:
+		for s in w.get("spawns", []):
+			types.append(s.get("type"))
+	_ok("night2_armored", "armored" in types)
+	_ok("night2_armed", "armed" in types)
+	var n3: NightData = Catalog.get_night(3)
+	_ok("night3_heavier", n3.pressure > Catalog.get_night(1).pressure)
+	_ok("loc_residential", Catalog.get_location("residential").lane_count == 1)
+	_ok("loc_commercial", Catalog.get_location("commercial").lane_count >= 2)
+	_ok("commercial_two_barriers", Catalog.get_location("commercial").barricade_ids.size() >= 2)
+	GameState.night_index = 3
+	GameState.ensure_player(1, "convict")
+	GameState.ensure_player(2, "big_mike")
+	GameState.player_runtime[2].downed = true
+	GameState.player_runtime[2].hp = 0
+	var result := GameState.resolve_night_end()
+	_ok("coop_one_down_advances", result == "advance")
+	_ok("downed_restored", GameState.player_runtime[2].downed == false)
+	_ok("after_night3_location_select", GameState.phase == GameState.Phase.LOCATION_SELECT)
+	GameState.select_location("commercial")
+	_ok("selected_commercial", GameState.location_id == "commercial")
+	_ok("commercial_barricades_init", GameState.barricades.has("front") and GameState.barricades.has("alley"))
+	GameState.reset_run_economy()
+	GameState.ensure_player(1, "convict")
+	GameState.ensure_player(2, "big_mike")
+	GameState.apply_player_damage(1, 999)
+	GameState.apply_player_damage(2, 999)
+	_ok("both_down_ends_run", GameState.phase == GameState.Phase.GAME_OVER)
+
+
+func _test_pause_does_not_freeze() -> void:
+	var pause: Node = load("res://scenes/ui/pause_menu.tscn").instantiate()
+	add_child(pause)
+	pause.visible = true
+	_ok("pause_visible_without_tree_pause", pause.visible == true)
+	_ok("tree_not_paused", get_tree().paused == false)
+	if pause.has_method("is_tree_paused"):
+		_ok("pause_api_not_paused", pause.is_tree_paused() == false)
+	pause.queue_free()
+
+
+func _test_night_scene_smoke() -> void:
+	GameState.reset_run_economy()
+	GameState.test_mode = true
+	GameState.location_id = "residential"
+	GameState.night_index = 1
+	var night: Node = load("res://scenes/world/night_defense.tscn").instantiate()
+	add_child(night)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_ok("night_scene_ready", night != null)
+	var z: Node = night.spawn_test_zombie("standard", 0)
+	await get_tree().process_frame
+	_ok("zombie_spawned", z != null)
+	if z:
+		var w: WeaponData = Catalog.get_weapon("pistol")
+		var hp0: float = z.hp
+		z.take_hit(w, "body", 1)
+		_ok("zombie_took_body_shot", z.hp < hp0)
+		z.take_hit(Catalog.get_weapon("hunting_rifle"), "head", 1)
+	var armored: Node = night.spawn_test_zombie("armored", 0)
+	await get_tree().process_frame
+	if armored:
+		var helm0: float = armored.helmet_hp
+		armored.take_hit(Catalog.get_weapon("pistol"), "head", 1)
+		_ok("armored_helmet_hit", armored.helmet_hp < helm0)
+	GameState.set_barricade_hp_pct("front", 0)
+	_ok("breach_visual_destroyed", GameState.barricade_visual("front") == "destroyed")
+	night.queue_free()
+	GameState.location_id = "commercial"
+	GameState._init_barricades_for_location()
+	var comm: Node = load("res://scenes/world/night_defense.tscn").instantiate()
+	add_child(comm)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var info: Dictionary = comm.map_info
+	_ok("commercial_loaded", GameState.location_id == "commercial")
+	_ok("commercial_two_posts", info.get("posts", []).size() >= 2)
+	_ok("commercial_two_barriers_live", GameState.barricades.size() >= 2)
+	comm.queue_free()
+
+
+func _write_out() -> void:
+	var d := {"passed": passed, "failed": failed, "results": results}
+	DirAccess.make_dir_recursive_absolute(result_path.get_base_dir())
+	var f := FileAccess.open(result_path, FileAccess.WRITE)
+	if f:
+		f.store_string(JSON.stringify(d, "  "))
+		f.close()

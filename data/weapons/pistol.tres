@@ -1,0 +1,19 @@
+[gd_resource type="Resource" script_class="WeaponData" format=3]
+
+[ext_resource type="Script" path="res://scripts/data/weapon_data.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+id = "pistol"
+display_name = "Pistol"
+description = "Reliable 9mm. Won't win the war, but it won't jam on you either."
+damage = 18.0
+headshot_multiplier = 2.4
+rounds_per_minute = 180.0
+mag_size = 12
+reload_seconds = 1.15
+spread_degrees = 3.0
+pellet_count = 1
+is_melee = false
+max_range = 780.0
+ammo_key = "ammo_pistol"

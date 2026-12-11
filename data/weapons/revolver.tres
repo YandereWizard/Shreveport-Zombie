@@ -1,0 +1,17 @@
+[gd_resource type="Resource" script_class="WeaponData" format=3]
+
+[ext_resource type="Script" path="res://scripts/data/weapon_data.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+id = "revolver"
+display_name = "Revolver"
+description = "Heavy cylinder, heavier punch. Six shots, then you're praying."
+damage = 42.0
+headshot_multiplier = 2.1
+rounds_per_minute = 85.0
+mag_size = 6
+reload_seconds = 2.55
+spread_degrees = 2.0
+pellet_count = 1
+ammo_key = "ammo_revolver"

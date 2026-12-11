@@ -1,0 +1,121 @@
+extends Node2D
+
+var map_info: Dictionary = {}
+var local_pause: bool = false
+
+@onready var world: Node2D = $World
+@onready var players_root: Node2D = $Entities/Players
+@onready var zombies_root: Node2D = $Entities/Zombies
+@onready var survivors_root: Node2D = $Entities/Survivors
+@onready var waves: Node = $WaveDirector
+@onready var hud: CanvasLayer = $HUD
+@onready var pause_menu: CanvasLayer = $PauseMenu
+
+
+func _ready() -> void:
+	map_info = MapBuilder.build(world, GameState.location_id)
+	_setup_inputs()
+	if pause_menu and pause_menu.has_method("set_local_only"):
+		pause_menu.set_local_only(true)
+	if multiplayer.has_multiplayer_peer() and multiplayer.is_server() or not multiplayer.has_multiplayer_peer():
+		_spawn_players()
+		_spawn_survivors()
+		if not GameState.test_mode:
+			var night: NightData = Catalog.get_night(GameState.night_index)
+			if waves and waves.has_method("configure"):
+				waves.configure(night, map_info)
+		GameState.start_night()
+		DialogueDirector.night_start_banter()
+	if hud and hud.has_method("bind"):
+		hud.bind()
+	GameState.phase_changed.connect(_on_phase)
+
+
+func _setup_inputs() -> void:
+	_ensure_key("move_left", [KEY_A, KEY_LEFT])
+	_ensure_key("move_right", [KEY_D, KEY_RIGHT])
+	_ensure_key("fire", [KEY_J, MOUSE_BUTTON_LEFT], true)
+	_ensure_key("reload", [KEY_R])
+	_ensure_key("weapon_next", [KEY_E, KEY_PERIOD])
+	_ensure_key("weapon_prev", [KEY_Q, KEY_COMMA])
+	_ensure_key("pause", [KEY_ESCAPE])
+	_ensure_key("radio_toggle", [KEY_T])
+	for i in range(6):
+		_ensure_key("weapon_%d" % (i + 1), [KEY_1 + i])
+
+
+func _ensure_key(action: String, codes: Array, mouse: bool = false) -> void:
+	if not InputMap.has_action(action):
+		InputMap.add_action(action)
+	if InputMap.action_get_events(action).size() > 0:
+		return
+	for c in codes:
+		if mouse and typeof(c) == TYPE_INT and c == MOUSE_BUTTON_LEFT:
+			var ev := InputEventMouseButton.new()
+			ev.button_index = MOUSE_BUTTON_LEFT
+			InputMap.action_add_event(action, ev)
+		elif typeof(c) == TYPE_INT:
+			var ev := InputEventKey.new()
+			ev.physical_keycode = c
+			InputMap.action_add_event(action, ev)
+
+
+func _spawn_players() -> void:
+	var scene: PackedScene = load("res://scenes/entities/player.tscn")
+	var ids: Array = Net.connected_peer_ids()
+	if ids.is_empty():
+		ids = [1]
+	var i := 0
+	for pid in ids:
+		var p: Node2D = scene.instantiate()
+		p.name = str(pid)
+		p.set("peer_id", int(pid))
+		var spawns: Array = map_info.get("player_spawns", [Vector2(180, 556)])
+		p.position = spawns[i % spawns.size()]
+		players_root.add_child(p, true)
+		p.set_multiplayer_authority(int(pid))
+		i += 1
+
+
+func _spawn_survivors() -> void:
+	var scene: PackedScene = load("res://scenes/entities/survivor_npc.tscn")
+	var posts: Array = map_info.get("posts", [])
+	for s in GameState.survivors:
+		if not s.get("alive", true):
+			continue
+		var post: String = str(s.get("post", ""))
+		if post == "":
+			continue
+		var n: Node2D = scene.instantiate()
+		n.survivor_id = str(s.id)
+		n.post_id = post
+		for p in posts:
+			if str(p.get("id")) == post:
+				n.position = p.pos
+				n.facing = float(p.get("facing", 1.0))
+		survivors_root.add_child(n, true)
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_pressed("pause"):
+		if pause_menu:
+			pause_menu.visible = not pause_menu.visible
+		get_viewport().set_input_as_handled()
+	elif event.is_action_pressed("radio_toggle"):
+		RadioDirector.toggle()
+
+
+func spawn_test_zombie(type_id: String = "standard", lane: int = 0) -> Node:
+	return waves.spawn_one(type_id, lane)
+
+
+func _on_phase(name: String) -> void:
+	if GameState.test_mode:
+		return
+	match name:
+		"prep":
+			get_tree().change_scene_to_file("res://scenes/ui/prep.tscn")
+		"location_select":
+			get_tree().change_scene_to_file("res://scenes/ui/location_select.tscn")
+		"game_over":
+			get_tree().change_scene_to_file("res://scenes/ui/game_over.tscn")
