@@ -81,6 +81,11 @@ func _run_host() -> void:
 	_mark("host_player_spawned", host_player != null)
 	var join_player := _find_player(_other_id())
 	_mark("join_player_spawned", join_player != null, "id=%s" % str(_other_id()))
+	if host_player and host_player.has_method("set_auto_fire"):
+		host_player.set_auto_fire(true)
+		_mark("host_auto_fire_local", host_player.is_auto_fire())
+		if join_player and join_player.has_method("is_auto_fire"):
+			_mark("host_peer_auto_fire_independent", not join_player.is_auto_fire())
 	if host_player:
 		_mark("host_player_on_right", host_player.global_position.x > BarricadeSystem.BARRICADE_X, "x=%s" % host_player.global_position.x)
 		var x0: float = host_player.global_position.x
@@ -179,6 +184,11 @@ func _run_join() -> void:
 	_mark("client_player_spawned", me != null)
 	var hostp := _find_player(1)
 	_mark("sees_host_player", hostp != null)
+	if me and me.has_method("set_auto_fire"):
+		me.set_auto_fire(true)
+		_mark("join_auto_fire_local", me.is_auto_fire())
+		if hostp and hostp.has_method("is_auto_fire"):
+			_mark("join_peer_auto_fire_independent", not hostp.is_auto_fire())
 	if me:
 		_mark("client_player_on_right", me.global_position.x > BarricadeSystem.BARRICADE_X, "x=%s" % me.global_position.x)
 		var x0: float = me.global_position.x

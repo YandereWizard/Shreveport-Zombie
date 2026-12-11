@@ -176,7 +176,8 @@ func _physics_process(delta: float) -> void:
 	if reload_left > 0.0:
 		reload_left -= delta
 		if reload_left <= 0.0:
-			GameState.try_reload(peer_id)
+			_finish_reload()
+	rt = GameState.ensure_player(peer_id, character_id)
 	var w: WeaponData = Catalog.get_weapon(str(rt.get("weapon", "pistol")))
 	var automatic := ShootingFeel.is_automatic(w)
 	_refresh_auto_fire_target()
@@ -197,6 +198,7 @@ func _physics_process(delta: float) -> void:
 	if ShootingFeel.wants_shot(fire_buffer, fire_cooldown, reload_left > 0.0, false):
 		if _try_shoot():
 			fire_buffer = 0.0
+	_maybe_auto_reload()
 	if Input.is_action_just_pressed("reload"):
 		_start_reload()
 	if Input.is_action_just_pressed("weapon_next"):
@@ -255,6 +257,26 @@ func _try_shoot() -> bool:
 	if multiplayer.has_multiplayer_peer():
 		rpc("_rpc_shot_fx", origin, aim_angle, w.id)
 	return true
+
+
+func _maybe_auto_reload() -> void:
+	if not auto_fire:
+		return
+	if reload_left > 0.0:
+		return
+	var rt := GameState.ensure_player(peer_id)
+	var w: WeaponData = Catalog.get_weapon(str(rt.get("weapon", "pistol")))
+	if w == null or w.is_melee:
+		return
+	if int(rt.get("mag", 0)) > 0:
+		return
+	_start_reload()
+
+
+func _finish_reload() -> void:
+	GameState.try_reload(peer_id)
+	if multiplayer.has_multiplayer_peer() and not multiplayer.is_server():
+		rpc_id(1, "server_reload")
 
 
 func _start_reload() -> bool:
@@ -374,6 +396,17 @@ func server_fire(angle: float, weapon_id: String) -> void:
 		GameState.try_fire(peer_id)
 		GameState._sync_players()
 	_resolve_shots(angle, w)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func server_reload() -> void:
+	if not multiplayer.is_server():
+		return
+	var sender := multiplayer.get_remote_sender_id()
+	if sender != 0 and sender != peer_id:
+		return
+	GameState.try_reload(peer_id)
+	GameState._sync_players()
 
 
 func _resolve_shots(angle: float, w: WeaponData) -> void:
