@@ -73,6 +73,14 @@ func toggle_auto_fire() -> bool:
 	return auto_fire
 
 
+func request_reload() -> bool:
+	return _start_reload()
+
+
+func is_reloading() -> bool:
+	return reload_left > 0.0
+
+
 func _unhandled_input(event: InputEvent) -> void:
 	if not _is_local_authority():
 		return
@@ -80,6 +88,11 @@ func _unhandled_input(event: InputEvent) -> void:
 		if _hud_blocks_shot():
 			return
 		fire_buffer = ShootingFeel.FIRE_BUFFER
+		get_viewport().set_input_as_handled()
+	if event.is_action_pressed("reload") or _is_reload_key(event):
+		if _hud_blocks_shot() and not (event is InputEventKey):
+			return
+		request_reload()
 		get_viewport().set_input_as_handled()
 	if event is InputEventMouseMotion and not (auto_fire and auto_fire_target):
 		_aim_from_mouse()
@@ -170,7 +183,8 @@ func _physics_process(delta: float) -> void:
 	var hud_block := _hud_blocks_shot()
 	var just_pressed := (not hud_block) and Input.is_action_just_pressed("fire")
 	var holding := (not hud_block) and Input.is_action_pressed("fire")
-	var auto_hold := auto_fire and auto_fire_target != null
+	var mag_ready := w == null or w.is_melee or int(rt.get("mag", 0)) > 0
+	var auto_hold := auto_fire and auto_fire_target != null and mag_ready and reload_left <= 0.0
 	if auto_hold:
 		_aim_at_target(auto_fire_target, false)
 	fire_buffer = ShootingFeel.tick_buffer(
@@ -183,7 +197,7 @@ func _physics_process(delta: float) -> void:
 	if ShootingFeel.wants_shot(fire_buffer, fire_cooldown, reload_left > 0.0, false):
 		if _try_shoot():
 			fire_buffer = 0.0
-	if Input.is_action_just_pressed("reload") and not GameState.INFINITE_AMMO:
+	if Input.is_action_just_pressed("reload"):
 		_start_reload()
 	if Input.is_action_just_pressed("weapon_next"):
 		_cycle_weapon(1)
@@ -217,8 +231,6 @@ func _try_shoot() -> bool:
 		muzzle.rotation = aim_angle
 	var res: Dictionary = GameState.try_fire(peer_id)
 	if not res.get("ok", false):
-		if str(res.get("reason", "")) == "empty" and not GameState.INFINITE_AMMO:
-			_start_reload()
 		return false
 	var w: WeaponData = Catalog.get_weapon(str(res.weapon))
 	if w == null:
@@ -245,17 +257,25 @@ func _try_shoot() -> bool:
 	return true
 
 
-func _start_reload() -> void:
-	if GameState.INFINITE_AMMO:
-		return
+func _start_reload() -> bool:
 	var rt := GameState.ensure_player(peer_id)
 	var w: WeaponData = Catalog.get_weapon(rt.weapon)
 	if w == null or w.is_melee:
-		return
+		return false
 	if reload_left > 0.0:
-		return
+		return false
+	if int(rt.get("mag", 0)) >= w.mag_size:
+		return false
 	reload_left = w.reload_seconds
 	AudioDirector.play("reload")
+	return true
+
+
+func _is_reload_key(event: InputEvent) -> bool:
+	if not (event is InputEventKey) or not event.pressed or event.echo:
+		return false
+	var k: InputEventKey = event
+	return k.physical_keycode == KEY_R or k.keycode == KEY_R
 
 
 func _hud_blocks_shot() -> bool:

@@ -12,6 +12,7 @@ var radio_body: Label
 var dialogue_label: Label
 var weapon_label: Label
 var auto_fire_button: Button
+var reload_button: Button
 var auto_fire_fallback: bool = false
 var _auto_fire_button_lit: int = -1
 
@@ -49,6 +50,12 @@ func bind() -> void:
 	RadioDirector.broadcast_changed.connect(func(e): radio_body.text = "%s\n%s" % [e.get("title", ""), e.get("body", "")])
 	DialogueDirector.line_spoken.connect(func(s, t): dialogue_label.text = "%s: %s" % [s, t])
 	GameState.barricade_changed.connect(func(_i, _h, p, v): bar_label.text = "Barricade %d%%  [%s]" % [int(p), v])
+	reload_button = ThemeUtil.button(root, "RELOAD", Vector2(820, 616), Vector2(148, 52))
+	reload_button.name = "ReloadButton"
+	reload_button.focus_mode = Control.FOCUS_NONE
+	reload_button.mouse_filter = Control.MOUSE_FILTER_STOP
+	reload_button.add_theme_font_size_override("font_size", 18)
+	reload_button.pressed.connect(_on_reload_pressed)
 	auto_fire_button = ThemeUtil.button(root, AUTO_FIRE_OFF_TEXT, Vector2(980, 616), Vector2(276, 52))
 	auto_fire_button.name = "AutoFireButton"
 	auto_fire_button.focus_mode = Control.FOCUS_NONE
@@ -95,9 +102,10 @@ func ammo_readout(w: WeaponData, rt: Dictionary) -> String:
 		return ""
 	if w.is_melee:
 		return "%s  —  melee" % w.display_name
-	if GameState.INFINITE_AMMO:
-		return "%s  ∞ | INF" % w.display_name
-	return "%s  %d | %d" % [w.display_name, int(rt.get("mag", 0)), GameState.ammo_for(w.id)]
+	var mag: int = int(rt.get("mag", 0))
+	if GameState.INFINITE_RESERVE:
+		return "%s  %d | ∞" % [w.display_name, mag]
+	return "%s  %d | %d" % [w.display_name, mag, GameState.ammo_for(w.id)]
 
 
 func is_auto_fire() -> bool:
@@ -122,6 +130,17 @@ func toggle_auto_fire() -> bool:
 
 func _on_auto_fire_pressed() -> void:
 	toggle_auto_fire()
+
+
+func request_reload() -> bool:
+	var p := _local_player()
+	if p and p.has_method("request_reload"):
+		return bool(p.request_reload())
+	return false
+
+
+func _on_reload_pressed() -> void:
+	request_reload()
 
 
 func _local_player() -> Node:

@@ -27,7 +27,7 @@ func run(args: PackedStringArray) -> void:
 	_test_pause_does_not_freeze()
 	await _test_skinny_zombie_anims()
 	await _test_night_scene_smoke()
-	await _test_auto_fire_and_infinite_ammo()
+	await _test_auto_fire_and_reload()
 	_write_out()
 	print("UNIT TESTS  passed=%d  failed=%d" % [passed, failed])
 	get_tree().quit(0 if failed == 0 else 1)
@@ -200,19 +200,16 @@ func _test_weapons_and_combat() -> void:
 		_ok("weapon_obtainable:" + id, GameState.weapon_in_any_loot_table(id))
 	var pistol: WeaponData = Catalog.get_weapon("pistol")
 	var mag0: int = GameState.ensure_player(1).mag
-	var reserve0: int = GameState.ammo_for("pistol")
 	var fire := GameState.try_fire(1)
 	_ok("pistol_fire", fire.get("ok", false) and fire.get("weapon") == "pistol")
-	_ok("ammo_not_consumed", GameState.ensure_player(1).mag == mag0)
-	_ok("reserve_not_consumed", GameState.ammo_for("pistol") == reserve0)
+	_ok("ammo_consumed", GameState.ensure_player(1).mag == mag0 - 1)
 	GameState.ensure_player(1).mag = 0
 	var empty := GameState.try_fire(1)
-	_ok("empty_mag_still_fires", empty.get("ok", false), str(empty))
-	_ok("empty_mag_stays_empty", GameState.ensure_player(1).mag == 0)
-	GameState.ensure_player(1).mag = mag0
-	GameState.shared_inventory["ammo_pistol"] = 40
+	_ok("empty_mag_blocks", not empty.get("ok", true), str(empty))
+	GameState.shared_inventory["ammo_pistol"] = 0
 	var rel := GameState.try_reload(1)
-	_ok("reload_unneeded_when_full", rel.get("ok", false) == false or GameState.ensure_player(1).mag == pistol.mag_size)
+	_ok("reload_ok_infinite_reserve", rel.get("ok", false), str(rel))
+	_ok("reload_fills", GameState.ensure_player(1).mag == pistol.mag_size)
 	for id in ["revolver", "hunting_rifle", "shotgun", "assault_rifle", "baseball_bat"]:
 		GameState.unlock_weapon(id)
 		GameState.equip_weapon(1, id)
@@ -597,15 +594,18 @@ func _test_night_scene_smoke() -> void:
 	comm.queue_free()
 
 
-func _test_auto_fire_and_infinite_ammo() -> void:
-	_ok("infinite_ammo_flag", GameState.INFINITE_AMMO)
+func _test_auto_fire_and_reload() -> void:
+	_ok("infinite_reserve_flag", GameState.INFINITE_RESERVE)
+	var pistol: WeaponData = Catalog.get_weapon("pistol")
 	var hud: CanvasLayer = load("res://scenes/ui/hud.tscn").instantiate()
 	add_child(hud)
 	await get_tree().process_frame
 	if hud.has_method("bind"):
 		hud.bind()
 	var btn: Button = hud.find_child("AutoFireButton", true, false)
+	var reload_btn: Button = hud.find_child("ReloadButton", true, false)
 	_ok("hud_auto_fire_button", btn != null)
+	_ok("hud_reload_button", reload_btn != null and str(reload_btn.text).contains("RELOAD"), str(reload_btn.text if reload_btn else "missing"))
 	_ok("hud_auto_fire_starts_off", hud.has_method("is_auto_fire") and hud.is_auto_fire() == false)
 	_ok("hud_auto_fire_off_label", btn != null and str(btn.text).contains("OFF"), str(btn.text if btn else "missing"))
 	_ok("no_autofire_hotkey", not InputMap.has_action("auto_fire") and not InputMap.has_action("toggle_auto_fire"))
@@ -621,20 +621,23 @@ func _test_auto_fire_and_infinite_ammo() -> void:
 	GameState.reset_run_economy()
 	GameState.ensure_player(1, "convict")
 	await get_tree().process_frame
-	var w: WeaponData = Catalog.get_weapon("pistol")
-	_ok("hud_infinite_ammo_readout", "∞" in hud.ammo_label.text or "INF" in hud.ammo_label.text, str(hud.ammo_label.text))
+	var readout: String = str(hud.ammo_label.text)
+	_ok("hud_shows_magazine", readout.contains(str(int(GameState.ensure_player(1).mag))), readout)
+	_ok("hud_infinite_reserve_readout", "∞" in readout, readout)
+	_ok("hud_not_infinite_magazine", not readout.contains("∞ | INF") and not readout.contains("INF |"), readout)
 	hud.queue_free()
 	await get_tree().process_frame
 	var mag0: int = int(GameState.ensure_player(1).mag)
-	var reserve0: int = GameState.ammo_for("pistol")
-	var burst_ok := true
-	for i in range(24):
-		var r: Dictionary = GameState.try_fire(1)
-		if not r.get("ok", false):
-			burst_ok = false
-	_ok("infinite_burst_fires", burst_ok)
-	_ok("infinite_burst_mag_unchanged", int(GameState.ensure_player(1).mag) == mag0)
-	_ok("infinite_burst_reserve_unchanged", GameState.ammo_for("pistol") == reserve0)
+	var fired := 0
+	for i in range(5):
+		if GameState.try_fire(1).get("ok", false):
+			fired += 1
+	_ok("finite_mag_fires", fired == 5)
+	_ok("finite_mag_decrements", int(GameState.ensure_player(1).mag) == mag0 - 5)
+	GameState.ensure_player(1).mag = 0
+	_ok("empty_blocks_until_reload", not GameState.try_fire(1).get("ok", true))
+	var rel: Dictionary = GameState.try_reload(1)
+	_ok("manual_reload_from_infinite_reserve", rel.get("ok", false) and int(GameState.ensure_player(1).mag) == pistol.mag_size, str(rel))
 	GameState.test_mode = true
 	GameState.location_id = "residential"
 	GameState.night_index = 1
@@ -672,7 +675,6 @@ func _test_auto_fire_and_infinite_ammo() -> void:
 		z.velocity = Vector2.ZERO
 	var hp0: float = float(z.hp) if z else 0.0
 	var p_mag: int = int(GameState.ensure_player(int(player.peer_id)).mag)
-	var p_reserve: int = GameState.ammo_for("pistol")
 	var shots0: int = int(player.shots_fired)
 	for i in range(70):
 		await get_tree().physics_frame
@@ -684,12 +686,39 @@ func _test_auto_fire_and_infinite_ammo() -> void:
 		_ok("auto_fire_aimed_at_zombie", ad < 0.85, "aim=%s desired=%s d=%s" % [player.aim_angle, desired, ad])
 	else:
 		_ok("auto_fire_aimed_at_zombie", player.shots_fired > shots0)
-	_ok("auto_fire_did_not_consume_ammo", int(GameState.ensure_player(int(player.peer_id)).mag) == p_mag)
-	_ok("auto_fire_did_not_consume_reserve", GameState.ammo_for("pistol") == p_reserve)
-	_ok("auto_fire_did_not_reload", player.reload_left <= 0.0)
+	var mag_after: int = int(GameState.ensure_player(int(player.peer_id)).mag)
+	_ok("auto_fire_consumes_magazine", mag_after < p_mag, "mag=%s was=%s shots=%s" % [mag_after, p_mag, player.shots_fired])
+	_ok("auto_fire_does_not_auto_reload", player.reload_left <= 0.0)
 	if z and z.alive:
 		_ok("auto_fire_hit_or_shot", float(z.hp) < hp0 or player.shots_fired > shots0, "hp=%s hp0=%s" % [z.hp, hp0])
+	GameState.ensure_player(int(player.peer_id)).mag = 0
+	var shots_at_empty: int = int(player.shots_fired)
+	for i in range(20):
+		await get_tree().physics_frame
+	_ok("auto_fire_stops_when_empty", int(GameState.ensure_player(int(player.peer_id)).mag) == 0 and int(player.shots_fired) == shots_at_empty, "mag=%s shots=%s" % [GameState.ensure_player(int(player.peer_id)).mag, player.shots_fired])
 	player.set_auto_fire(false)
+	_ok("player_reload_api", player.request_reload() and player.reload_left > 0.0)
+	player.reload_left = 0.0
+	GameState.try_reload(int(player.peer_id))
+	_ok("reload_api_refills_mag", int(GameState.ensure_player(int(player.peer_id)).mag) == pistol.mag_size)
+	GameState.ensure_player(int(player.peer_id)).mag = 2
+	player.reload_left = 0.0
+	if night_hud and night_hud.has_method("request_reload"):
+		night_hud.request_reload()
+	elif reload_btn:
+		reload_btn.pressed.emit()
+	else:
+		player.request_reload()
+	_ok("hud_reload_button_starts_reload", player.reload_left > 0.0, "reload_left=%s" % player.reload_left)
+	player.reload_left = 0.0
+	GameState.ensure_player(int(player.peer_id)).mag = 1
+	_ok("reload_action_mapped", InputMap.has_action("reload"))
+	var reload_ev := InputEventKey.new()
+	reload_ev.pressed = true
+	reload_ev.keycode = KEY_R
+	reload_ev.physical_keycode = KEY_R
+	player._unhandled_input(reload_ev)
+	_ok("r_key_starts_reload", player.reload_left > 0.0, "reload_left=%s mag=%s action=%s" % [player.reload_left, GameState.ensure_player(int(player.peer_id)).mag, reload_ev.is_action("reload")])
 	night.queue_free()
 	await get_tree().process_frame
 
