@@ -25,6 +25,7 @@ func run(args: PackedStringArray) -> void:
 	_test_nights_and_locations()
 	_test_pause_does_not_freeze()
 	await _test_night_scene_smoke()
+	await _test_zombie_sprites()
 	_write_out()
 	print("UNIT TESTS  passed=%d  failed=%d" % [passed, failed])
 	get_tree().quit(0 if failed == 0 else 1)
@@ -475,6 +476,99 @@ func _test_night_scene_smoke() -> void:
 	_ok("commercial_two_posts", info.get("posts", []).size() >= 2)
 	_ok("commercial_two_barriers_live", GameState.barricades.size() >= 2)
 	comm.queue_free()
+
+
+func _test_zombie_sprites() -> void:
+	var layout_path := "res://assets/sprites/zombies/layout.json"
+	_ok("zombie_layout_exists", FileAccess.file_exists(layout_path))
+	if FileAccess.file_exists(layout_path):
+		var txt := FileAccess.get_file_as_string(layout_path)
+		var parsed: Variant = JSON.parse_string(txt)
+		_ok("zombie_layout_json", parsed is Dictionary)
+		if parsed is Dictionary:
+			_ok("zombie_layout_frame_64x96", int(parsed.get("frame_width", 0)) == 64 and int(parsed.get("frame_height", 0)) == 96)
+			_ok("zombie_layout_sheet_384", int(parsed.get("sheet_width", 0)) == 384 and int(parsed.get("sheet_height", 0)) == 384)
+			var anims: Dictionary = parsed.get("animations", {})
+			_ok("zombie_layout_idle_frames", int(anims.get("idle", {}).get("frames", 0)) >= 4)
+			_ok("zombie_layout_walk_frames", int(anims.get("walk", {}).get("frames", 0)) >= 6)
+			_ok("zombie_layout_hit_frames", int(anims.get("hit", {}).get("frames", 0)) >= 4)
+			_ok("zombie_layout_death_frames", int(anims.get("death", {}).get("frames", 0)) >= 4)
+	for key in ["skinny", "skinny_armed", "bulky", "bulky_armored"]:
+		var path := "res://assets/sprites/zombies/%s.png" % key
+		_ok("zombie_sheet_exists:" + key, ResourceLoader.exists(path))
+		var tex: Texture2D = load(path)
+		_ok("zombie_sheet_loads:" + key, tex != null)
+		if tex:
+			_ok("zombie_sheet_size:" + key, tex.get_width() == SpriteFactory.ZOMBIE_SHEET_W and tex.get_height() == SpriteFactory.ZOMBIE_SHEET_H, "%dx%d" % [tex.get_width(), tex.get_height()])
+	_ok("standard_archetype_skinny", SpriteFactory.zombie_archetype("standard") == "skinny")
+	_ok("armed_archetype_skinny", SpriteFactory.zombie_archetype("armed") == "skinny")
+	_ok("armored_archetype_bulky", SpriteFactory.zombie_archetype("armored") == "bulky")
+	_ok("standard_sheet_skinny", SpriteFactory.zombie_sheet_key("standard") == "skinny")
+	_ok("armed_sheet_skinny_armed", SpriteFactory.zombie_sheet_key("armed") == "skinny_armed")
+	_ok("armored_sheet_helmet", SpriteFactory.zombie_sheet_key("armored", 46.0) == "bulky_armored")
+	_ok("armored_sheet_broken_helm", SpriteFactory.zombie_sheet_key("armored", 0.0) == "bulky")
+	var skinny_frames: SpriteFrames = SpriteFactory.zombie_frames("standard")
+	_ok("skinny_frames_built", skinny_frames != null)
+	for anim in ["idle", "walk", "hit", "death"]:
+		_ok("skinny_has_" + anim, skinny_frames.has_animation(anim))
+		_ok("skinny_%s_framecount" % anim, skinny_frames.get_frame_count(anim) >= 4)
+	_ok("skinny_idle_loops", skinny_frames.get_animation_loop("idle"))
+	_ok("skinny_walk_loops", skinny_frames.get_animation_loop("walk"))
+	_ok("skinny_hit_no_loop", skinny_frames.get_animation_loop("hit") == false)
+	_ok("skinny_death_no_loop", skinny_frames.get_animation_loop("death") == false)
+	var bulky_frames: SpriteFrames = SpriteFactory.zombie_frames("armored", 46.0)
+	_ok("bulky_frames_built", bulky_frames != null)
+	_ok("bulky_has_idle", bulky_frames.has_animation("idle"))
+	_ok("bulky_has_walk", bulky_frames.has_animation("walk"))
+	_ok("bulky_has_hit", bulky_frames.has_animation("hit"))
+	_ok("bulky_has_death", bulky_frames.has_animation("death"))
+	_ok("bulky_walk_slower_than_skinny", bulky_frames.get_animation_speed("walk") < skinny_frames.get_animation_speed("walk"))
+	var scn: PackedScene = load("res://scenes/entities/zombie.tscn")
+	var z_std: Node = scn.instantiate()
+	z_std.type_id = "standard"
+	add_child(z_std)
+	await get_tree().process_frame
+	_ok("standard_sprite_is_animated", z_std.sprite is AnimatedSprite2D)
+	_ok("standard_wires_skinny", z_std.sprite_archetype() == "skinny" and z_std._sheet_key == "skinny")
+	_ok("standard_nearest_filter", z_std.sprite.texture_filter == CanvasItem.TEXTURE_FILTER_NEAREST)
+	_ok("standard_plays_idle_or_walk", z_std.sprite.animation in ["idle", "walk", "hit"])
+	_ok("standard_has_idle_anim", z_std.sprite.sprite_frames.has_animation("idle"))
+	var hp0: float = z_std.hp
+	z_std.take_hit(Catalog.get_weapon("pistol"), "body", 1)
+	_ok("standard_hit_keeps_alive", z_std.alive and z_std.hp < hp0)
+	_ok("standard_hit_anim", z_std.visual_anim() == "hit" and z_std.hit_left > 0.0)
+	z_std.hp = 1.0
+	GameState.zombies_alive = 3
+	z_std.take_hit(Catalog.get_weapon("hunting_rifle"), "head", 1)
+	_ok("standard_death_decrements_alive", GameState.zombies_alive == 2, str(GameState.zombies_alive))
+	_ok("standard_death_not_instantly_freed", is_instance_valid(z_std) and z_std.is_inside_tree())
+	_ok("standard_death_anim", (not z_std.alive) and z_std.visual_anim() == "death")
+	_ok("standard_death_collision_off", z_std.collision_layer == 0)
+	if is_instance_valid(z_std):
+		z_std.queue_free()
+	var z_arm: Node = scn.instantiate()
+	z_arm.type_id = "armored"
+	add_child(z_arm)
+	await get_tree().process_frame
+	_ok("armored_wires_bulky_helm", z_arm.sprite_archetype() == "bulky" and z_arm._sheet_key == "bulky_armored")
+	var helm0: float = z_arm.helmet_hp
+	z_arm.take_hit(Catalog.get_weapon("pistol"), "head", 1)
+	_ok("armored_helmet_still_bulky", z_arm.sprite_archetype() == "bulky")
+	if z_arm.helmet_hp <= 0.0 or helm0 > 0.0:
+		z_arm.helmet_hp = 0.0
+		z_arm._sheet_key = ""
+		z_arm._refresh_sprite()
+	_ok("armored_broken_helm_uses_bulky", z_arm._sheet_key == "bulky")
+	if is_instance_valid(z_arm):
+		z_arm.queue_free()
+	var z_gun: Node = scn.instantiate()
+	z_gun.type_id = "armed"
+	add_child(z_gun)
+	await get_tree().process_frame
+	_ok("armed_wires_skinny_armed", z_gun.sprite_archetype() == "skinny" and z_gun._sheet_key == "skinny_armed")
+	if is_instance_valid(z_gun):
+		z_gun.queue_free()
+	await get_tree().process_frame
 
 
 func _write_out() -> void:

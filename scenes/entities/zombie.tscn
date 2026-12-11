@@ -17,8 +17,9 @@ script = ExtResource("1")
 position = Vector2(0, -29)
 shape = SubResource("RectangleShape2D_body")
 
-[node name="Sprite" type="Sprite2D" parent="."]
-position = Vector2(0, -40)
+[node name="Sprite" type="AnimatedSprite2D" parent="."]
+texture_filter = 1
+position = Vector2(0, -48)
 
 [node name="Head" type="Area2D" parent="."]
 collision_layer = 16

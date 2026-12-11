@@ -66,6 +66,88 @@ static func zombie_texture(kind: String, frame: int = 0) -> Texture2D:
 	return ImageTexture.create_from_image(img)
 
 
+## Last Stand zombie atlases (see tools/gen_zombie_sprites.py).
+const ZOMBIE_FRAME_W := 64
+const ZOMBIE_FRAME_H := 96
+const ZOMBIE_SHEET_COLS := 6
+const ZOMBIE_SHEET_ROWS := 4
+const ZOMBIE_SHEET_W := 384
+const ZOMBIE_SHEET_H := 384
+
+const ZOMBIE_SHEETS := {
+	"skinny": "res://assets/sprites/zombies/skinny.png",
+	"skinny_armed": "res://assets/sprites/zombies/skinny_armed.png",
+	"bulky": "res://assets/sprites/zombies/bulky.png",
+	"bulky_armored": "res://assets/sprites/zombies/bulky_armored.png",
+}
+
+static var _zombie_frames: Dictionary = {}
+
+
+static func zombie_archetype(type_id: String) -> String:
+	if type_id == "armored":
+		return "bulky"
+	return "skinny"
+
+
+static func zombie_sheet_key(type_id: String, helmet_hp: float = 1.0) -> String:
+	if type_id == "armored":
+		return "bulky_armored" if helmet_hp > 0.0 else "bulky"
+	if type_id == "armed":
+		return "skinny_armed"
+	return "skinny"
+
+
+static func zombie_sheet_path(type_id: String, helmet_hp: float = 1.0) -> String:
+	return str(ZOMBIE_SHEETS.get(zombie_sheet_key(type_id, helmet_hp), ZOMBIE_SHEETS["skinny"]))
+
+
+static func zombie_sheet_exists(type_id: String, helmet_hp: float = 1.0) -> bool:
+	return ResourceLoader.exists(zombie_sheet_path(type_id, helmet_hp))
+
+
+static func zombie_frames(type_id: String, helmet_hp: float = 1.0) -> SpriteFrames:
+	var key := zombie_sheet_key(type_id, helmet_hp)
+	if _zombie_frames.has(key):
+		return _zombie_frames[key]
+	var frames := _build_zombie_frames(key)
+	_zombie_frames[key] = frames
+	return frames
+
+
+static func _build_zombie_frames(key: String) -> SpriteFrames:
+	var sf := SpriteFrames.new()
+	var path := str(ZOMBIE_SHEETS.get(key, ZOMBIE_SHEETS["skinny"]))
+	var tex: Texture2D = load(path) if ResourceLoader.exists(path) else null
+	var bulky := key.begins_with("bulky")
+	var specs := [
+		{"name": "idle", "row": 0, "frames": 4, "fps": 5.0, "loop": true},
+		{"name": "walk", "row": 1, "frames": 6, "fps": 6.0 if bulky else 10.0, "loop": true},
+		{"name": "hit", "row": 2, "frames": 4, "fps": 14.0, "loop": false},
+		{"name": "death", "row": 3, "frames": 6, "fps": 10.0, "loop": false},
+	]
+	for spec in specs:
+		var anim: String = spec["name"]
+		if not sf.has_animation(anim):
+			sf.add_animation(anim)
+		sf.set_animation_loop(anim, bool(spec["loop"]))
+		sf.set_animation_speed(anim, float(spec["fps"]))
+		sf.clear(anim)
+		for i in range(int(spec["frames"])):
+			if tex:
+				var at := AtlasTexture.new()
+				at.atlas = tex
+				at.filter_clip = true
+				at.region = Rect2(i * ZOMBIE_FRAME_W, int(spec["row"]) * ZOMBIE_FRAME_H, ZOMBIE_FRAME_W, ZOMBIE_FRAME_H)
+				sf.add_frame(anim, at)
+			else:
+				var kind := "armored" if bulky else ("armed" if key == "skinny_armed" else "standard")
+				sf.add_frame(anim, zombie_texture(kind, i))
+	if sf.has_animation("default") and sf.get_animation_names().size() > 1:
+		sf.remove_animation("default")
+	return sf
+
+
 static func survivor_texture(id: String) -> Texture2D:
 	var img := Image.create(40, 72, false, Image.FORMAT_RGBA8)
 	img.fill(Color(0, 0, 0, 0))

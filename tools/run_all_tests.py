@@ -208,6 +208,7 @@ def main() -> int:
     os.chdir(ROOT)
     run([sys.executable, str(ROOT / "tools" / "gen_audio.py")], check=False)
     run([sys.executable, str(ROOT / "tools" / "gen_art.py")], check=False)
+    run([sys.executable, str(ROOT / "tools" / "gen_zombie_sprites.py")], check=False)
     import_project()
     unit = unit_tests()
     mp = mp_tests()

@@ -4,6 +4,9 @@ extends CharacterBody2D
 @export var lane: int = 0
 @export var target_barricade: String = "front"
 
+const HIT_TIME := 0.28
+const DEATH_TIME := 0.72
+
 var data: ZombieData
 var hp: float = 90.0
 var helmet_hp: float = 0.0
@@ -14,8 +17,13 @@ var attacking_players: bool = false
 var alive: bool = true
 var target_section: int = 0
 var last_plan: Dictionary = {}
+var facing: float = -1.0
+var hit_left: float = 0.0
+var death_left: float = 0.0
+var dying: bool = false
+var _sheet_key: String = ""
 
-@onready var sprite: Sprite2D = $Sprite
+@onready var sprite: AnimatedSprite2D = $Sprite
 @onready var head: Area2D = $Head
 @onready var body: Area2D = $Body
 
@@ -37,6 +45,7 @@ func _ready() -> void:
 		body.collision_layer = 32
 		body.collision_mask = 0
 	_refresh_sprite()
+	_play_anim("idle")
 	if multiplayer.has_multiplayer_peer() and not multiplayer.is_server():
 		set_physics_process(true)
 	groan_cd = randf_range(data.groan_interval_min, data.groan_interval_max)
@@ -44,15 +53,17 @@ func _ready() -> void:
 
 func _physics_process(delta: float) -> void:
 	if not alive:
+		_tick_death(delta)
 		return
 	walk_frame += delta * 5.0
-	if int(walk_frame) % 4 == 0:
-		_refresh_sprite()
+	if hit_left > 0.0:
+		hit_left = maxf(0.0, hit_left - delta)
 	groan_cd -= delta
 	if groan_cd <= 0.0:
 		groan_cd = randf_range(data.groan_interval_min, data.groan_interval_max)
 		AudioDirector.play("groan" if randf() > 0.25 else "scream")
 	if multiplayer.has_multiplayer_peer() and not multiplayer.is_server():
+		_tick_live_visual()
 		return
 	attack_cd = max(0.0, attack_cd - delta)
 	var loc: LocationData = Catalog.get_location(GameState.location_id)
@@ -96,8 +107,9 @@ func _physics_process(delta: float) -> void:
 					_attack_player(player)
 			global_position.y = move_toward(global_position.y, ground_y - 40.0, 90.0 * delta)
 			_maybe_attack_survivor()
+	_tick_live_visual()
 	if multiplayer.has_multiplayer_peer() and multiplayer.is_server():
-		rpc("_sync_z", global_position, hp, helmet_hp, alive)
+		rpc("_sync_z", global_position, hp, helmet_hp, alive, visual_anim())
 
 
 func _barricade_x() -> float:
@@ -183,36 +195,134 @@ func _apply_weapon_hit(weapon: WeaponData, zone: String) -> void:
 		_refresh_sprite()
 	if hp <= 0.0:
 		_die()
-	elif multiplayer.has_multiplayer_peer() and multiplayer.is_server():
-		rpc("_sync_z", global_position, hp, helmet_hp, alive)
+	else:
+		_play_hit()
+		if multiplayer.has_multiplayer_peer() and multiplayer.is_server():
+			rpc("_sync_z", global_position, hp, helmet_hp, alive, visual_anim())
 
 
 func _die() -> void:
 	alive = false
 	GameState.zombies_alive = max(0, GameState.zombies_alive - 1)
 	log_event_death()
-	queue_free()
+	_begin_death_visual()
+	if multiplayer.has_multiplayer_peer() and multiplayer.is_server():
+		rpc("_sync_z", global_position, hp, helmet_hp, alive, "death")
 
 
 func log_event_death() -> void:
 	GameState.log_event("zombie_killed", {"type": type_id, "lane": lane})
 
 
+func sprite_archetype() -> String:
+	return SpriteFactory.zombie_archetype(type_id)
+
+
+func visual_anim() -> String:
+	if not alive or dying:
+		return "death"
+	if hit_left > 0.0:
+		return "hit"
+	if absf(velocity.x) > 4.0:
+		return "walk"
+	return "idle"
+
+
 func _refresh_sprite() -> void:
 	if sprite == null:
 		return
-	var kind := type_id
-	if type_id == "armored" and helmet_hp <= 0.0:
-		kind = "standard"
-	sprite.texture = SpriteFactory.zombie_texture(kind, int(walk_frame) % 4)
+	var key := SpriteFactory.zombie_sheet_key(type_id, helmet_hp)
+	if key == _sheet_key and sprite.sprite_frames != null:
+		_apply_flip()
+		return
+	_sheet_key = key
+	var keep := visual_anim()
+	sprite.sprite_frames = SpriteFactory.zombie_frames(type_id, helmet_hp)
+	sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	sprite.centered = true
+	if sprite.sprite_frames and sprite.sprite_frames.has_animation(keep):
+		sprite.play(keep)
+	else:
+		sprite.play("idle")
+	_apply_flip()
+
+
+func _play_hit() -> void:
+	hit_left = HIT_TIME
+	_play_anim("hit")
+
+
+func _begin_death_visual() -> void:
+	if dying:
+		return
+	dying = true
+	death_left = DEATH_TIME
+	collision_layer = 0
+	collision_mask = 0
+	if head:
+		head.monitoring = false
+		head.collision_layer = 0
+	if body:
+		body.monitoring = false
+		body.collision_layer = 0
+	_play_anim("death")
+
+
+func _tick_death(delta: float) -> void:
+	if not dying:
+		_begin_death_visual()
+	death_left = maxf(0.0, death_left - delta)
+	_play_anim("death")
+	if death_left <= 0.0:
+		queue_free()
+
+
+func _tick_live_visual() -> void:
+	_refresh_sprite()
+	if absf(velocity.x) > 2.0:
+		facing = signf(velocity.x)
+	if hit_left > 0.0:
+		_play_anim("hit")
+	else:
+		_play_anim("walk" if absf(velocity.x) > 4.0 else "idle")
+	_apply_flip()
+
+
+func _play_anim(anim: String) -> void:
+	if sprite == null or sprite.sprite_frames == null:
+		return
+	if not sprite.sprite_frames.has_animation(anim):
+		return
+	if sprite.animation != anim or not sprite.is_playing():
+		sprite.play(anim)
+	_apply_flip()
+
+
+func _apply_flip() -> void:
+	if sprite:
+		sprite.flip_h = facing < 0.0
 
 
 @rpc("unreliable", "authority", "call_remote")
-func _sync_z(pos: Vector2, p_hp: float, p_helm: float, p_alive: bool) -> void:
+func _sync_z(pos: Vector2, p_hp: float, p_helm: float, p_alive: bool, p_anim: String = "") -> void:
+	if absf(pos.x - global_position.x) > 0.4:
+		facing = signf(pos.x - global_position.x)
 	global_position = pos
 	hp = p_hp
+	var helm_was := helmet_hp
 	helmet_hp = p_helm
+	if not is_equal_approx(helm_was, helmet_hp):
+		_sheet_key = ""
+		_refresh_sprite()
+	if not p_alive:
+		alive = false
+		_begin_death_visual()
+		return
 	alive = p_alive
-	_refresh_sprite()
-	if not alive:
-		queue_free()
+	if p_anim == "hit":
+		hit_left = HIT_TIME
+	elif p_anim != "":
+		hit_left = 0.0
+	if p_anim != "":
+		_play_anim(p_anim)
+	_apply_flip()

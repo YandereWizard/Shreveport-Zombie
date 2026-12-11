@@ -1,0 +1,71 @@
+{
+  "frame_width": 64,
+  "frame_height": 96,
+  "native_width": 32,
+  "native_height": 48,
+  "scale": 2,
+  "columns": 6,
+  "rows": 4,
+  "sheet_width": 384,
+  "sheet_height": 384,
+  "filter": "nearest",
+  "archetypes": {
+    "skinny": {
+      "sheet": "res://assets/sprites/zombies/skinny.png",
+      "types": [
+        "standard"
+      ],
+      "silhouette": "lean hunched shambler / runner"
+    },
+    "skinny_armed": {
+      "sheet": "res://assets/sprites/zombies/skinny_armed.png",
+      "types": [
+        "armed"
+      ],
+      "silhouette": "skinny + pistol"
+    },
+    "bulky": {
+      "sheet": "res://assets/sprites/zombies/bulky.png",
+      "types": [
+        "armored"
+      ],
+      "note": "used when armored helmet is broken",
+      "silhouette": "broad-shouldered brute"
+    },
+    "bulky_armored": {
+      "sheet": "res://assets/sprites/zombies/bulky_armored.png",
+      "types": [
+        "armored"
+      ],
+      "note": "used while helmet_hp > 0",
+      "silhouette": "towering brute with riot helmet"
+    }
+  },
+  "animations": {
+    "idle": {
+      "row": 0,
+      "frames": 4,
+      "fps": 5.0,
+      "loop": true
+    },
+    "walk": {
+      "row": 1,
+      "frames": 6,
+      "fps": 8.0,
+      "loop": true
+    },
+    "hit": {
+      "row": 2,
+      "frames": 4,
+      "fps": 14.0,
+      "loop": false
+    },
+    "death": {
+      "row": 3,
+      "frames": 6,
+      "fps": 10.0,
+      "loop": false
+    }
+  },
+  "padding_note": "Columns past an animation's frame count repeat the last frame."
+}
