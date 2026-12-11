@@ -21,6 +21,7 @@ func run(args: PackedStringArray) -> void:
 	_test_shooting_feel()
 	_test_barricade_states()
 	_test_barricade_sections()
+	_test_last_stand_layout()
 	_test_scavenge_and_survivors()
 	_test_nights_and_locations()
 	_test_pause_does_not_freeze()
@@ -271,6 +272,15 @@ func _test_movement_feel() -> void:
 	_ok("sprint_exhausts", bool(empty.exhausted) and not bool(empty.sprinting), str(empty))
 	_ok("walk_anim_idle", MovementFeel.walk_frame_delta(0.0, dt) == 0.0)
 	_ok("walk_anim_moving", MovementFeel.walk_frame_delta(MovementFeel.WALK_SPEED, dt) > 0.1)
+	var planar := Vector2.ZERO
+	for i in range(8):
+		planar = MovementFeel.apply_planar(planar, Vector2(0, -1), false, dt)
+	_ok("move_vertical_snappy", planar.y <= -MovementFeel.WALK_SPEED * 0.85, "vy=%s" % planar.y)
+	_ok("move_vertical_capped", absf(planar.y) <= MovementFeel.WALK_SPEED + 0.1, "vy=%s" % planar.y)
+	var down := Vector2.ZERO
+	for i in range(8):
+		down = MovementFeel.apply_planar(down, Vector2(0, 1), false, dt)
+	_ok("move_vertical_down", down.y >= MovementFeel.WALK_SPEED * 0.85, "vy=%s" % down.y)
 
 
 func _test_shooting_feel() -> void:
@@ -337,17 +347,66 @@ func _test_barricade_sections() -> void:
 	_ok("gap_flag_breached", br.get("breached", false) and GameState.barricades["front"].breached)
 	_ok("remaining_sections_stand", GameState.barricade_section_hp("front", 0) > 0.0 and GameState.barricade_section_hp("front", 3) > 0.0)
 	_ok("just_breached_once", br.get("just_breached", false))
-	var plan := BarricadeSystem.plan_zombie_move(Vector2(600, 520), GameState.barricades["front"], 520.0, Vector2(180, 520), 0, 560.0)
+	var bx := BarricadeSystem.BARRICADE_X
+	var py := BarricadeSystem.section_center_y(2)
+	var player_pos := BarricadeSystem.player_spawn(0)
+	var plan := BarricadeSystem.plan_zombie_move(Vector2(bx - 40.0, py), GameState.barricades["front"], bx, player_pos, 0)
 	_ok("zombie_plans_gap", str(plan.action) == "enter_gap" and int(plan.section) == 2, str(plan))
 	_ok("zombie_gap_pass_collision", bool(plan.pass_collision))
-	var past := BarricadeSystem.plan_zombie_move(Vector2(480, 520), GameState.barricades["front"], 520.0, Vector2(180, 520), 0, 560.0)
+	_ok("zombie_gap_steers_to_broken_lane", absf(float(plan.target_y) - py) < 1.0, "ty=%s expected=%s" % [plan.target_y, py])
+	var past := BarricadeSystem.plan_zombie_move(Vector2(bx + 40.0, py), GameState.barricades["front"], bx, player_pos, 0)
 	_ok("zombie_pursues_after_gap", str(past.action) == "pursue", str(past))
 	GameState.reset_run_economy()
 	GameState._init_barricades_for_location()
-	var wall := BarricadeSystem.plan_zombie_move(Vector2(600, 520), GameState.barricades["front"], 520.0, Vector2(180, 520), 3, 560.0)
+	var wall := BarricadeSystem.plan_zombie_move(Vector2(800, BarricadeSystem.section_center_y(3)), GameState.barricades["front"], bx, player_pos, 3)
 	_ok("zombie_approaches_intact", str(wall.action) == "approach")
-	var at_wall := BarricadeSystem.plan_zombie_move(Vector2(530, 520), GameState.barricades["front"], 520.0, Vector2(180, 520), 3, 560.0)
+	var at_wall := BarricadeSystem.plan_zombie_move(Vector2(bx - 10.0, BarricadeSystem.section_center_y(3)), GameState.barricades["front"], bx, player_pos, 3)
 	_ok("zombie_attacks_assigned_section", str(at_wall.action) == "attack" and int(at_wall.section) == 3, str(at_wall))
+
+
+func _test_last_stand_layout() -> void:
+	var loc: LocationData = Catalog.get_location("residential")
+	_ok("players_defend_right", loc.player_min_x > loc.barricade_x and loc.player_min_x >= BarricadeSystem.BARRICADE_X)
+	_ok("defense_right_of_wall", BarricadeSystem.DEFENSE_MIN_X > BarricadeSystem.BARRICADE_X)
+	_ok("zombie_spawn_left", BarricadeSystem.ZOMBIE_SPAWN_X < BarricadeSystem.BARRICADE_X)
+	_ok("vertical_section_span", BarricadeSystem.SECTION_HEIGHT >= 100.0)
+	_ok("four_vertical_boxes", BarricadeSystem.SECTION_COUNT == 4)
+	_ok("barricade_far_right", BarricadeSystem.BARRICADE_X >= 960.0)
+	var p0 := BarricadeSystem.player_spawn(0)
+	var p1 := BarricadeSystem.player_spawn(1)
+	_ok("p1_spawn_right", p0.x > BarricadeSystem.BARRICADE_X)
+	_ok("p2_spawn_right", p1.x > BarricadeSystem.BARRICADE_X)
+	_ok("players_have_vertical_separation", absf(p0.y - p1.y) > 40.0, "y0=%s y1=%s" % [p0.y, p1.y])
+	var z0 := BarricadeSystem.zombie_spawn("residential", "front", 0)
+	var z3 := BarricadeSystem.zombie_spawn("residential", "front", 3)
+	_ok("zombie_lane0_left", z0.x < 120.0)
+	_ok("zombie_lanes_spread_vertically", absf(z0.y - z3.y) > 200.0, "y0=%s y3=%s" % [z0.y, z3.y])
+	var y_top := BarricadeSystem.section_center_y(0)
+	var y_bot := BarricadeSystem.section_center_y(3)
+	_ok("section0_is_top", y_top < y_bot)
+	_ok("sections_cover_playable_height", y_bot - y_top >= BarricadeSystem.SECTION_HEIGHT * 2.5)
+	GameState.reset_run_economy()
+	GameState.location_id = "residential"
+	GameState._init_barricades_for_location()
+	var line: Dictionary = GameState.barricades["front"]
+	var bx := BarricadeSystem.BARRICADE_X
+	var player_pos := BarricadeSystem.player_spawn(0)
+	var a := BarricadeSystem.plan_zombie_move(Vector2(200, 400), line, bx, player_pos, 0)
+	var b := BarricadeSystem.plan_zombie_move(Vector2(330, 400), line, bx, player_pos, 0)
+	_ok("lane_switch_not_straight_horizontal", int(a.section) != int(b.section) or not is_equal_approx(float(a.target_y), float(b.target_y)), "a=%s b=%s" % [a, b])
+	_ok("approach_moves_right", str(a.action) == "approach" and float(a.target_x) > 200.0)
+	_ok("approach_has_vertical_target", absf(float(a.target_y) - 400.0) > 1.0, str(a))
+	GameState.damage_barricade_section("front", 1, 999.0)
+	var g1 := BarricadeSystem.plan_zombie_move(Vector2(200, 400), GameState.barricades["front"], bx, player_pos, 0)
+	var g2 := BarricadeSystem.plan_zombie_move(Vector2(500, 180), GameState.barricades["front"], bx, player_pos, 3)
+	_ok("gap_overrides_lane_switch", int(g1.section) == 1 and int(g2.section) == 1, "g1=%s g2=%s" % [g1, g2])
+	_ok("gap_target_is_broken_lane_y", absf(float(g1.target_y) - BarricadeSystem.section_center_y(1)) < 1.0)
+	var comm_front: Dictionary = BarricadeSystem.layout_for("commercial", "front")
+	var comm_alley: Dictionary = BarricadeSystem.layout_for("commercial", "alley")
+	_ok("commercial_stacked_vertical", float(comm_alley.top) > float(comm_front.top))
+	_ok("commercial_same_x", is_equal_approx(float(comm_front.x), float(comm_alley.x)))
+	_ok("player_min_y_allows_lanes", loc.player_max_y - loc.player_min_y > 400.0)
+	_ok("breach_opens_left_field", loc.breach_min_x < loc.barricade_x)
 
 
 func _test_scavenge_and_survivors() -> void:
@@ -390,7 +449,7 @@ func _test_nights_and_locations() -> void:
 	_ok("night2_armed", "armed" in types)
 	var n3: NightData = Catalog.get_night(3)
 	_ok("night3_heavier", n3.pressure > Catalog.get_night(1).pressure)
-	_ok("loc_residential", Catalog.get_location("residential").lane_count == 1)
+	_ok("loc_residential", Catalog.get_location("residential").lane_count == 4)
 	_ok("loc_commercial", Catalog.get_location("commercial").lane_count >= 2)
 	_ok("commercial_two_barriers", Catalog.get_location("commercial").barricade_ids.size() >= 2)
 	GameState.night_index = 3
@@ -434,9 +493,29 @@ func _test_night_scene_smoke() -> void:
 	await get_tree().process_frame
 	await get_tree().process_frame
 	_ok("night_scene_ready", night != null)
+	var info: Dictionary = night.map_info
+	var pspawns: Array = info.get("player_spawns", [])
+	_ok("night_player_spawns_right", pspawns.size() >= 2 and pspawns[0].x > BarricadeSystem.BARRICADE_X, str(pspawns))
+	_ok("night_players_vertical", pspawns.size() >= 2 and absf(pspawns[0].y - pspawns[1].y) > 30.0)
+	var zspawns: Array = info.get("spawn_points", [])
+	_ok("night_zombie_spawns_left", zspawns.size() >= 4 and zspawns[0].x < 200.0, str(zspawns))
+	_ok("night_zombie_lanes_vertical", zspawns.size() >= 4 and absf(zspawns[0].y - zspawns[3].y) > 200.0)
+	var cam: Camera2D = night.get_node_or_null("Camera2D")
+	_ok("night_camera_framed", cam != null and cam.enabled)
+	var bars := night.get_tree().get_nodes_in_group("barricades")
+	_ok("night_vertical_barricade_present", bars.size() >= 1)
+	if bars.size() > 0:
+		_ok("night_barricade_on_right", bars[0].global_position.x >= BarricadeSystem.BARRICADE_X - 1.0, "x=%s" % bars[0].global_position.x)
+		var s0: Node2D = bars[0].get_node_or_null("Section0")
+		var s3: Node2D = bars[0].get_node_or_null("Section3")
+		_ok("night_four_section_nodes", s0 != null and s3 != null)
+		if s0 and s3:
+			_ok("night_sections_stacked_vertically", absf(s0.global_position.y - s3.global_position.y) > 300.0, "y0=%s y3=%s" % [s0.global_position.y, s3.global_position.y])
 	var z: Node = night.spawn_test_zombie("standard", 0)
 	await get_tree().process_frame
 	_ok("zombie_spawned", z != null)
+	if z:
+		_ok("live_zombie_from_left", z.global_position.x < 200.0, "x=%s" % z.global_position.x)
 	if z:
 		var w: WeaponData = Catalog.get_weapon("pistol")
 		var hp0: float = z.hp
@@ -456,24 +535,55 @@ func _test_night_scene_smoke() -> void:
 	var runner: Node = night.spawn_test_zombie("standard", 0)
 	await get_tree().process_frame
 	if runner:
-		runner.global_position = Vector2(548, 520)
+		var gap_y := BarricadeSystem.section_center_y(0)
+		runner.global_position = Vector2(BarricadeSystem.BARRICADE_X - 36.0, gap_y)
 		var x_before: float = runner.global_position.x
 		GameState.damage_barricade_section("front", 0, 999.0)
 		_ok("live_gap_opened", GameState.barricade_gap_index("front") == 0)
-		for i in range(70):
+		for i in range(90):
 			await get_tree().physics_frame
-		_ok("zombie_walks_through_gap", runner.global_position.x < 520.0 and runner.global_position.x < x_before, "x=%s" % runner.global_position.x)
+		_ok("zombie_walks_through_gap", runner.global_position.x > BarricadeSystem.BARRICADE_X and runner.global_position.x > x_before, "x=%s" % runner.global_position.x)
+	GameState.reset_run_economy()
+	GameState._init_barricades_for_location()
+	var switcher: Node = night.spawn_test_zombie("standard", 0)
+	await get_tree().process_frame
+	if switcher:
+		switcher.global_position = Vector2(200, 400)
+		for i in range(3):
+			await get_tree().physics_frame
+		var plan_a: Dictionary = switcher.last_plan
+		switcher.global_position = Vector2(360, 400)
+		for i in range(3):
+			await get_tree().physics_frame
+		var plan_b: Dictionary = switcher.last_plan
+		_ok("live_lane_switch", int(plan_a.get("section", -1)) != int(plan_b.get("section", -1)) or not is_equal_approx(float(plan_a.get("target_y", 0)), float(plan_b.get("target_y", 0))), "a=%s b=%s" % [plan_a, plan_b])
+	var local_p: Node = null
+	for n in night.get_tree().get_nodes_in_group("players"):
+		local_p = n
+		break
+	if local_p:
+		_ok("live_player_on_right", local_p.global_position.x > BarricadeSystem.BARRICADE_X, "x=%s" % local_p.global_position.x)
+		var y_before: float = local_p.global_position.y
+		local_p.global_position.y = clampf(y_before + 70.0, BarricadeSystem.PLAYABLE_TOP + 20.0, BarricadeSystem.PLAYABLE_BOTTOM - 20.0)
+		_ok("live_player_vertical_move", absf(local_p.global_position.y - y_before) > 20.0, "y=%s" % local_p.global_position.y)
 	night.queue_free()
+	await get_tree().process_frame
 	GameState.location_id = "commercial"
 	GameState._init_barricades_for_location()
 	var comm: Node = load("res://scenes/world/night_defense.tscn").instantiate()
 	add_child(comm)
 	await get_tree().process_frame
 	await get_tree().process_frame
-	var info: Dictionary = comm.map_info
+	var comm_info: Dictionary = comm.map_info
 	_ok("commercial_loaded", GameState.location_id == "commercial")
-	_ok("commercial_two_posts", info.get("posts", []).size() >= 2)
+	_ok("commercial_two_posts", comm_info.get("posts", []).size() >= 2)
 	_ok("commercial_two_barriers_live", GameState.barricades.size() >= 2)
+	var comm_spawns: Array = comm_info.get("player_spawns", [])
+	_ok("commercial_players_right", comm_spawns.size() >= 1 and comm_spawns[0].x > BarricadeSystem.BARRICADE_X)
+	var comm_z: Array = comm_info.get("spawn_points", [])
+	_ok("commercial_zombies_left", comm_z.size() >= 2 and comm_z[0].x < 200.0)
+	var comm_bars := comm.get_tree().get_nodes_in_group("barricades")
+	_ok("commercial_two_vertical_walls", comm_bars.size() >= 2)
 	comm.queue_free()
 
 

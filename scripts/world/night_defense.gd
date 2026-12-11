@@ -14,6 +14,7 @@ var local_pause: bool = false
 
 func _ready() -> void:
 	map_info = MapBuilder.build(world, GameState.location_id)
+	_setup_camera()
 	_setup_inputs()
 	if pause_menu and pause_menu.has_method("set_local_only"):
 		pause_menu.set_local_only(true)
@@ -31,9 +32,22 @@ func _ready() -> void:
 	GameState.phase_changed.connect(_on_phase)
 
 
+func _setup_camera() -> void:
+	var cam: Camera2D = get_node_or_null("Camera2D")
+	if cam == null:
+		cam = Camera2D.new()
+		cam.name = "Camera2D"
+		add_child(cam)
+	cam.position = BarricadeSystem.CAMERA_CENTER
+	cam.enabled = true
+	cam.make_current()
+
+
 func _setup_inputs() -> void:
 	_ensure_key("move_left", [KEY_A, KEY_LEFT])
 	_ensure_key("move_right", [KEY_D, KEY_RIGHT])
+	_ensure_key("move_up", [KEY_W, KEY_UP])
+	_ensure_key("move_down", [KEY_S, KEY_DOWN])
 	_ensure_key("sprint", [KEY_SHIFT])
 	_ensure_key("fire", [KEY_J, MOUSE_BUTTON_LEFT], true)
 	_ensure_key("reload", [KEY_R])
@@ -71,7 +85,7 @@ func _spawn_players() -> void:
 		var p: Node2D = scene.instantiate()
 		p.name = str(pid)
 		p.set("peer_id", int(pid))
-		var spawns: Array = map_info.get("player_spawns", [Vector2(180, 556)])
+		var spawns: Array = map_info.get("player_spawns", [BarricadeSystem.player_spawn(0), BarricadeSystem.player_spawn(1)])
 		p.position = spawns[i % spawns.size()]
 		players_root.add_child(p, true)
 		p.set_multiplayer_authority(int(pid))

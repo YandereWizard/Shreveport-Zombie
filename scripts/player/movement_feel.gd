@@ -28,6 +28,19 @@ static func max_speed(sprinting: bool) -> float:
 	return SPRINT_SPEED if sprinting else WALK_SPEED
 
 
+static func apply_planar(v: Vector2, wish: Vector2, sprinting: bool, delta: float) -> Vector2:
+	var dir := wish
+	if dir.length_squared() > 1.0:
+		dir = dir.normalized()
+	var target := dir * max_speed(sprinting)
+	var accel := GROUND_ACCEL
+	if wish == Vector2.ZERO:
+		accel = GROUND_DECEL
+	elif v.length_squared() > 0.01 and v.dot(dir) < 0.0:
+		accel = TURN_ACCEL
+	return v.move_toward(target, accel * delta)
+
+
 static func apply_horizontal(vx: float, wish: float, on_floor: bool, sprinting: bool, delta: float) -> float:
 	var target := wish * max_speed(sprinting)
 	var accel := GROUND_ACCEL

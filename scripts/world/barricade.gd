@@ -2,6 +2,8 @@ extends Node2D
 
 @export var barricade_id: String = "front"
 @export var lane: int = 0
+@export var line_top: float = BarricadeSystem.PLAYABLE_TOP
+@export var section_h: float = BarricadeSystem.SECTION_HEIGHT
 
 var visual: String = "intact"
 var pct: float = 100.0
@@ -32,17 +34,17 @@ func _ensure_sections() -> void:
 			continue
 		var holder := Node2D.new()
 		holder.name = name_i
-		holder.position = Vector2(0, BarricadeSystem.section_local_y(i) + BarricadeSystem.SECTION_HEIGHT * 0.5)
+		holder.position = Vector2(0, BarricadeSystem.section_local_y(i, line_top, section_h))
 		var box := ColorRect.new()
 		box.name = "Box"
-		box.size = Vector2(BarricadeSystem.SECTION_WIDTH, BarricadeSystem.SECTION_HEIGHT - 2.0)
-		box.position = Vector2(-BarricadeSystem.SECTION_WIDTH * 0.5, -BarricadeSystem.SECTION_HEIGHT * 0.5)
+		box.size = Vector2(BarricadeSystem.SECTION_WIDTH, section_h - 4.0)
+		box.position = Vector2(-BarricadeSystem.SECTION_WIDTH * 0.5, -(section_h - 4.0) * 0.5)
 		box.color = BOX_COLORS["intact"]
 		holder.add_child(box)
 		var lab := Label.new()
 		lab.name = "Label"
-		lab.position = Vector2(-32, -8)
-		lab.add_theme_font_size_override("font_size", 10)
+		lab.position = Vector2(-28, -8)
+		lab.add_theme_font_size_override("font_size", 11)
 		lab.add_theme_color_override("font_color", Color(0.92, 0.82, 0.55))
 		holder.add_child(lab)
 		var body := StaticBody2D.new()
@@ -52,7 +54,7 @@ func _ensure_sections() -> void:
 		var sh := CollisionShape2D.new()
 		sh.name = "Shape"
 		var rect := RectangleShape2D.new()
-		rect.size = Vector2(BarricadeSystem.SECTION_WIDTH, BarricadeSystem.SECTION_HEIGHT - 2.0)
+		rect.size = Vector2(BarricadeSystem.SECTION_WIDTH, section_h - 4.0)
 		sh.shape = rect
 		body.add_child(sh)
 		holder.add_child(body)
@@ -87,7 +89,8 @@ func _apply_sections() -> void:
 		var body: StaticBody2D = holder.get_node_or_null("Body")
 		if box:
 			box.color = BOX_COLORS.get(vis, BOX_COLORS["intact"])
-			box.size.y = 6.0 if vis == "destroyed" else BarricadeSystem.SECTION_HEIGHT - 2.0
+			box.size.y = 8.0 if vis == "destroyed" else section_h - 4.0
+			box.position.y = -box.size.y * 0.5
 			box.modulate.a = 0.35 if vis == "destroyed" else 1.0
 		if lab:
 			lab.text = "%s%d %d%%" % [barricade_id.substr(0, 1).to_upper(), i + 1, int(round(spct))]

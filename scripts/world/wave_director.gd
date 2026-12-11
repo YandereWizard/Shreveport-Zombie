@@ -79,13 +79,17 @@ func _spawn(type_id: String, lane: int) -> void:
 	var z: Node2D = scene.instantiate()
 	z.type_id = type_id
 	z.lane = lane
+	var loc_id: String = str(map_info.get("location_id", GameState.location_id))
 	var bids: PackedStringArray = map_info.get("barricade_ids", PackedStringArray(["front"]))
-	var bid: String = bids[clampi(lane, 0, bids.size() - 1)]
+	var spawn_lane := posmod(lane + GameState.zombies_spawned_total, BarricadeSystem.SECTION_COUNT)
+	var bid: String = bids[posmod(spawn_lane, bids.size())]
 	z.target_barricade = bid
-	z.target_section = posmod(GameState.zombies_spawned_total + lane, BarricadeSystem.SECTION_COUNT)
-	var spawns: Array = map_info.get("spawn_points", [Vector2(1260, 520)])
-	var sp: Vector2 = spawns[clampi(lane, 0, spawns.size() - 1)]
-	z.position = sp + Vector2(randf() * 40.0, 0)
+	z.target_section = spawn_lane
+	var spawns: Array = map_info.get("spawn_points", [])
+	var sp: Vector2 = BarricadeSystem.zombie_spawn(loc_id, bid, spawn_lane)
+	if spawns.size() > 0:
+		sp = spawns[clampi(spawn_lane, 0, spawns.size() - 1)]
+	z.position = sp + Vector2(randf() * 18.0, (randf() - 0.5) * 10.0)
 	z.name = "Z_%d" % GameState.zombies_spawned_total
 	var host := get_parent().get_node_or_null("Entities/Zombies")
 	if host == null:

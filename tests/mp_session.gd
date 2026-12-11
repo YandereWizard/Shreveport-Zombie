@@ -82,16 +82,21 @@ func _run_host() -> void:
 	var join_player := _find_player(_other_id())
 	_mark("join_player_spawned", join_player != null, "id=%s" % str(_other_id()))
 	if host_player:
+		_mark("host_player_on_right", host_player.global_position.x > BarricadeSystem.BARRICADE_X, "x=%s" % host_player.global_position.x)
 		var x0: float = host_player.global_position.x
-		host_player.global_position.x = x0 + 80.0
-		host_player.rpc("_sync_pose", host_player.global_position, 1.0, 0.0, 1.0)
+		var y0: float = host_player.global_position.y
+		host_player.global_position.x = x0 + 40.0
+		host_player.global_position.y = y0 + 55.0
+		host_player.rpc("_sync_pose", host_player.global_position, -1.0, PI, 1.0)
 		await _wait(0.3)
-		_mark("host_moved", absf(host_player.global_position.x - (x0 + 80.0)) < 1.0)
+		_mark("host_moved", absf(host_player.global_position.x - (x0 + 40.0)) < 1.0)
+		_mark("host_moved_vertical", absf(host_player.global_position.y - (y0 + 55.0)) < 1.0, "y=%s" % host_player.global_position.y)
 	if night:
 		var z: Node = night.spawn_test_zombie("standard", 0)
 		await _wait(0.2)
 		_mark("zombie_spawn", z != null)
 		if z:
+			_mark("zombie_from_left", z.global_position.x < 200.0, "x=%s" % z.global_position.x)
 			var hp0: float = z.hp
 			z.take_hit(Catalog.get_weapon("pistol"), "body", 1)
 			_mark("zombie_damage", z.hp < hp0)
@@ -102,6 +107,18 @@ func _run_host() -> void:
 	GameState._init_barricades_for_location()
 	GameState._sync_full()
 	_mark("four_sections_host", GameState.barricades["front"].get("sections", []).size() == 4)
+	if night:
+		var bars := night.get_tree().get_nodes_in_group("barricades")
+		_mark("vertical_barricade_host", bars.size() >= 1 and bars[0].global_position.x >= BarricadeSystem.BARRICADE_X - 1.0)
+		var sw: Node = night.spawn_test_zombie("standard", 1)
+		if sw:
+			sw.global_position = Vector2(200, 400)
+			await _wait(0.08)
+			var plan_a: Dictionary = sw.last_plan
+			sw.global_position = Vector2(360, 400)
+			await _wait(0.08)
+			var plan_b: Dictionary = sw.last_plan
+			_mark("zombie_lane_switch_host", int(plan_a.get("section", -1)) != int(plan_b.get("section", -1)) or not is_equal_approx(float(plan_a.get("target_y", 0.0)), float(plan_b.get("target_y", 0.0))), "a=%s b=%s" % [plan_a, plan_b])
 	GameState.damage_barricade_section("front", 2, 55.0)
 	_mark("section_independent_host", GameState.barricade_section_hp("front", 2) < 50.0 and is_equal_approx(GameState.barricade_section_hp("front", 0), 100.0))
 	GameState.damage_barricade_section("front", 2, 999.0)
@@ -110,9 +127,10 @@ func _run_host() -> void:
 	if night:
 		var gz: Node = night.spawn_test_zombie("standard", 0)
 		if gz:
-			gz.global_position = Vector2(548, 520)
-			await _wait(1.1)
-			_mark("zombie_paths_host_gap", gz.global_position.x < 530.0, "x=%s" % gz.global_position.x)
+			var gap_y := BarricadeSystem.section_center_y(2)
+			gz.global_position = Vector2(BarricadeSystem.BARRICADE_X - 36.0, gap_y)
+			await _wait(1.2)
+			_mark("zombie_paths_host_gap", gz.global_position.x > BarricadeSystem.BARRICADE_X, "x=%s" % gz.global_position.x)
 	GameState.set_barricade_hp_pct("front", 0)
 	_mark("barricade_breach", GameState.barricades["front"].breached == true)
 	_mark("breach_not_wipe", GameState.phase != GameState.Phase.GAME_OVER)
@@ -155,10 +173,14 @@ func _run_join() -> void:
 	var hostp := _find_player(1)
 	_mark("sees_host_player", hostp != null)
 	if me:
+		_mark("client_player_on_right", me.global_position.x > BarricadeSystem.BARRICADE_X, "x=%s" % me.global_position.x)
 		var x0: float = me.global_position.x
-		me.global_position.x = x0 + 55.0
-		me.rpc("_sync_pose", me.global_position, 1.0, 0.0, 2.0)
+		var y0: float = me.global_position.y
+		me.global_position.x = x0 + 24.0
+		me.global_position.y = y0 - 40.0
+		me.rpc("_sync_pose", me.global_position, -1.0, PI, 2.0)
 		_mark("client_independent_move", true)
+		_mark("client_vertical_move", absf(me.global_position.y - (y0 - 40.0)) < 1.0)
 	await _wait(1.2)
 	_mark("sees_zombie_or_damage", GameState.zombies_spawned_total >= 0)
 	t0 = Time.get_ticks_msec()
@@ -167,6 +189,8 @@ func _run_join() -> void:
 	_mark("client_sees_section_gap", GameState.barricade_gap_index("front") >= 0, "gap=%s" % GameState.barricade_gap_index("front"))
 	if GameState.barricades.has("front"):
 		_mark("client_four_sections", GameState.barricades["front"].get("sections", []).size() == 4)
+	if hostp:
+		_mark("client_sees_host_on_right", hostp.global_position.x > BarricadeSystem.BARRICADE_X - 80.0, "x=%s" % hostp.global_position.x)
 	t0 = Time.get_ticks_msec()
 	while GameState.last_loot.is_empty() and Time.get_ticks_msec() - t0 < 8000:
 		await get_tree().process_frame
