@@ -1,0 +1,25 @@
+# Godot 4
+.godot/
+*.translation
+.import/
+export.cfg
+*.apk
+*.aab
+*.zip
+*.pck
+*.exe
+*.app
+*.x86_64
+.DS_Store
+*~
+*.tmp
+__pycache__/
+*.pyc
+/tmp_test/
+/test_results/
+*.json.bak
+.mono/
+data_Godot/
+android/
+.vscode/
+.idea/

@@ -1,0 +1,17 @@
+[gd_resource type="Resource" script_class="WeaponData" format=3]
+
+[ext_resource type="Script" path="res://scripts/data/weapon_data.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+id = "assault_rifle"
+display_name = "Assault Rifle"
+description = "Full auto. Sounds like hope until the mag runs dry."
+damage = 16.0
+headshot_multiplier = 1.85
+rounds_per_minute = 620.0
+mag_size = 30
+reload_seconds = 1.85
+spread_degrees = 4.2
+pellet_count = 1
+ammo_key = "ammo_assault"

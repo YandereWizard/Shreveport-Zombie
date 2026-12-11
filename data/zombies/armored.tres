@@ -1,0 +1,15 @@
+[gd_resource type="Resource" script_class="ZombieData" format=3]
+
+[ext_resource type="Script" path="res://scripts/data/zombie_data.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+id = "armored"
+display_name = "Armored Zombie"
+move_speed = 34.0
+max_hp = 130.0
+has_helmet = true
+helmet_hp = 46.0
+helmet_absorb = 0.85
+is_armed = false
+attack_damage = 10.0

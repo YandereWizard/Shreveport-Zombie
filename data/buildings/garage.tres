@@ -1,0 +1,22 @@
+[gd_resource type="Resource" script_class="BuildingData" format=3]
+
+[ext_resource type="Script" path="res://scripts/data/building_data.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+id = "garage"
+display_name = "Side-Lot Garage"
+flavor = "Mike's cousin kept tools and a locked cabinet."
+danger_rating = 3
+survivor_chance = 0.12
+loot_weights = {
+"food": 0.6,
+"ammo_shotgun": 1.8,
+"ammo_rifle": 1.4,
+"ammo_assault": 0.9,
+"materials": 3.2,
+"misc": 1.0,
+"weapon": 0.7
+}
+weapon_pool = PackedStringArray("shotgun", "assault_rifle", "hunting_rifle")
+map_position = Vector2(420, 360)

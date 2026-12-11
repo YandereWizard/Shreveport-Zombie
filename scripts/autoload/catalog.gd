@@ -1,0 +1,240 @@
+extends Node
+
+var weapons: Dictionary = {}
+var zombies: Dictionary = {}
+var buildings: Dictionary = {}
+var nights: Dictionary = {}
+var locations: Dictionary = {}
+var characters: Dictionary = {}
+var survivors: Dictionary = {}
+var radio_lines: Array = []
+
+
+func _ready() -> void:
+	_build_defaults()
+	_try_load_tres()
+
+
+func get_weapon(id: String) -> WeaponData:
+	return weapons.get(id)
+
+
+func get_zombie(id: String) -> ZombieData:
+	return zombies.get(id, zombies.get("standard"))
+
+
+func get_building(id: String) -> BuildingData:
+	return buildings.get(id)
+
+
+func get_night(n: int) -> NightData:
+	return nights.get(n, nights.get(1))
+
+
+func get_location(id: String) -> LocationData:
+	return locations.get(id, locations.get("residential"))
+
+
+func get_character(id: String) -> CharacterData:
+	return characters.get(id)
+
+
+func all_weapon_ids() -> PackedStringArray:
+	var ids: PackedStringArray = PackedStringArray()
+	for k in weapons.keys():
+		ids.append(str(k))
+	ids.sort()
+	return ids
+
+
+func _try_load_tres() -> void:
+	_merge_dir("res://data/weapons", weapons)
+	_merge_dir("res://data/zombies", zombies)
+	_merge_dir("res://data/buildings", buildings)
+	_merge_dir("res://data/locations", locations)
+	_merge_dir("res://data/characters", characters)
+	_merge_dir("res://data/survivors", survivors)
+
+
+func _merge_dir(path: String, into: Dictionary) -> void:
+	var da := DirAccess.open(path)
+	if da == null:
+		return
+	# Keep code defaults when a .tres is missing fields; still allow editor overrides.
+	da.list_dir_begin()
+	var fname := da.get_next()
+	while fname != "":
+		if fname.ends_with(".tres") or fname.ends_with(".res"):
+			var res = load(path.path_join(fname))
+			if res is BuildingData and res.loot_weights.is_empty() and into.has(res.id):
+				fname = da.get_next()
+				continue
+			if res != null and "id" in res:
+				into[res.id] = res
+			elif res is NightData:
+				nights[res.night_number] = res
+		fname = da.get_next()
+	da.list_dir_end()
+
+
+func _build_defaults() -> void:
+	weapons["pistol"] = _wpn("pistol", "Pistol", "Reliable 9mm. Won't win the war, but it won't jam on you either.", 18, 2.4, 180, 12, 1.15, 3.0, 1, false, 0, 780, "ammo_pistol", Color(1.0, 0.82, 0.4), 1.0)
+	weapons["revolver"] = _wpn("revolver", "Revolver", "Heavy cylinder, heavier punch. Six shots, then you're praying.", 42, 2.1, 85, 6, 2.55, 2.0, 1, false, 0, 820, "ammo_revolver", Color(1.0, 0.7, 0.28), 1.2)
+	weapons["hunting_rifle"] = _wpn("hunting_rifle", "Hunting Rifle", "Borrowed from a deer lease. Headshots are the whole point.", 55, 3.6, 48, 5, 2.9, 0.35, 1, false, 0, 1400, "ammo_rifle", Color(0.95, 0.9, 0.55), 1.35)
+	weapons["shotgun"] = _wpn("shotgun", "Shotgun", "Porch-clearer. Six pellets, short conversation.", 13, 1.7, 58, 5, 3.1, 9.0, 6, false, 0, 420, "ammo_shotgun", Color(1.0, 0.75, 0.3), 1.6)
+	weapons["assault_rifle"] = _wpn("assault_rifle", "Assault Rifle", "Full auto. Sounds like hope until the mag runs dry.", 16, 1.85, 620, 30, 1.85, 4.2, 1, false, 0, 900, "ammo_assault", Color(1.0, 0.78, 0.32), 1.1)
+	weapons["baseball_bat"] = _wpn("baseball_bat", "Baseball Bat", "Emergency swing. When the cylinder clicks empty.", 34, 1.15, 0, 1, 0.0, 0.0, 1, true, 78, 78, "", Color(0.85, 0.8, 0.7), 0.2)
+	weapons["baseball_bat"].swing_seconds = 0.62
+
+	zombies["standard"] = _zom("standard", "Standard Zombie", 40.0, 90.0, false, 0.0, false, 8.0, 1.2, 12.0, 20.0, Color(0.2, 0.24, 0.16), Color(0.7, 0.12, 0.08))
+	zombies["armored"] = _zom("armored", "Armored Zombie", 34.0, 130.0, true, 46.0, false, 10.0, 1.3, 14.0, 24.0, Color(0.18, 0.2, 0.22), Color(0.55, 0.1, 0.08))
+	zombies["armed"] = _zom("armed", "Armed Zombie", 38.0, 100.0, false, 0.0, true, 9.0, 1.1, 16.0, 34.0, Color(0.24, 0.2, 0.14), Color(0.75, 0.18, 0.08))
+
+	characters["convict"] = _chr("convict", "The Convict", "Recently released", "Did his time. The pager still thinks someone is coming to pick him up. They aren't.", Color(0.42, 0.28, 0.18), Color(0.72, 0.42, 0.16), 26, 62)
+	characters["big_mike"] = _chr("big_mike", "Big Mike", "Neighborhood tough", "Loud enough that the dead might actually listen. This is his street.", Color(0.28, 0.22, 0.2), Color(0.55, 0.18, 0.14), 34, 70)
+
+	locations["residential"] = _loc("residential", "Residential House", "One primary approach off a quiet Highland block. Furniture stacked where a porch used to be.", PackedStringArray(["front"]), 1, 560, 70, 500, 1200)
+	locations["commercial"] = _loc("commercial", "Small Commercial Property", "A boarded storefront on Line Ave. Lot in front, alley on the side — two problems, not one.", PackedStringArray(["front", "alley"]), 2, 560, 60, 430, 1220)
+
+	buildings["convenience"] = _bldg("convenience", "Caddo Corner Grocery", "Coolers are warm. The lot is worse.", 2, 0.16, {
+		"food": 3.0, "ammo_pistol": 2.2, "ammo_revolver": 0.6, "meds": 1.2, "materials": 0.8, "misc": 1.4, "weapon": 0.35
+	}, PackedStringArray(["revolver", "shotgun"]), Vector2(280, 210))
+	buildings["houses"] = _bldg("houses", "Highland Shotgun Houses", "Neighbors who didn't make it. Kitchens, closets, a kid's bat in the hall.", 1, 0.22, {
+		"food": 2.2, "ammo_pistol": 1.1, "meds": 1.6, "materials": 2.4, "misc": 1.8, "weapon": 0.45
+	}, PackedStringArray(["baseball_bat", "hunting_rifle"]), Vector2(620, 180))
+	buildings["garage"] = _bldg("garage", "Side-Lot Garage", "Mike's cousin kept tools and a locked cabinet. Something in there still rattles.", 3, 0.12, {
+		"food": 0.6, "ammo_shotgun": 1.8, "ammo_rifle": 1.4, "ammo_assault": 0.9, "materials": 3.2, "misc": 1.0, "weapon": 0.7
+	}, PackedStringArray(["shotgun", "assault_rifle", "hunting_rifle"]), Vector2(420, 360))
+	buildings["business"] = _bldg("business", "Closed Tax Office", "Line Avenue. Armed once, maybe still. Bad idea. Good shelves.", 4, 0.28, {
+		"food": 0.8, "ammo_pistol": 1.5, "ammo_revolver": 1.2, "ammo_assault": 1.6, "meds": 2.0, "materials": 1.1, "misc": 0.9, "weapon": 0.85
+	}, PackedStringArray(["assault_rifle", "revolver", "hunting_rifle"]), Vector2(860, 300))
+
+	survivors["dee"] = _surv("dee", "Dee", "Night-shift nurse. Still wearing the badge.", 55, 0.8, 15)
+	survivors["roland"] = _surv("roland", "Roland", "Retired millwright. Hands don't shake.", 48, 0.95, 16)
+	survivors["kay"] = _surv("kay", "Kay", "Runs her mouth. Shoots straighter than she talks.", 42, 0.7, 14)
+
+	nights[1] = _night(1, "Night 1 — First Watch", "They found the street. Not many. Enough.", 3.2, 1.0, [
+		{"delay": 1.5, "spawns": [{"type": "standard", "count": 4, "interval": 1.3, "lane": 0}]},
+		{"delay": 9.0, "spawns": [{"type": "standard", "count": 6, "interval": 1.1, "lane": 0}]},
+		{"delay": 18.0, "spawns": [{"type": "standard", "count": 5, "interval": 0.9, "lane": 0}]},
+	])
+	nights[2] = _night(2, "Night 2 — Helmets & Hardware", "Someone in a riot lid. Someone still holding a gun like it matters.", 2.6, 1.35, [
+		{"delay": 1.0, "spawns": [{"type": "standard", "count": 5, "interval": 1.0, "lane": 0}]},
+		{"delay": 8.0, "spawns": [{"type": "armored", "count": 2, "interval": 1.6, "lane": 0}, {"type": "standard", "count": 4, "interval": 0.9, "lane": 0}]},
+		{"delay": 16.0, "spawns": [{"type": "armed", "count": 1, "interval": 0.2, "lane": 0}, {"type": "standard", "count": 6, "interval": 0.8, "lane": 0}]},
+		{"delay": 26.0, "spawns": [{"type": "armored", "count": 2, "interval": 1.2, "lane": 0}, {"type": "standard", "count": 5, "interval": 0.75, "lane": 0}]},
+	])
+	nights[3] = _night(3, "Night 3 — The Porch Goes", "If the furniture holds, you get a morning. If it doesn't, you get a yard full of teeth.", 2.0, 1.8, [
+		{"delay": 0.8, "spawns": [{"type": "standard", "count": 6, "interval": 0.7, "lane": 0}]},
+		{"delay": 7.0, "spawns": [{"type": "armored", "count": 3, "interval": 1.0, "lane": 0}, {"type": "armed", "count": 1, "interval": 0.2, "lane": 0}]},
+		{"delay": 14.0, "spawns": [{"type": "standard", "count": 8, "interval": 0.55, "lane": 0}, {"type": "armored", "count": 2, "interval": 1.1, "lane": 1}]},
+		{"delay": 22.0, "spawns": [{"type": "armed", "count": 2, "interval": 1.4, "lane": 0}, {"type": "standard", "count": 7, "interval": 0.5, "lane": 0}, {"type": "armored", "count": 3, "interval": 0.9, "lane": 1}]},
+	])
+
+	radio_lines = [
+		{"id": "kwkh_1", "title": "KWKH — Night Desk", "body": "This is Shreveport. I-20 eastbound is closed at the river. National Guard says stay in place. If you can hear this, stay off the roads and off each other."},
+		{"id": "kwkh_2", "title": "Caddo Parish Alert", "body": "Parish emergency management: do not approach anyone moving at night. Board the first floor. Conserve water. We do not have an all-clear."},
+		{"id": "kwkh_3", "title": "Unlicensed — Highland", "body": "If you're on the Highland blocks... porch lights are drawing them. Kill the bulbs you don't need. I'm not repeating that."},
+		{"id": "kwkh_4", "title": "Barksdale Traffic", "body": "Airmen, we are not taking civilian traffic. Repeat: Barksdale is closed. Turn around. God help the ones who already didn't."},
+	]
+
+
+func _wpn(id, name, desc, dmg, head, rpm, mag, reload, spread, pellets, melee, mrange, mx, ammo, col, muzzle) -> WeaponData:
+	var w := WeaponData.new()
+	w.id = id
+	w.display_name = name
+	w.description = desc
+	w.damage = dmg
+	w.headshot_multiplier = head
+	w.rounds_per_minute = rpm
+	w.mag_size = mag
+	w.reload_seconds = reload
+	w.spread_degrees = spread
+	w.pellet_count = pellets
+	w.is_melee = melee
+	w.melee_range = mrange
+	w.max_range = mx
+	w.ammo_key = ammo
+	w.tracer_color = col
+	w.muzzle_size = muzzle
+	return w
+
+
+func _zom(id, name, spd, hp, helm, hhp, armed, admg, aint, pdmg, sdmg, sil, eye) -> ZombieData:
+	var z := ZombieData.new()
+	z.id = id
+	z.display_name = name
+	z.move_speed = spd
+	z.max_hp = hp
+	z.has_helmet = helm
+	z.helmet_hp = hhp
+	z.is_armed = armed
+	z.attack_damage = admg
+	z.attack_interval = aint
+	z.player_attack_damage = pdmg
+	z.survivor_attack_damage = sdmg
+	z.silhouette_color = sil
+	z.eye_color = eye
+	return z
+
+
+func _chr(id, name, title, bio, body, accent, w, h) -> CharacterData:
+	var c := CharacterData.new()
+	c.id = id
+	c.display_name = name
+	c.title = title
+	c.bio = bio
+	c.body_color = body
+	c.accent_color = accent
+	c.width = w
+	c.height = h
+	return c
+
+
+func _loc(id, name, desc, bids, lanes, gy, pmin, pmax, bmax) -> LocationData:
+	var l := LocationData.new()
+	l.id = id
+	l.display_name = name
+	l.description = desc
+	l.barricade_ids = bids
+	l.lane_count = lanes
+	l.ground_y = gy
+	l.player_min_x = pmin
+	l.player_max_x = pmax
+	l.breach_max_x = bmax
+	return l
+
+
+func _bldg(id, name, flavor, danger, surv, loot, pool, pos) -> BuildingData:
+	var b := BuildingData.new()
+	b.id = id
+	b.display_name = name
+	b.flavor = flavor
+	b.danger_rating = danger
+	b.survivor_chance = surv
+	b.loot_weights = loot
+	b.weapon_pool = pool
+	b.map_position = pos
+	return b
+
+
+func _surv(id, name, flavor, hp, fi, dmg) -> SurvivorData:
+	var s := SurvivorData.new()
+	s.id = id
+	s.display_name = name
+	s.flavor = flavor
+	s.max_hp = hp
+	s.fire_interval = fi
+	s.damage = dmg
+	return s
+
+
+func _night(n, name, flavor, groan, pressure, waves) -> NightData:
+	var d := NightData.new()
+	d.night_number = n
+	d.display_name = name
+	d.flavor = flavor
+	d.pre_groan_seconds = groan
+	d.pressure = pressure
+	d.waves = waves
+	return d

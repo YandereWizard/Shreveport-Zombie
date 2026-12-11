@@ -1,0 +1,43 @@
+extends Node
+
+var out_dir: String = "/opt/cursor/artifacts"
+
+
+func run(args: PackedStringArray) -> void:
+	var i := args.find("--out")
+	if i >= 0 and i + 1 < args.size():
+		out_dir = args[i + 1]
+	DirAccess.make_dir_recursive_absolute(out_dir)
+	GameState.test_mode = true
+	await _shot_scene("res://scenes/ui/main_menu.tscn", "01_main_menu.png")
+	Net.host_game(24601)
+	Net.set_local_character("convict")
+	GameState.begin_lobby()
+	await _shot_scene("res://scenes/ui/lobby.tscn", "02_lobby.png")
+	Net.leave()
+	GameState.reset_run_economy()
+	GameState.location_id = "residential"
+	GameState.night_index = 1
+	await _shot_scene("res://scenes/world/night_defense.tscn", "03_night_defense.png")
+	await _shot_scene("res://scenes/ui/scavenge_map.tscn", "04_scavenge_map.png")
+	GameState.night_index = 3
+	GameState.pending_location_select = true
+	await _shot_scene("res://scenes/ui/location_select.tscn", "05_location_select.png")
+	print("SCREENSHOTS written to ", out_dir)
+	get_tree().quit(0)
+
+
+func _shot_scene(path: String, filename: String) -> void:
+	var scn: PackedScene = load(path)
+	var n: Node = scn.instantiate()
+	add_child(n)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	await get_tree().create_timer(0.15).timeout
+	var img: Image = get_viewport().get_texture().get_image()
+	if img:
+		var dest := out_dir.path_join(filename)
+		img.save_png(dest)
+		print("saved ", dest, " ", img.get_width(), "x", img.get_height())
+	n.queue_free()
+	await get_tree().process_frame

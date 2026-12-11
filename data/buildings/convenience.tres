@@ -1,0 +1,22 @@
+[gd_resource type="Resource" script_class="BuildingData" format=3]
+
+[ext_resource type="Script" path="res://scripts/data/building_data.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+id = "convenience"
+display_name = "Caddo Corner Grocery"
+flavor = "Coolers are warm. The lot is worse."
+danger_rating = 2
+survivor_chance = 0.16
+loot_weights = {
+"food": 3.0,
+"ammo_pistol": 2.2,
+"ammo_revolver": 0.6,
+"meds": 1.2,
+"materials": 0.8,
+"misc": 1.4,
+"weapon": 0.35
+}
+weapon_pool = PackedStringArray("revolver", "shotgun")
+map_position = Vector2(280, 210)

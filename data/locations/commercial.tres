@@ -1,0 +1,12 @@
+[gd_resource type="Resource" script_class="LocationData" format=3]
+
+[ext_resource type="Script" path="res://scripts/data/location_data.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+id = "commercial"
+display_name = "Small Commercial Property"
+description = "Line Ave storefront. Front lot and side alley — two barricades."
+barricade_ids = PackedStringArray("front", "alley")
+lane_count = 2
+player_max_x = 430.0

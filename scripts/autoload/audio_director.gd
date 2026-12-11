@@ -1,0 +1,167 @@
+extends Node
+
+var players: Dictionary = {}
+var streams: Dictionary = {}
+var pager_timer: float = 18.0
+
+
+func _ready() -> void:
+	_load_streams()
+	for bus in ["SFX", "Music"]:
+		var p := AudioStreamPlayer.new()
+		p.bus = bus
+		p.name = "Bus_%s" % bus
+		add_child(p)
+		players[bus] = p
+	var extra := AudioStreamPlayer.new()
+	extra.bus = "SFX"
+	extra.name = "SFX2"
+	add_child(extra)
+	players["SFX2"] = extra
+
+
+func _process(delta: float) -> void:
+	if GameState.phase != GameState.Phase.NIGHT and GameState.phase != GameState.Phase.PREP:
+		return
+	var local_char := _local_character()
+	if local_char != "convict":
+		return
+	pager_timer -= delta
+	if pager_timer <= 0.0:
+		pager_timer = randf_range(16.0, 38.0)
+		play("pager")
+		DialogueDirector.convict_pager()
+
+
+func _local_character() -> String:
+	var id := Net.local_id()
+	if Net.players.has(id):
+		return str(Net.players[id].get("character", "convict"))
+	return Net.local_character
+
+
+func play(id: String, bus: String = "SFX") -> void:
+	var stream: AudioStream = streams.get(id)
+	if stream == null:
+		return
+	var p: AudioStreamPlayer = players.get(bus)
+	if p == null:
+		p = players.get("SFX")
+	if p == null:
+		return
+	if p.playing and bus == "SFX":
+		p = players.get("SFX2", p)
+	p.stream = stream
+	p.play()
+
+
+func play_weapon(weapon_id: String) -> void:
+	match weapon_id:
+		"pistol":
+			play("gun_pistol")
+		"revolver":
+			play("gun_revolver")
+		"hunting_rifle":
+			play("gun_rifle")
+		"shotgun":
+			play("gun_shotgun")
+		"assault_rifle":
+			play("gun_ar")
+		"baseball_bat":
+			play("bat_swing")
+		_:
+			play("gun_pistol")
+
+
+func _load_streams() -> void:
+	var names := [
+		"gun_pistol", "gun_revolver", "gun_rifle", "gun_shotgun", "gun_ar", "bat_swing",
+		"reload", "groan", "scream", "bang", "pager", "radio_static", "hit_body", "hit_head",
+		"helmet_break", "breach", "night_ambience",
+	]
+	for n in names:
+		var path := "res://audio/sfx/%s.wav" % n
+		if ResourceLoader.exists(path):
+			streams[n] = load(path)
+		else:
+			streams[n] = _tone_fallback(n)
+
+
+func _tone_fallback(id: String) -> AudioStreamWAV:
+	var hz := 180.0
+	var ms := 180
+	match id:
+		"pager":
+			hz = 1400.0
+			ms = 90
+		"gun_pistol", "gun_revolver":
+			hz = 90.0
+			ms = 70
+		"gun_rifle":
+			hz = 70.0
+			ms = 110
+		"gun_shotgun":
+			hz = 50.0
+			ms = 140
+		"gun_ar":
+			hz = 110.0
+			ms = 40
+		"groan":
+			hz = 70.0
+			ms = 400
+		"scream":
+			hz = 320.0
+			ms = 280
+		"bang":
+			hz = 40.0
+			ms = 90
+		"radio_static":
+			hz = 0.0
+			ms = 400
+		"helmet_break":
+			hz = 600.0
+			ms = 120
+		"breach":
+			hz = 45.0
+			ms = 500
+		"bat_swing":
+			hz = 220.0
+			ms = 80
+		"hit_head":
+			hz = 900.0
+			ms = 40
+		"hit_body":
+			hz = 160.0
+			ms = 50
+		"reload":
+			hz = 480.0
+			ms = 150
+		"night_ambience":
+			hz = 55.0
+			ms = 800
+	return _make_tone(hz, ms)
+
+
+func _make_tone(hz: float, ms: int) -> AudioStreamWAV:
+	var sr := 22050
+	var n: int = int(sr * ms / 1000.0)
+	var data := PackedByteArray()
+	data.resize(n * 2)
+	for i in range(n):
+		var t := float(i) / float(sr)
+		var env: float = 1.0 - float(i) / float(max(n, 1))
+		var s: float
+		if hz <= 0.01:
+			s = (randf() * 2.0 - 1.0) * env * 0.25
+		else:
+			s = sin(TAU * hz * t) * env * 0.35
+			s += (randf() * 2.0 - 1.0) * 0.08 * env
+		var v: int = clampi(int(s * 32767.0), -32767, 32767)
+		data[i * 2] = v & 0xFF
+		data[i * 2 + 1] = (v >> 8) & 0xFF
+	var wav := AudioStreamWAV.new()
+	wav.format = AudioStreamWAV.FORMAT_16_BITS
+	wav.mix_rate = sr
+	wav.stereo = false
+	wav.data = data
+	return wav

@@ -1,0 +1,18 @@
+[gd_resource type="Resource" script_class="WeaponData" format=3]
+
+[ext_resource type="Script" path="res://scripts/data/weapon_data.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+id = "hunting_rifle"
+display_name = "Hunting Rifle"
+description = "Borrowed from a deer lease. Headshots are the whole point."
+damage = 55.0
+headshot_multiplier = 3.6
+rounds_per_minute = 48.0
+mag_size = 5
+reload_seconds = 2.9
+spread_degrees = 0.35
+pellet_count = 1
+max_range = 1400.0
+ammo_key = "ammo_rifle"

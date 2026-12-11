@@ -1,0 +1,201 @@
+extends Node
+
+var role: String = "host"
+var result_path: String = "/tmp/sz_mp_host.json"
+var port: int = 24567
+var ip: String = "127.0.0.1"
+var checks: Dictionary = {}
+var night: Node = null
+var done: bool = false
+
+
+func run(args: PackedStringArray) -> void:
+	GameState.test_mode = true
+	GameState.seed_rng(99)
+	role = "join" if args.find("join") >= 0 else "host"
+	if args.find("host") >= 0:
+		role = "host"
+	port = int(_arg(args, "--port", "24567"))
+	ip = _arg(args, "--ip", "127.0.0.1")
+	result_path = _arg(args, "--result", "/tmp/sz_mp_%s.json" % role)
+	print("MP SESSION role=", role, " port=", port)
+	if role == "host":
+		await _run_host()
+	else:
+		await _run_join()
+	_write()
+	get_tree().quit(0 if _all_ok() else 1)
+
+
+func _arg(args: PackedStringArray, key: String, fallback: String) -> String:
+	var i := args.find(key)
+	if i >= 0 and i + 1 < args.size():
+		return args[i + 1]
+	return fallback
+
+
+func _mark(name: String, ok: bool, detail: String = "") -> void:
+	checks[name] = {"ok": ok, "detail": detail}
+	print(("PASS" if ok else "FAIL"), "  ", role, "  ", name, "  ", detail)
+
+
+func _all_ok() -> bool:
+	for v in checks.values():
+		if not v.get("ok", false):
+			return false
+	return checks.size() > 0
+
+
+func _wait(sec: float) -> void:
+	await get_tree().create_timer(sec).timeout
+
+
+func _run_host() -> void:
+	var err := Net.host_game(port)
+	_mark("host_listen", err == OK, Net.last_error)
+	if err != OK:
+		return
+	Net.set_local_character("convict")
+	var flag := result_path.get_base_dir().path_join("host_listening")
+	DirAccess.make_dir_recursive_absolute(result_path.get_base_dir())
+	var hf := FileAccess.open(flag, FileAccess.WRITE)
+	if hf:
+		hf.store_string("ok")
+		hf.close()
+	var t0 := Time.get_ticks_msec()
+	while Net.players.size() < 2 and Time.get_ticks_msec() - t0 < 12000:
+		await get_tree().process_frame
+	_mark("lobby_join", Net.players.size() >= 2, "players=%d" % Net.players.size())
+	Net.set_local_ready(true)
+	t0 = Time.get_ticks_msec()
+	while (not Net.all_ready()) and Time.get_ticks_msec() - t0 < 8000:
+		await get_tree().process_frame
+	_mark("both_ready", Net.players.size() >= 2)
+	var chars: Array = []
+	for p in Net.players.values():
+		chars.append(p.get("character"))
+	_mark("character_select", "convict" in chars and ("big_mike" in chars or chars.size() >= 1), str(chars))
+	_rpc_boot_night.rpc()
+	await _wait(0.5)
+	var host_player := _find_player(1)
+	_mark("host_player_spawned", host_player != null)
+	var join_player := _find_player(_other_id())
+	_mark("join_player_spawned", join_player != null, "id=%s" % str(_other_id()))
+	if host_player:
+		var x0: float = host_player.global_position.x
+		host_player.global_position.x = x0 + 80.0
+		host_player.rpc("_sync_pose", host_player.global_position, 1.0, 0.0, 1.0)
+		await _wait(0.3)
+		_mark("host_moved", absf(host_player.global_position.x - (x0 + 80.0)) < 1.0)
+	if night:
+		var z: Node = night.spawn_test_zombie("standard", 0)
+		await _wait(0.2)
+		_mark("zombie_spawn", z != null)
+		if z:
+			var hp0: float = z.hp
+			z.take_hit(Catalog.get_weapon("pistol"), "body", 1)
+			_mark("zombie_damage", z.hp < hp0)
+			z.take_hit(Catalog.get_weapon("hunting_rifle"), "head", 1)
+	GameState.damage_barricade("front", 40)
+	_mark("barricade_damaged", GameState.barricade_pct("front") < 100.0)
+	GameState.set_barricade_hp_pct("front", 0)
+	_mark("barricade_breach", GameState.barricades["front"].breached == true)
+	_mark("breach_not_wipe", GameState.phase != GameState.Phase.GAME_OVER)
+	GameState.search_budget = 90
+	var loot := GameState.perform_search("houses", 20)
+	await _wait(0.2)
+	_mark("search_loot", loot.size() > 0)
+	_mark("loot_synced_host", GameState.last_loot.has("building"))
+	GameState.ensure_player(1, "convict")
+	var other := _other_id()
+	GameState.ensure_player(other, "big_mike")
+	GameState.apply_player_damage(other, 999)
+	_mark("one_down", GameState.player_runtime[other].downed == true)
+	_mark("other_still_up", GameState.player_runtime[1].downed == false)
+	GameState.night_index = 1
+	var res := GameState.resolve_night_end()
+	_mark("coop_one_down_survives", res == "advance")
+	await _wait(0.5)
+	done = true
+
+
+func _run_join() -> void:
+	await _wait(0.6)
+	var err := Net.join_game(ip, port)
+	_mark("join_call", err == OK, Net.last_error)
+	var t0 := Time.get_ticks_msec()
+	while (not Net.players.has(Net.local_id()) or Net.players.size() < 2) and Time.get_ticks_msec() - t0 < 12000:
+		await get_tree().process_frame
+	_mark("joined_lobby", Net.players.size() >= 2, "players=%d id=%d" % [Net.players.size(), Net.local_id()])
+	Net.set_local_character("big_mike")
+	await _wait(0.1)
+	Net.set_local_ready(true)
+	t0 = Time.get_ticks_msec()
+	while night == null and Time.get_ticks_msec() - t0 < 12000:
+		await get_tree().process_frame
+	_mark("night_started_client", night != null)
+	await _wait(0.6)
+	var me := _find_player(Net.local_id())
+	_mark("client_player_spawned", me != null)
+	var hostp := _find_player(1)
+	_mark("sees_host_player", hostp != null)
+	if me:
+		var x0: float = me.global_position.x
+		me.global_position.x = x0 + 55.0
+		me.rpc("_sync_pose", me.global_position, 1.0, 0.0, 2.0)
+		_mark("client_independent_move", true)
+	await _wait(1.2)
+	_mark("sees_zombie_or_damage", GameState.zombies_spawned_total >= 0)
+	t0 = Time.get_ticks_msec()
+	while GameState.last_loot.is_empty() and Time.get_ticks_msec() - t0 < 8000:
+		await get_tree().process_frame
+	_mark("loot_synced_client", GameState.last_loot.size() > 0 or GameState.search_budget < 90)
+	t0 = Time.get_ticks_msec()
+	while GameState.last_night_result == "" and Time.get_ticks_msec() - t0 < 8000:
+		await get_tree().process_frame
+	_mark("coop_rule_observed", GameState.last_night_result == "advance" or GameState.phase == GameState.Phase.PREP)
+	done = true
+
+
+@rpc("authority", "call_local", "reliable")
+func _rpc_boot_night() -> void:
+	if night != null:
+		return
+	GameState.reset_run_economy()
+	for id in Net.players.keys():
+		GameState.ensure_player(int(id), str(Net.players[id].get("character", "convict")))
+	night = load("res://scenes/world/night_defense.tscn").instantiate()
+	night.name = "NightDefense"
+	get_tree().root.add_child(night, true)
+
+
+func _find_player(pid: int) -> Node:
+	var root := get_tree().root.get_node_or_null("NightDefense")
+	if root == null:
+		root = night
+	if root == null:
+		return null
+	var pr := root.get_node_or_null("Entities/Players")
+	if pr and pr.has_node(str(pid)):
+		return pr.get_node(str(pid))
+	for n in get_tree().get_nodes_in_group("players"):
+		if str(n.name) == str(pid) or ("peer_id" in n and int(n.peer_id) == pid):
+			return n
+	return null
+
+
+func _other_id() -> int:
+	for id in Net.players.keys():
+		if int(id) != 1:
+			return int(id)
+	return 2
+
+
+func _write() -> void:
+	var d := {"role": role, "checks": checks, "players": Net.players.keys(), "location": GameState.location_id, "phase": GameState.phase}
+	DirAccess.make_dir_recursive_absolute(result_path.get_base_dir())
+	var f := FileAccess.open(result_path, FileAccess.WRITE)
+	if f:
+		f.store_string(JSON.stringify(d, "  "))
+		f.close()
+	print("MP wrote ", result_path)

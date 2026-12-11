@@ -1,0 +1,11 @@
+[gd_resource type="Resource" script_class="LocationData" format=3]
+
+[ext_resource type="Script" path="res://scripts/data/location_data.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+id = "residential"
+display_name = "Residential House"
+description = "One primary approach off a quiet Highland block."
+barricade_ids = PackedStringArray("front")
+lane_count = 1
