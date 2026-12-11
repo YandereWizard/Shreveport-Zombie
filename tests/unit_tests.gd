@@ -688,26 +688,54 @@ func _test_auto_fire_and_reload() -> void:
 	var z: Node = night.spawn_test_zombie("standard", 0)
 	await get_tree().process_frame
 	_ok("auto_fire_zombie_spawned", z != null)
+	var muzzle_pos: Vector2 = player.muzzle.global_position if player.muzzle else player.global_position
+	var cursor_pos: Vector2 = muzzle_pos + Vector2(240.0, -12.0)
+	if "test_aim_point" in player:
+		player.test_aim_point = cursor_pos
 	if z:
-		z.global_position = Vector2(player.global_position.x - 80.0, player.global_position.y)
+		z.global_position = Vector2(player.global_position.x - 140.0, player.global_position.y + 50.0)
 		z.velocity = Vector2.ZERO
-	var hp0: float = float(z.hp) if z else 0.0
 	var p_mag: int = int(GameState.ensure_player(int(player.peer_id)).mag)
 	var shots0: int = int(player.shots_fired)
 	for i in range(70):
 		await get_tree().physics_frame
-	_ok("auto_fire_acquired_target", player.auto_fire_target == z or player.shots_fired > shots0, "target=%s shots=%s" % [player.auto_fire_target, player.shots_fired])
 	_ok("auto_fire_fired_without_trigger", player.shots_fired > shots0, "shots=%s" % player.shots_fired)
-	if z and player.muzzle:
-		var desired: float = ShootingFeel.mouse_aim(player.muzzle.global_position, player._target_aim_point(z))
-		var ad: float = absf(angle_difference(player.aim_angle, desired))
-		_ok("auto_fire_aimed_at_zombie", ad < 0.85, "aim=%s desired=%s d=%s" % [player.aim_angle, desired, ad])
+	if player.muzzle:
+		var desired_cursor: float = ShootingFeel.mouse_aim(player.muzzle.global_position, cursor_pos)
+		var ad_cursor: float = absf(angle_difference(player.aim_angle, desired_cursor))
+		_ok("auto_fire_aimed_at_cursor", ad_cursor < 0.85, "aim=%s cursor=%s d=%s" % [player.aim_angle, desired_cursor, ad_cursor])
+		if z:
+			var desired_zombie: float = ShootingFeel.mouse_aim(player.muzzle.global_position, player._target_aim_point(z))
+			var ad_zombie: float = absf(angle_difference(player.aim_angle, desired_zombie))
+			_ok(
+				"auto_fire_not_snapped_to_zombie",
+				ad_cursor + 0.35 < ad_zombie,
+				"aim=%s cursor_d=%s zombie_d=%s zombie_ang=%s" % [player.aim_angle, ad_cursor, ad_zombie, desired_zombie]
+			)
+		else:
+			_ok("auto_fire_not_snapped_to_zombie", ad_cursor < 0.85)
 	else:
-		_ok("auto_fire_aimed_at_zombie", player.shots_fired > shots0)
+		_ok("auto_fire_aimed_at_cursor", player.shots_fired > shots0)
+		_ok("auto_fire_not_snapped_to_zombie", player.shots_fired > shots0)
 	var mag_after: int = int(GameState.ensure_player(int(player.peer_id)).mag)
 	_ok("auto_fire_consumes_magazine", mag_after < p_mag, "mag=%s was=%s shots=%s" % [mag_after, p_mag, player.shots_fired])
-	if z and z.alive:
-		_ok("auto_fire_hit_or_shot", float(z.hp) < hp0 or player.shots_fired > shots0, "hp=%s hp0=%s" % [z.hp, hp0])
+	if z and is_instance_valid(z):
+		z.queue_free()
+		z = null
+		await get_tree().process_frame
+	var shots_no_z: int = int(player.shots_fired)
+	GameState.ensure_player(int(player.peer_id)).mag = maxi(p_mag, 4)
+	player.reload_left = 0.0
+	player.fire_cooldown = 0.0
+	for i in range(50):
+		await get_tree().physics_frame
+		if int(player.shots_fired) > shots_no_z:
+			break
+	_ok(
+		"auto_fire_without_nearby_zombie",
+		int(player.shots_fired) > shots_no_z,
+		"shots=%s was=%s" % [player.shots_fired, shots_no_z]
+	)
 	if z == null or not is_instance_valid(z) or not bool(z.get("alive")):
 		z = night.spawn_test_zombie("standard", 0)
 		await get_tree().process_frame
@@ -765,17 +793,30 @@ func _test_auto_fire_and_reload() -> void:
 	_ok(
 		"auto_fire_resumes_after_reload",
 		int(player.shots_fired) > shots_after_reload,
-		"shots=%s was=%s mag=%s target=%s" % [player.shots_fired, shots_after_reload, GameState.ensure_player(int(player.peer_id)).mag, player.auto_fire_target]
+		"shots=%s was=%s mag=%s" % [player.shots_fired, shots_after_reload, GameState.ensure_player(int(player.peer_id)).mag]
 	)
 	player.set_auto_fire(false)
 	player.reload_left = 0.0
+	player.fire_cooldown = 0.0
+	GameState.ensure_player(int(player.peer_id)).mag = 1
+	var shots_before_last: int = int(player.shots_fired)
+	_ok("manual_last_round_fires", player._try_shoot())
+	_ok(
+		"manual_last_shot_starts_reload",
+		player.reload_left > 0.0 and int(GameState.ensure_player(int(player.peer_id)).mag) == 0,
+		"reload_left=%s mag=%s shots=%s" % [player.reload_left, GameState.ensure_player(int(player.peer_id)).mag, player.shots_fired]
+	)
+	_ok("manual_last_shot_consumed", int(player.shots_fired) == shots_before_last + 1)
+	player.reload_left = 0.0
 	GameState.ensure_player(int(player.peer_id)).mag = 0
 	var shots_manual: int = int(player.shots_fired)
-	for i in range(20):
+	for i in range(12):
 		await get_tree().physics_frame
+		if player.reload_left > 0.0:
+			break
 	_ok(
-		"manual_fire_empty_does_not_auto_reload",
-		player.reload_left <= 0.0 and int(GameState.ensure_player(int(player.peer_id)).mag) == 0,
+		"manual_fire_empty_starts_reload",
+		player.reload_left > 0.0 and int(GameState.ensure_player(int(player.peer_id)).mag) == 0,
 		"reload_left=%s mag=%s" % [player.reload_left, GameState.ensure_player(int(player.peer_id)).mag]
 	)
 	_ok(
@@ -783,6 +824,17 @@ func _test_auto_fire_and_reload() -> void:
 		int(player.shots_fired) == shots_manual and not GameState.try_fire(int(player.peer_id)).get("ok", true),
 		"shots=%s mag=%s" % [player.shots_fired, GameState.ensure_player(int(player.peer_id)).mag]
 	)
+	var wait_manual := 0
+	while player.reload_left > 0.0 and wait_manual < 180:
+		await get_tree().physics_frame
+		wait_manual += 1
+	_ok(
+		"manual_fire_reload_refills_mag",
+		player.reload_left <= 0.0 and int(GameState.ensure_player(int(player.peer_id)).mag) == pistol.mag_size,
+		"reload_left=%s mag=%s" % [player.reload_left, GameState.ensure_player(int(player.peer_id)).mag]
+	)
+	player.reload_left = 0.0
+	GameState.ensure_player(int(player.peer_id)).mag = 0
 	_ok("player_reload_api", player.request_reload() and player.reload_left > 0.0)
 	player.reload_left = 0.0
 	GameState.try_reload(int(player.peer_id))
