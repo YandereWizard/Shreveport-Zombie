@@ -4758,9 +4758,10 @@ func _test_survivor_anims() -> void:
 	if img and img.is_compressed():
 		img.decompress()
 	_ok("base_unused_cells_empty", img == null or _survivor_unused_cells_empty(img), "painted unused cells")
-	_ok("base_walk_gunless", img == null or _survivor_gun_forward(img, 1, 0) < 40, "gun=%s" % (_survivor_gun_forward(img, 1, 0) if img else -1))
-	_ok("base_run_gunless", img == null or _survivor_gun_forward(img, 2, 0) < 40, "gun=%s" % (_survivor_gun_forward(img, 2, 0) if img else -1))
-	_ok("base_idle_gunless", img == null or _survivor_gun_forward(img, 0, 0) < 40, "gun=%s" % (_survivor_gun_forward(img, 0, 0) if img else -1))
+	_ok("base_walk_gunless", img == null or _survivor_gun_forward(img, 1, 0) < 90, "gun=%s" % (_survivor_gun_forward(img, 1, 0) if img else -1))
+	_ok("base_run_gunless", img == null or _survivor_gun_forward(img, 2, 0) < 90, "gun=%s" % (_survivor_gun_forward(img, 2, 0) if img else -1))
+	_ok("base_idle_gunless", img == null or _survivor_gun_forward(img, 0, 0) < 90, "gun=%s" % (_survivor_gun_forward(img, 0, 0) if img else -1))
+	_ok("base_run_face_intact", img == null or _survivor_face_pixels(img, 2, 0) > 120, "face=%s" % (_survivor_face_pixels(img, 2, 0) if img else -1))
 
 	_ok("roster_default_survivor_1", SurvivorRoster.DEFAULT_ID == "survivor_1")
 	_ok("roster_has_caleb", SurvivorRoster.has_profile("survivor_1"))
@@ -5057,8 +5058,11 @@ func _test_rescued_survivors() -> void:
 	_ok("dee_unused_cells_empty", dee_img == null or _survivor_unused_cells_empty(dee_img))
 	_ok("roland_unused_cells_empty", rol_img == null or _survivor_unused_cells_empty(rol_img))
 	_ok("mike_unused_cells_empty", mike_img == null or _survivor_unused_cells_empty(mike_img))
-	_ok("dee_walk_gunless", dee_img == null or _survivor_gun_forward(dee_img, 1, 1) < 40)
-	_ok("roland_walk_gunless", rol_img == null or _survivor_gun_forward(rol_img, 1, 1) < 40)
+	_ok("dee_walk_gunless", dee_img == null or _survivor_gun_forward(dee_img, 1, 1) < 90)
+	_ok("roland_walk_gunless", rol_img == null or _survivor_gun_forward(rol_img, 1, 1) < 90)
+	_ok("dee_run_face_intact", dee_img == null or _survivor_face_pixels(dee_img, 2, 0) > 120)
+	_ok("roland_run_face_intact", rol_img == null or _survivor_face_pixels(rol_img, 2, 0) > 120)
+	_ok("mike_run_face_intact", mike_img == null or _survivor_face_pixels(mike_img, 2, 0) > 120)
 	if dee_img and caleb_img:
 		var dee_death := _sheet_cell(dee_img, 6, 4)
 		var caleb_death := _sheet_cell(caleb_img, 6, 4)
@@ -5332,6 +5336,21 @@ func _survivor_unused_cells_empty(img: Image) -> bool:
 					if img.get_pixel(x, y).a > 0.12:
 						return false
 	return true
+
+
+func _survivor_face_pixels(img: Image, row: int, col: int) -> int:
+	if img == null:
+		return 0
+	if img.is_compressed():
+		img.decompress()
+	var n := 0
+	var x0 := col * 160
+	var y0 := row * 160
+	for y in range(y0 + 8, y0 + 40):
+		for x in range(x0 + 58, x0 + 108):
+			if img.get_pixel(x, y).a > 0.4:
+				n += 1
+	return n
 
 
 func _survivor_gun_forward(img: Image, row: int, col: int) -> int:

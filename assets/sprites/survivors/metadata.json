@@ -14,7 +14,7 @@
   ],
   "muzzle_anchor_note": "chest / palm height for facing-left overlay seating; mirror x (cell_width-1-x) if flipped",
   "foot_anchor_x_px": 90,
-  "source": "AI-generated strips (3 GenerateImage sheets) keyed from magenta, scaled uniformly, baseline-aligned",
+  "source": "Last Stand gunless master (intact heads) with luminance-preserving citizen palettes for Dee / Roland / Big Mike",
   "animations": [
     {
       "name": "idle",

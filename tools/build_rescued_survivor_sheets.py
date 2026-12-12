@@ -31,8 +31,8 @@ DEE_PALETTE = {
     "boots": {"h": 0.07, "s": 0.36, "v_mul": 1.0},
 }
 ROLAND_PALETTE = {
-    "jacket": {"h": 0.22, "s": 0.42, "v_mul": 1.0, "keep_h_delta": True},
-    "pants": {"h": 0.08, "s": 0.36, "v_mul": 0.96},
+    "jacket": {"h": 0.30, "s": 0.52, "v_mul": 0.92, "keep_h_delta": True},
+    "pants": {"h": 0.09, "s": 0.44, "v_mul": 0.90},
     "hair": {"h": 0.10, "s": 0.12, "v_mul": 1.22},
     "skin": {"h": 0.06, "s_mul": 1.08, "v_mul": 0.94},
     "boots": {"h": 0.07, "s": 0.38, "v_mul": 1.0},
