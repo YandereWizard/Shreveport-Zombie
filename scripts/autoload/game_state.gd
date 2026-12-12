@@ -24,6 +24,7 @@ signal trap_selection_changed
 signal traps_changed
 signal trap_triggered(cell: int, type_id: String, zombie_name: String)
 signal survivor_setup_changed
+signal weapon_upgrades_changed
 
 enum Phase { MENU, LOBBY, NIGHT, PREP, SCAVENGE, DAY_RECAP, LOCATION_SELECT, GAME_OVER, SURVIVOR_SETUP }
 
@@ -36,6 +37,8 @@ var rng := RandomNumberGenerator.new()
 var shared_inventory: Dictionary = {}
 const STARTER_WEAPONS: Array = ["pistol", "hunting_rifle", "baseball_bat", "revolver", "shotgun", "mp5", "chainsaw"]
 var unlocked_weapons: Array = ["pistol", "hunting_rifle", "baseball_bat", "revolver", "shotgun", "mp5", "chainsaw"]
+## Bloons-style per-weapon path ranks: { weapon_id: { marksman: int, battle: int } }
+var weapon_upgrades: Dictionary = {}
 var barricades: Dictionary = {}
 var survivors: Array = []
 var player_runtime: Dictionary = {}
@@ -137,6 +140,7 @@ func reset_run_economy() -> void:
 		"ammo_assault": 0,
 	}
 	unlocked_weapons = STARTER_WEAPONS.duplicate()
+	weapon_upgrades.clear()
 	survivors.clear()
 	last_loot.clear()
 	last_search_result.clear()
@@ -441,12 +445,50 @@ func has_weapon(id: String) -> bool:
 	return id in unlocked_weapons
 
 
+func resolved_weapon(weapon_id: String) -> WeaponData:
+	return WeaponUpgrades.apply(Catalog.get_weapon(weapon_id), weapon_upgrade_ranks(weapon_id))
+
+
+func weapon_upgrade_ranks(weapon_id: String) -> Dictionary:
+	return WeaponUpgrades.normalize_ranks(weapon_upgrades.get(weapon_id, {}))
+
+
+func buy_weapon_upgrade(weapon_id: String, path: String) -> Dictionary:
+	if Catalog.get_weapon(weapon_id) == null:
+		return {"ok": false, "reason": "no_weapon"}
+	if not has_weapon(weapon_id):
+		return {"ok": false, "reason": "locked"}
+	var res := WeaponUpgrades.buy(weapon_id, weapon_upgrade_ranks(weapon_id), path, xp_total)
+	if not bool(res.get("ok", false)):
+		return res
+	xp_total = int(res.get("xp_left", xp_total))
+	weapon_upgrades[weapon_id] = res.get("ranks", WeaponUpgrades.empty_ranks())
+	_refill_mag_after_upgrade(weapon_id)
+	weapon_upgrades_changed.emit()
+	progression_changed.emit()
+	_sync_full()
+	return res
+
+
+func _refill_mag_after_upgrade(weapon_id: String) -> void:
+	var live: WeaponData = resolved_weapon(weapon_id)
+	if live == null or live.is_melee:
+		return
+	for pid in player_runtime.keys():
+		var p: Dictionary = player_runtime[pid]
+		if str(p.get("weapon", "")) != weapon_id:
+			continue
+		p.mag = live.mag_size
+		player_runtime[pid] = p
+	_sync_players()
+
+
 func equip_weapon(peer_id: int, weapon_id: String) -> bool:
 	if not has_weapon(weapon_id):
 		return false
 	var p := ensure_player(peer_id)
 	p.weapon = weapon_id
-	var w: WeaponData = Catalog.get_weapon(weapon_id)
+	var w: WeaponData = resolved_weapon(weapon_id)
 	p.mag = w.mag_size if w and not w.is_melee else 1
 	player_runtime[peer_id] = p
 	_sync_players()
@@ -464,7 +506,7 @@ func try_fire(peer_id: int) -> Dictionary:
 	var p := ensure_player(peer_id)
 	if p.downed:
 		return {"ok": false, "reason": "downed"}
-	var w: WeaponData = Catalog.get_weapon(p.weapon)
+	var w: WeaponData = resolved_weapon(p.weapon)
 	if w == null:
 		return {"ok": false, "reason": "no_weapon"}
 	if w.is_melee:
@@ -479,7 +521,7 @@ func try_fire(peer_id: int) -> Dictionary:
 
 func try_reload(peer_id: int) -> Dictionary:
 	var p := ensure_player(peer_id)
-	var w: WeaponData = Catalog.get_weapon(p.weapon)
+	var w: WeaponData = resolved_weapon(p.weapon)
 	if w == null or w.is_melee:
 		return {"ok": false, "reason": "melee"}
 	if INFINITE_RESERVE:
@@ -1645,6 +1687,7 @@ func _snapshot() -> Dictionary:
 		"trap_inventory": trap_inventory,
 		"placed_traps": placed_traps,
 		"next_trap_uid": next_trap_uid,
+		"weapon_upgrades": weapon_upgrades,
 	}
 
 
@@ -1708,7 +1751,11 @@ func _apply_snapshot(data: Dictionary) -> void:
 	if placed_traps == null:
 		placed_traps = {}
 	next_trap_uid = int(data.get("next_trap_uid", next_trap_uid))
+	weapon_upgrades = data.get("weapon_upgrades", weapon_upgrades)
+	if weapon_upgrades == null:
+		weapon_upgrades = {}
 	inventory_changed.emit()
+	weapon_upgrades_changed.emit()
 	trap_inventory_changed.emit()
 	traps_changed.emit()
 	progression_changed.emit()

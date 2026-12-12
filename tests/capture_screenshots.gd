@@ -295,6 +295,9 @@ func run(args: PackedStringArray) -> void:
 	await _shot_caleb_weapon("shotgun", "caleb_firing_shotgun.png", true)
 	await _shot_caleb_weapon("mp5", "caleb_holding_mp5.png", false)
 	await _shot_caleb_weapon("mp5", "caleb_firing_mp5.png", true)
+	await _shot_caleb_weapon("m14", "m14_battle_rifle.png", true)
+	await _shot_caleb_weapon("m14", "caleb_holding_m14.png", false)
+	await _shot_caleb_weapon("m14", "caleb_firing_m14.png", true)
 	await _shot_caleb_weapon("revolver", "caleb_holding_revolver.png", false)
 	await _shot_caleb_weapon("revolver", "caleb_firing_revolver.png", true)
 	await _shot_caleb_weapon("chainsaw", "caleb_holding_chainsaw.png", false)
@@ -863,6 +866,8 @@ func _shot_weapon_grip_proof() -> void:
 	await _shot_grip_pose("revolver", WeaponGrip.POSE_LOWERED, "caleb_revolver_grip_lowered.png")
 	await _shot_grip_pose("shotgun", WeaponGrip.POSE_AIM, "caleb_shotgun_grip_idle.png")
 	await _shot_grip_pose("mp5", WeaponGrip.POSE_RELOAD, "caleb_mp5_grip_reload.png")
+	await _shot_grip_pose("m14", WeaponGrip.POSE_AIM, "caleb_m14_grip_idle.png")
+	await _shot_grip_pose("m14", WeaponGrip.POSE_RELOAD, "caleb_m14_grip_reload.png")
 	await _shot_grip_pose("chainsaw", WeaponGrip.POSE_LOWERED, "caleb_chainsaw_grip_lowered.png")
 	await _shot_grip_pose("baseball_bat", WeaponGrip.POSE_AIM, "caleb_bat_grip_idle.png")
 

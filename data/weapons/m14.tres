@@ -1,0 +1,25 @@
+[gd_resource type="Resource" script_class="WeaponData" format=3]
+
+[ext_resource type="Script" path="res://scripts/data/weapon_data.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+id = "m14"
+display_name = "M14"
+description = "Wood-and-steel 7.62 battle rifle. Semi-auto, twenty in the box, none of them polite."
+damage = 28.0
+headshot_multiplier = 2.35
+rounds_per_minute = 360.0
+mag_size = 20
+reload_seconds = 2.05
+spread_degrees = 0.85
+pellet_count = 1
+max_range = 1100.0
+ammo_key = "ammo_rifle"
+recoil_degrees = 3.4
+projectile_speed = 1600.0
+muzzle_size = 1.35
+automatic = false
+falloff_start = 680.0
+min_damage_factor = 0.78
+tracer_color = Color(1, 0.78, 0.38, 0.95)

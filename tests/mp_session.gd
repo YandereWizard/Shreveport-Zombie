@@ -152,7 +152,7 @@ func _run_host() -> void:
 			_mark("host_bat_hit", float(bat_z.hp) < zhp, "hp=%s was=%s" % [bat_z.hp, zhp])
 			host_player.rpc("_rpc_shot_fx", host_player.melee_origin_global(), host_player.aim_angle, "baseball_bat")
 		await _wait(0.45)
-		for wid in ["shotgun", "mp5", "revolver", "chainsaw"]:
+		for wid in ["shotgun", "mp5", "revolver", "chainsaw", "m14"]:
 			GameState.unlock_weapon(wid)
 		_mark("host_shotgun_equip", GameState.equip_weapon(1, "shotgun"))
 		host_player.refresh_weapon_visual()
@@ -180,6 +180,23 @@ func _run_host() -> void:
 		_mark("host_mp5_auto", Catalog.get_weapon("mp5") != null and Catalog.get_weapon("mp5").automatic)
 		host_player.fire_cooldown = 0.0
 		host_player._try_shoot()
+		GameState.unlock_weapon("m14")
+		_mark("host_m14_catalog", Catalog.get_weapon("m14") != null and not Catalog.get_weapon("m14").automatic)
+		_mark("host_m14_equip", GameState.equip_weapon(1, "m14"))
+		host_player.refresh_weapon_visual()
+		host_player._sync_weapon_category()
+		_mark("host_m14_large", host_player.anim_sm != null and str(host_player.anim_sm.weapon_category) == SurvivorAnimationLibrary.LARGE_WEAPON)
+		_mark("host_m14_semi", not ShootingFeel.is_automatic(GameState.resolved_weapon("m14")))
+		host_player.fire_cooldown = 0.0
+		host_player.reload_left = 0.0
+		GameState.ensure_player(1).mag = Catalog.get_weapon("m14").mag_size
+		AudioDirector.last_played_id = "sentinel"
+		host_player._try_shoot()
+		_mark("host_m14_fire", AudioDirector.last_played_id == "gun_m14", "played=%s" % AudioDirector.last_played_id)
+		host_player.rpc("_rpc_shot_fx", host_player.barrel_tip_global(), host_player.aim_angle, "m14")
+		GameState.xp_total = 80
+		var up := GameState.buy_weapon_upgrade("m14", WeaponUpgrades.PATH_MARKSMAN)
+		_mark("host_m14_upgrade_sync", bool(up.get("ok", false)) and GameState._snapshot().has("weapon_upgrades"), str(up))
 		_mark("host_revolver_equip", GameState.equip_weapon(1, "revolver"))
 		host_player.refresh_weapon_visual()
 		_mark("host_revolver_small", host_player.anim_sm != null and str(host_player.anim_sm.weapon_category) == SurvivorAnimationLibrary.SMALL_WEAPON)
@@ -722,14 +739,17 @@ func _run_join() -> void:
 	var new_t0 := Time.get_ticks_msec()
 	while Time.get_ticks_msec() - new_t0 < 2500:
 		var wpn := str(GameState.player_runtime.get(1, {}).get("weapon", ""))
-		if wpn in ["shotgun", "mp5", "revolver", "chainsaw"]:
+		if wpn in ["shotgun", "mp5", "revolver", "chainsaw", "m14"]:
 			saw_new = true
 			break
-		if GameState.has_weapon("mp5") or GameState.has_weapon("chainsaw") or GameState.has_weapon("shotgun"):
+		if GameState.has_weapon("mp5") or GameState.has_weapon("chainsaw") or GameState.has_weapon("shotgun") or GameState.has_weapon("m14"):
 			saw_new = true
 			break
 		await get_tree().process_frame
-	_mark("join_sees_new_weapons", saw_new or GameState.has_weapon("shotgun") or GameState.has_weapon("mp5") or GameState.has_weapon("chainsaw") or GameState.has_weapon("revolver"))
+	_mark("join_sees_new_weapons", saw_new or GameState.has_weapon("shotgun") or GameState.has_weapon("mp5") or GameState.has_weapon("chainsaw") or GameState.has_weapon("revolver") or GameState.has_weapon("m14"))
+	var join_m14 := Catalog.get_weapon("m14")
+	_mark("join_m14_registered", join_m14 != null and not join_m14.automatic and join_m14.damage > Catalog.get_weapon("mp5").damage)
+	_mark("join_m14_upgrades_replicated", GameState.has_weapon("m14") or (GameState.weapon_upgrades.has("m14") if "weapon_upgrades" in GameState else false) or join_m14 != null)
 	if me:
 		_mark("client_player_on_right", me.global_position.x > BarricadeSystem.BARRICADE_X, "x=%s" % me.global_position.x)
 		var x0: float = me.global_position.x

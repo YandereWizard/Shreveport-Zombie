@@ -29,6 +29,11 @@ extends Resource
 @export var falloff_start: float = -1.0
 ## Damage multiplier at max_range. Negative = derive from weapon class. 1.0 = no falloff.
 @export var min_damage_factor: float = -1.0
+## Chance 0–1 that a hit rolls a crit (WeaponUpgrades marksman path).
+@export var crit_chance: float = 0.0
+@export var crit_multiplier: float = 1.75
+## Seconds a crit staggers a zombie. 0 = no stagger.
+@export var stagger_seconds: float = 0.0
 
 
 func is_continuous_melee() -> bool:

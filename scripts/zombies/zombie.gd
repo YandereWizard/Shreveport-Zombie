@@ -64,6 +64,7 @@ var snagged: bool = false
 var snag_timer: float = 0.0
 var trap_slow_mult: float = 1.0
 var trap_slow_timer: float = 0.0
+var stagger_timer: float = 0.0
 var ground_shadow: Sprite2D
 
 
@@ -244,7 +245,7 @@ func _physics_process(delta: float) -> void:
 			_broadcast_sync()
 		return
 	_tick_trap_status(delta)
-	if is_snagged():
+	if is_snagged() or is_staggered():
 		velocity = Vector2.ZERO
 		move_and_slide()
 		_update_anim(delta)
@@ -372,13 +373,26 @@ func current_move_speed() -> float:
 		return 0.0
 	if is_crawling():
 		return ZombiePacing.crawl_speed(base) * trap_slow_mult
-	if is_snagged():
+	if is_snagged() or is_staggered():
 		return 0.0
 	return ZombiePacing.move_speed(base, is_running) * ZombieGore.movement_multiplier(stomach_gore_level, arm_severed) * trap_slow_mult
 
 
 func is_snagged() -> bool:
 	return snagged and snag_timer > 0.0
+
+
+func is_staggered() -> bool:
+	return stagger_timer > 0.0
+
+
+func apply_stagger(seconds: float) -> void:
+	if seconds <= 0.0 or not alive or dying:
+		return
+	stagger_timer = maxf(stagger_timer, seconds)
+	velocity = Vector2.ZERO
+	if Net.is_server(self):
+		_broadcast_sync()
 
 
 func apply_snag(duration: float, damage: float) -> void:
@@ -421,6 +435,8 @@ func _tick_trap_status(delta: float) -> void:
 		trap_slow_timer = maxf(0.0, trap_slow_timer - delta)
 		if trap_slow_timer <= 0.0:
 			trap_slow_mult = 1.0
+	if stagger_timer > 0.0:
+		stagger_timer = maxf(0.0, stagger_timer - delta)
 
 
 func is_crawling() -> bool:
@@ -707,7 +723,7 @@ func server_hit(weapon_id: String, zone: String, dir_x: float = 0.0, dir_y: floa
 		return
 	if absf(dir_x) + absf(dir_y) > 0.001:
 		last_hit_dir = Vector2(dir_x, dir_y).normalized()
-	_apply_weapon_hit(Catalog.get_weapon(weapon_id), zone, distance)
+	_apply_weapon_hit(GameState.resolved_weapon(weapon_id), zone, distance)
 
 
 func _apply_weapon_hit(weapon: WeaponData, zone: String, distance: float = 0.0) -> void:
@@ -725,6 +741,9 @@ func _apply_weapon_hit(weapon: WeaponData, zone: String, distance: float = 0.0) 
 	_update_hp_bar()
 	if weapon and weapon.is_melee:
 		apply_knockback(last_hit_dir, CombatResolver.melee_knockback(weapon))
+	var stagger_s := float(res.get("stagger_seconds", 0.0))
+	if stagger_s > 0.0 and not bool(res.get("killed", false)):
+		apply_stagger(stagger_s)
 	last_hit_zone = zone
 	last_vest_blocked = bool(res.get("vest_blocked", false))
 	last_helmet_broke = bool(res.get("helmet_broke", false))

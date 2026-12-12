@@ -4,7 +4,7 @@ extends RefCounted
 ## Master animation table shared by every playable survivor.
 ## Sprite sets (Caleb today, Characters #2–#4 later) plug in a 6×12
 ## sheet (7-row masters still fall back cleanly). Three weapon categories swap on the same rig:
-##   large_weapon  — shotgun, assault_rifle, hunting_rifle, mp5
+##   large_weapon  — shotgun, assault_rifle, hunting_rifle, mp5, m14
 ##   small_weapon  — pistol, revolver
 ##   melee_weapon  — baseball_bat, chainsaw
 ## Walk / run / hurt / death are ONE shared unarmed set (no baked guns).
@@ -86,7 +86,7 @@ const CLIP_SPEC := {
 }
 
 const SMALL_WEAPON_IDS := ["pistol", "revolver", "handgun"]
-const LARGE_WEAPON_IDS := ["hunting_rifle", "shotgun", "assault_rifle", "rifle", "carbine", "mp5"]
+const LARGE_WEAPON_IDS := ["hunting_rifle", "shotgun", "assault_rifle", "rifle", "carbine", "mp5", "m14"]
 const MELEE_WEAPON_IDS := ["baseball_bat", "bat", "crowbar", "machete", "melee", "chainsaw"]
 
 static var _cache: Dictionary = {}
@@ -128,7 +128,7 @@ static func resolve_category(category: String) -> String:
 	if category in CATEGORIES:
 		return category
 	match category:
-		"large", "rifle", "shotgun", "carbine", "mp5":
+		"large", "rifle", "shotgun", "carbine", "mp5", "m14":
 			return LARGE_WEAPON
 		"small", "pistol", "handgun":
 			return SMALL_WEAPON
@@ -164,7 +164,7 @@ static func category_for_weapon_id(weapon_id: String, is_melee: bool = false) ->
 		return MELEE_WEAPON
 	if id.contains("pistol") or id.contains("revolver") or id.contains("handgun"):
 		return SMALL_WEAPON
-	if id.contains("rifle") or id.contains("shot") or id.contains("carbine") or id.contains("mp5") or id.contains("smg"):
+	if id.contains("rifle") or id.contains("shot") or id.contains("carbine") or id.contains("mp5") or id.contains("smg") or id == "m14":
 		return LARGE_WEAPON
 	return LARGE_WEAPON
 

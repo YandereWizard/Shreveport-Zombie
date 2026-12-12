@@ -34,6 +34,8 @@ Mirror used: [buddingmonkey/FreeFirearmsSFXLibrary](https://github.com/buddingmo
 | `hunting_rifle` | bolt cycle | insert loaded mag + full bolt cycle | `Master Tracks/Tikka/W_4.wav`, `W_16.wav` |
 | `mp5` | tight 9mm SMG pop | Carl Gustav M45 / Swedish K, 9mm SMG (same class as MP5) | `Prepared SFX/Carl Gustav M45/G_31P.wav` |
 | `mp5` | mag reload | detach mag + insert mag + lock bolt | `Master Tracks/Carl Gustav M45_Swedish K/G_9.wav`, `G_8.wav`, `G_2.wav` |
+| `m14` | punchy 7.62 semi-auto bark | Tikka T3 / Springfield 1917 .30-06 body, shortened and low-shelved for a battle-rifle crack (same class as 7.62 NATO) | `Prepared SFX/Tikka/W_29P.wav`, `Prepared SFX/1917/B_24P.wav` (derived in-repo from `gun_rifle.wav`) |
+| `m14` | box-magazine reload | AR-15 mag cycle (steel box mag, same handling class as an M14 20-round) | `Master Tracks/AR-15/D_5.wav`, `D_4.wav`, `D_14.wav` (derived in-repo from `reload_ar.wav`) |
 | generic `reload.wav` | fallback | same as pistol magazine reload | (copy of pistol reload master) |
 
 ## Baseball bat

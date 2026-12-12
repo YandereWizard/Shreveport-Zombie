@@ -236,7 +236,7 @@ func reload_progress() -> float:
 	if reload_left <= 0.0:
 		return 0.0
 	var rt := GameState.ensure_player(peer_id)
-	var w: WeaponData = Catalog.get_weapon(str(rt.get("weapon", "pistol")))
+	var w: WeaponData = GameState.resolved_weapon(str(rt.get("weapon", "pistol")))
 	if w == null or w.reload_seconds <= 0.001:
 		return 0.0
 	return clampf(1.0 - reload_left / w.reload_seconds, 0.0, 1.0)
@@ -377,7 +377,7 @@ func _physics_process(delta: float) -> void:
 	_apply_muzzle()
 	fire_cooldown = maxf(0.0, fire_cooldown - delta)
 	rt = GameState.ensure_player(peer_id, character_id)
-	var w: WeaponData = Catalog.get_weapon(str(rt.get("weapon", "pistol")))
+	var w: WeaponData = GameState.resolved_weapon(str(rt.get("weapon", "pistol")))
 	if w != null and w.is_melee and reload_left > 0.0:
 		abort_reload()
 	elif reload_left > 0.0:
@@ -448,7 +448,7 @@ func _try_shoot() -> bool:
 	if not res.get("ok", false):
 		_maybe_auto_reload()
 		return false
-	var w: WeaponData = Catalog.get_weapon(str(res.weapon))
+	var w: WeaponData = GameState.resolved_weapon(str(res.weapon))
 	if w == null:
 		return false
 	fire_cooldown = ShootingFeel.fire_interval(w)
@@ -502,7 +502,7 @@ func _tick_idle_reload(delta: float, firing: bool) -> void:
 
 func can_auto_reload() -> bool:
 	var rt := GameState.ensure_player(peer_id)
-	var w: WeaponData = Catalog.get_weapon(str(rt.get("weapon", "pistol")))
+	var w: WeaponData = GameState.resolved_weapon(str(rt.get("weapon", "pistol")))
 	if w == null or w.is_melee:
 		return false
 	if int(rt.get("mag", 0)) >= w.mag_size:
@@ -538,7 +538,7 @@ func _finish_reload() -> void:
 
 func _start_reload() -> bool:
 	var rt := GameState.ensure_player(peer_id)
-	var w: WeaponData = Catalog.get_weapon(rt.weapon)
+	var w: WeaponData = GameState.resolved_weapon(str(rt.weapon))
 	if w == null or w.is_melee:
 		return false
 	if reload_left > 0.0:
@@ -591,7 +591,7 @@ func equipped_weapon_id() -> String:
 
 
 func equipped_weapon() -> WeaponData:
-	return Catalog.get_weapon(equipped_weapon_id())
+	return GameState.resolved_weapon(equipped_weapon_id())
 
 
 func is_melee_equipped() -> bool:
@@ -794,7 +794,7 @@ func _orient_weapon() -> void:
 	var grip: Vector2 = spec["grip"]
 	var tip: Vector2 = spec["barrel_tip"]
 	var left := ShootingFeel.aiming_left(aim_angle)
-	var w := Catalog.get_weapon(wid)
+	var w := GameState.resolved_weapon(wid)
 	var melee := w != null and w.is_melee
 	var progress := reload_progress()
 	_weapon_tucked = reload_left > 0.0 and SurvivorAnimationLibrary.reload_weapon_hidden(progress)
@@ -837,7 +837,7 @@ func server_fire(angle: float, weapon_id: String) -> void:
 	var sender := mp.get_remote_sender_id() if mp else 0
 	if sender != 0 and sender != peer_id:
 		return
-	var w: WeaponData = Catalog.get_weapon(weapon_id)
+	var w: WeaponData = GameState.resolved_weapon(weapon_id)
 	if w == null:
 		return
 	# Host copy of ammo: consume once on the authority so mag stays synced.
@@ -982,7 +982,7 @@ func _spawn_tracer(from: Vector2, to: Vector2, color: Color, _hit: bool) -> Line
 func _rpc_shot_fx(origin: Vector2, angle: float, weapon_id: String) -> void:
 	if not is_inside_tree() or _is_local_authority():
 		return
-	var w: WeaponData = Catalog.get_weapon(weapon_id)
+	var w: WeaponData = GameState.resolved_weapon(weapon_id)
 	var color := ShootingFeel.tracer_color_for_shot(w)
 	aim_angle = angle
 	if w and w.is_melee:
@@ -1121,7 +1121,7 @@ func _sync_weapon_category() -> void:
 	if anim_sm == null:
 		return
 	var rt: Dictionary = GameState.player_runtime.get(peer_id, {})
-	var w: WeaponData = Catalog.get_weapon(str(rt.get("weapon", "pistol")))
+	var w: WeaponData = GameState.resolved_weapon(str(rt.get("weapon", "pistol")))
 	anim_sm.set_weapon_category(SurvivorAnimationLibrary.category_for_weapon(w))
 
 

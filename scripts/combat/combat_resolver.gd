@@ -45,7 +45,7 @@ const HEADSHOT_HIGH_OVERKILL_THRESHOLD := 16.0
 
 ## Silent damage-over-distance: never drive HUD badges, range rings, or dimmed tracers.
 const FALLOFF_VISUAL_CUES := false
-const RANGED_WEAPON_IDS := ["pistol", "revolver", "shotgun", "assault_rifle", "hunting_rifle", "mp5"]
+const RANGED_WEAPON_IDS := ["pistol", "revolver", "shotgun", "assault_rifle", "hunting_rifle", "mp5", "m14"]
 const MELEE_WEAPON_IDS := ["baseball_bat", "chainsaw"]
 
 ## Derived falloff when WeaponData leaves start/factor unset (tres defaults).
@@ -57,6 +57,7 @@ const _FALLOFF_START := {
 	"revolver": 480.0,
 	"assault_rifle": 520.0,
 	"hunting_rifle": 1100.0,
+	"m14": 680.0,
 }
 const _FALLOFF_MIN := {
 	"pistol": 0.48,
@@ -65,6 +66,7 @@ const _FALLOFF_MIN := {
 	"revolver": 0.82,
 	"assault_rifle": 0.80,
 	"hunting_rifle": 0.92,
+	"m14": 0.78,
 }
 
 
@@ -163,6 +165,8 @@ static func apply_hit(zombie: Dictionary, weapon: WeaponData, zone: String, dist
 		"helmet_hp": float(zombie.get("helmet_hp", 0.0)),
 		"distance": distance,
 		"damage_factor": 1.0,
+		"crit": false,
+		"stagger_seconds": 0.0,
 	}
 	if weapon == null:
 		return result
@@ -209,6 +213,14 @@ static func apply_hit(zombie: Dictionary, weapon: WeaponData, zone: String, dist
 	elif zone == LEG_ZONE:
 		## Leg shots deal body damage (no headshot multiplier) and can knockdown.
 		pass
+	var crit := _roll_crit(weapon)
+	if crit:
+		var mult := float(weapon.crit_multiplier) if "crit_multiplier" in weapon else 1.75
+		base *= maxf(mult, 1.0)
+		result["crit"] = true
+		var stagger := float(weapon.stagger_seconds) if "stagger_seconds" in weapon else 0.0
+		if stagger > 0.0:
+			result["stagger_seconds"] = stagger
 	result["damage"] = base
 	var hp: float = max(0.0, remaining_hp - base)
 	result["hp"] = hp
@@ -221,6 +233,19 @@ static func apply_hit(zombie: Dictionary, weapon: WeaponData, zone: String, dist
 	zombie["has_helmet"] = bool(result["has_helmet"]) and float(result["helmet_hp"]) > 0.0
 	result["has_helmet"] = bool(zombie["has_helmet"])
 	return result
+
+
+static func _roll_crit(weapon: WeaponData) -> bool:
+	if weapon == null:
+		return false
+	var chance := float(weapon.crit_chance) if "crit_chance" in weapon else 0.0
+	if chance <= 0.0:
+		return false
+	if chance >= 1.0:
+		return true
+	if Engine.get_main_loop() != null and GameState != null:
+		return GameState.rng.randf() < chance
+	return randf() < chance
 
 
 static func should_leg_knockdown(zone: String, posture: String) -> bool:

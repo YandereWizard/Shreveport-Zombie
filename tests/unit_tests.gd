@@ -51,6 +51,7 @@ func run(args: PackedStringArray) -> void:
 	await _test_caleb_fire_reload_aim_and_splatter()
 	await _test_baseball_bat_melee()
 	await _test_four_new_weapons()
+	await _test_m14_battle_rifle()
 	await _test_zombie_walk_run_pacing()
 	await _test_zombie_barricade_attack_and_death()
 	await _test_live_night_defense_melee_breaks_section()
@@ -328,6 +329,7 @@ func _test_weapon_audio() -> void:
 		"assault_rifle": "gun_ar",
 		"hunting_rifle": "gun_rifle",
 		"mp5": "gun_mp5",
+		"m14": "gun_m14",
 		"baseball_bat": "bat_swing",
 		"chainsaw": "chainsaw_buzz",
 	}
@@ -338,6 +340,7 @@ func _test_weapon_audio() -> void:
 		"assault_rifle": "reload_ar",
 		"hunting_rifle": "reload_rifle",
 		"mp5": "reload_mp5",
+		"m14": "reload_m14",
 	}
 	for weapon_id in fire_ids.keys():
 		var stream_id: String = str(fire_ids[weapon_id])
@@ -393,7 +396,7 @@ func _test_weapon_audio_ingame() -> void:
 	await get_tree().process_frame
 	p.reload_left = 0.0
 	p.aim_angle = PI
-	for weapon_id in ["pistol", "revolver", "shotgun", "assault_rifle", "hunting_rifle", "mp5", "baseball_bat"]:
+	for weapon_id in ["pistol", "revolver", "shotgun", "assault_rifle", "hunting_rifle", "mp5", "m14", "baseball_bat"]:
 		GameState.unlock_weapon(weapon_id)
 		GameState.equip_weapon(int(p.peer_id), weapon_id)
 		p._sync_weapon_category()
@@ -436,7 +439,7 @@ func _test_weapon_audio_ingame() -> void:
 
 
 func _test_weapons_and_combat() -> void:
-	var ids := ["pistol", "revolver", "hunting_rifle", "shotgun", "mp5", "assault_rifle", "baseball_bat", "chainsaw"]
+	var ids := ["pistol", "revolver", "hunting_rifle", "shotgun", "mp5", "assault_rifle", "m14", "baseball_bat", "chainsaw"]
 	for id in ids:
 		var w: WeaponData = Catalog.get_weapon(id)
 		_ok("weapon_exists:" + id, w != null)
@@ -451,6 +454,7 @@ func _test_weapons_and_combat() -> void:
 	_ok("starts_with_chainsaw", GameState.has_weapon("chainsaw"))
 	_ok("not_all_unlocked_at_start", GameState.unlocked_weapons.size() == GameState.STARTER_WEAPONS.size())
 	_ok("assault_rifle_still_loot_only", not GameState.has_weapon("assault_rifle"))
+	_ok("m14_still_loot_only", not GameState.has_weapon("m14"))
 	for id in ids:
 		_ok("weapon_obtainable:" + id, GameState.weapon_in_any_loot_table(id))
 	var pistol: WeaponData = Catalog.get_weapon("pistol")
@@ -465,7 +469,7 @@ func _test_weapons_and_combat() -> void:
 	var rel := GameState.try_reload(1)
 	_ok("reload_ok_infinite_reserve", rel.get("ok", false), str(rel))
 	_ok("reload_fills", GameState.ensure_player(1).mag == pistol.mag_size)
-	for id in ["revolver", "hunting_rifle", "shotgun", "mp5", "assault_rifle", "baseball_bat", "chainsaw"]:
+	for id in ["revolver", "hunting_rifle", "shotgun", "mp5", "assault_rifle", "m14", "baseball_bat", "chainsaw"]:
 		GameState.unlock_weapon(id)
 		GameState.equip_weapon(1, id)
 		if Catalog.get_weapon(id).is_melee:
@@ -659,7 +663,7 @@ func _test_shooting_feel() -> void:
 
 
 func _test_weapon_tracers_and_silent_falloff() -> void:
-	var ranged := ["pistol", "revolver", "shotgun", "assault_rifle", "hunting_rifle", "mp5"]
+	var ranged := ["pistol", "revolver", "shotgun", "assault_rifle", "hunting_rifle", "mp5", "m14"]
 	var melee := ["baseball_bat", "chainsaw"]
 	_ok("catalog_eight_weapons", Catalog.all_weapon_ids().size() >= 8)
 	_ok("no_falloff_visual_flag", not CombatResolver.emits_range_falloff_visuals())
@@ -721,7 +725,7 @@ func _test_weapon_tracers_and_silent_falloff() -> void:
 
 	GameState.reset_run_economy()
 	GameState.ensure_player(1, "convict")
-	for id in ["revolver", "shotgun", "mp5", "assault_rifle", "hunting_rifle", "baseball_bat", "chainsaw"]:
+	for id in ["revolver", "shotgun", "mp5", "assault_rifle", "hunting_rifle", "m14", "baseball_bat", "chainsaw"]:
 		GameState.unlock_weapon(id)
 	var player_scn: PackedScene = load("res://scenes/entities/player.tscn")
 	var player: Node = player_scn.instantiate()
@@ -1023,7 +1027,7 @@ func _test_pistol_visual_and_hunting_rifle() -> void:
 	player.aim_angle = PI
 	player._orient_weapon()
 	_ok("rifle_aim_left_not_upside_down", player.weapon_sprite.scale.y < 0.0 and player.weapon_sprite.scale.x > 0.0)
-	for other_id in ["revolver", "shotgun", "mp5", "assault_rifle", "baseball_bat", "chainsaw"]:
+	for other_id in ["revolver", "shotgun", "mp5", "assault_rifle", "m14", "baseball_bat", "chainsaw"]:
 		var drawn: Vector2 = SpriteFactory.weapon_drawn_size(other_id)
 		_ok(
 			"weapon_proportional:" + other_id,
@@ -1962,7 +1966,7 @@ func _test_scavenge_and_survivors() -> void:
 			var loot: Dictionary = GameState.roll_loot(str(bid), 45)
 			for w in loot.get("weapons", []):
 				found_weapons[str(w)] = true
-	for id in ["pistol", "revolver", "hunting_rifle", "shotgun", "mp5", "assault_rifle", "baseball_bat", "chainsaw"]:
+	for id in ["pistol", "revolver", "hunting_rifle", "shotgun", "mp5", "assault_rifle", "m14", "baseball_bat", "chainsaw"]:
 		_ok("loot_can_roll:" + id, found_weapons.has(id) or GameState.weapon_in_any_loot_table(id))
 	GameState.search_budget = 90
 	var got := GameState.perform_search("garage", 30)
@@ -2896,11 +2900,12 @@ func _test_auto_fire_and_reload() -> void:
 
 
 func _test_automatic_reload_all_weapons() -> void:
-	var firearms: Array = ["pistol", "revolver", "shotgun", "assault_rifle", "hunting_rifle", "mp5"]
+	var firearms: Array = ["pistol", "revolver", "shotgun", "assault_rifle", "hunting_rifle", "mp5", "m14"]
 	var melee_ids: Array = ["baseball_bat", "chainsaw"]
 	GameState.reset_run_economy()
 	GameState.ensure_player(1, "convict")
 	GameState.unlock_weapon("assault_rifle")
+	GameState.unlock_weapon("m14")
 	var hud: CanvasLayer = load("res://scenes/ui/hud.tscn").instantiate()
 	add_child(hud)
 	await get_tree().process_frame
@@ -2917,6 +2922,7 @@ func _test_automatic_reload_all_weapons() -> void:
 	GameState.reset_run_economy()
 	GameState.ensure_player(1, "convict")
 	GameState.unlock_weapon("assault_rifle")
+	GameState.unlock_weapon("m14")
 	var night: Node = load("res://scenes/world/night_defense.tscn").instantiate()
 	add_child(night)
 	await get_tree().process_frame
@@ -4769,6 +4775,7 @@ func _test_survivor_anims() -> void:
 	_ok("lib_cat_shotgun_large", SurvivorAnimationLibrary.category_for_weapon_id("shotgun") == SurvivorAnimationLibrary.LARGE_WEAPON)
 	_ok("lib_cat_ar_large", SurvivorAnimationLibrary.category_for_weapon_id("assault_rifle") == SurvivorAnimationLibrary.LARGE_WEAPON)
 	_ok("lib_cat_mp5_large", SurvivorAnimationLibrary.category_for_weapon_id("mp5") == SurvivorAnimationLibrary.LARGE_WEAPON)
+	_ok("lib_cat_m14_large", SurvivorAnimationLibrary.category_for_weapon_id("m14") == SurvivorAnimationLibrary.LARGE_WEAPON)
 	_ok("lib_cat_bat_melee", SurvivorAnimationLibrary.category_for_weapon_id("baseball_bat", true) == SurvivorAnimationLibrary.MELEE_WEAPON)
 	_ok("lib_cat_chainsaw_melee", SurvivorAnimationLibrary.category_for_weapon_id("chainsaw", true) == SurvivorAnimationLibrary.MELEE_WEAPON)
 	_ok("lib_fire_aliases_attack", SurvivorAnimationLibrary.canonicalize("fire") == "attack")
@@ -6128,6 +6135,214 @@ func _test_four_new_weapons() -> void:
 	GameState.phase = GameState.Phase.MENU
 
 
+func _test_m14_battle_rifle() -> void:
+	var m14: WeaponData = Catalog.get_weapon("m14")
+	var mp5: WeaponData = Catalog.get_weapon("mp5")
+	_ok("m14_exists", m14 != null)
+	_ok("m14_display_name", m14 != null and m14.display_name == "M14")
+	_ok("m14_large_cat", SurvivorAnimationLibrary.category_for_weapon(m14) == SurvivorAnimationLibrary.LARGE_WEAPON)
+	_ok("m14_in_grip_list", "m14" in WeaponGrip.all_weapon_ids() and "m14" in WeaponGrip.firearm_ids())
+	_ok("m14_hotkey_8", Catalog.hotkey_weapon_ids().size() >= 8 and str(Catalog.hotkey_weapon_ids()[7]) == "m14")
+	_ok("m14_semi_auto", m14 != null and not m14.automatic and not ShootingFeel.is_automatic(m14))
+	_ok(
+		"m14_semi_cadence",
+		m14 != null and m14.rounds_per_minute >= 280.0 and m14.rounds_per_minute < ShootingFeel.AUTO_RPM,
+		"rpm=%s iv=%s" % [m14.rounds_per_minute if m14 else 0, m14.fire_interval() if m14 else 0]
+	)
+	_ok("m14_damage_gt_smg", m14 != null and mp5 != null and m14.damage > mp5.damage)
+	_ok(
+		"m14_moderate_recoil",
+		m14 != null and mp5 != null
+		and ShootingFeel.recoil_degrees(m14) > ShootingFeel.recoil_degrees(mp5)
+		and ShootingFeel.recoil_degrees(m14) < ShootingFeel.recoil_degrees(Catalog.get_weapon("hunting_rifle"))
+		and ShootingFeel.recoil_degrees(m14) >= 2.4
+		and ShootingFeel.recoil_degrees(m14) <= 4.8,
+		"recoil=%s" % (ShootingFeel.recoil_degrees(m14) if m14 else 0)
+	)
+	_ok("m14_box_mag_20", m14 != null and m14.mag_size == 20)
+	_ok(
+		"m14_reload_timing",
+		m14 != null and m14.reload_seconds >= 1.7 and m14.reload_seconds <= 2.4,
+		"reload=%s" % (m14.reload_seconds if m14 else 0)
+	)
+	_ok("m14_ammo_rifle", m14 != null and m14.ammo_key == "ammo_rifle")
+	_ok(
+		"m14_medium_range",
+		m14 != null and mp5 != null
+		and CombatResolver.damage_factor_at_distance(m14, 500.0) > CombatResolver.damage_factor_at_distance(mp5, 500.0)
+		and CombatResolver.damage_factor_at_distance(m14, 500.0) >= 0.95
+	)
+	_ok("m14_in_loot", GameState.weapon_in_any_loot_table("m14"))
+	_ok("m14_not_starter", "m14" not in GameState.STARTER_WEAPONS)
+	var tex: Texture2D = SpriteFactory.weapon_texture("m14")
+	var stats: Dictionary = _weapon_tex_stats(tex)
+	_ok("m14_model_crisp", tex != null and tex.get_width() >= 90 and int(stats.get("colors", 0)) >= 8, str(stats))
+	_ok("m14_wood_and_steel", bool(stats.get("wood")) and bool(stats.get("metal")), str(stats))
+	_ok(
+		"m14_on_screen_band",
+		SpriteFactory.weapon_on_screen_length("m14") >= SpriteFactory.M14_ON_SCREEN_MIN
+		and SpriteFactory.weapon_on_screen_length("m14") <= SpriteFactory.M14_ON_SCREEN_MAX,
+		"px=%s" % SpriteFactory.weapon_on_screen_length("m14")
+	)
+	_ok(
+		"m14_grip_behind_muzzle",
+		SpriteFactory.weapon_spec("m14")["barrel_tip"].x > SpriteFactory.weapon_spec("m14")["grip"].x + 40.0
+	)
+	_ok("m14_fire_stream", AudioDirector.fire_stream_id("m14") == "gun_m14")
+	_ok("m14_reload_stream", AudioDirector.reload_stream_id("m14") == "reload_m14")
+	_ok("m14_fire_wired", AudioDirector.streams.has("gun_m14") and AudioDirector.streams["gun_m14"] != null)
+	_ok("m14_reload_wired", AudioDirector.streams.has("reload_m14") and AudioDirector.streams["reload_m14"] != null)
+	AudioDirector.play_weapon("m14")
+	_ok("m14_fire_plays", AudioDirector.last_played_id == "gun_m14", "played=%s" % AudioDirector.last_played_id)
+	AudioDirector.play_reload("m14")
+	_ok("m14_reload_plays", AudioDirector.last_played_id == "reload_m14", "played=%s" % AudioDirector.last_played_id)
+	var fire_st: Dictionary = _wav_file_stats("res://audio/sfx/gun_m14.wav")
+	var rel_st: Dictionary = _wav_file_stats("res://audio/sfx/reload_m14.wav")
+	_ok("m14_fire_wav_ok", bool(fire_st.get("ok", false)) and float(fire_st.get("dur", 0.0)) > 0.05 and float(fire_st.get("peak", 1.0)) < 0.98, str(fire_st))
+	_ok("m14_reload_wav_ok", bool(rel_st.get("ok", false)) and float(rel_st.get("dur", 0.0)) > 0.05 and float(rel_st.get("peak", 1.0)) < 0.98, str(rel_st))
+
+	GameState.reset_run_economy()
+	GameState.reset_progression()
+	GameState.ensure_player(1, "convict")
+	_ok("m14_locked_at_start", not GameState.has_weapon("m14"))
+	_ok("m14_buy_locked", not bool(GameState.buy_weapon_upgrade("m14", WeaponUpgrades.PATH_MARKSMAN).get("ok", true)))
+	GameState.unlock_weapon("m14")
+	_ok("m14_equip", GameState.equip_weapon(1, "m14"))
+	_ok("m14_mag_full", int(GameState.ensure_player(1).mag) == 20)
+	var fire := GameState.try_fire(1)
+	_ok("m14_fire", fire.get("ok", false) and fire.get("weapon") == "m14", str(fire))
+	GameState.ensure_player(1).mag = 0
+	var rel := GameState.try_reload(1)
+	_ok("m14_reload_fills", rel.get("ok", false) and int(GameState.ensure_player(1).mag) == 20, str(rel))
+
+	## Branching upgrades — not raw stat bumps.
+	GameState.xp_total = 250
+	var tree: Dictionary = WeaponUpgrades.tree_for("m14")
+	_ok("m14_tree_two_paths", tree.has("paths") and (tree.paths as Dictionary).has(WeaponUpgrades.PATH_MARKSMAN) and (tree.paths as Dictionary).has(WeaponUpgrades.PATH_BATTLE))
+	var a1 := GameState.buy_weapon_upgrade("m14", WeaponUpgrades.PATH_MARKSMAN)
+	_ok("m14_buy_match_grade", bool(a1.get("ok", false)), str(a1))
+	var live_a1: WeaponData = GameState.resolved_weapon("m14")
+	_ok("m14_match_grade_tighter", live_a1.spread_degrees < m14.spread_degrees)
+	_ok("m14_match_grade_farther", live_a1.falloff_start > m14.falloff_start)
+	var b1 := GameState.buy_weapon_upgrade("m14", WeaponUpgrades.PATH_BATTLE)
+	_ok("m14_buy_dampener", bool(b1.get("ok", false)), str(b1))
+	var live_mix: WeaponData = GameState.resolved_weapon("m14")
+	_ok("m14_mix_1_1_ok", int(GameState.weapon_upgrade_ranks("m14").marksman) == 1 and int(GameState.weapon_upgrade_ranks("m14").battle) == 1)
+	_ok("m14_dampener_less_recoil", live_mix.recoil_degrees < m14.recoil_degrees)
+	var a2 := GameState.buy_weapon_upgrade("m14", WeaponUpgrades.PATH_MARKSMAN)
+	_ok("m14_buy_crit", bool(a2.get("ok", false)), str(a2))
+	var live_a2: WeaponData = GameState.resolved_weapon("m14")
+	_ok("m14_crit_chance", live_a2.crit_chance >= 0.25)
+	_ok("m14_still_semi_after_crit", not live_a2.automatic and not ShootingFeel.is_automatic(live_a2))
+	var lock_b2 := WeaponUpgrades.can_buy("m14", GameState.weapon_upgrade_ranks("m14"), WeaponUpgrades.PATH_BATTLE, 999)
+	_ok("m14_cross_path_locks_battle_2", not bool(lock_b2.get("ok", true)) and str(lock_b2.get("reason", "")) == "cross_path_lock", str(lock_b2))
+	var a3 := GameState.buy_weapon_upgrade("m14", WeaponUpgrades.PATH_MARKSMAN)
+	_ok("m14_buy_stagger", bool(a3.get("ok", false)), str(a3))
+	var live_a3: WeaponData = GameState.resolved_weapon("m14")
+	_ok("m14_stagger_on_crit", live_a3.stagger_seconds >= 0.4)
+	_ok("m14_branching_committed", WeaponUpgrades.is_branching_choice(GameState.weapon_upgrade_ranks("m14")))
+	var crit_w: WeaponData = live_a3.duplicate()
+	crit_w.crit_chance = 1.0
+	var zcrit := {"hp": 200.0, "helmet_hp": 0.0, "helmet_absorb": 0.85}
+	var chit := CombatResolver.apply_hit(zcrit, crit_w, "body")
+	_ok("m14_crit_flag", bool(chit.get("crit", false)) and float(chit.damage) > m14.damage, str(chit))
+	_ok("m14_crit_stagger_seconds", float(chit.get("stagger_seconds", 0.0)) >= 0.4, str(chit))
+
+	## Isolated battle-rifle path: selector + mag, not just +damage.
+	GameState.weapon_upgrades.clear()
+	GameState.xp_total = 250
+	GameState.buy_weapon_upgrade("m14", WeaponUpgrades.PATH_BATTLE)
+	GameState.buy_weapon_upgrade("m14", WeaponUpgrades.PATH_BATTLE)
+	var live_b2: WeaponData = GameState.resolved_weapon("m14")
+	_ok("m14_extended_mag", live_b2.mag_size == 30)
+	_ok("m14_still_semi_at_mag", not live_b2.automatic)
+	var b3 := GameState.buy_weapon_upgrade("m14", WeaponUpgrades.PATH_BATTLE)
+	_ok("m14_buy_selector", bool(b3.get("ok", false)), str(b3))
+	var live_b3: WeaponData = GameState.resolved_weapon("m14")
+	_ok("m14_selector_auto", live_b3.automatic and ShootingFeel.is_automatic(live_b3))
+	_ok("m14_selector_rpm", live_b3.rounds_per_minute >= 500.0)
+	_ok("m14_selector_not_just_damage", is_equal_approx(live_b3.damage, m14.damage))
+	GameState.equip_weapon(1, "m14")
+	_ok("m14_mag_refill_30", int(GameState.ensure_player(1).mag) == 30)
+
+	var snap: Dictionary = GameState._snapshot()
+	_ok("m14_enet_snapshot_upgrades", snap.has("weapon_upgrades") and (snap.weapon_upgrades as Dictionary).has("m14"), str(snap.keys()))
+	_ok("m14_enet_catalog_host_join", Catalog.get_weapon("m14") != null and Catalog.live_weapon("m14") != null)
+
+	var hud: CanvasLayer = load("res://scenes/ui/hud.tscn").instantiate()
+	add_child(hud)
+	await get_tree().process_frame
+	if hud.has_method("bind"):
+		hud.bind()
+	_ok("hud_m14_btn", hud.find_child("EquipM14Button", true, false) != null)
+	hud.queue_free()
+	await get_tree().process_frame
+
+	GameState.unlock_weapon("m14")
+	var prep: Node = load("res://scenes/ui/prep.tscn").instantiate()
+	add_child(prep)
+	await get_tree().process_frame
+	_ok("prep_upgrade_box", prep.get_node_or_null("UpgradeBox") != null)
+	_ok("prep_m14_marksman_btn", prep.find_child("UpgradeM14MarksmanButton", true, false) != null)
+	_ok("prep_m14_battle_btn", prep.find_child("UpgradeM14BattleButton", true, false) != null)
+	prep.queue_free()
+	await get_tree().process_frame
+
+	GameState.reset_run_economy()
+	GameState.reset_progression()
+	GameState.ensure_player(1, "convict")
+	GameState.unlock_weapon("m14")
+	GameState.location_id = "residential"
+	GameState.night_index = 1
+	var night: Node = load("res://scenes/world/night_defense.tscn").instantiate()
+	add_child(night)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var player: Node = null
+	for n in night.get_tree().get_nodes_in_group("players"):
+		player = n
+		break
+	_ok("m14_player_present", player != null)
+	if player:
+		_ok("select_slot_8_m14", player.select_loadout_slot(8) and str(player.equipped_weapon_id()) == "m14")
+		player.refresh_weapon_visual()
+		player._sync_weapon_category()
+		_ok("m14_equipped_large", player.anim_sm != null and str(player.anim_sm.weapon_category) == SurvivorAnimationLibrary.LARGE_WEAPON)
+		_ok("m14_visual", player.weapon_sprite != null and player.weapon_sprite.texture == SpriteFactory.weapon_texture("m14"))
+		player.reload_left = 0.0
+		player.fire_cooldown = 0.0
+		player.aim_angle = PI
+		GameState.ensure_player(int(player.peer_id)).mag = 20
+		AudioDirector.last_played_id = "sentinel"
+		player.test_aim_point = player.global_position + Vector2(-160.0, 0.0)
+		_ok("m14_live_fire", player._try_shoot())
+		_ok("m14_live_fire_sfx", AudioDirector.last_played_id == "gun_m14", "played=%s" % AudioDirector.last_played_id)
+		_ok("m14_live_semi_cooldown", player.fire_cooldown >= m14.fire_interval() * 0.8, "cd=%s iv=%s" % [player.fire_cooldown, m14.fire_interval()])
+		GameState.ensure_player(int(player.peer_id)).mag = 0
+		player.reload_left = 0.0
+		AudioDirector.last_played_id = "sentinel"
+		_ok("m14_live_auto_reload", player.request_reload())
+		_ok("m14_live_reload_sfx", AudioDirector.last_played_id == "reload_m14", "played=%s" % AudioDirector.last_played_id)
+		_ok("m14_live_reload_left", player.reload_left > m14.reload_seconds * 0.5, "left=%s" % player.reload_left)
+		var z: Node = night.spawn_test_zombie("standard", 2)
+		await get_tree().process_frame
+		if z:
+			z.hp = 200.0
+			z.global_position = player.global_position + Vector2(-80.0, 0.0)
+			var crit_live: WeaponData = m14.duplicate()
+			crit_live.crit_chance = 1.0
+			crit_live.stagger_seconds = 0.55
+			z.take_hit(crit_live, "body", int(player.peer_id))
+			_ok("m14_stagger_applies", z.has_method("is_staggered") and z.is_staggered(), "stagger=%s" % (z.stagger_timer if "stagger_timer" in z else -1))
+			z.queue_free()
+	night.queue_free()
+	await get_tree().process_frame
+	GameState.reset_run_economy()
+	GameState.reset_progression()
+	GameState.ensure_player(1, "convict")
+	GameState.phase = GameState.Phase.MENU
+
+
 func _test_zombie_walk_run_pacing() -> void:
 	_ok("run_proximity_in_band", ZombiePacing.RUN_PROXIMITY_PX >= 260.0 and ZombiePacing.RUN_PROXIMITY_PX <= 320.0)
 	_ok("walk_mult_slower", ZombiePacing.WALK_SPEED_MULT > 0.0 and ZombiePacing.WALK_SPEED_MULT < 0.6)
@@ -7222,7 +7437,7 @@ func _test_live_playtest_batch() -> void:
 	player.global_position = Vector2(BarricadeSystem.DEFENSE_MIN_X + 12.0, BarricadeSystem.section_center_y(1))
 	_silence_night_combat(night, player)
 	var firearms: PackedStringArray = WeaponGrip.firearm_ids()
-	_ok("live_firearm_ids", firearms.size() == 6, str(firearms))
+	_ok("live_firearm_ids", firearms.size() == 7, str(firearms))
 	for wid in firearms:
 		GameState.unlock_weapon(str(wid))
 		GameState.equip_weapon(int(player.peer_id), str(wid))
@@ -8135,8 +8350,8 @@ func _test_playtest_fixes() -> void:
 	p.name = "1"
 	add_child(p)
 	await get_tree().process_frame
-	_ok("grip_weapon_count", WeaponGrip.all_weapon_ids().size() == 8)
-	_ok("grip_firearm_count", WeaponGrip.firearm_ids().size() == 6)
+	_ok("grip_weapon_count", WeaponGrip.all_weapon_ids().size() == 9)
+	_ok("grip_firearm_count", WeaponGrip.firearm_ids().size() == 7)
 	for wid in WeaponGrip.all_weapon_ids():
 		GameState.unlock_weapon(str(wid))
 		GameState.equip_weapon(1, str(wid))
@@ -8470,6 +8685,7 @@ func _test_shared_weapon_groups_and_gunless_sheet() -> void:
 		"assault_rifle": SurvivorAnimationLibrary.LARGE_WEAPON,
 		"hunting_rifle": SurvivorAnimationLibrary.LARGE_WEAPON,
 		"mp5": SurvivorAnimationLibrary.LARGE_WEAPON,
+		"m14": SurvivorAnimationLibrary.LARGE_WEAPON,
 		"baseball_bat": SurvivorAnimationLibrary.MELEE_WEAPON,
 		"chainsaw": SurvivorAnimationLibrary.MELEE_WEAPON,
 	}

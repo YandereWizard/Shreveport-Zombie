@@ -123,6 +123,8 @@ const CHAINSAW_ON_SCREEN_MIN := 36.0
 const CHAINSAW_ON_SCREEN_MAX := 40.0
 const AR_ON_SCREEN_MIN := 36.0
 const AR_ON_SCREEN_MAX := 42.0
+const M14_ON_SCREEN_MIN := 38.0
+const M14_ON_SCREEN_MAX := 46.0
 
 const WEAPON_SPEC := {
 	"pistol": {"size": Vector2i(56, 28), "grip": Vector2(12, 20), "barrel_tip": Vector2(54, 10), "on_screen_length": 19.0},
@@ -131,6 +133,7 @@ const WEAPON_SPEC := {
 	"shotgun": {"size": Vector2i(108, 32), "grip": Vector2(24, 22), "barrel_tip": Vector2(104, 12), "on_screen_length": 40.0},
 	"mp5": {"size": Vector2i(84, 28), "grip": Vector2(22, 22), "barrel_tip": Vector2(80, 10), "on_screen_length": 34.0},
 	"assault_rifle": {"size": Vector2i(96, 30), "grip": Vector2(22, 22), "barrel_tip": Vector2(92, 11), "on_screen_length": 38.0},
+	"m14": {"size": Vector2i(104, 34), "grip": Vector2(20, 24), "barrel_tip": Vector2(100, 12), "on_screen_length": 42.0},
 	"baseball_bat": {"size": Vector2i(84, 24), "grip": Vector2(16, 12), "barrel_tip": Vector2(80, 12), "on_screen_length": 35.0},
 	"chainsaw": {"size": Vector2i(92, 34), "grip": Vector2(10, 22), "barrel_tip": Vector2(88, 14), "on_screen_length": 38.0},
 	"chainsaw_buzz": {"size": Vector2i(92, 34), "grip": Vector2(10, 22), "barrel_tip": Vector2(88, 14), "on_screen_length": 38.0},
@@ -192,6 +195,8 @@ static func weapon_texture(id: String, buzzing: bool = false) -> Texture2D:
 			_draw_mp5(img)
 		"assault_rifle":
 			_draw_assault_rifle(img)
+		"m14":
+			_draw_m14(img)
 		"baseball_bat":
 			_draw_baseball_bat(img)
 		"chainsaw":
@@ -721,6 +726,75 @@ static func contact_shadow_texture() -> Texture2D:
 	var tex := ImageTexture.create_from_image(img)
 	_fx_cache["contact_shadow"] = tex
 	return tex
+
+
+static func _draw_m14(img: Image) -> void:
+	## Wood-and-steel M14: traditional stock, hanging box mag, gas cylinder
+	## over the barrel, birdcage flash hider. Grip pixel sits on the wrist
+	## of the pistol-grip stock (x=20, y=24).
+	var outline := Color(0.07, 0.05, 0.03, 1)
+	var wood := Color(0.50, 0.30, 0.13, 1)
+	var wood_d := Color(0.32, 0.17, 0.07, 1)
+	var wood_h := Color(0.66, 0.42, 0.18, 1)
+	var steel := Color(0.30, 0.32, 0.33, 1)
+	var steel_h := Color(0.58, 0.60, 0.60, 1)
+	var steel_d := Color(0.14, 0.15, 0.15, 1)
+	var mag := Color(0.16, 0.16, 0.15, 1)
+	var mag_h := Color(0.28, 0.29, 0.27, 1)
+	# Recoil pad + wooden stock.
+	_rect(img, 1, 12, 22, 20, outline)
+	_rect(img, 2, 13, 6, 18, Color(0.16, 0.08, 0.05, 1))
+	_rect(img, 7, 13, 14, 10, wood_d)
+	_rect(img, 9, 14, 10, 3, wood_h)
+	_rect(img, 10, 20, 12, 11, wood)
+	_rect(img, 12, 22, 8, 3, wood_h)
+	# Pistol-grip wrist (hand attach).
+	_rect(img, 14, 20, 12, 13, outline)
+	_rect(img, 15, 21, 10, 11, wood_d)
+	_rect(img, 16, 22, 8, 3, wood_h)
+	# Receiver / operating rod cover.
+	_rect(img, 22, 7, 34, 14, outline)
+	_rect(img, 23, 8, 32, 12, steel)
+	_rect(img, 23, 8, 32, 3, steel_h)
+	_rect(img, 28, 11, 20, 2, steel_d)
+	for i in range(6):
+		_rect(img, 30 + i * 3, 11, 1, 6, steel_d)
+	# Rear sight / stripper-clip guide.
+	_rect(img, 34, 3, 14, 6, outline)
+	_rect(img, 35, 4, 12, 4, steel_d)
+	_rect(img, 36, 4, 3, 4, steel_h)
+	_rect(img, 44, 4, 3, 4, steel)
+	# Trigger guard.
+	_rect(img, 22, 18, 14, 8, outline)
+	_rect(img, 23, 19, 12, 6, steel_d)
+	_rect(img, 25, 20, 8, 4, Color(0, 0, 0, 0))
+	_rect(img, 28, 19, 2, 5, steel)
+	# 20-round box magazine — the M14 tell.
+	_rect(img, 36, 18, 16, 15, outline)
+	_rect(img, 37, 19, 14, 13, mag)
+	_rect(img, 38, 20, 12, 2, mag_h)
+	_rect(img, 39, 24, 10, 2, steel_d)
+	_rect(img, 38, 28, 12, 3, Color(0.10, 0.10, 0.09, 1))
+	# Wooden handguard under the gas cylinder.
+	_rect(img, 54, 13, 30, 10, outline)
+	_rect(img, 55, 14, 28, 8, wood)
+	_rect(img, 57, 15, 24, 2, wood_h)
+	_rect(img, 58, 19, 22, 2, wood_d)
+	for i in range(5):
+		_rect(img, 58 + i * 5, 16, 2, 4, wood_d)
+	# Gas cylinder + piston (sits above the barrel).
+	_rect(img, 54, 5, 28, 6, outline)
+	_rect(img, 55, 6, 26, 4, steel)
+	_rect(img, 56, 6, 24, 2, steel_h)
+	_rect(img, 78, 5, 6, 6, steel_d)
+	# Barrel + birdcage flash hider.
+	_rect(img, 80, 8, 20, 7, outline)
+	_rect(img, 81, 9, 18, 5, steel_d)
+	_rect(img, 81, 9, 18, 2, steel)
+	_rect(img, 96, 7, 7, 8, steel)
+	_rect(img, 97, 8, 2, 6, Color(0.08, 0.08, 0.08, 1))
+	_rect(img, 100, 8, 2, 6, Color(0.08, 0.08, 0.08, 1))
+	_rect(img, 92, 7, 3, 3, steel_h)
 
 
 static func _draw_assault_rifle(img: Image) -> void:

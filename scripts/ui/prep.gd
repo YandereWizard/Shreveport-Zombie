@@ -4,6 +4,7 @@ var inv_label: Label
 var bar_box: VBoxContainer
 var surv_box: VBoxContainer
 var weap_box: HBoxContainer
+var upgrade_box: VBoxContainer
 
 
 func _ready() -> void:
@@ -38,7 +39,17 @@ func _ready() -> void:
 	var night := ThemeUtil.button(self, "Start Next Night", Vector2(720, 300), Vector2(420, 52))
 	night.name = "StartNightButton"
 	night.pressed.connect(_start_night)
+	var up_title := ThemeUtil.label(self, "Weapon Branches (spend XP)", Vector2(720, 368), 16, ThemeUtil.AMBER)
+	up_title.name = "UpgradeTitleLabel"
+	upgrade_box = VBoxContainer.new()
+	upgrade_box.position = Vector2(720, 396)
+	upgrade_box.add_theme_constant_override("separation", 4)
+	upgrade_box.name = "UpgradeBox"
+	add_child(upgrade_box)
 	GameState.inventory_changed.connect(_refresh)
+	if GameState.has_signal("weapon_upgrades_changed"):
+		GameState.weapon_upgrades_changed.connect(_refresh)
+	GameState.progression_changed.connect(_refresh)
 	_refresh()
 
 
@@ -76,6 +87,7 @@ func _refresh() -> void:
 		var w := str(wid)
 		b.pressed.connect(func(): GameState.equip_weapon(Net.local_id(), w))
 		weap_box.add_child(b)
+	_refresh_upgrades()
 	for c in surv_box.get_children():
 		c.queue_free()
 	if GameState.survivors.is_empty():
@@ -97,6 +109,46 @@ func _refresh() -> void:
 			btn.pressed.connect(func(): GameState.assign_survivor(sid, p); _refresh())
 			row.add_child(btn)
 		surv_box.add_child(row)
+
+
+func _refresh_upgrades() -> void:
+	if upgrade_box == null:
+		return
+	for c in upgrade_box.get_children():
+		c.queue_free()
+	var xp_lab := Label.new()
+	xp_lab.name = "UpgradeXpLabel"
+	xp_lab.text = "Career XP: %d" % GameState.xp_total
+	upgrade_box.add_child(xp_lab)
+	if not GameState.has_weapon("m14"):
+		var locked := Label.new()
+		locked.name = "UpgradeM14LockedLabel"
+		locked.text = "Find an M14 to open its marksman / battle-rifle tree."
+		locked.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		locked.custom_minimum_size = Vector2(420, 36)
+		upgrade_box.add_child(locked)
+		return
+	var ranks: Dictionary = GameState.weapon_upgrade_ranks("m14")
+	for path in WeaponUpgrades.PATHS:
+		var header := Label.new()
+		header.text = "M14 %s  (%d/%d)" % [path.capitalize(), int(ranks.get(path, 0)), WeaponUpgrades.MAX_RANK]
+		header.name = "UpgradeHeader_%s" % path
+		upgrade_box.add_child(header)
+		var next_rank: int = int(ranks.get(path, 0)) + 1
+		var tier: Dictionary = WeaponUpgrades.tier_data("m14", path, next_rank)
+		var btn := Button.new()
+		var path_name := "Marksman" if path == WeaponUpgrades.PATH_MARKSMAN else "Battle"
+		btn.name = "UpgradeM14%sButton" % path_name
+		if tier.is_empty():
+			btn.text = "%s maxed" % path_name
+			btn.disabled = true
+		else:
+			btn.text = "%s: %s  (%d XP)" % [path_name, str(tier.get("name", "")), int(tier.get("cost", 0))]
+			var gate: Dictionary = WeaponUpgrades.can_buy("m14", ranks, path, GameState.xp_total)
+			btn.disabled = not bool(gate.get("ok", false))
+			var pth := str(path)
+			btn.pressed.connect(func(): GameState.buy_weapon_upgrade("m14", pth); _refresh())
+		upgrade_box.add_child(btn)
 
 
 func _start_night() -> void:

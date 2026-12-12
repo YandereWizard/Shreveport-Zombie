@@ -84,8 +84,17 @@ func get_character(id: String) -> CharacterData:
 
 func hotkey_weapon_ids() -> PackedStringArray:
 	return PackedStringArray([
-		"pistol", "hunting_rifle", "revolver", "shotgun", "mp5", "baseball_bat", "chainsaw",
+		"pistol", "hunting_rifle", "revolver", "shotgun", "mp5", "baseball_bat", "chainsaw", "m14",
 	])
+
+
+func live_weapon(id: String) -> WeaponData:
+	var base: WeaponData = get_weapon(id)
+	if base == null:
+		return null
+	if Engine.get_main_loop() == null or GameState == null:
+		return base
+	return WeaponUpgrades.apply(base, GameState.weapon_upgrade_ranks(id))
 
 
 func all_weapon_ids() -> PackedStringArray:
@@ -154,6 +163,7 @@ func _build_defaults() -> void:
 	weapons["shotgun"] = _wpn("shotgun", "Shotgun", "Pump-action porch-clearer. Six pellets of 00-buck, then you rack another.", 14, 1.65, 62, 6, 2.85, 8.5, 6, false, 0, 380, "ammo_shotgun", Color(1.0, 0.72, 0.28), 1.7)
 	weapons["mp5"] = _wpn("mp5", "MP5", "Tight 9mm burst. Thirty in the mag, none of them polite.", 12, 1.9, 800, 30, 1.55, 1.8, 1, false, 0, 720, "ammo_pistol", Color(1.0, 0.86, 0.42), 0.9)
 	weapons["assault_rifle"] = _wpn("assault_rifle", "Assault Rifle", "Full auto. Sounds like hope until the mag runs dry.", 16, 1.85, 620, 30, 1.85, 4.2, 1, false, 0, 900, "ammo_assault", Color(1.0, 0.78, 0.32), 1.1)
+	weapons["m14"] = _wpn("m14", "M14", "Wood-and-steel 7.62 battle rifle. Semi-auto, twenty in the box, none of them polite.", 28, 2.35, 360, 20, 2.05, 0.85, 1, false, 0, 1100, "ammo_rifle", Color(1.0, 0.78, 0.38, 0.95), 1.35)
 	weapons["baseball_bat"] = _wpn("baseball_bat", "Baseball Bat", "Emergency swing. When the cylinder clicks empty.", 38, 1.15, 0, 1, 0.0, 0.0, 1, true, 92, 92, "", Color(0.85, 0.8, 0.7), 0.2)
 	weapons["chainsaw"] = _wpn("chainsaw", "Chainsaw", "Hold the trigger. The bar does the talking.", 11, 1.05, 0, 1, 0.0, 0.0, 1, true, 78, 78, "", Color(0.95, 0.55, 0.18), 0.15)
 	weapons["baseball_bat"].swing_seconds = 0.55
@@ -190,6 +200,11 @@ func _build_defaults() -> void:
 	weapons["assault_rifle"].projectile_speed = 1100.0
 	weapons["assault_rifle"].falloff_start = 520.0
 	weapons["assault_rifle"].min_damage_factor = 0.80
+	weapons["m14"].recoil_degrees = 3.4
+	weapons["m14"].automatic = false
+	weapons["m14"].projectile_speed = 1600.0
+	weapons["m14"].falloff_start = 680.0
+	weapons["m14"].min_damage_factor = 0.78
 	weapons["baseball_bat"].recoil_degrees = 0.0
 	weapons["baseball_bat"].projectile_speed = 0.0
 	weapons["baseball_bat"].min_damage_factor = 1.0
@@ -241,7 +256,7 @@ func _build_defaults() -> void:
 	})
 	buildings["garage"] = _bldg("garage", "Auto Repair", "Mike's cousin kept tools and a locked cabinet. Something in there still rattles.", 3, 0.12, {
 		"food": 0.6, "ammo_shotgun": 1.8, "ammo_rifle": 1.4, "ammo_assault": 0.9, "materials": 3.2, "misc": 1.0, "weapon": 0.7
-	}, PackedStringArray(["shotgun", "assault_rifle", "hunting_rifle", "chainsaw"]), Vector2(600, 118), {
+	}, PackedStringArray(["shotgun", "assault_rifle", "hunting_rifle", "m14", "chainsaw"]), Vector2(600, 118), {
 		"hour_cost": 2, "building_type": "Garage", "loot_hint": "Tools, batteries, long guns, wire",
 		"gun_chance": 0.20, "supplies_min": 8, "supplies_max": 16,
 		"trap_chance": 0.42,
@@ -266,7 +281,7 @@ func _build_defaults() -> void:
 	})
 	buildings["firehouse"] = _bldg("firehouse", "Firehouse Annex", "The engines rolled and never came back. Lockers, axes, a radio.", 3, 0.17, {
 		"food": 1.2, "meds": 2.0, "materials": 2.2, "ammo_pistol": 1.0, "weapon": 0.4
-	}, PackedStringArray(["shotgun", "baseball_bat", "chainsaw"]), Vector2(412, 210), {
+	}, PackedStringArray(["shotgun", "baseball_bat", "chainsaw", "m14"]), Vector2(412, 210), {
 		"hour_cost": 2, "building_type": "Civic", "loot_hint": "Axes, med kits, turnout gear, mines",
 		"gun_chance": 0.18, "supplies_min": 8, "supplies_max": 16,
 		"trap_chance": 0.40,
@@ -291,7 +306,7 @@ func _build_defaults() -> void:
 	})
 	buildings["sporting"] = _bldg("sporting", "Sporting Goods", "Deer season never ended. The rifle case is the whole argument.", 3, 0.13, {
 		"food": 0.7, "ammo_rifle": 2.6, "ammo_shotgun": 2.0, "materials": 1.0, "weapon": 0.85
-	}, PackedStringArray(["hunting_rifle", "shotgun", "mp5"]), Vector2(224, 302), {
+	}, PackedStringArray(["hunting_rifle", "shotgun", "mp5", "m14"]), Vector2(224, 302), {
 		"hour_cost": 2, "building_type": "Sporting", "loot_hint": "Rifles, shells, camping stoves",
 		"gun_chance": 0.22, "supplies_min": 8, "supplies_max": 16,
 	})
@@ -333,13 +348,13 @@ func _build_defaults() -> void:
 	})
 	buildings["warehouse"] = _bldg("warehouse", "Freight Warehouse", "Pallets and a night watchman's locker. Echoes like a church.", 4, 0.14, {
 		"food": 1.6, "materials": 3.4, "ammo_assault": 1.4, "ammo_shotgun": 1.2, "misc": 1.2, "weapon": 0.7
-	}, PackedStringArray(["assault_rifle", "shotgun", "mp5"]), Vector2(600, 394), {
+	}, PackedStringArray(["assault_rifle", "shotgun", "mp5", "m14"]), Vector2(600, 394), {
 		"hour_cost": 3, "building_type": "Warehouse", "loot_hint": "Pallets, a watchman's rifle, diesel cans",
 		"gun_chance": 0.20, "supplies_min": 12, "supplies_max": 24,
 	})
 	buildings["business"] = _bldg("business", "Closed Tax Office", "Line Avenue. Armed once, maybe still. Bad idea. Good shelves.", 4, 0.18, {
 		"food": 0.8, "ammo_pistol": 1.5, "ammo_revolver": 1.2, "ammo_assault": 1.6, "meds": 2.0, "materials": 1.1, "misc": 0.9, "weapon": 0.85
-	}, PackedStringArray(["assault_rifle", "revolver", "hunting_rifle"]), Vector2(788, 394), {
+	}, PackedStringArray(["assault_rifle", "revolver", "hunting_rifle", "m14"]), Vector2(788, 394), {
 		"hour_cost": 3, "building_type": "Office", "loot_hint": "Locked drawers, a security pistol, paper for kindling",
 		"gun_chance": 0.22, "supplies_min": 12, "supplies_max": 24,
 	})

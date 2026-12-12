@@ -21,6 +21,7 @@ var revolver_button: Button
 var shotgun_button: Button
 var mp5_button: Button
 var chainsaw_button: Button
+var m14_button: Button
 var auto_fire_fallback: bool = false
 var _auto_fire_button_lit: int = -1
 
@@ -72,6 +73,7 @@ func bind() -> void:
 	mp5_button = _equip_btn(root, "5  MP5", "EquipMp5Button", Vector2(400, 688), "mp5")
 	bat_button = _equip_btn(root, "6  BAT", "EquipBatButton", Vector2(494, 688), "baseball_bat")
 	chainsaw_button = _equip_btn(root, "7  SAW", "EquipChainsawButton", Vector2(588, 688), "chainsaw")
+	m14_button = _equip_btn(root, "8  M14", "EquipM14Button", Vector2(682, 688), "m14")
 	mag_bar_bg = ColorRect.new()
 	mag_bar_bg.name = "MagBarBg"
 	mag_bar_bg.position = Vector2(24, 662)
@@ -103,7 +105,7 @@ func _process(_d: float) -> void:
 	if hp_label:
 		hp_label.visible = false
 		hp_label.text = ""
-	var w: WeaponData = Catalog.get_weapon(str(rt.get("weapon", "pistol")))
+	var w: WeaponData = GameState.resolved_weapon(str(rt.get("weapon", "pistol")))
 	if w:
 		ammo_label.text = ammo_readout(w, rt)
 		weapon_label.text = w.description
