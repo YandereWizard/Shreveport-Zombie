@@ -33,13 +33,13 @@ const WALK_BOB_PX := 7.0
 
 static func all_weapon_ids() -> PackedStringArray:
 	return PackedStringArray([
-		"pistol", "hunting_rifle", "assault_rifle", "revolver", "shotgun", "mp5", "baseball_bat", "chainsaw",
+		"pistol", "hunting_rifle", "assault_rifle", "revolver", "shotgun", "mp5", "uzi", "baseball_bat", "chainsaw",
 	])
 
 
 static func firearm_ids() -> PackedStringArray:
 	return PackedStringArray([
-		"pistol", "hunting_rifle", "assault_rifle", "revolver", "shotgun", "mp5",
+		"pistol", "hunting_rifle", "assault_rifle", "revolver", "shotgun", "mp5", "uzi",
 	])
 
 

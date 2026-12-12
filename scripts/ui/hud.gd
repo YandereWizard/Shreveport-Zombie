@@ -20,7 +20,10 @@ var bat_button: Button
 var revolver_button: Button
 var shotgun_button: Button
 var mp5_button: Button
+var uzi_button: Button
 var chainsaw_button: Button
+var uzi_ctrl_button: Button
+var uzi_spray_button: Button
 var auto_fire_fallback: bool = false
 var _auto_fire_button_lit: int = -1
 
@@ -66,12 +69,15 @@ func bind() -> void:
 	DialogueDirector.line_spoken.connect(func(s, t): dialogue_label.text = "%s: %s" % [s, t])
 	GameState.barricade_changed.connect(func(_i, _h, p, v): bar_label.text = "Barricade %d%%  [%s]" % [int(p), v])
 	pistol_button = _equip_btn(root, "1  PISTOL", "EquipPistolButton", Vector2(24, 688), "pistol")
-	rifle_button = _equip_btn(root, "2  RIFLE", "EquipRifleButton", Vector2(118, 688), "hunting_rifle")
-	revolver_button = _equip_btn(root, "3  REV", "EquipRevolverButton", Vector2(212, 688), "revolver")
-	shotgun_button = _equip_btn(root, "4  SG", "EquipShotgunButton", Vector2(306, 688), "shotgun")
-	mp5_button = _equip_btn(root, "5  MP5", "EquipMp5Button", Vector2(400, 688), "mp5")
-	bat_button = _equip_btn(root, "6  BAT", "EquipBatButton", Vector2(494, 688), "baseball_bat")
-	chainsaw_button = _equip_btn(root, "7  SAW", "EquipChainsawButton", Vector2(588, 688), "chainsaw")
+	rifle_button = _equip_btn(root, "2  RIFLE", "EquipRifleButton", Vector2(110, 688), "hunting_rifle")
+	revolver_button = _equip_btn(root, "3  REV", "EquipRevolverButton", Vector2(196, 688), "revolver")
+	shotgun_button = _equip_btn(root, "4  SG", "EquipShotgunButton", Vector2(282, 688), "shotgun")
+	mp5_button = _equip_btn(root, "5  MP5", "EquipMp5Button", Vector2(368, 688), "mp5")
+	uzi_button = _equip_btn(root, "6  UZI", "EquipUziButton", Vector2(454, 688), "uzi")
+	bat_button = _equip_btn(root, "7  BAT", "EquipBatButton", Vector2(540, 688), "baseball_bat")
+	chainsaw_button = _equip_btn(root, "8  SAW", "EquipChainsawButton", Vector2(626, 688), "chainsaw")
+	uzi_ctrl_button = _upgrade_btn(root, "CTRL+", "UziControlButton", Vector2(24, 620), WeaponUpgrades.PATH_CONTROL)
+	uzi_spray_button = _upgrade_btn(root, "SPRAY+", "UziSprayButton", Vector2(118, 620), WeaponUpgrades.PATH_SPRAY)
 	mag_bar_bg = ColorRect.new()
 	mag_bar_bg.name = "MagBarBg"
 	mag_bar_bg.position = Vector2(24, 662)
@@ -103,11 +109,12 @@ func _process(_d: float) -> void:
 	if hp_label:
 		hp_label.visible = false
 		hp_label.text = ""
-	var w: WeaponData = Catalog.get_weapon(str(rt.get("weapon", "pistol")))
+	var w: WeaponData = GameState.effective_weapon(str(rt.get("weapon", "pistol")))
 	if w:
 		ammo_label.text = ammo_readout(w, rt)
 		weapon_label.text = w.description
 		_refresh_mag_bar(w, rt)
+	_refresh_uzi_upgrades(w)
 	_refresh_auto_fire_button()
 	var survived := int(GameState.current_survival_seconds)
 	night_label.text = "Night %d  •  %s  •  zombies %d  •  %02d:%02d  •  XP %d" % [
@@ -158,8 +165,53 @@ func ammo_readout(w: WeaponData, rt: Dictionary) -> String:
 	return "%s  %d | %d%s" % [w.display_name, mag, GameState.ammo_for(w.id), extra]
 
 
+func _upgrade_btn(root: Control, label: String, node_name: String, pos: Vector2, path: String) -> Button:
+	var b := ThemeUtil.button(root, label, pos, Vector2(90, 24))
+	b.name = node_name
+	b.focus_mode = Control.FOCUS_NONE
+	b.mouse_filter = Control.MOUSE_FILTER_STOP
+	b.add_theme_font_size_override("font_size", 11)
+	b.visible = false
+	b.pressed.connect(func(): GameState.request_buy_weapon_upgrade("uzi", path))
+	return b
+
+
+func _refresh_uzi_upgrades(w: WeaponData) -> void:
+	var show := w != null and w.id == "uzi"
+	if uzi_ctrl_button:
+		uzi_ctrl_button.visible = show
+	if uzi_spray_button:
+		uzi_spray_button.visible = show
+	if not show:
+		return
+	var ranks := GameState.weapon_ranks("uzi")
+	_label_uzi_path(uzi_ctrl_button, WeaponUpgrades.PATH_CONTROL, ranks)
+	_label_uzi_path(uzi_spray_button, WeaponUpgrades.PATH_SPRAY, ranks)
+
+
+func _label_uzi_path(btn: Button, path: String, ranks: Dictionary) -> void:
+	if btn == null:
+		return
+	var gate := WeaponUpgrades.can_buy("uzi", path, ranks, GameState.xp_total)
+	var cur := int(ranks.get(path, 0))
+	var short := WeaponUpgrades.path_short("uzi", path)
+	if gate.get("ok", false):
+		var spec: Dictionary = gate.get("tier", {})
+		btn.text = "%s %d/2  %s" % [short, cur, spec.get("name", "")]
+		btn.disabled = false
+	elif str(gate.get("reason", "")) == "not_enough_xp":
+		btn.text = "%s %d/2  %dXP" % [short, cur, int(gate.get("cost", 0))]
+		btn.disabled = false
+	elif str(gate.get("reason", "")) == "crosspath_cap":
+		btn.text = "%s %d/2  LOCK" % [short, cur]
+		btn.disabled = true
+	else:
+		btn.text = "%s %d/2" % [short, cur]
+		btn.disabled = true
+
+
 func _equip_btn(root: Control, label: String, node_name: String, pos: Vector2, weapon_id: String) -> Button:
-	var b := ThemeUtil.button(root, label, pos, Vector2(90, 28))
+	var b := ThemeUtil.button(root, label, pos, Vector2(82, 28))
 	b.name = node_name
 	b.focus_mode = Control.FOCUS_NONE
 	b.mouse_filter = Control.MOUSE_FILTER_STOP

@@ -84,7 +84,7 @@ func get_character(id: String) -> CharacterData:
 
 func hotkey_weapon_ids() -> PackedStringArray:
 	return PackedStringArray([
-		"pistol", "hunting_rifle", "revolver", "shotgun", "mp5", "baseball_bat", "chainsaw",
+		"pistol", "hunting_rifle", "revolver", "shotgun", "mp5", "uzi", "baseball_bat", "chainsaw",
 	])
 
 
@@ -153,6 +153,7 @@ func _build_defaults() -> void:
 	weapons["hunting_rifle"] = _wpn("hunting_rifle", "Hunting Rifle", "Borrowed from a deer lease. One clean headshot drops them.", 68, 3.6, 60, 5, 2.4, 0.22, 1, false, 0, 1600, "ammo_rifle", Color(0.95, 0.9, 0.55), 1.7)
 	weapons["shotgun"] = _wpn("shotgun", "Shotgun", "Pump-action porch-clearer. Six pellets of 00-buck, then you rack another.", 14, 1.65, 62, 6, 2.85, 8.5, 6, false, 0, 380, "ammo_shotgun", Color(1.0, 0.72, 0.28), 1.7)
 	weapons["mp5"] = _wpn("mp5", "MP5", "Tight 9mm burst. Thirty in the mag, none of them polite.", 12, 1.9, 800, 30, 1.55, 1.8, 1, false, 0, 720, "ammo_pistol", Color(1.0, 0.86, 0.42), 0.9)
+	weapons["uzi"] = _wpn("uzi", "One-Handed Uzi", "Open-bolt 9mm, one hand, no manners. Empties the stick before the muzzle comes back down.", 10, 1.85, 1250, 25, 0.55, 8.0, 1, false, 0, 540, "ammo_pistol", Color(1.0, 0.92, 0.55), 0.75)
 	weapons["assault_rifle"] = _wpn("assault_rifle", "Assault Rifle", "Full auto. Sounds like hope until the mag runs dry.", 16, 1.85, 620, 30, 1.85, 4.2, 1, false, 0, 900, "ammo_assault", Color(1.0, 0.78, 0.32), 1.1)
 	weapons["baseball_bat"] = _wpn("baseball_bat", "Baseball Bat", "Emergency swing. When the cylinder clicks empty.", 38, 1.15, 0, 1, 0.0, 0.0, 1, true, 92, 92, "", Color(0.85, 0.8, 0.7), 0.2)
 	weapons["chainsaw"] = _wpn("chainsaw", "Chainsaw", "Hold the trigger. The bar does the talking.", 11, 1.05, 0, 1, 0.0, 0.0, 1, true, 78, 78, "", Color(0.95, 0.55, 0.18), 0.15)
@@ -185,6 +186,12 @@ func _build_defaults() -> void:
 	weapons["mp5"].projectile_speed = 1050.0
 	weapons["mp5"].falloff_start = 240.0
 	weapons["mp5"].min_damage_factor = 0.42
+	weapons["uzi"].recoil_degrees = 5.2
+	weapons["uzi"].recoil_climb = 1.65
+	weapons["uzi"].automatic = true
+	weapons["uzi"].projectile_speed = 980.0
+	weapons["uzi"].falloff_start = 170.0
+	weapons["uzi"].min_damage_factor = 0.30
 	weapons["assault_rifle"].recoil_degrees = 1.55
 	weapons["assault_rifle"].automatic = true
 	weapons["assault_rifle"].projectile_speed = 1100.0
@@ -228,7 +235,7 @@ func _build_defaults() -> void:
 	})
 	buildings["pawn"] = _bldg("pawn", "Barksdale Pawn", "Guns behind cracked glass. The clerk is long gone.", 3, 0.14, {
 		"food": 0.4, "ammo_pistol": 2.0, "ammo_revolver": 1.8, "materials": 1.0, "misc": 2.2, "weapon": 0.9
-	}, PackedStringArray(["revolver", "shotgun", "mp5", "baseball_bat"]), Vector2(224, 118), {
+	}, PackedStringArray(["revolver", "shotgun", "mp5", "uzi", "baseball_bat"]), Vector2(224, 118), {
 		"hour_cost": 2, "building_type": "Pawn", "loot_hint": "Handguns, tools, jewelry trays",
 		"gun_chance": 0.22, "supplies_min": 8, "supplies_max": 16,
 	})
@@ -291,7 +298,7 @@ func _build_defaults() -> void:
 	})
 	buildings["sporting"] = _bldg("sporting", "Sporting Goods", "Deer season never ended. The rifle case is the whole argument.", 3, 0.13, {
 		"food": 0.7, "ammo_rifle": 2.6, "ammo_shotgun": 2.0, "materials": 1.0, "weapon": 0.85
-	}, PackedStringArray(["hunting_rifle", "shotgun", "mp5"]), Vector2(224, 302), {
+	}, PackedStringArray(["hunting_rifle", "shotgun", "mp5", "uzi"]), Vector2(224, 302), {
 		"hour_cost": 2, "building_type": "Sporting", "loot_hint": "Rifles, shells, camping stoves",
 		"gun_chance": 0.22, "supplies_min": 8, "supplies_max": 16,
 	})
@@ -333,7 +340,7 @@ func _build_defaults() -> void:
 	})
 	buildings["warehouse"] = _bldg("warehouse", "Freight Warehouse", "Pallets and a night watchman's locker. Echoes like a church.", 4, 0.14, {
 		"food": 1.6, "materials": 3.4, "ammo_assault": 1.4, "ammo_shotgun": 1.2, "misc": 1.2, "weapon": 0.7
-	}, PackedStringArray(["assault_rifle", "shotgun", "mp5"]), Vector2(600, 394), {
+	}, PackedStringArray(["assault_rifle", "shotgun", "mp5", "uzi"]), Vector2(600, 394), {
 		"hour_cost": 3, "building_type": "Warehouse", "loot_hint": "Pallets, a watchman's rifle, diesel cans",
 		"gun_chance": 0.20, "supplies_min": 12, "supplies_max": 24,
 	})

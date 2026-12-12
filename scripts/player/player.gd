@@ -18,6 +18,7 @@ var stamina: float = MovementFeel.STAMINA_MAX
 var exhausted: bool = false
 var sprinting: bool = false
 var recoil_kick: float = 0.0
+var burst_heat: float = 0.0
 var remote_target: Vector2 = Vector2.ZERO
 var has_remote_pose: bool = false
 var auto_fire: bool = false
@@ -236,7 +237,7 @@ func reload_progress() -> float:
 	if reload_left <= 0.0:
 		return 0.0
 	var rt := GameState.ensure_player(peer_id)
-	var w: WeaponData = Catalog.get_weapon(str(rt.get("weapon", "pistol")))
+	var w: WeaponData = GameState.effective_weapon(str(rt.get("weapon", "pistol")))
 	if w == null or w.reload_seconds <= 0.001:
 		return 0.0
 	return clampf(1.0 - reload_left / w.reload_seconds, 0.0, 1.0)
@@ -403,6 +404,10 @@ func _physics_process(delta: float) -> void:
 		if _try_shoot():
 			fire_buffer = 0.0
 	var firing_now := just_pressed or holding or auto_hold or fire_buffer > 0.0
+	if firing_now:
+		pass
+	else:
+		burst_heat = ShootingFeel.decay_burst_heat(burst_heat, delta)
 	_tick_idle_reload(delta, firing_now)
 	_maybe_auto_reload()
 	if Input.is_action_just_pressed("weapon_next"):
@@ -448,17 +453,20 @@ func _try_shoot() -> bool:
 	if not res.get("ok", false):
 		_maybe_auto_reload()
 		return false
-	var w: WeaponData = Catalog.get_weapon(str(res.weapon))
+	var w: WeaponData = GameState.effective_weapon(str(res.weapon))
 	if w == null:
 		return false
 	fire_cooldown = ShootingFeel.fire_interval(w)
+	var heat := burst_heat
 	if w.is_melee:
 		muzzle_flash = 0.0
 		recoil_kick = 0.0
+		burst_heat = 0.0
 	else:
 		muzzle_flash = ShootingFeel.MUZZLE_FLASH
-		recoil_kick = ShootingFeel.kick_pixels(w)
-		aim_angle = ShootingFeel.apply_recoil(aim_angle, ShootingFeel.recoil_degrees(w), facing)
+		recoil_kick = ShootingFeel.effective_recoil(w, heat) * 2.2
+		aim_angle = ShootingFeel.apply_recoil(aim_angle, ShootingFeel.effective_recoil(w, heat), facing)
+		burst_heat += 1.0
 	shots_fired += 1
 	idle_reload_timer = 0.0
 	if flash:
@@ -483,7 +491,7 @@ func _try_shoot() -> bool:
 		rpc_id(1, "server_fire", aim_angle, w.id)
 		_local_shot_fx(origin, aim_angle, w)
 	else:
-		_resolve_shots(aim_angle, w)
+		_resolve_shots(aim_angle, w, heat)
 	if Net.has_peer(self):
 		rpc("_rpc_shot_fx", origin, aim_angle, w.id)
 	_maybe_auto_reload()
@@ -502,7 +510,7 @@ func _tick_idle_reload(delta: float, firing: bool) -> void:
 
 func can_auto_reload() -> bool:
 	var rt := GameState.ensure_player(peer_id)
-	var w: WeaponData = Catalog.get_weapon(str(rt.get("weapon", "pistol")))
+	var w: WeaponData = GameState.effective_weapon(str(rt.get("weapon", "pistol")))
 	if w == null or w.is_melee:
 		return false
 	if int(rt.get("mag", 0)) >= w.mag_size:
@@ -538,7 +546,7 @@ func _finish_reload() -> void:
 
 func _start_reload() -> bool:
 	var rt := GameState.ensure_player(peer_id)
-	var w: WeaponData = Catalog.get_weapon(rt.weapon)
+	var w: WeaponData = GameState.effective_weapon(rt.weapon)
 	if w == null or w.is_melee:
 		return false
 	if reload_left > 0.0:
@@ -549,6 +557,7 @@ func _start_reload() -> bool:
 		return false
 	reload_left = w.reload_seconds
 	idle_reload_timer = 0.0
+	burst_heat = 0.0
 	AudioDirector.play_reload(w.id)
 	if anim_sm:
 		anim_sm.notify_reload()
@@ -591,7 +600,7 @@ func equipped_weapon_id() -> String:
 
 
 func equipped_weapon() -> WeaponData:
-	return Catalog.get_weapon(equipped_weapon_id())
+	return GameState.effective_weapon(equipped_weapon_id())
 
 
 func is_melee_equipped() -> bool:
@@ -837,14 +846,14 @@ func server_fire(angle: float, weapon_id: String) -> void:
 	var sender := mp.get_remote_sender_id() if mp else 0
 	if sender != 0 and sender != peer_id:
 		return
-	var w: WeaponData = Catalog.get_weapon(weapon_id)
+	var w: WeaponData = GameState.effective_weapon(weapon_id)
 	if w == null:
 		return
 	# Host copy of ammo: consume once on the authority so mag stays synced.
 	if sender != 0:
 		GameState.try_fire(peer_id)
 		GameState._sync_players()
-	_resolve_shots(angle, w)
+	_resolve_shots(angle, w, burst_heat)
 
 
 @rpc("any_peer", "call_remote", "reliable")
@@ -859,15 +868,16 @@ func server_reload() -> void:
 	GameState._sync_players()
 
 
-func _resolve_shots(angle: float, w: WeaponData) -> void:
+func _resolve_shots(angle: float, w: WeaponData, heat: float = 0.0) -> void:
 	last_shot_tracers.clear()
 	if w.is_melee:
 		_melee(melee_origin_global(), Vector2.from_angle(angle), w)
 		return
 	var origin := barrel_tip_global()
 	var pellets := w.pellet_count
+	var spread_rad := deg_to_rad(ShootingFeel.effective_spread(w, heat))
 	for i in range(pellets):
-		var spread := deg_to_rad(w.spread_degrees) * (randf() * 2.0 - 1.0)
+		var spread := spread_rad * (randf() * 2.0 - 1.0)
 		var dir := Vector2.from_angle(angle + spread)
 		_hitscan(origin, dir, w)
 
@@ -967,7 +977,7 @@ func _spawn_predicted_tracers(origin: Vector2, angle: float, w: WeaponData) -> v
 	last_shot_tracers.clear()
 	if w == null or w.is_melee:
 		return
-	for line in ShootingFeel.spawn_predicted_tracers(self, origin, angle, w):
+	for line in ShootingFeel.spawn_predicted_tracers(self, origin, angle, w, burst_heat):
 		last_shot_tracers.append(line)
 
 

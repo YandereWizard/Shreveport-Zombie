@@ -152,7 +152,7 @@ func _run_host() -> void:
 			_mark("host_bat_hit", float(bat_z.hp) < zhp, "hp=%s was=%s" % [bat_z.hp, zhp])
 			host_player.rpc("_rpc_shot_fx", host_player.melee_origin_global(), host_player.aim_angle, "baseball_bat")
 		await _wait(0.45)
-		for wid in ["shotgun", "mp5", "revolver", "chainsaw"]:
+		for wid in ["shotgun", "mp5", "uzi", "revolver", "chainsaw"]:
 			GameState.unlock_weapon(wid)
 		_mark("host_shotgun_equip", GameState.equip_weapon(1, "shotgun"))
 		host_player.refresh_weapon_visual()
@@ -180,6 +180,20 @@ func _run_host() -> void:
 		_mark("host_mp5_auto", Catalog.get_weapon("mp5") != null and Catalog.get_weapon("mp5").automatic)
 		host_player.fire_cooldown = 0.0
 		host_player._try_shoot()
+		_mark("host_uzi_registered", Catalog.get_weapon("uzi") != null and "uzi" in Catalog.all_weapon_ids())
+		_mark("host_uzi_audio", AudioDirector.fire_stream_id("uzi") == "gun_uzi" and AudioDirector.reload_stream_id("uzi") == "reload_uzi")
+		_mark("host_uzi_equip", GameState.equip_weapon(1, "uzi"))
+		host_player.refresh_weapon_visual()
+		host_player._sync_weapon_category()
+		_mark("host_uzi_small", host_player.anim_sm != null and str(host_player.anim_sm.weapon_category) == SurvivorAnimationLibrary.SMALL_WEAPON)
+		_mark("host_uzi_auto", Catalog.get_weapon("uzi") != null and Catalog.get_weapon("uzi").automatic)
+		host_player.fire_cooldown = 0.0
+		host_player.reload_left = 0.0
+		host_player._try_shoot()
+		_mark("host_uzi_snapshot", GameState._snapshot().get("unlocked_weapons", []).has("uzi") or GameState.has_weapon("uzi"))
+		GameState.xp_total = 20
+		var up := GameState.buy_weapon_upgrade("uzi", "control")
+		_mark("host_uzi_upgrade_sync", bool(up.get("ok", false)) and int(GameState._snapshot().get("weapon_upgrade_ranks", {}).get("uzi", {}).get("control", 0)) == 1, str(up))
 		_mark("host_revolver_equip", GameState.equip_weapon(1, "revolver"))
 		host_player.refresh_weapon_visual()
 		_mark("host_revolver_small", host_player.anim_sm != null and str(host_player.anim_sm.weapon_category) == SurvivorAnimationLibrary.SMALL_WEAPON)
@@ -722,14 +736,16 @@ func _run_join() -> void:
 	var new_t0 := Time.get_ticks_msec()
 	while Time.get_ticks_msec() - new_t0 < 2500:
 		var wpn := str(GameState.player_runtime.get(1, {}).get("weapon", ""))
-		if wpn in ["shotgun", "mp5", "revolver", "chainsaw"]:
+		if wpn in ["shotgun", "mp5", "uzi", "revolver", "chainsaw"]:
 			saw_new = true
 			break
-		if GameState.has_weapon("mp5") or GameState.has_weapon("chainsaw") or GameState.has_weapon("shotgun"):
+		if GameState.has_weapon("mp5") or GameState.has_weapon("uzi") or GameState.has_weapon("chainsaw") or GameState.has_weapon("shotgun"):
 			saw_new = true
 			break
 		await get_tree().process_frame
-	_mark("join_sees_new_weapons", saw_new or GameState.has_weapon("shotgun") or GameState.has_weapon("mp5") or GameState.has_weapon("chainsaw") or GameState.has_weapon("revolver"))
+	_mark("join_sees_new_weapons", saw_new or GameState.has_weapon("shotgun") or GameState.has_weapon("mp5") or GameState.has_weapon("uzi") or GameState.has_weapon("chainsaw") or GameState.has_weapon("revolver"))
+	_mark("join_uzi_registered", Catalog.get_weapon("uzi") != null and AudioDirector.fire_stream_id("uzi") == "gun_uzi")
+	_mark("join_uzi_ranks_key", GameState._snapshot().has("weapon_upgrade_ranks"))
 	if me:
 		_mark("client_player_on_right", me.global_position.x > BarricadeSystem.BARRICADE_X, "x=%s" % me.global_position.x)
 		var x0: float = me.global_position.x

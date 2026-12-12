@@ -34,6 +34,8 @@ Mirror used: [buddingmonkey/FreeFirearmsSFXLibrary](https://github.com/buddingmo
 | `hunting_rifle` | bolt cycle | insert loaded mag + full bolt cycle | `Master Tracks/Tikka/W_4.wav`, `W_16.wav` |
 | `mp5` | tight 9mm SMG pop | Carl Gustav M45 / Swedish K, 9mm SMG (same class as MP5) | `Prepared SFX/Carl Gustav M45/G_31P.wav` |
 | `mp5` | mag reload | detach mag + insert mag + lock bolt | `Master Tracks/Carl Gustav M45_Swedish K/G_9.wav`, `G_8.wav`, `G_2.wav` |
+| `uzi` | snappy one-handed 9mm SMG pop | Same Carl Gustav M45 take as MP5, pitched +3.5 st and shortened for a Micro-Uzi cadence | `gun_mp5.wav` derivative via `tools/gen_uzi_audio.py` |
+| `uzi` | snappy mag-swap reload | Same Swedish K mag cycle, sped/pitched and trimmed to a 0.5 s slap | `reload_mp5.wav` derivative via `tools/gen_uzi_audio.py` |
 | generic `reload.wav` | fallback | same as pistol magazine reload | (copy of pistol reload master) |
 
 ## Baseball bat
