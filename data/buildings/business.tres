@@ -6,9 +6,15 @@
 script = ExtResource("1")
 id = "business"
 display_name = "Closed Tax Office"
-flavor = "Line Avenue. Armed once, maybe still."
+flavor = "Line Avenue. Armed once, maybe still. Bad idea. Good shelves."
+building_type = "Office"
+loot_hint = "Locked drawers, a security pistol, paper for kindling"
 danger_rating = 4
-survivor_chance = 0.28
+hour_cost = 3
+survivor_chance = 0.18
+gun_chance = 0.22
+supplies_min = 12
+supplies_max = 24
 loot_weights = {
 "food": 0.8,
 "ammo_pistol": 1.5,
@@ -20,4 +26,4 @@ loot_weights = {
 "weapon": 0.85
 }
 weapon_pool = PackedStringArray("assault_rifle", "revolver", "hunting_rifle")
-map_position = Vector2(860, 300)
+map_position = Vector2(788, 394)

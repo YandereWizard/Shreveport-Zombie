@@ -24,7 +24,7 @@ Solo: Host Game, Ready, Start Night without a second player.
 | Aim | Mouse |
 | Fire | Left click or J |
 | Reload | R |
-| Weapons | 1–6 or Q/E |
+| Weapons | 1 pistol, 2 hunting rifle, 3–6 other; Q/E cycle |
 | Radio | T |
 | Pause (local UI only) | Esc |
 
@@ -43,7 +43,7 @@ Each barricade line is **four independent box sections**. The first section whos
 3. **Daylight map** — shared search budget, pick a building (grocery, houses, garage, tax office). Loot and occasional recruits sync for both players.
 4. After **Night 3**, pick the next hole: **Residential House** (one lane) or **Small Commercial Property** (front + alley).
 
-Starter weapon is the **Pistol**. Revolver, hunting rifle, shotgun, assault rifle, and baseball bat come off the neighborhood.
+Starter loadout is the **Pistol** plus a **Hunting Rifle** (bolt-action, 1-tap headshots). Revolver, shotgun, assault rifle, and baseball bat still come off the neighborhood.
 
 Survival time is tracked per night/location (**10 XP per minute**). Main Menu → **Unlocks** is a placeholder; no rewards yet.
 

@@ -39,7 +39,15 @@ static func recoil_degrees(weapon: WeaponData) -> float:
 
 
 static func kick_pixels(weapon: WeaponData) -> float:
-	return recoil_degrees(weapon) * 1.15
+	return recoil_degrees(weapon) * 2.2
+
+
+static func aiming_left(angle: float) -> bool:
+	return absf(angle_difference(angle, 0.0)) > PI * 0.5
+
+
+static func aim_facing(angle: float) -> float:
+	return -1.0 if aiming_left(angle) else 1.0
 
 
 static func tick_buffer(buffer: float, just_pressed: bool, holding: bool, automatic: bool, delta: float) -> float:

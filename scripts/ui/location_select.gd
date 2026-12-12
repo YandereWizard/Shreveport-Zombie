@@ -35,4 +35,4 @@ func _select(id: String) -> void:
 func _rpc_select(id: String) -> void:
 	GameState.select_location(id)
 	if is_inside_tree():
-		get_tree().change_scene_to_file("res://scenes/ui/prep.tscn")
+		get_tree().change_scene_to_file("res://scenes/ui/scavenge_map.tscn")

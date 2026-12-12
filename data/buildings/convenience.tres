@@ -5,10 +5,16 @@
 [resource]
 script = ExtResource("1")
 id = "convenience"
-display_name = "Caddo Corner Grocery"
+display_name = "Caddo Corner Mart"
 flavor = "Coolers are warm. The lot is worse."
+building_type = "Grocery"
+loot_hint = "Food, smokes, cheap ammo"
 danger_rating = 2
+hour_cost = 1
 survivor_chance = 0.16
+gun_chance = 0.16
+supplies_min = 4
+supplies_max = 8
 loot_weights = {
 "food": 3.0,
 "ammo_pistol": 2.2,
@@ -19,4 +25,4 @@ loot_weights = {
 "weapon": 0.35
 }
 weapon_pool = PackedStringArray("revolver", "shotgun")
-map_position = Vector2(280, 210)
+map_position = Vector2(36, 118)

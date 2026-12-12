@@ -19,7 +19,7 @@ func run(args: PackedStringArray) -> void:
 	GameState.location_id = "residential"
 	GameState.night_index = 1
 	await _shot_scene("res://scenes/world/night_defense.tscn", "03_night_defense.png")
-	await _shot_scene("res://scenes/ui/scavenge_map.tscn", "04_scavenge_map.png")
+	await _shot_scene("res://scenes/ui/scavenge_map.tscn", "04_scavenge_map.png", "hardware")
 	GameState.night_index = 3
 	GameState.pending_location_select = true
 	await _shot_scene("res://scenes/ui/location_select.tscn", "05_location_select.png")
@@ -27,12 +27,15 @@ func run(args: PackedStringArray) -> void:
 	get_tree().quit(0)
 
 
-func _shot_scene(path: String, filename: String) -> void:
+func _shot_scene(path: String, filename: String, select_id: String = "") -> void:
 	var scn: PackedScene = load(path)
 	var n: Node = scn.instantiate()
 	add_child(n)
 	await get_tree().process_frame
 	await get_tree().process_frame
+	if select_id != "" and n.has_method("select_building"):
+		n.select_building(select_id)
+		await get_tree().process_frame
 	await get_tree().create_timer(0.15).timeout
 	var img: Image = get_viewport().get_texture().get_image()
 	if img:

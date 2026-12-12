@@ -8,11 +8,14 @@ signal night_resolved(result: String)
 signal player_downed(peer_id: int)
 signal player_restored(peer_id: int)
 signal loot_awarded(loot: Dictionary)
+signal search_result_ready(result: Dictionary)
+signal daylight_changed(hours: int)
 signal survivor_recruited(id: String)
 signal location_changed(id: String)
 signal weapon_unlocked(id: String)
 signal snapshot_applied
 signal progression_changed
+signal relocation_unlocked
 
 enum Phase { MENU, LOBBY, NIGHT, PREP, SCAVENGE, LOCATION_SELECT, GAME_OVER }
 
@@ -23,12 +26,34 @@ var test_mode: bool = false
 var rng := RandomNumberGenerator.new()
 
 var shared_inventory: Dictionary = {}
-var unlocked_weapons: Array = ["pistol"]
+const STARTER_WEAPONS: Array = ["pistol", "hunting_rifle"]
+var unlocked_weapons: Array = ["pistol", "hunting_rifle"]
 var barricades: Dictionary = {}
 var survivors: Array = []
 var player_runtime: Dictionary = {}
-var search_budget: float = 90.0
-var search_budget_max: float = 90.0
+const DAYLIGHT_HOURS_MAX := 12
+const SUPPLIES_REQUIRED_TO_MOVE := 100
+const WALL_REPAIR_HOUR_COST := 1
+const WALL_REPAIR_HP := 25.0
+const DEFAULT_SURVIVOR_CHANCE := 0.18
+const DEFAULT_GUN_CHANCE := 0.18
+const RELOCATION_READY_MESSAGE := "Next Location Unlocked — Route to Next Shreveport Sector Ready (Coming Soon)"
+const LOOT_META_KEYS := [
+	"weapons", "survivor", "building", "duration", "ok", "reason", "hours_spent",
+	"gun", "gun_name", "survivor_name", "building_name", "daylight_remaining",
+	"loot_hint", "building_type", "searched", "supplies_found", "supplies", "hour_cost",
+]
+
+var search_budget: float = 12.0
+var search_budget_max: float = 12.0
+var daylight_hours: int = DAYLIGHT_HOURS_MAX
+var daylight_hours_max: int = DAYLIGHT_HOURS_MAX
+var supplies: int = 0
+var supplies_required_to_move: int = SUPPLIES_REQUIRED_TO_MOVE
+var searched_buildings: Dictionary = {}
+var last_search_result: Dictionary = {}
+var next_location_ready: bool = false
+var relocation_confirmed: bool = false
 var last_loot: Dictionary = {}
 var last_found_survivor: String = ""
 var last_night_result: String = ""
@@ -82,19 +107,26 @@ func reset_run_economy() -> void:
 		"meds": 1,
 		"materials": 8,
 		"misc": 0,
+		"supplies": 0,
 		"ammo_pistol": 36,
 		"ammo_revolver": 0,
 		"ammo_rifle": 0,
 		"ammo_shotgun": 0,
 		"ammo_assault": 0,
 	}
-	unlocked_weapons = ["pistol"]
+	unlocked_weapons = STARTER_WEAPONS.duplicate()
 	survivors.clear()
 	last_loot.clear()
+	last_search_result.clear()
 	last_found_survivor = ""
 	last_night_result = ""
 	game_over_reason = ""
-	search_budget = search_budget_max
+	searched_buildings.clear()
+	supplies = 0
+	supplies_required_to_move = SUPPLIES_REQUIRED_TO_MOVE
+	next_location_ready = false
+	relocation_confirmed = false
+	reset_daylight()
 	_init_barricades_for_location()
 	player_runtime.clear()
 	zombies_alive = 0
@@ -465,13 +497,13 @@ func resolve_night_end() -> String:
 		return "wipe"
 	last_night_result = "advance"
 	restore_downed_players()
-	search_budget = search_budget_max
+	reset_daylight()
 	if night_index >= 3:
 		pending_location_select = true
 		set_phase(Phase.LOCATION_SELECT, "location_select")
 	else:
 		night_index += 1
-		set_phase(Phase.PREP, "prep")
+		set_phase(Phase.SCAVENGE, "scavenge")
 	night_resolved.emit(last_night_result)
 	log_event("night_resolved", {"result": last_night_result, "night": night_index})
 	_sync_full()
@@ -557,8 +589,10 @@ func select_location(id: String) -> void:
 	pending_location_select = false
 	_init_barricades_for_location()
 	night_index = 1
+	searched_buildings.clear()
+	reset_daylight()
 	location_changed.emit(id)
-	set_phase(Phase.PREP, "prep")
+	set_phase(Phase.SCAVENGE, "scavenge")
 	log_event("location_selected", {"id": id})
 	_sync_full()
 
@@ -567,12 +601,65 @@ func current_map_id() -> String:
 	return location_id
 
 
+func reset_daylight() -> void:
+	daylight_hours_max = DAYLIGHT_HOURS_MAX
+	daylight_hours = DAYLIGHT_HOURS_MAX
+	search_budget_max = float(DAYLIGHT_HOURS_MAX)
+	search_budget = float(daylight_hours)
+	daylight_changed.emit(daylight_hours)
+
+
+func daylight_remaining() -> int:
+	return daylight_hours
+
+
+func is_building_searched(building_id: String) -> bool:
+	return bool(searched_buildings.get(building_id, false))
+
+
+func building_hour_cost(building_id: String) -> int:
+	var b: BuildingData = Catalog.get_building(building_id)
+	if b == null:
+		return 1
+	return maxi(1, b.hour_cost)
+
+
+func can_loot_building(building_id: String) -> bool:
+	var b: BuildingData = Catalog.get_building(building_id)
+	if b == null:
+		return false
+	if is_building_searched(building_id):
+		return false
+	return daylight_hours >= maxi(1, b.hour_cost)
+
+
+func wall_is_full_hp() -> bool:
+	if barricades.is_empty():
+		return true
+	for item in barricades.values():
+		var line: Dictionary = item
+		BarricadeSystem.ensure_sections(line)
+		for s in line.get("sections", []):
+			if float(s.get("hp", 0.0)) + 0.01 < float(s.get("max_hp", BarricadeSystem.SECTION_MAX_HP)):
+				return false
+	return true
+
+
+func can_repair_wall(hours: int = WALL_REPAIR_HOUR_COST) -> bool:
+	return daylight_hours >= hours and hours > 0 and not wall_is_full_hp()
+
+
+func can_move_to_next_location() -> bool:
+	return supplies >= supplies_required_to_move
+
+
 func roll_loot(building_id: String, duration: float) -> Dictionary:
 	var b: BuildingData = Catalog.get_building(building_id)
 	var loot := {
 		"food": 0, "meds": 0, "materials": 0, "misc": 0,
 		"ammo_pistol": 0, "ammo_revolver": 0, "ammo_rifle": 0, "ammo_shotgun": 0, "ammo_assault": 0,
 		"weapons": [], "survivor": "", "building": building_id, "duration": duration,
+		"supplies": 0, "gun": "", "ok": true,
 	}
 	if b == null:
 		return loot
@@ -597,56 +684,256 @@ func roll_loot(building_id: String, duration: float) -> Dictionary:
 	return loot
 
 
+func roll_daytime_loot(building_id: String, force: Dictionary = {}) -> Dictionary:
+	var b: BuildingData = Catalog.get_building(building_id)
+	var hours: int = building_hour_cost(building_id)
+	var loot := {
+		"ok": true,
+		"reason": "ok",
+		"building": building_id,
+		"building_name": b.display_name if b else building_id,
+		"building_type": b.building_type if b else "Building",
+		"loot_hint": b.loot_hint if b else "Supplies",
+		"hours_spent": hours,
+		"duration": float(hours),
+		"supplies": 0,
+		"supplies_found": 0,
+		"food": 0, "meds": 0, "materials": 0, "misc": 0,
+		"ammo_pistol": 0, "ammo_revolver": 0, "ammo_rifle": 0, "ammo_shotgun": 0, "ammo_assault": 0,
+		"weapons": [],
+		"survivor": "",
+		"survivor_name": "",
+		"gun": "",
+		"gun_name": "",
+		"searched": true,
+		"daylight_remaining": daylight_hours,
+	}
+	if b == null:
+		loot.ok = false
+		loot.reason = "unknown_building"
+		return loot
+	var smin: int = b.supplies_min if b.supplies_min > 0 else hours * 4
+	var smax: int = b.supplies_max if b.supplies_max > 0 else hours * 8
+	if smax < smin:
+		smax = smin
+	var supplies_found: int
+	if force.has("supplies"):
+		supplies_found = int(force.get("supplies", smin))
+	else:
+		supplies_found = rng.randi_range(smin, smax)
+	loot.supplies = supplies_found
+	loot.supplies_found = supplies_found
+	loot.food = rng.randi_range(0, hours)
+	loot.materials = rng.randi_range(0, hours)
+	if rng.randf() < 0.28:
+		loot.meds = 1
+	var survivor_roll := float(force.get("survivor_roll", rng.randf()))
+	var gun_roll := float(force.get("gun_roll", rng.randf()))
+	var survivor_chance := b.survivor_chance if b.survivor_chance > 0.0 else DEFAULT_SURVIVOR_CHANCE
+	var gun_chance := b.gun_chance if b.gun_chance > 0.0 else DEFAULT_GUN_CHANCE
+	if survivor_roll < survivor_chance:
+		loot.survivor = _pick_unrecruited_survivor()
+		if loot.survivor != "":
+			var sd: SurvivorData = Catalog.survivors.get(loot.survivor)
+			loot.survivor_name = sd.display_name if sd else str(loot.survivor)
+	if gun_roll < gun_chance:
+		var wid: String = str(force.get("gun_id", _pick_unowned_run_weapon()))
+		if wid != "":
+			loot.gun = wid
+			var wd: WeaponData = Catalog.get_weapon(wid)
+			loot.gun_name = wd.display_name if wd else wid
+			if wid not in loot.weapons:
+				loot.weapons.append(wid)
+	return loot
+
+
 func apply_loot(loot: Dictionary) -> void:
 	for k in loot.keys():
-		if k in ["weapons", "survivor", "building", "duration"]:
+		if str(k) in LOOT_META_KEYS:
 			continue
 		if shared_inventory.has(k):
 			shared_inventory[k] = int(shared_inventory[k]) + int(loot[k])
+	var found_supplies: int = int(loot.get("supplies", loot.get("supplies_found", 0)))
+	if found_supplies != 0:
+		supplies = maxi(0, supplies + found_supplies)
+		shared_inventory["supplies"] = supplies
 	for wid in loot.get("weapons", []):
 		unlock_weapon(str(wid))
+	var gun_id: String = str(loot.get("gun", ""))
+	if gun_id != "":
+		unlock_weapon(gun_id)
 	var sid: String = str(loot.get("survivor", ""))
 	if sid != "":
 		recruit_survivor(sid)
 	last_loot = loot
+	last_search_result = loot
 	loot_awarded.emit(loot)
 	inventory_changed.emit()
 	log_event("loot_applied", loot)
 	_sync_economy()
 
 
-func perform_search(building_id: String, duration: float) -> Dictionary:
-	duration = clampf(duration, 5.0, 60.0)
-	if search_budget < duration:
-		duration = search_budget
-	if duration <= 0.0:
-		return {}
-	search_budget = max(0.0, search_budget - duration)
-	var loot := roll_loot(building_id, duration)
+func loot_building(building_id: String, force: Dictionary = {}) -> Dictionary:
+	var b: BuildingData = Catalog.get_building(building_id)
+	if b == null:
+		return {"ok": false, "reason": "unknown_building", "building": building_id, "supplies": 0, "survivor": "", "gun": ""}
+	var hours: int = maxi(1, b.hour_cost)
+	if is_building_searched(building_id):
+		return {
+			"ok": false, "reason": "searched", "building": building_id, "building_name": b.display_name,
+			"hours_spent": 0, "supplies": 0, "survivor": "", "gun": "", "daylight_remaining": daylight_hours,
+		}
+	if daylight_hours < hours:
+		return {
+			"ok": false, "reason": "no_daylight", "building": building_id, "building_name": b.display_name,
+			"hours_spent": 0, "supplies": 0, "survivor": "", "gun": "",
+			"hour_cost": hours, "daylight_remaining": daylight_hours,
+		}
+	daylight_hours -= hours
+	search_budget = max(0.0, search_budget - float(hours))
+	searched_buildings[building_id] = true
+	var loot := roll_daytime_loot(building_id, force)
+	loot.ok = true
+	loot.reason = "ok"
+	loot.hours_spent = hours
+	loot.daylight_remaining = daylight_hours
+	loot.searched = true
 	apply_loot(loot)
+	daylight_changed.emit(daylight_hours)
+	search_result_ready.emit(loot)
 	if Net.is_server(self):
 		rpc("_rpc_search_result", loot, search_budget)
+		_sync_full()
 	return loot
+
+
+func perform_search(building_id: String, duration: float = -1.0) -> Dictionary:
+	var force: Dictionary = {}
+	if duration >= 1.0 and duration <= 3.0:
+		force["hours"] = int(duration)
+	return loot_building(building_id, force)
 
 
 @rpc("authority", "call_remote", "reliable")
 func _rpc_search_result(loot: Dictionary, budget: float) -> void:
 	search_budget = budget
 	last_loot = loot
+	last_search_result = loot
+	daylight_hours = int(loot.get("daylight_remaining", daylight_hours))
+	var bid: String = str(loot.get("building", ""))
+	if bid != "" and bool(loot.get("ok", true)):
+		searched_buildings[bid] = true
 	loot_awarded.emit(loot)
+	search_result_ready.emit(loot)
+	daylight_changed.emit(daylight_hours)
 
 
-func request_search(building_id: String, duration: float) -> void:
+func request_search(building_id: String, duration: float = -1.0) -> void:
+	request_loot_building(building_id)
+
+
+func request_loot_building(building_id: String) -> void:
 	if Net.has_peer(self) and not Net.is_server(self):
-		rpc_id(1, "_rpc_request_search", building_id, duration)
+		rpc_id(1, "_rpc_request_search", building_id, -1.0)
 	else:
-		perform_search(building_id, duration)
+		loot_building(building_id)
 
 
 @rpc("any_peer", "call_remote", "reliable")
 func _rpc_request_search(building_id: String, duration: float) -> void:
 	if Net.is_server(self):
-		perform_search(building_id, duration)
+		loot_building(building_id)
+
+
+func repair_wall_hour(hours: int = WALL_REPAIR_HOUR_COST) -> Dictionary:
+	hours = maxi(1, hours)
+	if daylight_hours < hours:
+		return {"ok": false, "reason": "no_daylight", "hours_spent": 0, "daylight_remaining": daylight_hours}
+	if wall_is_full_hp():
+		return {"ok": false, "reason": "wall_full", "hours_spent": 0, "daylight_remaining": daylight_hours}
+	daylight_hours -= hours
+	search_budget = max(0.0, search_budget - float(hours))
+	var heal: float = float(hours) * WALL_REPAIR_HP
+	for bid in barricades.keys():
+		var line: Dictionary = _line(str(bid))
+		BarricadeSystem.repair_line(line, heal)
+		barricades[bid] = line
+		var pct := BarricadeSystem.average_pct(line)
+		barricade_changed.emit(str(bid), line.hp, pct, CombatResolver.visual_barricade_state(pct))
+		if Net.is_server(self):
+			rpc("_rpc_barricade_sync", str(bid), line)
+	daylight_changed.emit(daylight_hours)
+	log_event("wall_repaired", {"hours": hours, "heal": heal, "daylight": daylight_hours})
+	_sync_full()
+	return {
+		"ok": true,
+		"reason": "repaired",
+		"hours_spent": hours,
+		"hp_restored": heal,
+		"daylight_remaining": daylight_hours,
+	}
+
+
+func request_repair_wall(hours: int = WALL_REPAIR_HOUR_COST) -> void:
+	if Net.has_peer(self) and not Net.is_server(self):
+		rpc_id(1, "_rpc_request_repair_wall", hours)
+	else:
+		repair_wall_hour(hours)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _rpc_request_repair_wall(hours: int) -> void:
+	if Net.is_server(self):
+		repair_wall_hour(hours)
+
+
+func request_move_to_next_location() -> Dictionary:
+	if Net.has_peer(self) and not Net.is_server(self):
+		rpc_id(1, "_rpc_request_relocate")
+		return {"ok": false, "reason": "pending_host"}
+	return confirm_relocation()
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _rpc_request_relocate() -> void:
+	if Net.is_server(self):
+		confirm_relocation()
+
+
+func confirm_relocation() -> Dictionary:
+	if not can_move_to_next_location():
+		return {
+			"ok": false,
+			"reason": "insufficient_supplies",
+			"supplies": supplies,
+			"required": supplies_required_to_move,
+			"locked": true,
+		}
+	next_location_ready = true
+	relocation_confirmed = true
+	log_event("relocation_unlocked", {"supplies": supplies, "required": supplies_required_to_move})
+	relocation_unlocked.emit()
+	_sync_full()
+	return {
+		"ok": true,
+		"reason": "ready",
+		"message": RELOCATION_READY_MESSAGE,
+		"supplies": supplies,
+		"required": supplies_required_to_move,
+	}
+
+
+func _pick_unowned_run_weapon() -> String:
+	var pool: Array = []
+	for id in Catalog.weapons.keys():
+		var wid := str(id)
+		if wid in unlocked_weapons:
+			continue
+		pool.append(wid)
+	if pool.is_empty():
+		return ""
+	pool.sort()
+	return str(pool[rng.randi_range(0, pool.size() - 1)])
 
 
 func recruit_survivor(id: String) -> bool:
@@ -739,15 +1026,19 @@ func _emit_all_barricades() -> void:
 
 func _sync_economy() -> void:
 	if Net.is_server(self):
-		rpc("_rpc_economy", shared_inventory, unlocked_weapons, search_budget)
+		rpc("_rpc_economy", shared_inventory, unlocked_weapons, search_budget, daylight_hours, supplies, searched_buildings)
 
 
 @rpc("authority", "call_remote", "reliable")
-func _rpc_economy(inv: Dictionary, weapons: Array, budget: float) -> void:
+func _rpc_economy(inv: Dictionary, weapons: Array, budget: float, hours: int, p_supplies: int, searched: Dictionary) -> void:
 	shared_inventory = inv
 	unlocked_weapons = weapons
 	search_budget = budget
+	daylight_hours = hours
+	supplies = p_supplies
+	searched_buildings = searched
 	inventory_changed.emit()
+	daylight_changed.emit(daylight_hours)
 	snapshot_applied.emit()
 
 
@@ -778,6 +1069,14 @@ func _snapshot() -> Dictionary:
 		"survivors": survivors,
 		"player_runtime": player_runtime,
 		"search_budget": search_budget,
+		"daylight_hours": daylight_hours,
+		"daylight_hours_max": daylight_hours_max,
+		"supplies": supplies,
+		"supplies_required_to_move": supplies_required_to_move,
+		"searched_buildings": searched_buildings,
+		"last_search_result": last_search_result,
+		"next_location_ready": next_location_ready,
+		"relocation_confirmed": relocation_confirmed,
 		"last_loot": last_loot,
 		"last_night_result": last_night_result,
 		"game_over_reason": game_over_reason,
@@ -812,6 +1111,14 @@ func _apply_snapshot(data: Dictionary) -> void:
 	survivors = data.get("survivors", survivors)
 	player_runtime = data.get("player_runtime", player_runtime)
 	search_budget = float(data.get("search_budget", search_budget))
+	daylight_hours = int(data.get("daylight_hours", daylight_hours))
+	daylight_hours_max = int(data.get("daylight_hours_max", daylight_hours_max))
+	supplies = int(data.get("supplies", supplies))
+	supplies_required_to_move = int(data.get("supplies_required_to_move", supplies_required_to_move))
+	searched_buildings = data.get("searched_buildings", searched_buildings)
+	last_search_result = data.get("last_search_result", last_search_result)
+	next_location_ready = bool(data.get("next_location_ready", next_location_ready))
+	relocation_confirmed = bool(data.get("relocation_confirmed", relocation_confirmed))
 	last_loot = data.get("last_loot", last_loot)
 	last_night_result = str(data.get("last_night_result", last_night_result))
 	game_over_reason = str(data.get("game_over_reason", game_over_reason))
@@ -825,6 +1132,7 @@ func _apply_snapshot(data: Dictionary) -> void:
 	last_awarded_xp = int(data.get("last_awarded_xp", last_awarded_xp))
 	inventory_changed.emit()
 	progression_changed.emit()
+	daylight_changed.emit(daylight_hours)
 	_emit_all_barricades()
 
 

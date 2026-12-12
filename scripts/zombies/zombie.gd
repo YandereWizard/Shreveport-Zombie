@@ -20,13 +20,22 @@ var dying: bool = false
 var _death_started: bool = false
 var _corpse_linger: float = -1.0
 const CORPSE_LINGER := 0.45
+const HEADSHOT_CORPSE_LINGER := 2.2
 @export var starts_running: bool = false
 @export var is_sprinter: bool = false
 var is_running: bool = false
 
+## Upper head region of skinny_zombie_sheet.png in local space (feet at origin).
+## Cell is 146x128, baseline 120; crown sits near local y -94.
+const HEAD_LOCAL_RECT := Rect2(-10, -94, 20, 24)
+
 @onready var sprite: AnimatedSprite2D = $Sprite
 @onready var head: Area2D = $Head
 @onready var body: Area2D = $Body
+var last_hit_zone: String = ""
+var last_hit_was_headshot: bool = false
+var last_headshot_kill: bool = false
+var last_hit_dir: Vector2 = Vector2(-1.0, 0.0)
 
 
 func _ready() -> void:
@@ -303,28 +312,58 @@ func _maybe_attack_survivor() -> void:
 			return
 
 
-func take_hit(weapon: WeaponData, zone: String, _from_peer: int = 1) -> void:
+func hit_zone_at(world_point: Vector2) -> String:
+	var local := to_local(world_point)
+	if HEAD_LOCAL_RECT.has_point(local):
+		return "head"
+	if head:
+		var hs: CollisionShape2D = head.get_node_or_null("CollisionShape2D")
+		if hs and hs.shape is RectangleShape2D:
+			var rect := (hs.shape as RectangleShape2D)
+			var half := rect.size * 0.5
+			var r := Rect2(hs.position - half, rect.size)
+			if r.has_point(local):
+				return "head"
+	return "body"
+
+
+func head_world_center() -> Vector2:
+	return to_global(HEAD_LOCAL_RECT.get_center())
+
+
+func take_hit(weapon: WeaponData, zone: String, _from_peer: int = 1, hit_dir: Vector2 = Vector2.ZERO) -> void:
 	if not alive or dying:
 		return
+	if hit_dir.length_squared() > 0.0001:
+		last_hit_dir = hit_dir.normalized()
 	if Net.has_peer(self) and not Net.is_server(self):
-		rpc_id(1, "server_hit", weapon.id, zone)
+		rpc_id(1, "server_hit", weapon.id, zone, last_hit_dir.x, last_hit_dir.y)
 		return
 	_apply_weapon_hit(weapon, zone)
 
 
 @rpc("any_peer", "call_remote", "reliable")
-func server_hit(weapon_id: String, zone: String) -> void:
+func server_hit(weapon_id: String, zone: String, dir_x: float = 0.0, dir_y: float = 0.0) -> void:
 	if not Net.is_server(self):
 		return
+	if absf(dir_x) + absf(dir_y) > 0.001:
+		last_hit_dir = Vector2(dir_x, dir_y).normalized()
 	_apply_weapon_hit(Catalog.get_weapon(weapon_id), zone)
 
 
 func _apply_weapon_hit(weapon: WeaponData, zone: String) -> void:
-	var state := {"hp": hp, "helmet_hp": helmet_hp, "helmet_absorb": data.helmet_absorb}
+	var state := {"hp": hp, "helmet_hp": helmet_hp, "helmet_absorb": data.helmet_absorb if data else 0.85}
 	var res := CombatResolver.apply_hit(state, weapon, zone)
 	hp = float(res.hp)
 	helmet_hp = float(res.helmet_hp)
+	last_hit_zone = zone
+	last_hit_was_headshot = bool(res.get("headshot", false))
+	last_headshot_kill = zone == "head" and hp <= 0.0 and (bool(res.get("headshot", false)) or bool(res.get("instant_kill", false)))
 	AudioDirector.play("hit_head" if zone == "head" else "hit_body")
+	if last_headshot_kill:
+		_spawn_headshot_feedback()
+		if Net.is_server(self):
+			rpc("_net_headshot_fx", last_hit_dir.x, last_hit_dir.y)
 	if res.get("helmet_broke", false):
 		AudioDirector.play("helmet_break")
 		_refresh_sprite()
@@ -374,7 +413,7 @@ func _begin_death() -> void:
 	if anim_sm:
 		anim_sm.notify_death()
 	else:
-		_corpse_linger = CORPSE_LINGER
+		_corpse_linger = HEADSHOT_CORPSE_LINGER if last_headshot_kill else CORPSE_LINGER
 
 
 func _tick_death(delta: float) -> void:
@@ -386,12 +425,12 @@ func _tick_death(delta: float) -> void:
 			queue_free()
 		return
 	if anim_sm == null or anim_sm.death_done:
-		_corpse_linger = CORPSE_LINGER
+		_corpse_linger = HEADSHOT_CORPSE_LINGER if last_headshot_kill else CORPSE_LINGER
 
 
 func _on_death_anim_finished() -> void:
 	if _corpse_linger < 0.0:
-		_corpse_linger = CORPSE_LINGER
+		_corpse_linger = HEADSHOT_CORPSE_LINGER if last_headshot_kill else CORPSE_LINGER
 
 
 func log_event_death() -> void:
@@ -446,6 +485,53 @@ func _net_hit(zone: String) -> void:
 		return
 	if anim_sm and alive and not dying:
 		anim_sm.notify_hit(zone)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _net_headshot_fx(dir_x: float = -1.0, dir_y: float = 0.0) -> void:
+	if not is_inside_tree():
+		return
+	last_hit_was_headshot = true
+	last_headshot_kill = true
+	if absf(dir_x) + absf(dir_y) > 0.001:
+		last_hit_dir = Vector2(dir_x, dir_y).normalized()
+	_spawn_headshot_feedback()
+
+
+func _spawn_headshot_feedback() -> void:
+	AudioDirector.play("headshot")
+	if not is_inside_tree():
+		return
+	if dying or _death_started:
+		if _corpse_linger >= 0.0:
+			_corpse_linger = maxf(_corpse_linger, HEADSHOT_CORPSE_LINGER)
+	var tip := HEAD_LOCAL_RECT.get_center()
+	var popup := get_node_or_null("HeadshotPopup")
+	if popup == null:
+		popup = Label.new()
+		popup.name = "HeadshotPopup"
+		add_child(popup)
+	popup.text = "HEADSHOT!"
+	popup.position = Vector2(-42, tip.y - 22.0)
+	popup.z_index = 60
+	popup.visible = true
+	popup.modulate = Color(1.0, 0.86, 0.28, 1.0)
+	popup.add_theme_font_size_override("font_size", 14)
+	popup.add_theme_color_override("font_color", Color(1.0, 0.84, 0.22))
+	popup.add_theme_color_override("font_outline_color", Color(0.12, 0.04, 0.02))
+	popup.add_theme_constant_override("outline_size", 4)
+	HeadshotSplatter.spawn_on(self, tip, last_hit_dir)
+	if is_inside_tree() and get_tree():
+		var t := get_tree().create_timer(0.85)
+		t.timeout.connect(_hide_headshot_feedback)
+
+
+func _hide_headshot_feedback() -> void:
+	if not is_inside_tree():
+		return
+	var popup := get_node_or_null("HeadshotPopup")
+	if popup:
+		popup.visible = false
 
 
 @rpc("unreliable", "authority", "call_remote")

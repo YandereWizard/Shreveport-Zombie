@@ -5,12 +5,22 @@ const HEAD_ZONE := "head"
 const BODY_ZONE := "body"
 
 
+static func is_instant_headshot_weapon(weapon: WeaponData) -> bool:
+	if weapon == null:
+		return false
+	if "instant_headshot" in weapon and bool(weapon.instant_headshot):
+		return true
+	return weapon.id == "hunting_rifle"
+
+
 static func apply_hit(zombie: Dictionary, weapon: WeaponData, zone: String) -> Dictionary:
 	var result := {
 		"damage": 0.0,
 		"zone": zone,
 		"helmet_broke": false,
 		"killed": false,
+		"headshot": false,
+		"instant_kill": false,
 		"hp": float(zombie.get("hp", 0.0)),
 		"helmet_hp": float(zombie.get("helmet_hp", 0.0)),
 	}
@@ -28,6 +38,15 @@ static func apply_hit(zombie: Dictionary, weapon: WeaponData, zone: String) -> D
 				result["helmet_broke"] = true
 			zombie["helmet_hp"] = helmet
 			zombie["hp"] = result["hp"]
+			return result
+		result["headshot"] = true
+		if is_instant_headshot_weapon(weapon):
+			result["instant_kill"] = true
+			result["damage"] = result["hp"]
+			result["hp"] = 0.0
+			result["killed"] = true
+			zombie["hp"] = 0.0
+			zombie["helmet_hp"] = result["helmet_hp"]
 			return result
 		base *= weapon.headshot_multiplier
 	result["damage"] = base

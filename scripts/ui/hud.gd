@@ -13,6 +13,8 @@ var dialogue_label: Label
 var weapon_label: Label
 var auto_fire_button: Button
 var reload_button: Button
+var pistol_button: Button
+var rifle_button: Button
 var auto_fire_fallback: bool = false
 var _auto_fire_button_lit: int = -1
 
@@ -50,6 +52,18 @@ func bind() -> void:
 	RadioDirector.broadcast_changed.connect(func(e): radio_body.text = "%s\n%s" % [e.get("title", ""), e.get("body", "")])
 	DialogueDirector.line_spoken.connect(func(s, t): dialogue_label.text = "%s: %s" % [s, t])
 	GameState.barricade_changed.connect(func(_i, _h, p, v): bar_label.text = "Barricade %d%%  [%s]" % [int(p), v])
+	pistol_button = ThemeUtil.button(root, "1  PISTOL", Vector2(500, 668), Vector2(132, 36))
+	pistol_button.name = "EquipPistolButton"
+	pistol_button.focus_mode = Control.FOCUS_NONE
+	pistol_button.mouse_filter = Control.MOUSE_FILTER_STOP
+	pistol_button.add_theme_font_size_override("font_size", 13)
+	pistol_button.pressed.connect(func(): equip_weapon_id("pistol"))
+	rifle_button = ThemeUtil.button(root, "2  RIFLE", Vector2(640, 668), Vector2(132, 36))
+	rifle_button.name = "EquipRifleButton"
+	rifle_button.focus_mode = Control.FOCUS_NONE
+	rifle_button.mouse_filter = Control.MOUSE_FILTER_STOP
+	rifle_button.add_theme_font_size_override("font_size", 13)
+	rifle_button.pressed.connect(func(): equip_weapon_id("hunting_rifle"))
 	reload_button = ThemeUtil.button(root, "RELOAD", Vector2(820, 616), Vector2(148, 52))
 	reload_button.name = "ReloadButton"
 	reload_button.focus_mode = Control.FOCUS_NONE
@@ -130,6 +144,14 @@ func toggle_auto_fire() -> bool:
 
 func _on_auto_fire_pressed() -> void:
 	toggle_auto_fire()
+
+
+func equip_weapon_id(weapon_id: String) -> bool:
+	var ok := GameState.equip_weapon(Net.local_id(), weapon_id)
+	var p := _local_player()
+	if p and p.has_method("refresh_weapon_visual"):
+		p.refresh_weapon_visual()
+	return ok
 
 
 func request_reload() -> bool:
