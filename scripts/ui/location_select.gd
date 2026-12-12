@@ -5,8 +5,8 @@ func _ready() -> void:
 	ThemeUtil.paint_root(self)
 	ThemeUtil.label(self, "THREE NIGHTS. NOW PICK WHERE YOU RUN.", Vector2(48, 36), 26, ThemeUtil.AMBER)
 	ThemeUtil.label(self, "The Highland porch held. Barely. Choose the next hole in the map.", Vector2(48, 80), 15, ThemeUtil.DIM)
-	_card("residential", Vector2(80, 160), "RESIDENTIAL HOUSE", "Four vertical lanes from the left.\nHold the right-side porch behind a tall 4-box wall.\nYou can see them coming.")
-	_card("commercial", Vector2(660, 160), "SMALL COMMERCIAL PROPERTY", "Line Avenue storefront.\nFront lot (upper) and alley (lower) — two 4-box walls.\nHarder night.")
+	_card("residential", Vector2(80, 160), "RESIDENTIAL HOUSE", "Six breakable barricade segments from the left.\nHold the right-side porch behind the illustrated wall.\nYou can see them coming.")
+	_card("commercial", Vector2(660, 160), "SMALL COMMERCIAL PROPERTY", "Line Avenue storefront.\nFront lot (upper) and alley (lower) — two 6-segment walls.\nHarder night.")
 
 
 func _card(id: String, pos: Vector2, title: String, body: String) -> void:

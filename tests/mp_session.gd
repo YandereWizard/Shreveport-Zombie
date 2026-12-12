@@ -283,7 +283,7 @@ func _run_host() -> void:
 	GameState.reset_run_economy()
 	GameState._init_barricades_for_location()
 	GameState._sync_full()
-	_mark("four_sections_host", GameState.barricades["front"].get("sections", []).size() == 4)
+	_mark("six_sections_host", GameState.barricades["front"].get("sections", []).size() == 6)
 	if night:
 		var bars := night.get_tree().get_nodes_in_group("barricades")
 		_mark("vertical_barricade_host", bars.size() >= 1 and bars[0].global_position.x >= BarricadeSystem.BARRICADE_X - 1.0)
@@ -307,6 +307,12 @@ func _run_host() -> void:
 	GameState.damage_barricade_section("front", 2, 999.0)
 	_mark("first_section_gap_host", GameState.barricade_gap_index("front") == 2)
 	_mark("other_boxes_still_up", GameState.barricade_section_hp("front", 1) > 0.0)
+	_mark(
+		"host_neighbors_stand_localized",
+		is_equal_approx(GameState.barricade_section_hp("front", 0), 100.0)
+		and is_equal_approx(GameState.barricade_section_hp("front", 4), 100.0)
+		and is_equal_approx(GameState.barricade_section_hp("front", 5), 100.0)
+	)
 	_mark("host_section_stage_rubble", BarricadeSystem.section_stage_from_hp(GameState.barricade_section_hp("front", 2)) == 0)
 	if night:
 		var gz: Node = night.spawn_test_zombie("standard", 0)
@@ -649,7 +655,7 @@ func _run_join() -> void:
 	_mark("client_sees_one_armed", saw_one_arm)
 	_mark("client_sees_arm_gib_or_stump", saw_gib or saw_one_arm)
 	if GameState.barricades.has("front"):
-		_mark("client_four_sections", GameState.barricades["front"].get("sections", []).size() == 4)
+		_mark("client_six_sections", GameState.barricades["front"].get("sections", []).size() == 6)
 		var gap_i := GameState.barricade_gap_index("front")
 		_mark("client_gap_stage_rubble", gap_i < 0 or BarricadeSystem.section_stage_from_hp(GameState.barricade_section_hp("front", gap_i)) == 0)
 		if night:

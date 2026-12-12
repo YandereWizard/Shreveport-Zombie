@@ -5,6 +5,7 @@ var zombies: Dictionary = {}
 var buildings: Dictionary = {}
 var nights: Dictionary = {}
 var locations: Dictionary = {}
+var barricade_kits: Dictionary = {}
 var characters: Dictionary = {}
 var survivors: Dictionary = {}
 var radio_lines: Array = []
@@ -13,6 +14,7 @@ var radio_lines: Array = []
 func _ready() -> void:
 	_build_defaults()
 	_try_load_tres()
+	_load_barricade_kits()
 
 
 func get_weapon(id: String) -> WeaponData:
@@ -49,6 +51,12 @@ func get_location(id: String) -> LocationData:
 	return locations.get(id, locations.get("residential"))
 
 
+func get_barricade_kit(id: String) -> BarricadeKit:
+	if id != "" and barricade_kits.has(id):
+		return barricade_kits[id]
+	return barricade_kits.get("residential")
+
+
 func get_character(id: String) -> CharacterData:
 	return characters.get(id)
 
@@ -74,6 +82,27 @@ func _try_load_tres() -> void:
 	_merge_dir("res://data/locations", locations)
 	_merge_dir("res://data/characters", characters)
 	_merge_dir("res://data/survivors", survivors)
+
+
+func _load_barricade_kits() -> void:
+	var dir_path := "res://data/barricade_kits"
+	var da := DirAccess.open(dir_path)
+	if da == null:
+		if not barricade_kits.has("residential"):
+			barricade_kits["residential"] = BarricadeKit.fallback_residential()
+		return
+	da.list_dir_begin()
+	var fname := da.get_next()
+	while fname != "":
+		var clean := fname.replace(".remap", "")
+		if clean.ends_with(".json"):
+			var raw := FileAccess.get_file_as_string(dir_path.path_join(clean))
+			var kit := BarricadeKit.from_json_text(raw)
+			if kit and kit.id != "":
+				barricade_kits[kit.id] = kit
+		fname = da.get_next()
+	if not barricade_kits.has("residential"):
+		barricade_kits["residential"] = BarricadeKit.fallback_residential()
 
 
 func _merge_dir(path: String, into: Dictionary) -> void:
@@ -140,8 +169,8 @@ func _build_defaults() -> void:
 	characters["convict"] = _chr("convict", "The Convict", "Recently released", "Did his time. The pager still thinks someone is coming to pick him up. They aren't.", Color(0.42, 0.28, 0.18), Color(0.72, 0.42, 0.16), 26, 62)
 	characters["big_mike"] = _chr("big_mike", "Big Mike", "Neighborhood tough", "Loud enough that the dead might actually listen. This is his street.", Color(0.28, 0.22, 0.2), Color(0.55, 0.18, 0.14), 34, 70)
 
-	locations["residential"] = _loc("residential", "Residential House", "One primary approach off a quiet Highland block. Four vertical lanes, right-side porch defense.", PackedStringArray(["front"]), 4, 656, 1044, 1256, 1256, 88, 640, 40)
-	locations["commercial"] = _loc("commercial", "Small Commercial Property", "A boarded storefront on Line Ave. Front lot (upper) and alley (lower) — two vertical 4-section walls.", PackedStringArray(["front", "alley"]), 4, 656, 1044, 1256, 1256, 88, 640, 40)
+	locations["residential"] = _loc("residential", "Residential House", "One primary approach off a quiet Highland block. Six breakable barricade segments, right-side porch defense.", PackedStringArray(["front"]), 6, 656, 1044, 1176, 1256, 88, 640, 40, 5.5)
+	locations["commercial"] = _loc("commercial", "Small Commercial Property", "A boarded storefront on Line Ave. Front lot (upper) and alley (lower) — two vertical 6-segment walls.", PackedStringArray(["front", "alley"]), 6, 656, 1044, 1256, 1256, 88, 640, 40, 8.8)
 
 	buildings["convenience"] = _bldg("convenience", "Caddo Corner Mart", "Coolers are warm. The lot is worse.", 2, 0.16, {
 		"food": 3.0, "ammo_pistol": 2.2, "ammo_revolver": 0.6, "meds": 1.2, "materials": 0.8, "misc": 1.4, "weapon": 0.35
@@ -352,7 +381,7 @@ func _chr(id, name, title, bio, body, accent, w, h) -> CharacterData:
 	return c
 
 
-func _loc(id, name, desc, bids, lanes, gy, pmin, pmax, bmax, pminy := 88.0, pmaxy := 640.0, bmin := 40.0) -> LocationData:
+func _loc(id, name, desc, bids, lanes, gy, pmin, pmax, bmax, pminy := 88.0, pmaxy := 640.0, bmin := 40.0, lane_bodies := 5.5) -> LocationData:
 	var l := LocationData.new()
 	l.id = id
 	l.display_name = name
@@ -367,6 +396,10 @@ func _loc(id, name, desc, bids, lanes, gy, pmin, pmax, bmax, pminy := 88.0, pmax
 	l.breach_min_x = bmin
 	l.breach_max_x = bmax
 	l.barricade_x = BarricadeSystem.BARRICADE_X
+	l.defense_lane_body_widths = lane_bodies
+	l.barricade_kit_id = "residential"
+	if lane_bodies > 0.01:
+		l.player_max_x = l.player_min_x + l.defense_lane_width_px()
 	return l
 
 

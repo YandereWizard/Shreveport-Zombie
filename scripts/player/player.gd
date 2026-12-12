@@ -224,9 +224,48 @@ func _unhandled_input(event: InputEvent) -> void:
 		_aim_from_mouse()
 
 
+var _last_persp: float = -1.0
+const BODY_SIZE := Vector2(24, 62)
+const BODY_OFF := Vector2(0, -31)
+
+
+func base_world_scale() -> float:
+	return SurvivorAnimationLibrary.world_scale_for(SurvivorRoster.resolve_id(character_id))
+
+
+func world_scale() -> float:
+	return PerspectiveScale.combined(base_world_scale(), global_position.y)
+
+
+func _sync_perspective() -> void:
+	var p := PerspectiveScale.at_y(global_position.y)
+	if absf(p - _last_persp) < 0.006:
+		return
+	_last_persp = p
+	var sc := base_world_scale() * p
+	if sprite:
+		sprite.scale = Vector2(sc, sc)
+	var body := get_node_or_null("CollisionShape2D") as CollisionShape2D
+	if body:
+		var rect := RectangleShape2D.new()
+		rect.size = BODY_SIZE * p
+		body.shape = rect
+		body.position = BODY_OFF * p
+	if name_label:
+		name_label.z_index = 8
+		name_label.offset_top = -86.0 * p
+		name_label.offset_bottom = -66.0 * p
+	if hp_bar:
+		hp_bar.z_index = 8
+		hp_bar.offset_top = -74.0 * p
+		hp_bar.offset_bottom = -70.0 * p
+
+
 func _process(delta: float) -> void:
 	if not is_inside_tree():
 		return
+	DepthSort.apply(self)
+	_sync_perspective()
 	_tick_ankle_monitor(delta)
 	if _is_local_authority():
 		_aim_from_mouse()
@@ -262,7 +301,7 @@ func _physics_process(delta: float) -> void:
 		return
 	var loc: LocationData = Catalog.get_location(GameState.location_id)
 	var min_x: float = loc.player_min_x if loc else BarricadeSystem.DEFENSE_MIN_X
-	var max_x: float = loc.player_max_x if loc else BarricadeSystem.DEFENSE_MAX_X
+	var max_x: float = loc.resolved_player_max_x() if loc else BarricadeSystem.DEFENSE_MAX_X
 	var min_y: float = loc.player_min_y if loc else BarricadeSystem.PLAYABLE_TOP + 8.0
 	var max_y: float = loc.player_max_y if loc else BarricadeSystem.PLAYABLE_BOTTOM - 16.0
 	if GameState.any_barricade_standing() == false:
@@ -921,7 +960,7 @@ func _setup_animation() -> void:
 		sprite.sprite_frames = SpriteFactory.survivor_sprite_frames(profile_id)
 		sprite.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 		sprite.centered = true
-		var sc := SurvivorAnimationLibrary.world_scale_for(profile_id)
+		var sc := world_scale()
 		sprite.scale = Vector2(sc, sc)
 		var profile := SurvivorAnimationLibrary.profile_for(profile_id)
 		var tint: Variant = profile.get("tint", Color.WHITE)

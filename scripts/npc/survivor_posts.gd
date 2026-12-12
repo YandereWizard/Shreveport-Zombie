@@ -20,6 +20,16 @@ const HOLD_X := BarricadeSystem.DEFENSE_MIN_X + 36.0
 const RETREAT_MAX_X := BarricadeSystem.DEFENSE_MAX_X - 16.0
 
 
+static func lane_min_x(location_id: String = "") -> float:
+	var loc: LocationData = Catalog.get_location(location_id if location_id != "" else GameState.location_id) if Catalog else null
+	return loc.player_min_x if loc else BarricadeSystem.DEFENSE_MIN_X
+
+
+static func lane_max_x(location_id: String = "") -> float:
+	var loc: LocationData = Catalog.get_location(location_id if location_id != "" else GameState.location_id) if Catalog else null
+	return loc.resolved_player_max_x() if loc else BarricadeSystem.DEFENSE_MAX_X
+
+
 static func slots_for(location_id: String = "") -> Array:
 	var loc_id := location_id if location_id != "" else GameState.location_id
 	var slots: Array = []
@@ -37,7 +47,7 @@ static func slots_for(location_id: String = "") -> Array:
 				"label": "%s · Lane %d" % [bid.capitalize(), i + 1],
 				"barricade": bid,
 				"lane": i,
-				"pos": Vector2(HOLD_X, BarricadeSystem.section_center_y(i, top, sh)),
+				"pos": Vector2(lane_min_x(loc_id) + 36.0, BarricadeSystem.section_center_y(i, top, sh)),
 				"facing": -1.0,
 			})
 	## Keep the original "front" post as an alias of the second lane so
@@ -86,7 +96,7 @@ static func follow_offset(index: int, facing: float = -1.0) -> Vector2:
 
 static func follow_target(leader: Vector2, index: int, facing: float = -1.0) -> Vector2:
 	var t: Vector2 = leader + follow_offset(index, facing)
-	t.x = clampf(t.x, BarricadeSystem.DEFENSE_MIN_X, RETREAT_MAX_X)
+	t.x = clampf(t.x, lane_min_x(), lane_max_x() - 16.0)
 	t.y = clampf(t.y, BarricadeSystem.PLAYABLE_TOP + 12.0, BarricadeSystem.PLAYABLE_BOTTOM - 12.0)
 	return t
 

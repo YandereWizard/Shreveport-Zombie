@@ -2,15 +2,22 @@ class_name MapBuilder
 extends RefCounted
 
 const ART_MARGIN := 240.0
+const ART_MARGIN_Y := 120.0
 const SKY_PATH := "res://assets/sprites/world/sky_dusk.png"
 const BACKDROP_PATH := "res://assets/sprites/world/neighborhood_backdrop.png"
 const STREET_PATH := "res://assets/sprites/world/street.png"
 const LAWN_PATH := "res://assets/sprites/world/front_lawn.png"
 const CURB_PATH := "res://assets/sprites/world/curb.png"
+const SCENE_PATH := "res://assets/sprites/world/neighborhood_scene.png"
+const HOUSE_PATH := "res://assets/sprites/world/house_facade.png"
+const PORCH_PATH := "res://assets/sprites/world/porch_yard.png"
 
 
 static func world_texture_paths() -> PackedStringArray:
-	return PackedStringArray([SKY_PATH, BACKDROP_PATH, STREET_PATH, LAWN_PATH, CURB_PATH])
+	return PackedStringArray([
+		SKY_PATH, BACKDROP_PATH, STREET_PATH, LAWN_PATH, CURB_PATH,
+		SCENE_PATH, HOUSE_PATH, PORCH_PATH,
+	])
 
 
 static func build(parent: Node2D, location_id: String) -> Dictionary:
@@ -28,7 +35,9 @@ static func build(parent: Node2D, location_id: String) -> Dictionary:
 		"posts": [],
 	}
 	_sky(parent, location_id)
+	_scene(parent)
 	_field(parent, location_id)
+	_house_sprite(parent, location_id)
 	_bounds(parent)
 	_lights(parent, location_id)
 	info.player_spawns = [BarricadeSystem.player_spawn(0), BarricadeSystem.player_spawn(1)]
@@ -46,7 +55,7 @@ static func build(parent: Node2D, location_id: String) -> Dictionary:
 	else:
 		info.posts = [{"id": "front", "pos": Vector2(BarricadeSystem.DEFENSE_MIN_X + 40.0, BarricadeSystem.section_center_y(1)), "facing": -1.0}]
 		_add_barricade(parent, "front", location_id)
-		_label(parent, Vector2(24, 18), "HIGHLAND — SHREVEPORT  •  hold the right-side porch")
+		_label(parent, Vector2(24, 18), "HIGHLAND — SHREVEPORT  •  hold the illustrated wall")
 	info.spawn_points = []
 	for i in range(BarricadeSystem.SECTION_COUNT):
 		var bid: String = str(bids[posmod(i, bids.size())])
@@ -72,7 +81,7 @@ static func _place_sprite(parent: Node2D, path: String, pos: Vector2, size: Vect
 	spr.centered = false
 	spr.position = pos
 	spr.z_index = z
-	spr.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	spr.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	var tex: Texture2D = load(path) as Texture2D
 	spr.texture = tex
 	if tex:
@@ -86,66 +95,86 @@ static func _place_sprite(parent: Node2D, path: String, pos: Vector2, size: Vect
 
 
 static func _sky(parent: Node2D, location_id: String) -> void:
-	var cover := Vector2(BarricadeSystem.PLAYFIELD_WIDTH + ART_MARGIN * 2.0, BarricadeSystem.PLAYFIELD_HEIGHT + ART_MARGIN * 1.5)
-	var sky := _place_sprite(parent, SKY_PATH, Vector2(-ART_MARGIN, -ART_MARGIN * 0.75), cover, -20, "Sky")
-	sky.modulate = Color(0.78, 0.76, 0.82, 1) if location_id == "residential" else Color(0.72, 0.70, 0.78, 1)
-	var back_h := BarricadeSystem.PLAYABLE_TOP + 24.0 + ART_MARGIN * 0.75
+	var cover := Vector2(BarricadeSystem.PLAYFIELD_WIDTH + ART_MARGIN * 2.0, BarricadeSystem.PLAYFIELD_HEIGHT + ART_MARGIN_Y * 2.0)
+	var sky := _place_sprite(parent, SKY_PATH, Vector2(-ART_MARGIN, -ART_MARGIN_Y), cover, -22, "Sky")
+	sky.modulate = Color(1, 1, 1, 1)
+	var back_h := BarricadeSystem.PLAYABLE_TOP + 48.0 + ART_MARGIN_Y
 	var backdrop := _place_sprite(
 		parent,
 		BACKDROP_PATH,
-		Vector2(-ART_MARGIN, -ART_MARGIN * 0.75),
+		Vector2(-ART_MARGIN, -ART_MARGIN_Y),
 		Vector2(cover.x, back_h),
-		-18,
+		-21,
 		"NeighborhoodBackdrop"
 	)
-	backdrop.modulate = Color(0.72, 0.70, 0.74, 1)
-	var haze := ColorRect.new()
-	haze.name = "Haze"
-	haze.size = Vector2(cover.x, 160)
-	haze.position = Vector2(-ART_MARGIN, 40)
-	haze.color = Color(0.16, 0.12, 0.10, 0.10)
-	haze.z_index = -17
-	_tag(haze)
-	parent.add_child(haze)
+	backdrop.modulate = Color(1, 1, 1, 1)
 	var mod := CanvasModulate.new()
-	mod.color = Color(0.50, 0.48, 0.56, 1)
+	## Scene plate is already a dusk painting — keep a light cool wash only.
+	mod.color = Color(0.94, 0.92, 0.97, 1) if location_id == "residential" else Color(0.90, 0.88, 0.94, 1)
 	mod.name = "NightModulate"
 	_tag(mod)
 	parent.add_child(mod)
 
 
+static func _scene(parent: Node2D) -> void:
+	var size := Vector2(
+		BarricadeSystem.PLAYFIELD_WIDTH + ART_MARGIN * 2.0,
+		BarricadeSystem.PLAYFIELD_HEIGHT + ART_MARGIN_Y * 2.0
+	)
+	var scene := _place_sprite(
+		parent,
+		SCENE_PATH,
+		Vector2(-ART_MARGIN, -ART_MARGIN_Y),
+		size,
+		-12,
+		"NeighborhoodScene"
+	)
+	scene.modulate = Color(1, 1, 1, 1)
+
+
 static func _field(parent: Node2D, location_id: String) -> void:
-	var top := BarricadeSystem.PLAYABLE_TOP - 12.0
-	var bottom := BarricadeSystem.PLAYABLE_BOTTOM + 80.0
-	var field_h := bottom - top
+	var top := 70.0
+	var field_h := BarricadeSystem.PLAYFIELD_HEIGHT - top
 	var bx := BarricadeSystem.BARRICADE_X
+	var curb_x := BarricadeSystem.CURB_X
+	## Named ground slices sit behind the painted scene so tests can find them
+	## without covering the Last Stand plate.
 	var street := _place_sprite(
 		parent,
 		STREET_PATH,
 		Vector2(-ART_MARGIN, top),
-		Vector2(bx + ART_MARGIN - 6.0, field_h),
-		-6,
+		Vector2(curb_x + ART_MARGIN, field_h),
+		-16,
 		"Street"
 	)
-	street.modulate = Color(0.82, 0.80, 0.84, 1)
+	street.modulate = Color(1, 1, 1, 1)
 	var lawn := _place_sprite(
 		parent,
 		LAWN_PATH,
-		Vector2(bx + 6.0, top),
-		Vector2(BarricadeSystem.PLAYFIELD_WIDTH - bx + ART_MARGIN, field_h),
-		-6,
+		Vector2(curb_x, top),
+		Vector2(bx - curb_x, field_h),
+		-16,
 		"FrontLawn"
 	)
-	lawn.modulate = Color(0.80, 0.82, 0.78, 1)
+	lawn.modulate = Color(1, 1, 1, 1)
 	var curb := _place_sprite(
 		parent,
 		CURB_PATH,
-		Vector2(bx - 10.0, top),
-		Vector2(16.0, field_h),
-		-4,
+		Vector2(curb_x - 10.0, top),
+		Vector2(20.0, field_h),
+		-15,
 		"Curb"
 	)
-	curb.modulate = Color(0.86, 0.84, 0.82, 1)
+	curb.modulate = Color(1, 1, 1, 1)
+	var porch := _place_sprite(
+		parent,
+		PORCH_PATH,
+		Vector2(bx, top),
+		Vector2(BarricadeSystem.PLAYFIELD_WIDTH - bx + ART_MARGIN, field_h),
+		-16,
+		"PorchYard"
+	)
+	porch.modulate = Color(1, 1, 1, 1)
 	if location_id == "commercial":
 		var mid := BarricadeSystem.PLAYABLE_TOP + BarricadeSystem.playable_span() * 0.5
 		var split := ColorRect.new()
@@ -157,6 +186,19 @@ static func _field(parent: Node2D, location_id: String) -> void:
 		parent.add_child(split)
 		_label(parent, Vector2(20, BarricadeSystem.PLAYABLE_TOP + 8.0), "FRONT LOT")
 		_label(parent, Vector2(20, mid + 8.0), "ALLEY")
+
+
+static func _house_sprite(parent: Node2D, location_id: String) -> void:
+	var hx := BarricadeSystem.HOUSE_X
+	var house := _place_sprite(
+		parent,
+		HOUSE_PATH,
+		Vector2(hx, 8.0),
+		Vector2(BarricadeSystem.PLAYFIELD_WIDTH - hx + ART_MARGIN * 0.35, BarricadeSystem.PLAYFIELD_HEIGHT - 16.0),
+		-14,
+		"HouseFacade"
+	)
+	house.modulate = Color(1, 1, 1, 1) if location_id == "residential" else Color(0.86, 0.84, 0.88, 1)
 
 
 static func _bounds(parent: Node2D) -> void:
@@ -297,32 +339,22 @@ static func _fences(parent: Node2D) -> void:
 
 
 static func _lights(parent: Node2D, location_id: String) -> void:
-	var spots: Array = [Vector2(140, 90), Vector2(460, 90), Vector2(780, 90), Vector2(1100, 90)]
+	## Distant poles live in the painted plate. One dim porch lamp keeps the
+	## defender lane readable without washing out the dusk neighborhood.
+	var porch := Vector2(BarricadeSystem.HOUSE_X + 24.0, 120.0)
+	var spots: Array = [porch]
 	if location_id == "commercial":
-		spots.append(Vector2(780, 380))
+		spots.append(Vector2(BarricadeSystem.CURB_X + 40.0, 96.0))
 	for i in range(spots.size()):
-		var pole := ColorRect.new()
-		pole.size = Vector2(4, 80)
-		pole.position = spots[i]
-		pole.color = Color(0.12, 0.12, 0.1, 1)
-		_tag(pole)
-		parent.add_child(pole)
 		var light := PointLight2D.new()
-		light.position = spots[i] + Vector2(2, 40)
-		light.color = Color(1.0, 0.72, 0.38, 1) if i == 0 else Color(1.0, 0.78, 0.45, 1)
-		light.energy = 1.15 if i == 0 else 0.85
-		light.texture_scale = 2.4
+		light.position = spots[i]
+		light.color = Color(1.0, 0.78, 0.48, 1)
+		light.energy = 0.42 if i == 0 else 0.28
+		light.texture_scale = 1.6
 		light.z_index = 8
 		light.texture = _light_tex()
 		_tag(light)
 		parent.add_child(light)
-		var glow := ColorRect.new()
-		glow.size = Vector2(90, 70)
-		glow.position = spots[i] + Vector2(-44, 20)
-		glow.color = Color(1.0, 0.7, 0.3, 0.07)
-		glow.z_index = -3
-		_tag(glow)
-		parent.add_child(glow)
 
 
 static func _light_tex() -> Texture2D:
@@ -347,12 +379,15 @@ static func _add_barricade(parent: Node2D, id: String, location_id: String) -> v
 	b.set("lane", 0 if id == "front" else 1)
 	b.set("line_top", float(lay.top))
 	b.set("section_h", float(lay.section_h))
+	var loc: LocationData = Catalog.get_location(location_id)
+	if loc:
+		b.set("kit_id", loc.barricade_kit_id)
 	var title := Label.new()
 	title.name = "Label"
 	title.position = Vector2(-40, float(lay.top) - 22.0)
 	title.add_theme_font_size_override("font_size", 12)
 	title.add_theme_color_override("font_color", Color(0.9, 0.78, 0.5))
-	title.text = "%s  4-box" % id.capitalize()
+	title.text = "%s  %d-seg" % [id.capitalize(), BarricadeSystem.SECTION_COUNT]
 	b.add_child(title)
 	_tag(b)
 	parent.add_child(b)

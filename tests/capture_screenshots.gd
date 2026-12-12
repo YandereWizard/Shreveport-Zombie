@@ -18,6 +18,7 @@ func run(args: PackedStringArray) -> void:
 	GameState.reset_run_economy()
 	GameState.location_id = "residential"
 	GameState.night_index = 1
+	await _shot_default_map_preview("default_map_last_stand_preview.png")
 	await _shot_scene("res://scenes/world/night_defense.tscn", "03_night_defense.png")
 	await _shot_trap_grid()
 	await _shot_zombie_gore()
@@ -783,6 +784,141 @@ func _center_crop(src: Image, w: int, h: int) -> Image:
 	out.fill(Color(0, 0, 0, 1))
 	out.blit_rect(src, Rect2i(x, y, cw, ch), Vector2i.ZERO)
 	return out
+
+
+func _shot_default_map_preview(filename: String) -> void:
+	GameState.reset_run_economy()
+	GameState.test_mode = true
+	GameState.location_id = "residential"
+	GameState.night_index = 1
+	GameState.ensure_player(1, "convict")
+	var night: Node = load("res://scenes/world/night_defense.tscn").instantiate()
+	add_child(night)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var hud: Node = night.get_node_or_null("HUD")
+	if hud:
+		hud.visible = false
+	var pause: Node = night.get_node_or_null("PauseMenu")
+	if pause:
+		pause.visible = false
+	var grid: Node = night.get_node_or_null("TrapGrid")
+	if grid:
+		grid.visible = false
+		var trap_hud: Node = grid.get_node_or_null("TrapHud")
+		if trap_hud:
+			trap_hud.visible = false
+	for n in night.get_tree().get_nodes_in_group("map_built"):
+		if n is Label:
+			n.visible = false
+	for bar in night.get_tree().get_nodes_in_group("barricades"):
+		var title: Node = bar.get_node_or_null("Label")
+		if title:
+			title.visible = false
+		for i in range(BarricadeSystem.SECTION_COUNT):
+			var sl: Node = bar.get_node_or_null("Section%d/Label" % i)
+			if sl:
+				sl.visible = false
+	var player: Node = null
+	for n in night.get_tree().get_nodes_in_group("players"):
+		player = n
+		break
+	if player:
+		## Stand immediately behind cluster 1 so the shot-over silhouette is obvious.
+		player.global_position = Vector2(BarricadeSystem.DEFENSE_MIN_X + 16.0, BarricadeSystem.section_center_y(1))
+		player.aim_angle = PI
+		player.facing = -1.0
+		if player.has_method("_sync_perspective"):
+			player._last_persp = -1.0
+			player._sync_perspective()
+		if player.has_method("_update_anim"):
+			player._update_anim(0.0)
+		var nametag: Node = player.get_node_or_null("NameLabel")
+		if nametag:
+			nametag.visible = false
+		DepthSort.apply(player, 2)
+	if night.has_method("spawn_test_zombie"):
+		var spots: Array = [
+			Vector2(110.0, BarricadeSystem.PLAYABLE_TOP + 16.0),
+			Vector2(210.0, BarricadeSystem.section_center_y(0)),
+			Vector2(340.0, BarricadeSystem.section_center_y(1)),
+			Vector2(520.0, BarricadeSystem.section_center_y(2)),
+			Vector2(700.0, BarricadeSystem.section_center_y(3) - 18.0),
+			Vector2(160.0, BarricadeSystem.PLAYABLE_BOTTOM - 22.0),
+			Vector2(300.0, BarricadeSystem.PLAYABLE_BOTTOM - 36.0),
+			Vector2(460.0, BarricadeSystem.PLAYABLE_BOTTOM - 18.0),
+		]
+		for i in range(spots.size()):
+			var z: Node = night.spawn_test_zombie("standard", i % BarricadeSystem.SECTION_COUNT)
+			if z == null:
+				continue
+			z.global_position = spots[i]
+			z.velocity = Vector2.ZERO
+			if z.has_method("_sync_perspective"):
+				z._last_persp = -1.0
+				z._sync_perspective()
+			if z.has_method("_update_anim"):
+				z._update_anim(0.016)
+			DepthSort.apply(z)
+	var cam: Camera2D = night.get_node_or_null("Camera2D")
+	if cam:
+		cam.position = BarricadeSystem.CAMERA_CENTER
+		cam.zoom = Vector2(1.0, 1.0)
+		cam.enabled = true
+		cam.make_current()
+	_preview_caption(night, "INTACT  —  100% drawn wall, six organic bays")
+	await get_tree().process_frame
+	await get_tree().create_timer(0.18).timeout
+	var left: Image = get_viewport().get_texture().get_image()
+	## Battle-damaged panel: 100 / 60 / 30 / 0% rubble / 60 / 100 side-by-side.
+	GameState.damage_barricade_section("front", 1, 50.0)
+	GameState.damage_barricade_section("front", 2, 80.0)
+	GameState.damage_barricade_section("front", 3, 999.0)
+	GameState.damage_barricade_section("front", 4, 50.0)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_preview_caption(night, "DRAWN STAGES  —  100% / 60% / 30% / 0% rubble")
+	await get_tree().process_frame
+	await get_tree().create_timer(0.18).timeout
+	var right: Image = get_viewport().get_texture().get_image()
+	if left and right:
+		if left.get_format() != Image.FORMAT_RGBA8:
+			left.convert(Image.FORMAT_RGBA8)
+		if right.get_format() != Image.FORMAT_RGBA8:
+			right.convert(Image.FORMAT_RGBA8)
+		var w: int = left.get_width()
+		var h: int = left.get_height()
+		var combo := Image.create(w * 2, h, false, Image.FORMAT_RGBA8)
+		combo.fill(Color(0, 0, 0, 1))
+		combo.blit_rect(left, Rect2i(0, 0, w, h), Vector2i.ZERO)
+		combo.blit_rect(right, Rect2i(0, 0, right.get_width(), right.get_height()), Vector2i(w, 0))
+		for y in range(h):
+			combo.set_pixel(w - 1, y, Color(0.92, 0.82, 0.55, 1))
+			combo.set_pixel(w, y, Color(0.92, 0.82, 0.55, 1))
+		var dest := out_dir.path_join(filename)
+		combo.save_png(dest)
+		print("saved ", dest, " ", combo.get_width(), "x", combo.get_height())
+	night.queue_free()
+	await get_tree().process_frame
+
+
+func _preview_caption(night: Node, text: String) -> void:
+	var layer: CanvasLayer = night.get_node_or_null("PreviewCaption")
+	if layer == null:
+		layer = CanvasLayer.new()
+		layer.name = "PreviewCaption"
+		layer.layer = 80
+		night.add_child(layer)
+		var lab := Label.new()
+		lab.name = "Text"
+		lab.position = Vector2(24, 14)
+		lab.add_theme_font_size_override("font_size", 22)
+		lab.add_theme_color_override("font_color", Color(0.95, 0.86, 0.55))
+		lab.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
+		lab.add_theme_constant_override("outline_size", 8)
+		layer.add_child(lab)
+	var caption: Label = layer.get_node("Text")
+	caption.text = text
 
 
 func _shot_scene(path: String, filename: String, select_id: String = "") -> void:

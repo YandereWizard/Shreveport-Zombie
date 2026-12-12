@@ -39,7 +39,7 @@ static func spawn(
 	parent.add_child(gib)
 	var gy := p_ground_y
 	if gy < 0.0 and host is Node2D:
-		gy = (host as Node2D).global_position.y + 2.0
+		gy = (host as Node2D).global_position.y
 	gib.setup(origin, impulse, spin, gy)
 	return gib
 
@@ -69,7 +69,7 @@ func _build_visual() -> void:
 	spr.centered = true
 	spr.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	spr.modulate = variant_tint
-	var sc := ZombieAnimationLibrary.world_scale_for(type_id)
+	var sc := PerspectiveScale.combined(ZombieAnimationLibrary.world_scale_for(type_id), ground_y)
 	spr.scale = Vector2(sc * 1.05, sc * 1.05)
 	add_child(spr)
 
