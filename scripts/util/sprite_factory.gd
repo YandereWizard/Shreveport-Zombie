@@ -41,6 +41,10 @@ static func zombie_sprite_frames(kind: String = "skinny") -> SpriteFrames:
 	return ZombieAnimationLibrary.sprite_frames_for(ZombieAnimationLibrary.set_for_type(kind))
 
 
+static func survivor_sprite_frames(character_id: String = "survivor_1") -> SpriteFrames:
+	return SurvivorAnimationLibrary.sprite_frames_for(character_id)
+
+
 static func zombie_texture(kind: String, frame: int = 0) -> Texture2D:
 	var w := 48
 	var h := 80
