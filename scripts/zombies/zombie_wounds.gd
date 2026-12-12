@@ -39,6 +39,15 @@ static func is_authored_headless_clip(anim: String) -> bool:
 	return anim == "headshot_death"
 
 
+static func is_authored_head_wound_clip(anim: String) -> bool:
+	## headshot_death_partial keeps a wounded skull; do not erase the rest.
+	return anim == "headshot_death_partial"
+
+
+static func skip_head_erase(anim: String) -> bool:
+	return is_authored_headless_clip(anim) or is_authored_head_wound_clip(anim)
+
+
 static func frames_for(set_id: String, stomach: int, arm: bool, leg: bool, headless: bool) -> SpriteFrames:
 	var key := cache_key(set_id, stomach, arm, leg, headless)
 	if _cache.has(key):
@@ -65,7 +74,7 @@ static func _bake(src: SpriteFrames, stomach: int, arm: bool, leg: bool, headles
 		dst.set_animation_loop(anim, src.get_animation_loop(anim))
 		var downed := is_downed_clip(anim)
 		var n := src.get_frame_count(anim)
-		var clip_headless := headless and not is_authored_headless_clip(anim)
+		var clip_headless := headless and not skip_head_erase(anim)
 		for i in range(n):
 			var tex: Texture2D = src.get_frame_texture(anim, i)
 			var wounded := _wound_texture(tex, stomach, arm, leg, clip_headless, downed, anim)

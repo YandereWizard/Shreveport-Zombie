@@ -1,22 +1,28 @@
 #!/usr/bin/env python3
-"""Append a dedicated standing headshot-death row to the skinny zombie sheet.
+"""Append standing headshot-death rows to the skinny zombie sheet.
 
-Rows 0–20 are copied byte-for-byte (standing clips + crawl set). Row 21 is a
-6-frame headless collapse authored from the Last-Stand idle/death pixels:
+Rows 0–20 are copied byte-for-byte (standing clips + crawl set). Two 6-frame
+LEFT-facing collapse rows (matching walk f0) are authored from idle pixels:
 
-  0  stagger, knees buckling (head already gone)
+  Row 21  headshot_death          HIGH OVERKILL — fully headless from frame 0
+  Row 22  headshot_death_partial  LOW OVERKILL  — back/top chunk of the head
+                                  blown out; remaining skull stays attached
+
+Shared motion (both rows, consistent LEFT facing):
+
+  0  stagger, knees buckling
   1  dropping onto the knees
-  2  kneeling upright, bloody neck stump
-  3  pitching/slumping forward from the knees
+  2  kneeling upright
+  3  pitching/slumping forward from the knees (toward -X)
   4  collapsing onto chest/arms
-  5  lying flat forward on the ground line y=121
+  5  lying face-down on the ground line y=121 (stump/head left, legs right)
 
 This is NOT a chop-and-rotate collage. The standing figure is kept as one
 silhouette: hips drop with a vertical remap, shins fold as a single
 knee-attached band of original pixels, and later frames rotate the whole
-connected kneeling pose around the knees. The neck stump is a small dark
-crimson collar stain sampled from the existing mouth-blood palette — no
-bone-white striped disks.
+connected kneeling pose around the knees. Wounds stain existing pixels —
+no bone-white striped disks. death_1 / death_5 are RIGHT-facing / supine
+and are never used as sources.
 """
 from __future__ import annotations
 
@@ -37,6 +43,7 @@ BASELINE = 120
 GROUND_Y = 121
 KEEP_ROWS = 21
 HEADSHOT_ROW = 21
+PARTIAL_ROW = 22
 SHEET_COLS = 6
 CX = 73
 
@@ -132,6 +139,25 @@ def heal_gaps(cell: np.ndarray) -> np.ndarray:
     return out
 
 
+def shift_into_cell(cell: np.ndarray, pad: int = 4) -> np.ndarray:
+    """Nudge a silhouette off the left/right cell edge after a deep slump."""
+    a = fg(cell)
+    bb = bbox(a)
+    if bb is None:
+        return cell
+    x0, _y0, x1, _y1 = bb
+    dx = 0
+    if x0 < pad:
+        dx = pad - x0
+    if x1 + dx > CELL_W - 1 - pad:
+        dx = min(dx, (CELL_W - 1 - pad) - x1)
+    if dx == 0:
+        return cell
+    out = empty_cell()
+    paste(out, cell, dx, 0)
+    return out
+
+
 def plant(cell: np.ndarray, ground_y: int = BASELINE) -> np.ndarray:
     a = fg(cell)
     if not a.any():
@@ -174,7 +200,6 @@ def warp_quads(src: np.ndarray, src_quads: list[np.ndarray], dst_quads: list[np.
         st = _quad_tris(np.asarray(sq, dtype=np.float64))
         dt = _quad_tris(np.asarray(dq, dtype=np.float64))
         pairs.extend(zip(st, dt))
-    # Dest bbox
     all_d = np.vstack([np.asarray(q, dtype=np.float64) for q in dst_quads])
     x0 = max(0, int(np.floor(all_d[:, 0].min())) - 1)
     y0 = max(0, int(np.floor(all_d[:, 1].min())) - 1)
@@ -199,17 +224,16 @@ def warp_quads(src: np.ndarray, src_quads: list[np.ndarray], dst_quads: list[np.
     return heal_gaps(out)
 
 
-def pose_from_idle(headless: np.ndarray, drop: float, shin_back: float, lean: float, ground: int) -> np.ndarray:
-    """Bend a standing headless figure at hips/knees via 3 connected quads."""
-    a = fg(headless)
+def pose_from_idle(src: np.ndarray, drop: float, shin_back: float, lean: float, ground: int) -> np.ndarray:
+    """Bend a standing LEFT-facing figure at hips/knees via 3 connected quads."""
+    a = fg(src)
     bb = bbox(a)
     if bb is None:
-        return headless
+        return src
     x0, y0, x1, y1 = bb
     hip_y = 76
     knee_y = 100
     sole_y = int(y1)
-    # Keep the torso's pixel height — only translate/lean it.
     torso_h = hip_y - y0
     thigh_h = knee_y - hip_y
     new_hip = hip_y + drop
@@ -241,7 +265,7 @@ def pose_from_idle(headless: np.ndarray, drop: float, shin_back: float, lean: fl
         (heel_x + 10, ground),
         (heel_x - 8, ground - 6),
     ]
-    posed = warp_quads(headless, [torso_src, thigh_src, shin_src], [torso_dst, thigh_dst, shin_dst])
+    posed = warp_quads(src, [torso_src, thigh_src, shin_src], [torso_dst, thigh_dst, shin_dst])
     return plant(posed, ground)
 
 
@@ -250,7 +274,6 @@ def _sample_nn(src: np.ndarray, sx: float, sy: float) -> np.ndarray | None:
     ix, iy = int(round(sx)), int(round(sy))
     if 0 <= iy < h and 0 <= ix < w and src[iy, ix, 3] > 24:
         return src[iy, ix]
-    # Prefer a 4-neighbour if the exact nearest was a hole from a prior warp.
     best = None
     best_d = 9.0
     for oy in (-1, 0, 1):
@@ -269,7 +292,6 @@ def rotate_around(cell: np.ndarray, px: float, py: float, deg: float) -> np.ndar
     rad = np.deg2rad(deg)
     c, s = np.cos(rad), np.sin(rad)
     out = empty_cell()
-    # Inverse-map the full cell so a 90° slump is not clipped to the source bbox.
     for y in range(CELL_H):
         for x in range(CELL_W):
             dx = x - px
@@ -376,13 +398,75 @@ def paint_neck_stump(cell: np.ndarray) -> np.ndarray:
                 0,
                 255,
             ).astype(np.uint8)
-    # Standing head probe is y=16..45 — keep that band empty.
+    # Standing head probe is y=16..45 — keep that band empty on the full-obliteration row.
     out[16:46, CX - 14 : CX + 14, 3] = 0
     return out
 
 
 def headless_stand(cell: np.ndarray) -> np.ndarray:
     return paint_neck_stump(remove_head(cell))
+
+
+def _stain(out: np.ndarray, x: int, y: int, col: np.ndarray, mix: float) -> None:
+    h, w = out.shape[:2]
+    if not (0 <= x < w and 0 <= y < h):
+        return
+    if out[y, x, 3] < 20:
+        return
+    out[y, x, :3] = np.clip(
+        out[y, x, :3].astype(np.float32) * (1.0 - mix) + col[:3].astype(np.float32) * mix,
+        0,
+        255,
+    ).astype(np.uint8)
+
+
+def blow_head_chunk(cell: np.ndarray) -> np.ndarray:
+    """Blow out a back/top chunk of a LEFT-facing skull; keep face/jaw attached.
+
+    Idle/walk face -X, so the face is the left of the head blob and the back
+    of the skull sits toward +X. The wound is the crown + rear-upper quadrant
+    with a dark crimson cavity — not a striped disk, not a fully missing head.
+    """
+    out = cell.copy()
+    a = fg(out)
+    if not a.any():
+        return out
+    cy = collar_y(out)
+    ys, xs = np.nonzero(a)
+    top = int(ys.min())
+    head = np.zeros_like(a)
+    head[top:cy, :] = a[top:cy, :]
+    hb = bbox(head)
+    if hb is None:
+        return out
+    x0, y0, x1, y1 = hb
+    # Crown / back of the skull: upper 40% of head, toward the rear (+X).
+    hx = int(round(x0 + (x1 - x0) * 0.62))
+    hy = int(round(y0 + (y1 - y0) * 0.28))
+    rx, ry = 6.4, 5.6
+    h, w = out.shape[:2]
+    for y in range(max(0, hy - int(ry) - 3), min(h, hy + int(ry) + 4)):
+        for x in range(max(0, hx - int(rx) - 3), min(w, hx + int(rx) + 4)):
+            if out[y, x, 3] < 20:
+                continue
+            dx = (x - hx) / rx
+            dy = (y - hy) / ry
+            d2 = dx * dx + dy * dy
+            if d2 < 0.78:
+                out[y, x, 3] = 0
+            elif d2 < 1.20:
+                mix = 0.82 if d2 < 0.95 else 0.55
+                col = CAVITY if d2 < 1.0 else BLOOD_DK
+                _stain(out, x, y, col, mix)
+    # Blood sheet on the remaining crown / down the back of the neck.
+    for i in range(7):
+        _stain(out, hx - 1, hy + 4 + i, BLOOD if i < 4 else BLOOD_DK, 0.55 if i < 3 else 0.30)
+        _stain(out, hx, hy + 5 + i, BLOOD_DK, 0.40)
+    return out
+
+
+def partial_stand(cell: np.ndarray) -> np.ndarray:
+    return blow_head_chunk(cell)
 
 
 def knee_pivot(cell: np.ndarray) -> tuple[float, float]:
@@ -408,76 +492,36 @@ def slump_from_kneel(kneel: np.ndarray, deg: float, ground: int) -> np.ndarray:
     out = empty_cell()
     paste(out, shins, 0, 0)
     paste(out, rot, 0, 0)
-    return plant(heal_gaps(out), ground)
+    return shift_into_cell(plant(heal_gaps(out), ground))
 
 
-def remove_prone_head(cell: np.ndarray) -> np.ndarray:
-    """Cut the leading (left) skull off an authored lying pose; stain the neck."""
-    out = cell.copy()
-    a = fg(out)
-    bb = bbox(a)
-    if bb is None:
-        return out
-    x0, y0, x1, y1 = bb
-    cut = x0 + max(8, int((x1 - x0) * 0.20))
-    h, w = out.shape[:2]
-    for y in range(max(0, y0 - 1), min(h, y1 + 2)):
-        for x in range(max(0, x0 - 1), min(w, cut + 1)):
-            if out[y, x, 3] < 20:
-                continue
-            if x >= cut - 3:
-                mix = 0.70 if x >= cut - 1 else 0.45
-                col = CAVITY if x >= cut - 1 else BLOOD_DK
-                out[y, x, :3] = np.clip(
-                    out[y, x, :3].astype(np.float32) * (1.0 - mix) + col[:3].astype(np.float32) * mix,
-                    0,
-                    255,
-                ).astype(np.uint8)
-            else:
-                out[y, x, 3] = 0
-    return out
-
-
-def make_frames(sheet: np.ndarray) -> list[np.ndarray]:
-    idle = headless_stand(cell_at(sheet, 2, 0))
-    death1 = headless_stand(cell_at(sheet, 13, 1))
-    death5 = cell_at(sheet, 13, 5)
-
-    # Frame 0: authored knees-buckling death cell, head already gone.
-    f0 = plant(death1, BASELINE)
-
-    # Frame 1: dropping onto the knees (partial hip drop, shins starting back).
-    f1 = pose_from_idle(idle, drop=10, shin_back=8, lean=5, ground=BASELINE)
-
-    # Frame 2: kneeling upright — thighs down to the knees, shins on the ground.
-    f2 = pose_from_idle(idle, drop=18, shin_back=20, lean=4, ground=BASELINE)
-
-    # Frames 3–4: slump forward from the knees; shins stay down.
+def make_sequence(posed_src: np.ndarray) -> list[np.ndarray]:
+    """Shared LEFT-facing kneel → forward slump → face-down lie."""
+    f0 = pose_from_idle(posed_src, drop=6, shin_back=4, lean=6, ground=BASELINE)
+    f1 = pose_from_idle(posed_src, drop=10, shin_back=8, lean=5, ground=BASELINE)
+    f2 = pose_from_idle(posed_src, drop=18, shin_back=20, lean=4, ground=BASELINE)
     f3 = slump_from_kneel(f2, -42.0, BASELINE)
     f4 = slump_from_kneel(f2, -72.0, GROUND_Y)
-    # Frame 5: authored lying corpse with the head cut off, planted on y=121.
-    f5 = plant(remove_prone_head(death5), GROUND_Y)
-
+    f5 = slump_from_kneel(f2, -90.0, GROUND_Y)
     return [f0, f1, f2, f3, f4, f5]
 
 
-def quality_report(frames: list[np.ndarray]) -> dict:
+def quality_report(label: str, frames: list[np.ndarray]) -> dict:
     report: dict = {"frames": []}
     prev = None
+    print(f"{label} quality:")
     for i, fr in enumerate(frames):
         a = fg(fr)
         bb = bbox(a)
         comps = components(a, min_size=10)
         head_rect = a[16:46, CX - 14 : CX + 14]
         head_px = int(head_rect.sum())
-        # Bone-white clusters (the old striped stump).
         white = (
             (fr[:, :, 0] > 180)
             & (fr[:, :, 1] > 170)
             & (fr[:, :, 2] > 150)
             & (fr[:, :, 3] > 24)
         )
-        # Exclude sneakers: they sit on the ground band.
         bone_upper = int(white[: BASELINE - 12].sum())
         xor = 0
         if prev is not None:
@@ -491,6 +535,7 @@ def quality_report(frames: list[np.ndarray]) -> dict:
             "bone_upper": bone_upper,
             "xor_prev": xor,
             "ymax": int(np.nonzero(a)[0].max()) if a.any() else -1,
+            "xmin": int(np.nonzero(a)[1].min()) if a.any() else -1,
         }
         report["frames"].append(info)
         print(
@@ -501,44 +546,72 @@ def quality_report(frames: list[np.ndarray]) -> dict:
     return report
 
 
-def render_preview(walk: np.ndarray, frames: list[np.ndarray]) -> Image.Image:
-    """2× labeled contact sheet: walk row 0 vs headshot_death frames."""
+def _cell_card(cell: np.ndarray, scale: int = 2) -> Image.Image:
+    im = Image.fromarray(cell, "RGBA")
+    bg = Image.new("RGBA", (CELL_W, CELL_H), (28, 22, 24, 255))
+    bg.paste(im, (0, 0), im)
+    d = ImageDraw.Draw(bg)
+    d.line([(0, GROUND_Y), (CELL_W - 1, GROUND_Y)], fill=(210, 70, 70, 200), width=1)
+    d.line([(0, BASELINE), (CELL_W - 1, BASELINE)], fill=(70, 160, 80, 160), width=1)
+    return bg.resize((CELL_W * scale, CELL_H * scale), Image.Resampling.NEAREST)
+
+
+def render_preview(walk: np.ndarray, full: list[np.ndarray], partial: list[np.ndarray]) -> Image.Image:
+    """2× stacked contact sheet: walk f0 + HIGH OVERKILL row + LOW OVERKILL row."""
     scale = 2
-    labels = [
-        "walk f0 (head on)",
-        "hs f0 stagger",
-        "hs f1 to knees",
-        "hs f2 kneel",
-        "hs f3 slump",
-        "hs f4 chest",
-        "hs f5 lie y=121",
-    ]
-    cells = [walk] + frames
     pad = 8
     cw, ch = CELL_W * scale, CELL_H * scale + 18
     cols = 7
-    canvas = Image.new("RGBA", (cols * (cw + pad) + pad, ch + pad * 2 + 10), (18, 14, 16, 255))
+    rows = 2
+    canvas = Image.new(
+        "RGBA",
+        (cols * (cw + pad) + pad, rows * (ch + pad) + pad * 2 + 28),
+        (18, 14, 16, 255),
+    )
     draw = ImageDraw.Draw(canvas)
     try:
         font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 11)
     except OSError:
         font = ImageFont.load_default()
-    for i, (lab, cell) in enumerate(zip(labels, cells)):
-        im = Image.fromarray(cell, "RGBA")
-        bg = Image.new("RGBA", (CELL_W, CELL_H), (28, 22, 24, 255))
-        bg.paste(im, (0, 0), im)
-        d = ImageDraw.Draw(bg)
-        d.line([(0, GROUND_Y), (CELL_W - 1, GROUND_Y)], fill=(210, 70, 70, 200), width=1)
-        d.line([(0, BASELINE), (CELL_W - 1, BASELINE)], fill=(70, 160, 80, 160), width=1)
-        zoom = bg.resize((cw, CELL_H * scale), Image.Resampling.NEAREST)
-        x = pad + i * (cw + pad)
-        y = pad + 14
-        canvas.paste(zoom, (x, y))
-        color = (210, 200, 180, 255) if i == 0 else (255, 210, 120, 255)
-        draw.text((x + 4, 4), lab, fill=color, font=font)
+
+    high_labels = [
+        "walk f0 (LEFT)",
+        "HIGH f0 stagger",
+        "HIGH f1 to knees",
+        "HIGH f2 kneel",
+        "HIGH f3 slump",
+        "HIGH f4 chest",
+        "HIGH f5 lie y=121",
+    ]
+    low_labels = [
+        "walk f0 (LEFT)",
+        "LOW f0 stagger",
+        "LOW f1 to knees",
+        "LOW f2 kneel",
+        "LOW f3 slump",
+        "LOW f4 chest",
+        "LOW f5 lie y=121",
+    ]
+    high_cells = [walk] + full
+    low_cells = [walk] + partial
+    for row, (labels, cells, color) in enumerate(
+        (
+            (high_labels, high_cells, (255, 210, 120, 255)),
+            (low_labels, low_cells, (180, 210, 255, 255)),
+        )
+    ):
+        for i, (lab, cell) in enumerate(zip(labels, cells)):
+            zoom = _cell_card(cell, scale)
+            x = pad + i * (cw + pad)
+            y = pad + 16 + row * (ch + pad)
+            canvas.paste(zoom, (x, y))
+            lab_color = (210, 200, 180, 255) if i == 0 else color
+            draw.text((x + 4, y - 14), lab, fill=lab_color, font=font)
+
     draw.text(
         (pad, canvas.size[1] - 16),
-        "green = standing baseline y=120    red = ground line y=121",
+        "HIGH OVERKILL = fully headless    LOW OVERKILL = partial head wound    "
+        "green = baseline y=120    red = ground y=121    both rows face LEFT like walk f0",
         fill=(160, 150, 140, 255),
         font=font,
     )
@@ -552,25 +625,39 @@ def build() -> dict:
     if orig.shape[0] < keep_h:
         raise SystemExit(f"sheet too short ({orig.shape[0]}px); expected at least {keep_h}")
     kept = orig[:keep_h, : SHEET_COLS * CELL_W].copy()
-    frames = make_frames(kept)
-    print("headshot_death quality:")
-    quality_report(frames)
+    idle = cell_at(kept, 2, 0)
 
-    out = np.zeros(((KEEP_ROWS + 1) * CELL_H, SHEET_COLS * CELL_W, 4), dtype=np.uint8)
+    full = make_sequence(headless_stand(idle))
+    partial = make_sequence(partial_stand(idle))
+    quality_report("headshot_death (HIGH OVERKILL, headless)", full)
+    quality_report("headshot_death_partial (LOW OVERKILL, chunk)", partial)
+
+    out = np.zeros(((KEEP_ROWS + 2) * CELL_H, SHEET_COLS * CELL_W, 4), dtype=np.uint8)
     out[:keep_h] = kept
-    for i, fr in enumerate(frames):
+    for i, fr in enumerate(full):
         x = i * CELL_W
         y = HEADSHOT_ROW * CELL_H
+        out[y : y + CELL_H, x : x + CELL_W] = fr
+    for i, fr in enumerate(partial):
+        x = i * CELL_W
+        y = PARTIAL_ROW * CELL_H
         out[y : y + CELL_H, x : x + CELL_W] = fr
 
     Image.fromarray(out, "RGBA").save(SHEET_PATH, "PNG", optimize=True)
     print("wrote", SHEET_PATH, out.shape[1], "x", out.shape[0])
 
     meta = json.loads(JSON_PATH.read_text())
-    meta["rows"] = KEEP_ROWS + 1
+    meta["rows"] = KEEP_ROWS + 2
     packed = meta.setdefault("animations", {})
     packed["headshot_death"] = {
         "row": HEADSHOT_ROW,
+        "col": 0,
+        "frames": 6,
+        "fps": 8.0,
+        "loop": False,
+    }
+    packed["headshot_death_partial"] = {
+        "row": PARTIAL_ROW,
         "col": 0,
         "frames": 6,
         "fps": 8.0,
@@ -580,7 +667,7 @@ def build() -> dict:
     print("wrote", JSON_PATH)
 
     walk0 = cell_at(kept, 0, 0)
-    preview = render_preview(walk0, frames)
+    preview = render_preview(walk0, full, partial)
     PREVIEW_PATH.parent.mkdir(parents=True, exist_ok=True)
     preview.save(PREVIEW_PATH, "PNG")
     print("wrote", PREVIEW_PATH)

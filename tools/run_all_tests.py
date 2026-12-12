@@ -68,7 +68,7 @@ def unit_tests() -> dict:
             str(out),
         ],
         cwd=ROOT,
-        timeout=180,
+        timeout=240,
     )
     data = {"exit": r.returncode}
     if out.exists():

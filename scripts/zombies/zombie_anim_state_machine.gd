@@ -125,8 +125,12 @@ func notify_attack() -> void:
 	_start_one_shot(_dir("attack"))
 
 
-func notify_death(headshot: bool = false) -> void:
-	var clip := "crawl_death" if (crawling or falling) else ("headshot_death" if headshot else "death")
+func notify_death(headshot: bool = false, high_overkill: bool = false) -> void:
+	var clip := "death"
+	if crawling or falling:
+		clip = "crawl_death"
+	elif headshot:
+		clip = ZombieAnimationLibrary.headshot_death_clip(high_overkill)
 	if locked and state == clip and one_shot == clip:
 		return
 	locked = true
@@ -280,8 +284,8 @@ func _active_death_clip() -> String:
 		return _death_clip
 	if crawling and _clip_has_frames("crawl_death"):
 		return "crawl_death"
-	if _death_clip == "headshot_death" and _clip_has_frames("headshot_death"):
-		return "headshot_death"
+	if ZombieAnimationLibrary.is_standing_headshot_clip(_death_clip) and _clip_has_frames(_death_clip):
+		return _death_clip
 	return "death"
 
 
@@ -293,6 +297,11 @@ func _resolve_clip(anim: String) -> String:
 		play_name = "fall"
 	if anim == "headshot_death" and not _clip_has_frames("headshot_death") and _clip_has_frames("death"):
 		play_name = "death"
+	if anim == "headshot_death_partial" and not _clip_has_frames("headshot_death_partial"):
+		if _clip_has_frames("headshot_death"):
+			play_name = "headshot_death"
+		elif _clip_has_frames("death"):
+			play_name = "death"
 	if anim == "crawl_death" and not _clip_has_frames("crawl_death") and _clip_has_frames("death"):
 		play_name = "death"
 	if not _clip_has_frames(play_name):
