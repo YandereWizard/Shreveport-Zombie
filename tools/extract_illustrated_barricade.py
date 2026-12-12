@@ -309,20 +309,32 @@ def _open_stage(path: Path, fallback: Path) -> Image.Image:
     return Image.open(p)
 
 
-def finish_wall(im: Image.Image, x_boost: float, kit: dict | None = None) -> Image.Image:
-    im = dusk_modulate(im, kit)
+def _kit_path(kit: dict | None, key: str, default: Path) -> Path:
+    if not kit:
+        return default
+    raw = str(kit.get(key, "")).strip()
+    if not raw:
+        return default
+    raw = raw.replace("res://", "")
+    p = Path(raw)
+    return p if p.is_absolute() else ROOT / p
+
+
+def finish_wall(
+    im: Image.Image,
+    x_boost: float,
+    kit: dict | None = None,
+    dusk: bool | None = None,
+) -> Image.Image:
+    if dusk is None:
+        dusk = bool((kit or {}).get("dusk_modulate", True))
+    if dusk:
+        im = dusk_modulate(im, kit)
     if x_boost != 1.0:
         nw = max(8, int(im.width * x_boost))
         im = im.resize((nw, im.height), Image.LANCZOS)
     im = add_contact_shadow(im, kit)
     return _force_no_green(im)
-
-
-def _kit_path(kit: dict | None, key: str, default: Path) -> Path:
-    rel = str((kit or {}).get(key, "") or "")
-    if not rel:
-        return default
-    return ROOT / rel
 
 
 def bake_kit(kit: dict | None = None) -> dict:
@@ -338,7 +350,6 @@ def bake_kit(kit: dict | None = None) -> dict:
     src_rubble = _kit_path(kit, "source_rubble", SRC_RUBBLE)
     if not src_intact.exists():
         src_intact = SRC_ALIAS if SRC_ALIAS.exists() else src_intact
-
     intact_raw = chroma_key_despill(_open_stage(src_intact, SRC_ALIAS), crop=False)
     damaged_raw = chroma_key_despill(_open_stage(src_damaged, src_intact), crop=False)
     collapsing_raw = chroma_key_despill(_open_stage(src_collapsing, src_intact), crop=False)
@@ -360,24 +371,32 @@ def bake_kit(kit: dict | None = None) -> dict:
     natural_thick = med * (PLAYABLE_H / max(1, intact.height))
     target_thick = float(kit.get("target_thickness", 82.0))
     x_boost = 1.0
-    if natural_thick < 75.0:
+    target_w = float(kit.get("visual_width", 0.0) or 0.0)
+    fit_w = bool(kit.get("fit_visual_width", kit.get("id") == "casino"))
+    if fit_w and target_w > 0.0:
+        x_boost = float(np.clip(target_w / max(1.0, natural_thick), 0.45, 1.45))
+    elif natural_thick < 75.0:
         x_boost = min(1.45, target_thick / max(1.0, natural_thick))
     elif natural_thick > 95.0:
         x_boost = max(0.55, target_thick / max(1.0, natural_thick))
 
-    intact = finish_wall(intact, x_boost, kit)
-    damaged = finish_wall(damaged, x_boost, kit)
-    collapsing = finish_wall(collapsing, x_boost, kit)
-    rubble = _force_no_green(dusk_modulate(rubble_raw, kit))
+    dusk = bool(kit.get("dusk_modulate", True))
+    intact = finish_wall(intact, x_boost, kit, dusk=dusk)
+    damaged = finish_wall(damaged, x_boost, kit, dusk=dusk)
+    collapsing = finish_wall(collapsing, x_boost, kit, dusk=dusk)
+    rubble = _force_no_green(dusk_modulate(rubble_raw, kit) if dusk else rubble_raw)
 
+    intact_out = _kit_path(kit, "intact", line_dir / "default_barricade_intact.png")
+    damaged_out = _kit_path(kit, "damaged", line_dir / "default_barricade_damaged.png")
+    collapsing_out = _kit_path(kit, "collapsing", line_dir / "default_barricade_collapsing.png")
+    rubble_out = _kit_path(kit, "rubble", line_dir / "default_barricade_rubble.png")
     names = {
-        1: ("intact", intact, kit.get("intact", str(line_dir.relative_to(ROOT) / "default_barricade_intact.png"))),
-        2: ("damaged", damaged, kit.get("damaged", str(line_dir.relative_to(ROOT) / "default_barricade_damaged.png"))),
-        3: ("collapsing", collapsing, kit.get("collapsing", str(line_dir.relative_to(ROOT) / "default_barricade_collapsing.png"))),
-        0: ("rubble", rubble, kit.get("rubble", str(line_dir.relative_to(ROOT) / "default_barricade_rubble.png"))),
+        1: (intact_out, intact),
+        2: (damaged_out, damaged),
+        3: (collapsing_out, collapsing),
+        0: (rubble_out, rubble),
     }
-    for _stage, (label, img, rel) in names.items():
-        path = ROOT / str(rel)
+    for _stage, (path, img) in names.items():
         path.parent.mkdir(parents=True, exist_ok=True)
         img.save(path)
         print("wrote", path, img.size)

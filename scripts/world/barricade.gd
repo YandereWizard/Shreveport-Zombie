@@ -137,6 +137,10 @@ func _apply_sections() -> void:
 		DepthSort.apply(holder, -1)
 		_apply_section_sprite(spr, i, stage)
 		_apply_kit_hooks(holder, i, stage)
+		var prev_hp := float(holder.get_meta("section_hp", hp))
+		if hp < prev_hp - 0.01 and stage > 0:
+			BarricadeHooks.trigger_hit(holder, stage)
+		holder.set_meta("section_hp", hp)
 		if box:
 			box.color = BOX_COLORS.get(vis, BOX_COLORS["intact"])
 			box.visible = spr == null or spr.texture == null
@@ -192,10 +196,36 @@ func _apply_kit_hooks(holder: Node2D, index: int, stage: int) -> void:
 	var kit := _kit()
 	if kit == null or holder == null:
 		return
+	var hooked := false
 	for p in kit.placements_for_section(index):
 		if typeof(p) != TYPE_DICTIONARY:
 			continue
-		var hook := str(p.get("hook", ""))
+		var hook := str(p.get("hook", kit.hook))
 		if hook == "":
 			continue
-		BarricadeHooks.attach(holder, hook, p, stage)
+		BarricadeHooks.attach(holder, hook, _reel_placement(kit, index, p), stage)
+		hooked = true
+	if not hooked and str(kit.hook) != "":
+		BarricadeHooks.attach(holder, str(kit.hook), _reel_placement(kit, index, {}), stage)
+
+
+func _reel_placement(kit: BarricadeKit, index: int, base: Dictionary) -> Dictionary:
+	var p: Dictionary = base.duplicate()
+	if kit and index >= 0 and index < kit.segments.size() and typeof(kit.segments[index]) == TYPE_DICTIONARY:
+		var seg: Dictionary = kit.segments[index]
+		if not p.has("reel_u") and seg.has("reel_u"):
+			p["reel_u"] = float(seg["reel_u"])
+		if not p.has("reel_v") and seg.has("reel_v"):
+			p["reel_v"] = float(seg["reel_v"])
+	var frac := BarricadeSystem.segment_frac(index, kit)
+	## One cabinet's glass: UV of this bay on the full-canvas sprite, then a
+	## tiny game-pixel window so the strip cannot span neighboring machines.
+	if not p.has("reel_u"):
+		p["reel_u"] = 0.40
+	if not p.has("reel_v"):
+		p["reel_v"] = lerpf(frac.x, frac.y, 0.58)
+	if not p.has("reel_game_w"):
+		p["reel_game_w"] = 22.0
+	if not p.has("reel_game_h"):
+		p["reel_game_h"] = 12.0
+	return p

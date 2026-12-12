@@ -55,6 +55,7 @@ func run(args: PackedStringArray) -> void:
 	await _test_auto_fire_and_reload()
 	await _test_threat_camera_zoom()
 	_test_world_art_loads()
+	await _test_casino_map()
 	_write_out()
 	print("UNIT TESTS  passed=%d  failed=%d" % [passed, failed])
 	get_tree().quit(0 if failed == 0 else 1)
@@ -1951,6 +1952,9 @@ func _test_nights_and_locations() -> void:
 	_ok("coop_one_down_advances", result == "advance")
 	_ok("downed_restored", GameState.player_runtime[2].downed == false)
 	_ok("after_night3_location_select", GameState.phase == GameState.Phase.LOCATION_SELECT)
+	GameState.select_location("casino")
+	_ok("selected_casino", GameState.location_id == "casino")
+	_ok("casino_barricades_init", GameState.barricades.has("front") and not GameState.barricades.has("alley"))
 	GameState.select_location("commercial")
 	_ok("selected_commercial", GameState.location_id == "commercial")
 	_ok("commercial_barricades_init", GameState.barricades.has("front") and GameState.barricades.has("alley"))
@@ -4997,6 +5001,166 @@ func _test_world_art_loads() -> void:
 		if tex:
 			var img: Image = tex.get_image()
 			_ok("world_tex_size:" + path.get_file(), img != null and img.get_width() > 8 and img.get_height() > 8)
+
+
+func _test_casino_map() -> void:
+	var loc: LocationData = Catalog.get_location("casino")
+	_ok("casino_registered", loc != null and loc.id == "casino", str(loc.id if loc else "null"))
+	_ok("casino_display_name", loc != null and loc.display_name.to_lower().contains("casino"))
+	_ok(
+		"casino_lane_6_2_bodies",
+		loc != null and is_equal_approx(loc.defense_lane_body_widths, 6.2),
+		"w=%s" % (loc.defense_lane_body_widths if loc else -1)
+	)
+	_ok(
+		"casino_lane_in_4_to_7_guide",
+		loc != null and loc.defense_lane_body_widths >= 4.0 and loc.defense_lane_body_widths <= 7.0
+	)
+	_ok(
+		"casino_lane_wider_than_residential",
+		loc != null and loc.defense_lane_body_widths > Catalog.get_location("residential").defense_lane_body_widths
+	)
+	_ok("casino_kit_id", loc != null and loc.barricade_kit_id == "casino")
+	var kit: BarricadeKit = BarricadeSystem.kit_for("casino")
+	_ok("casino_kit_loaded", kit != null and kit.id == "casino", str(kit.id if kit else "null"))
+	_ok("casino_kit_illustrated", kit != null and kit.visual_mode == "illustrated")
+	_ok("casino_kit_six_slots", kit != null and kit.resolved_segment_count() == 6 and kit.segments.size() == 6)
+	_ok("casino_kit_bright", kit != null and kit.bright_palette and not kit.dusk_modulate)
+	_ok("casino_kit_reel_hook", kit != null and kit.hook_ids_in_layout().has("spinning_reel"))
+	_ok("casino_shoot_over", kit != null and kit.has_slot("shoot_over") and kit.shoot_over_height <= 58.0)
+	for i in range(6):
+		_ok("casino_stage1_%d" % i, ResourceLoader.exists(BarricadeSystem.section_sprite_path(i, 1, kit)))
+		_ok("casino_stage2_%d" % i, ResourceLoader.exists(BarricadeSystem.section_sprite_path(i, 2, kit)))
+		_ok("casino_stage3_%d" % i, ResourceLoader.exists(BarricadeSystem.section_sprite_path(i, 3, kit)))
+		_ok("casino_rubble_%d" % i, ResourceLoader.exists(BarricadeSystem.section_sprite_path(i, 0, kit)))
+	_ok("casino_intact_plate", kit != null and ResourceLoader.exists(kit.intact_path), kit.intact_path if kit else "")
+	_ok("casino_damaged_plate", kit != null and ResourceLoader.exists(kit.damaged_path))
+	_ok("casino_collapsing_plate", kit != null and ResourceLoader.exists(kit.collapsing_path))
+	_ok("casino_rubble_plate", kit != null and ResourceLoader.exists(kit.rubble_path))
+	_ok("coin_burst_disabled", BarricadeHooks.COIN_BURST_ENABLED == false)
+	_ok("reel_spin_stream", AudioDirector.streams.has("reel_spin"))
+	GameState.reset_run_economy()
+	GameState.test_mode = true
+	GameState.location_id = "casino"
+	GameState.night_index = 1
+	GameState._init_barricades_for_location()
+	_ok("casino_front_line", GameState.barricades.has("front"))
+	var picker: Node = load("res://scenes/ui/location_select.tscn").instantiate()
+	add_child(picker)
+	await get_tree().process_frame
+	_ok("casino_picker_card", picker.get_node_or_null("Card_casino") != null or picker.find_child("Select_casino", true, false) != null)
+	picker.queue_free()
+	await get_tree().process_frame
+	var night: Node = load("res://scenes/world/night_defense.tscn").instantiate()
+	add_child(night)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_ok("casino_map_info", str(night.map_info.get("location_id", "")) == "casino")
+	var world: Node = night.get_node_or_null("World")
+	var river: Node = null
+	if world:
+		river = world.get_node_or_null("RedRiverWater")
+	if river == null and night.get_tree():
+		for n in night.get_tree().get_nodes_in_group("map_built"):
+			if str(n.name) == "RedRiverWater":
+				river = n
+				break
+	_ok("casino_river_node", river != null)
+	if river:
+		_ok("casino_river_script", river is RedRiverWater or river.get_script() != null)
+		var mat: Material = river.get("material") if "material" in river else null
+		_ok("casino_river_shader_material", mat is ShaderMaterial, str(mat))
+		if mat is ShaderMaterial:
+			var sh: Shader = (mat as ShaderMaterial).shader
+			var code := sh.code if sh else ""
+			_ok("casino_river_shader_uses_time", "TIME" in code)
+			_ok("casino_river_shader_flows", "flow" in code.to_lower() or "UV" in code)
+		_ok("casino_river_process", river.is_processing())
+		var rtex: Texture2D = river.get("texture") as Texture2D
+		if rtex:
+			_ok("casino_river_full_frame", rtex.get_height() > 200, "h=%s" % rtex.get_height())
+	var mod: Node = world.get_node_or_null("NightModulate") if world else null
+	if mod is CanvasModulate:
+		var c: Color = (mod as CanvasModulate).color
+		_ok(
+			"casino_bright_palette",
+			c.r >= 0.98 and c.g >= 0.98 and c.b >= 0.98,
+			"modulate=%s" % c
+		)
+	var bars := night.get_tree().get_nodes_in_group("barricades")
+	_ok("casino_barricade_present", bars.size() >= 1)
+	var bar: Node = bars[0] if bars.size() > 0 else null
+	if bar:
+		_ok("casino_six_bays", bar.get_node_or_null("Section0") != null and bar.get_node_or_null("Section5") != null)
+		for i in range(6):
+			_ok("casino_live_stage1_%d" % i, bar.section_stage(i) == 1)
+		var s0: Sprite2D = bar.get_node_or_null("Section0/Sprite")
+		_ok("casino_sprite_from_kit", s0 != null and s0.texture != null and str(s0.texture.resource_path).contains("barricade_casino"))
+		var s0h: Node = bar.get_node_or_null("Section0")
+		if s0h and s0h.has_meta("reel_placement"):
+			var rp: Dictionary = s0h.get_meta("reel_placement")
+			_ok("casino_reel_u_on_bay0_glass", float(rp.get("reel_u", 0.5)) < 0.32, "u=%s" % rp.get("reel_u"))
+			_ok("casino_reel_v_on_bay0_glass", float(rp.get("reel_v", 1.0)) < 0.12, "v=%s" % rp.get("reel_v"))
+		var before_id := AudioDirector.last_played_id
+		GameState.damage_barricade_section("front", 2, 12.0)
+		await get_tree().process_frame
+		await get_tree().process_frame
+		_ok("casino_reel_spin_sound", AudioDirector.last_played_id == "reel_spin", "played=%s before=%s" % [AudioDirector.last_played_id, before_id])
+		var holder: Node = bar.get_node_or_null("Section2")
+		_ok("casino_reel_hook_meta", holder != null and bool(holder.get_meta("hook_spinning_reel", false)))
+		var fx: Node = null
+		if holder:
+			var spr: Node = holder.get_node_or_null("Sprite")
+			if spr:
+				fx = spr.get_node_or_null("ReelWindow")
+			if fx == null:
+				fx = holder.get_node_or_null("ReelWindow")
+		_ok("casino_reel_overlay", fx != null)
+		if fx:
+			_ok("casino_reel_spinning", bool(fx.get("spinning")), "spinning=%s" % fx.get("spinning"))
+			var clip: CanvasItem = fx.get_node_or_null("Clip") as CanvasItem
+			_ok(
+				"casino_reel_clipped",
+				clip != null and clip.clip_children != CanvasItem.CLIP_CHILDREN_DISABLED
+			)
+			if clip:
+				var gs: Vector2 = fx.global_scale if fx is Node2D else Vector2.ONE
+				var gw := 0.0
+				var gh := 0.0
+				if clip is Sprite2D:
+					var ctex: Texture2D = (clip as Sprite2D).texture
+					var csc: Vector2 = (clip as Sprite2D).scale
+					if ctex:
+						gw = float(ctex.get_width()) * absf(csc.x) * absf(gs.x)
+						gh = float(ctex.get_height()) * absf(csc.y) * absf(gs.y)
+				elif clip is ColorRect:
+					gw = (clip as ColorRect).size.x * absf(gs.x)
+					gh = (clip as ColorRect).size.y * absf(gs.y)
+				_ok("casino_reel_window_w", gw >= 16.0 and gw <= 28.0, "w=%s" % gw)
+				_ok("casino_reel_window_h", gh >= 8.0 and gh <= 16.0, "h=%s" % gh)
+		_ok("casino_no_coin_burst", holder != null and not BarricadeHooks.has_coin_burst(holder))
+		_ok("casino_still_standing_after_hit", bar.section_stage(2) == 1)
+		GameState.damage_barricade_section("front", 2, 40.0)
+		await get_tree().process_frame
+		_ok("casino_stage2_after_mid_hit", bar.section_stage(2) == 2)
+		GameState.damage_barricade_section("front", 2, 30.0)
+		await get_tree().process_frame
+		_ok("casino_stage3_after_low_hit", bar.section_stage(2) == 3, "stage=%s hp=%s" % [bar.section_stage(2), GameState.barricade_section_hp("front", 2)])
+		GameState.damage_barricade_section("front", 2, 999.0)
+		await get_tree().process_frame
+		_ok("casino_rubble_after_break", bar.section_stage(2) == 0)
+		var rubble_spr: Sprite2D = bar.get_node_or_null("Section2/Sprite")
+		_ok("casino_rubble_texture", rubble_spr != null and rubble_spr.texture != null and str(rubble_spr.texture.resource_path).contains("rubble"))
+		_ok("casino_neighbors_stand", bar.section_stage(1) == 1 and bar.section_stage(3) == 1)
+	var p0 := BarricadeSystem.player_spawn(0)
+	_ok("casino_player_right_of_slots", p0.x > BarricadeSystem.BARRICADE_X)
+	_ok(
+		"casino_player_lane_width",
+		loc != null and is_equal_approx(loc.resolved_player_max_x() - loc.player_min_x, loc.defense_lane_width_px())
+	)
+	night.queue_free()
+	await get_tree().process_frame
+	GameState.location_id = "residential"
 
 
 func _test_threat_camera_zoom() -> void:

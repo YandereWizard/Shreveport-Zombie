@@ -8,11 +8,12 @@ Do **not** generate furniture with procedural Python cutouts, and do **not** fak
 
 ## What a kit is
 
-A kit is `data/barricade_kits/<id>.json`. Residential (`last_stand_illustrated`) is the first kit; Rural Farm (`farm`) is the second. Location resources point at it:
+A kit is `data/barricade_kits/<id>.json`. Residential (`last_stand_illustrated`) is the first kit; Rural Farm (`farm`) is the second; Riverfront Casino (`casino`) is the third. Location resources point at it:
 
 ```
 LocationData.barricade_kit_id = "residential"   # Highland porch
 LocationData.barricade_kit_id = "farm"          # Caddo Parish hay / tire / split-rail wall
+LocationData.barricade_kit_id = "casino"        # Riverfront slot-machine wall
 ```
 
 | Field | Role |
@@ -54,9 +55,13 @@ Segment sprites are **full-canvas masks** of the same illustrated plate. Intact 
 4. Set `LocationData.barricade_kit_id` on the new location `.tres`.
 5. Run `python3 tools/gen_night_art.py` then the usual test suite.
 
-Optional `hook` ids are attached by `BarricadeHooks` (no-ops until a map implements them). Example: casino slot machines use `"hook": "spinning_reel"`.
+Optional `hook` ids are attached by `BarricadeHooks`. The riverfront casino kit uses `"hook": "spinning_reel"`: a zombie hit on a **standing** bay spins that machine's reel window and plays a mechanical click. Coins never burst or spill (`BarricadeHooks.COIN_BURST_ENABLED` is false).
 
-Future maps (scavenging, fairground, riverfront casino, airport, diner) only swap this sprite set and `segments[]`. They keep the same `Barricade` node, HP, melee Y-band, and ENet sync.
+The farm map (`LocationData.id = "farm"`, kit `farm`) is a dusk Caddo Parish pasture: six hay-and-tire bays, 6.0 body-width defender lane.
+
+The casino map (`LocationData.id = "casino"`, kit `casino`) is a bright neon/brass night: six slot-machine bays (no dusk tint), 6.2 body-width defender lane, and an animated Red River overlay.
+
+Future maps (scavenging, fairground, airport, diner) only swap this sprite set and `segments[]`. They keep the same `Barricade` node, HP, melee Y-band, and ENet sync.
 
 ## Shared rules (all kits)
 

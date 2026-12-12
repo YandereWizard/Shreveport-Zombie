@@ -1,0 +1,23 @@
+[gd_resource type="Resource" script_class="LocationData" format=3]
+
+[ext_resource type="Script" path="res://scripts/data/location_data.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+id = "casino"
+display_name = "Riverfront Casino"
+description = "Shreveport riverfront terrace. Bright neon and brass, Red River behind the lamps, six breakable slot-machine bays."
+barricade_ids = PackedStringArray("front")
+lane_count = 6
+ground_y = 656.0
+player_min_x = 1044.0
+player_max_x = 1192.8
+player_min_y = 88.0
+player_max_y = 640.0
+breach_min_x = 40.0
+breach_max_x = 1256.0
+barricade_x = 1008.0
+defense_lane_body_widths = 6.2
+barricade_kit_id = "casino"
+scene_path = "res://assets/sprites/world/casino_scene_padded.png"
+map_label = "RIVERFRONT CASINO — SHREVEPORT  •  hold the slot-machine wall"

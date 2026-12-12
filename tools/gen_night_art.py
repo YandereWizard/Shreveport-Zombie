@@ -808,6 +808,12 @@ def main() -> None:
     for kit in kits:
         emit_kit_sprites(kit)
     by_id = {str(k.get("id")): k for k in kits}
+    try:
+        from gen_casino_art import emit_casino_world
+
+        emit_casino_world()
+    except Exception as e:
+        print("casino world art skipped:", e)
     set_kit(by_id.get("residential") or kits[0])
     scene = load_playfield_scene()
     save(_extend_edges(scene, PAD_X, PAD_Y), WORLD_DIR / "neighborhood_scene.png")
