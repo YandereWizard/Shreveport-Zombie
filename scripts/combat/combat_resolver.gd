@@ -3,6 +3,11 @@ extends RefCounted
 
 const HEAD_ZONE := "head"
 const BODY_ZONE := "body"
+const LEG_ZONE := "leg"
+
+const POSTURE_STANDING := "standing"
+const POSTURE_FALLING := "falling"
+const POSTURE_CRAWLING := "crawling"
 
 ## project.godot 2D physics layers (bit values).
 const PHYSICS_LAYER_WORLD := 1
@@ -11,12 +16,13 @@ const PHYSICS_LAYER_ZOMBIE := 4
 const PHYSICS_LAYER_BARRICADE := 8
 const PHYSICS_LAYER_HEAD := 16
 const PHYSICS_LAYER_BODY := 32
+const PHYSICS_LAYER_LEG := 128
 
-## Player firearms (hitscan, pellets, tracers) hit zombie bodies/heads only.
+## Player firearms (hitscan, pellets, tracers) hit zombie bodies/heads/legs.
 ## Barricade layer 8 stays for movement so intact sections still block walking.
-const FIREARM_RAY_MASK := PHYSICS_LAYER_ZOMBIE + PHYSICS_LAYER_HEAD + PHYSICS_LAYER_BODY
+const FIREARM_RAY_MASK := PHYSICS_LAYER_ZOMBIE + PHYSICS_LAYER_HEAD + PHYSICS_LAYER_BODY + PHYSICS_LAYER_LEG
 ## Melee never collides with the barricade — swings at the wall edge still connect.
-const MELEE_RAY_MASK := PHYSICS_LAYER_ZOMBIE + PHYSICS_LAYER_HEAD + PHYSICS_LAYER_BODY
+const MELEE_RAY_MASK := PHYSICS_LAYER_ZOMBIE + PHYSICS_LAYER_HEAD + PHYSICS_LAYER_BODY + PHYSICS_LAYER_LEG
 const DEFAULT_MELEE_ARC_DEGREES := 80.0
 const DEFAULT_MELEE_KNOCKBACK := 96.0
 
@@ -65,6 +71,9 @@ static func apply_hit(zombie: Dictionary, weapon: WeaponData, zone: String) -> D
 			zombie["helmet_hp"] = result["helmet_hp"]
 			return result
 		base *= weapon.headshot_multiplier
+	elif zone == LEG_ZONE:
+		## Leg shots deal body damage (no headshot multiplier) and can knockdown.
+		pass
 	result["damage"] = base
 	var hp: float = max(0.0, result["hp"] - base)
 	result["hp"] = hp
@@ -72,6 +81,10 @@ static func apply_hit(zombie: Dictionary, weapon: WeaponData, zone: String) -> D
 	zombie["hp"] = hp
 	zombie["helmet_hp"] = result["helmet_hp"]
 	return result
+
+
+static func should_leg_knockdown(zone: String, posture: String) -> bool:
+	return zone == LEG_ZONE and posture == POSTURE_STANDING
 
 
 static func visual_barricade_state(pct: float) -> String:

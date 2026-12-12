@@ -17,19 +17,36 @@ var barricade_label: Label
 var supplies_label: Label
 var supplies_fill: ColorRect
 var repair_btn: Button
+var repair_minus_btn: Button
+var repair_plus_btn: Button
+var repair_hours_label: Label
+var repair_proj_label: Label
+var plan_summary_label: Label
+var plan_hud_label: Label
+var plan_remaining_label: Label
+var recap_dimmer: ColorRect
+var confirm_btn: Button
 var start_night_btn: Button
 var move_btn: Button
 var results_panel: Panel
 var results_label: Label
+var recap_buildings_label: Label
+var recap_supplies_label: Label
+var recap_survivors_label: Label
+var recap_weapons_label: Label
+var recap_repairs_label: Label
 var continue_btn: Button
+var recap_move_btn: Button
 var relocation_label: Label
 var building_buttons: Dictionary = {}
+var plan_circles: Dictionary = {}
 var selected_id: String = ""
 var selection_name: Label
 var selection_meta: Label
 var selection_hint: Label
 var search_btn: Button
 var deselect_btn: Button
+var plan_reject_label: Label
 var map_clip: Control
 var map_world: Control
 var zoom_label: Label
@@ -49,9 +66,11 @@ func _ready() -> void:
 	ThemeUtil.label(self, "Twelve hours until dark. Loot the block or spend hours on the wall.", Vector2(16, 36), 13, ThemeUtil.DIM)
 	day_label = ThemeUtil.label(self, "", Vector2(16, 56), 14, ThemeUtil.TEXT)
 	day_label.name = "DayNumberLabel"
-	daylight_label = ThemeUtil.label(self, "", Vector2(200, 56), 14, ThemeUtil.AMBER)
+	daylight_label = ThemeUtil.label(self, "", Vector2(120, 56), 14, ThemeUtil.AMBER)
 	daylight_label.name = "DaylightLabel"
-	barricade_label = ThemeUtil.label(self, "", Vector2(500, 56), 14, ThemeUtil.TEXT)
+	plan_hud_label = ThemeUtil.label(self, "", Vector2(400, 56), 14, ThemeUtil.AMBER)
+	plan_hud_label.name = "PlanHudLabel"
+	barricade_label = ThemeUtil.label(self, "", Vector2(620, 56), 14, ThemeUtil.TEXT)
 	barricade_label.name = "BarricadeStatusLabel"
 	_draw_map_viewport()
 	_draw_neighborhood()
@@ -71,10 +90,20 @@ func _ready() -> void:
 		GameState.barricade_changed.connect(_on_barricade)
 	if not GameState.relocation_unlocked.is_connected(_on_relocated):
 		GameState.relocation_unlocked.connect(_on_relocated)
+	if not GameState.day_plan_changed.is_connected(_on_plan_changed):
+		GameState.day_plan_changed.connect(_on_plan_changed)
+	if not GameState.day_recap_ready.is_connected(_on_day_recap):
+		GameState.day_recap_ready.connect(_on_day_recap)
+	if not GameState.snapshot_applied.is_connected(_on_snapshot):
+		GameState.snapshot_applied.connect(_on_snapshot)
+	if not GameState.phase_changed.is_connected(_on_phase):
+		GameState.phase_changed.connect(_on_phase)
 	reset_zoom()
 	_refresh()
-	if not GameState.last_search_result.is_empty() and bool(GameState.last_search_result.get("ok", false)):
-		_show_results(GameState.last_search_result)
+	if GameState.recap_pending and not GameState.last_day_recap.is_empty():
+		_show_recap(GameState.last_day_recap)
+	elif not GameState.last_search_result.is_empty() and bool(GameState.last_search_result.get("ok", false)) and GameState.last_search_result.has("buildings_searched"):
+		_show_recap(GameState.last_search_result)
 
 
 func get_map_zoom() -> float:
@@ -82,7 +111,20 @@ func get_map_zoom() -> float:
 
 
 func get_selected_building_id() -> String:
-	return selected_id
+	if selected_id != "" and GameState.is_building_planned(selected_id):
+		return selected_id
+	var ids: Array = GameState.get_planned_building_ids()
+	if ids.size() > 0:
+		return str(ids[ids.size() - 1])
+	return ""
+
+
+func get_planned_building_ids() -> Array:
+	return GameState.get_planned_building_ids()
+
+
+func get_planned_repair_hours() -> int:
+	return GameState.planned_repair_hours
 
 
 func zoom_in() -> float:
@@ -116,18 +158,31 @@ func select_building(id: String) -> bool:
 	var b: BuildingData = Catalog.get_building(id)
 	if b == null:
 		return false
+	if GameState.is_building_planned(id):
+		selected_id = id
+		_refresh()
+		return true
+	if not GameState.can_plan_building(id):
+		plan_reject_label_text(GameState.plan_reject_reason(id))
+		_refresh()
+		return false
+	GameState.request_plan_building(id)
 	selected_id = id
 	_refresh()
-	return true
+	return GameState.is_building_planned(id) or Net.has_peer(self)
 
 
 func deselect_building() -> bool:
-	if selected_id == "":
-		_refresh()
-		return false
+	var had: bool = GameState.get_planned_building_ids().size() > 0 or selected_id != ""
 	selected_id = ""
+	GameState.request_clear_day_plan()
 	_refresh()
-	return true
+	return had
+
+
+func plan_reject_label_text(msg: String) -> void:
+	if plan_reject_label:
+		plan_reject_label.text = msg
 
 
 func _draw_map_viewport() -> void:
@@ -188,9 +243,9 @@ func _draw_neighborhood() -> void:
 	_draw_safe_house()
 	selection_circle = Control.new()
 	selection_circle.name = "SelectionCircle"
-	selection_circle.set_script(load("res://scripts/ui/hand_drawn_circle.gd"))
 	selection_circle.visible = false
 	selection_circle.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	selection_circle.z_index = 24
 	map_world.add_child(selection_circle)
 
 
@@ -342,7 +397,7 @@ func _draw_buildings() -> void:
 		_style_building_button(btn, b, false, false)
 
 
-func _style_building_button(btn: Button, b: BuildingData, depleted: bool, selected: bool) -> void:
+func _style_building_button(btn: Button, b: BuildingData, depleted: bool, selected: bool, unaffordable: bool = false) -> void:
 	var n := StyleBoxFlat.new()
 	n.set_border_width_all(1)
 	n.set_corner_radius_all(0)
@@ -355,6 +410,10 @@ func _style_building_button(btn: Button, b: BuildingData, depleted: bool, select
 		roof = Color("EDECE7")
 		n.border_color = Color("6A6A66")
 		btn.add_theme_color_override("font_color", Color("4A4A48"))
+	elif unaffordable:
+		roof = Color("C8C6C0")
+		n.border_color = Color("8A4A48")
+		btn.add_theme_color_override("font_color", Color("6A3A38"))
 	else:
 		n.border_color = INK
 		btn.add_theme_color_override("font_color", INK)
@@ -431,98 +490,195 @@ func _ink_button(parent: Node, text: String, pos: Vector2, size: Vector2) -> But
 
 func _draw_side_panel() -> void:
 	var panel := ThemeUtil.panel(self, "DaylightPanel", Vector2(1004, 78), Vector2(264, 630))
-	ThemeUtil.label(panel, "SELECTED", Vector2(12, 10), 12, ThemeUtil.AMBER)
-	selection_name = ThemeUtil.label(panel, "Click a building", Vector2(12, 30), 15, ThemeUtil.TEXT)
+	ThemeUtil.label(panel, "DAY PLAN", Vector2(12, 10), 12, ThemeUtil.AMBER)
+	plan_summary_label = ThemeUtil.label(panel, "Planned: 0h / 12h", Vector2(12, 28), 15, ThemeUtil.AMBER)
+	plan_summary_label.name = "PlanSummaryLabel"
+	plan_remaining_label = ThemeUtil.label(panel, "Remaining: 12h", Vector2(12, 48), 13, ThemeUtil.TEXT)
+	plan_remaining_label.name = "PlanRemainingLabel"
+	selection_name = ThemeUtil.label(panel, "Click buildings to plan the day.", Vector2(12, 70), 13, ThemeUtil.TEXT)
 	selection_name.name = "SelectionNameLabel"
 	selection_name.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	selection_name.size = Vector2(240, 40)
-	selection_meta = ThemeUtil.label(panel, "", Vector2(12, 72), 13, ThemeUtil.AMBER)
+	selection_name.size = Vector2(240, 78)
+	selection_meta = ThemeUtil.label(panel, "", Vector2(12, 148), 12, ThemeUtil.AMBER)
 	selection_meta.name = "SelectionMetaLabel"
-	selection_hint = ThemeUtil.label(panel, "Pick a rooftop on the map.", Vector2(12, 96), 12, ThemeUtil.DIM)
+	selection_meta.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	selection_meta.size = Vector2(240, 32)
+	selection_hint = ThemeUtil.label(panel, "Circles mark every building in the plan.", Vector2(12, 178), 11, ThemeUtil.DIM)
 	selection_hint.name = "SelectionHintLabel"
 	selection_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	selection_hint.size = Vector2(240, 48)
-	deselect_btn = ThemeUtil.button(panel, "Deselect", Vector2(12, 148), Vector2(240, 28))
+	selection_hint.size = Vector2(240, 36)
+	plan_reject_label = ThemeUtil.label(panel, "", Vector2(12, 212), 11, ThemeUtil.DANGER)
+	plan_reject_label.name = "PlanRejectLabel"
+	plan_reject_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	plan_reject_label.size = Vector2(240, 28)
+	deselect_btn = ThemeUtil.button(panel, "Clear Plan / Deselect All", Vector2(12, 240), Vector2(240, 28))
 	deselect_btn.name = "DeselectButton"
 	deselect_btn.pressed.connect(func(): deselect_building())
-	search_btn = ThemeUtil.button(panel, "Search Building", Vector2(12, 180), Vector2(240, 42))
-	search_btn.name = "SearchBuildingButton"
-	search_btn.pressed.connect(_search_selected)
-	ThemeUtil.label(panel, "DAYLIGHT HUD", Vector2(12, 232), 12, ThemeUtil.AMBER)
-	supplies_label = ThemeUtil.label(panel, "", Vector2(12, 254), 13, ThemeUtil.TEXT)
+	confirm_btn = ThemeUtil.button(panel, "Confirm Day Plan", Vector2(12, 272), Vector2(240, 40))
+	confirm_btn.name = "ConfirmDayPlanButton"
+	confirm_btn.pressed.connect(_confirm_plan)
+	search_btn = confirm_btn
+	var search_alias := Control.new()
+	search_alias.name = "SearchBuildingButton"
+	search_alias.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	confirm_btn.add_child(search_alias)
+	ThemeUtil.label(panel, "BARRICADE REPAIR", Vector2(12, 318), 12, ThemeUtil.AMBER)
+	repair_minus_btn = ThemeUtil.button(panel, "−", Vector2(12, 338), Vector2(44, 36))
+	repair_minus_btn.name = "RepairMinusButton"
+	repair_minus_btn.pressed.connect(func(): GameState.request_set_planned_repair_hours(GameState.planned_repair_hours - 1); _refresh())
+	repair_hours_label = ThemeUtil.label(panel, "0h", Vector2(64, 344), 16, ThemeUtil.TEXT)
+	repair_hours_label.name = "RepairHoursLabel"
+	repair_plus_btn = ThemeUtil.button(panel, "+", Vector2(120, 338), Vector2(44, 36))
+	repair_plus_btn.name = "RepairPlusButton"
+	repair_plus_btn.pressed.connect(func(): GameState.request_set_planned_repair_hours(GameState.planned_repair_hours + 1); _refresh())
+	repair_btn = ThemeUtil.button(panel, "+1h", Vector2(172, 338), Vector2(80, 36))
+	repair_btn.name = "RepairWallButton"
+	repair_btn.pressed.connect(func(): GameState.request_set_planned_repair_hours(GameState.planned_repair_hours + 1); _refresh())
+	repair_proj_label = ThemeUtil.label(panel, "Projected HP restored: 0", Vector2(12, 378), 11, ThemeUtil.DIM)
+	repair_proj_label.name = "RepairProjectedLabel"
+	repair_proj_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	repair_proj_label.size = Vector2(240, 28)
+	ThemeUtil.label(panel, "DAYLIGHT HUD", Vector2(12, 408), 12, ThemeUtil.AMBER)
+	supplies_label = ThemeUtil.label(panel, "", Vector2(12, 426), 13, ThemeUtil.TEXT)
 	supplies_label.name = "SuppliesLabel"
 	var track := ColorRect.new()
 	track.name = "SuppliesTrack"
-	track.position = Vector2(12, 282)
+	track.position = Vector2(12, 450)
 	track.size = Vector2(240, 12)
 	track.color = Color(0.08, 0.07, 0.06, 1)
 	panel.add_child(track)
 	supplies_fill = ColorRect.new()
 	supplies_fill.name = "SuppliesBar"
-	supplies_fill.position = Vector2(12, 282)
+	supplies_fill.position = Vector2(12, 450)
 	supplies_fill.size = Vector2(0, 12)
 	supplies_fill.color = Color(0.72, 0.52, 0.22, 1)
 	panel.add_child(supplies_fill)
-	repair_btn = ThemeUtil.button(panel, "Repair Wall (1h)", Vector2(12, 306), Vector2(240, 40))
-	repair_btn.name = "RepairWallButton"
-	repair_btn.pressed.connect(_repair_wall)
-	start_night_btn = ThemeUtil.button(panel, "Start Night", Vector2(12, 354), Vector2(240, 44))
+	start_night_btn = ThemeUtil.button(panel, "Start Night", Vector2(12, 470), Vector2(240, 36))
 	start_night_btn.name = "StartNightButton"
 	start_night_btn.pressed.connect(_start_night)
-	move_btn = ThemeUtil.button(panel, "Move to Next Location", Vector2(12, 406), Vector2(240, 42))
+	move_btn = ThemeUtil.button(panel, "Move to Next Location", Vector2(12, 510), Vector2(240, 36))
 	move_btn.name = "MoveLocationButton"
 	move_btn.pressed.connect(_move_location)
-	var prep := ThemeUtil.button(panel, "Prepare / Equip", Vector2(12, 456), Vector2(240, 38))
+	var prep := ThemeUtil.button(panel, "Prepare / Equip", Vector2(12, 550), Vector2(240, 32))
 	prep.name = "PrepButton"
 	prep.pressed.connect(func(): get_tree().change_scene_to_file("res://scenes/ui/prep.tscn"))
-	relocation_label = ThemeUtil.label(panel, "", Vector2(12, 504), 12, Color(0.75, 0.85, 0.55))
+	relocation_label = ThemeUtil.label(panel, "", Vector2(12, 586), 11, Color(0.75, 0.85, 0.55))
 	relocation_label.name = "RelocationLabel"
 	relocation_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	relocation_label.size = Vector2(240, 110)
+	relocation_label.size = Vector2(240, 40)
 
 
 func _draw_results_panel() -> void:
-	results_panel = ThemeUtil.panel(self, "SearchResultsPanel", Vector2(260, 150), Vector2(680, 360))
+	recap_dimmer = ColorRect.new()
+	recap_dimmer.name = "RecapDimmer"
+	recap_dimmer.position = Vector2.ZERO
+	recap_dimmer.size = Vector2(1280, 720)
+	recap_dimmer.color = Color(0.02, 0.015, 0.012, 0.62)
+	recap_dimmer.mouse_filter = Control.MOUSE_FILTER_STOP
+	recap_dimmer.visible = false
+	recap_dimmer.z_index = 19
+	add_child(recap_dimmer)
+	results_panel = ThemeUtil.panel(self, "SearchResultsPanel", Vector2(250, 72), Vector2(720, 580))
 	results_panel.visible = false
 	results_panel.z_index = 20
-	ThemeUtil.label(results_panel, "SEARCH RESULTS", Vector2(24, 16), 20, ThemeUtil.AMBER)
-	results_label = ThemeUtil.label(results_panel, "", Vector2(24, 56), 16, ThemeUtil.TEXT)
+	var recap_style := StyleBoxFlat.new()
+	recap_style.bg_color = Color(0.08, 0.06, 0.05, 0.98)
+	recap_style.border_color = Color(0.45, 0.32, 0.16, 0.95)
+	recap_style.set_border_width_all(1)
+	recap_style.set_corner_radius_all(2)
+	recap_style.content_margin_left = 28
+	recap_style.content_margin_right = 28
+	recap_style.content_margin_top = 18
+	recap_style.content_margin_bottom = 18
+	results_panel.add_theme_stylebox_override("panel", recap_style)
+	var recap_alias := Control.new()
+	recap_alias.name = "DayRecapPanel"
+	recap_alias.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	results_panel.add_child(recap_alias)
+	var vbox := VBoxContainer.new()
+	vbox.name = "RecapVBox"
+	vbox.position = Vector2(28, 16)
+	vbox.size = Vector2(664, 400)
+	vbox.add_theme_constant_override("separation", 12)
+	results_panel.add_child(vbox)
+	var title := ThemeUtil.label(vbox, "DAY RECAP", Vector2.ZERO, 22, ThemeUtil.AMBER)
+	title.name = "RecapTitleLabel"
+	recap_buildings_label = ThemeUtil.label(vbox, "", Vector2.ZERO, 15, ThemeUtil.TEXT)
+	recap_buildings_label.name = "RecapBuildingsLabel"
+	recap_buildings_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	recap_buildings_label.custom_minimum_size = Vector2(664, 0)
+	recap_supplies_label = ThemeUtil.label(vbox, "", Vector2.ZERO, 15, ThemeUtil.AMBER)
+	recap_supplies_label.name = "RecapSuppliesLabel"
+	recap_supplies_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	recap_supplies_label.custom_minimum_size = Vector2(664, 0)
+	recap_survivors_label = ThemeUtil.label(vbox, "", Vector2.ZERO, 15, ThemeUtil.TEXT)
+	recap_survivors_label.name = "RecapSurvivorsLabel"
+	recap_survivors_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	recap_survivors_label.custom_minimum_size = Vector2(664, 0)
+	recap_weapons_label = ThemeUtil.label(vbox, "", Vector2.ZERO, 15, ThemeUtil.TEXT)
+	recap_weapons_label.name = "RecapWeaponsLabel"
+	recap_weapons_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	recap_weapons_label.custom_minimum_size = Vector2(664, 0)
+	recap_repairs_label = ThemeUtil.label(vbox, "", Vector2.ZERO, 15, ThemeUtil.TEXT)
+	recap_repairs_label.name = "RecapRepairsLabel"
+	recap_repairs_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	recap_repairs_label.custom_minimum_size = Vector2(664, 0)
+	results_label = ThemeUtil.label(vbox, "", Vector2.ZERO, 13, ThemeUtil.DIM)
 	results_label.name = "SearchResultsLabel"
 	results_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	results_label.size = Vector2(632, 220)
-	continue_btn = ThemeUtil.button(results_panel, "Continue", Vector2(200, 292), Vector2(280, 46))
+	results_label.custom_minimum_size = Vector2(664, 0)
+	continue_btn = ThemeUtil.button(results_panel, "Continue to Night", Vector2(28, 500), Vector2(320, 52))
 	continue_btn.name = "ContinueButton"
-	continue_btn.pressed.connect(_hide_results)
+	continue_btn.pressed.connect(_continue_to_night)
+	var night_alias := Control.new()
+	night_alias.name = "ContinueNightButton"
+	night_alias.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	continue_btn.add_child(night_alias)
+	recap_move_btn = ThemeUtil.button(results_panel, "Move to Next Location", Vector2(364, 500), Vector2(328, 52))
+	recap_move_btn.name = "RecapMoveButton"
+	recap_move_btn.pressed.connect(_move_location)
 
 
 func _on_building_clicked(id: String) -> void:
 	if results_panel != null and results_panel.visible:
 		return
-	if selected_id == id:
-		deselect_building()
-	else:
-		select_building(id)
+	if GameState.is_building_planned(id):
+		selected_id = ""
+		GameState.request_unplan_building(id)
+		_refresh()
+		return
+	if not GameState.can_plan_building(id):
+		plan_reject_label_text(GameState.plan_reject_reason(id))
+		_refresh()
+		return
+	plan_reject_label_text("")
+	select_building(id)
 
 
 func _search_selected() -> void:
-	if selected_id != "":
-		_search(selected_id)
+	_confirm_plan()
 
 
 func _search(id: String) -> void:
-	if results_panel.visible:
+	if results_panel != null and results_panel.visible:
 		return
-	if not GameState.can_loot_building(id):
-		select_building(id)
+	select_building(id)
+	_confirm_plan()
+
+
+func _confirm_plan() -> void:
+	if results_panel != null and results_panel.visible:
 		return
-	GameState.request_loot_building(id)
+	var recap: Dictionary = GameState.request_confirm_day_plan()
+	if bool(recap.get("ok", false)):
+		_show_recap(recap)
 	_refresh()
 
 
 func _repair_wall() -> void:
-	if results_panel.visible:
+	if results_panel != null and results_panel.visible:
 		return
-	GameState.request_repair_wall()
+	GameState.request_set_planned_repair_hours(GameState.planned_repair_hours + 1)
 	_refresh()
 
 
@@ -540,46 +696,119 @@ func _on_relocated() -> void:
 
 
 func _on_loot(loot: Dictionary) -> void:
-	if bool(loot.get("ok", true)) and str(loot.get("reason", "ok")) != "searched" and str(loot.get("reason", "ok")) != "no_daylight":
-		_show_results(loot)
+	if loot.has("buildings_searched") or loot.has("building_count"):
+		_show_recap(loot)
+	_refresh()
+
+
+func _on_day_recap(recap: Dictionary) -> void:
+	_show_recap(recap)
+	_refresh()
+
+
+func _on_plan_changed() -> void:
+	_refresh()
+
+
+func _on_snapshot() -> void:
+	if GameState.recap_pending and not GameState.last_day_recap.is_empty():
+		_show_recap(GameState.last_day_recap)
+	_refresh()
+
+
+func _on_phase(name: String) -> void:
+	if name == "day_recap" and not GameState.last_day_recap.is_empty():
+		_show_recap(GameState.last_day_recap)
+	elif name == "night" and GameState.test_mode:
+		_hide_results()
+		return
 	_refresh()
 
 
 func _show_results(loot: Dictionary) -> void:
+	_show_recap(loot)
+
+
+func _show_recap(recap: Dictionary) -> void:
 	if results_panel == null:
 		return
-	var bname: String = str(loot.get("building_name", loot.get("building", "")))
-	var hours: int = int(loot.get("hours_spent", 0))
-	var found: int = int(loot.get("supplies", loot.get("supplies_found", 0)))
-	var sid: String = str(loot.get("survivor", ""))
-	var sname: String = str(loot.get("survivor_name", ""))
-	if sname == "" and sid != "":
-		var sd: SurvivorData = Catalog.survivors.get(sid)
-		sname = sd.display_name if sd else sid
-	var gun: String = str(loot.get("gun", ""))
-	var gname: String = str(loot.get("gun_name", ""))
-	if gname == "" and gun != "":
-		var wd: WeaponData = Catalog.get_weapon(gun)
-		gname = wd.display_name if wd else gun
-	var survivor_line := "Survivor rescued: none"
-	if sid != "":
-		var flavor := ""
-		var sd2: SurvivorData = Catalog.survivors.get(sid)
-		if sd2:
-			flavor = " — %s" % sd2.flavor
-		survivor_line = "Survivor rescued: %s%s" % [sname, flavor]
-	var gun_line := "New gun: none"
-	if gun != "":
-		gun_line = "New gun found: %s" % gname
-	results_label.text = "%s\nHours spent: %dh\nSupplies found: +%d\n%s\n%s" % [
-		bname, hours, found, survivor_line, gun_line,
-	]
+	if recap.is_empty():
+		return
+	var names: Array = recap.get("buildings_searched", [])
+	if names.is_empty() and recap.has("building_name"):
+		names = [str(recap.get("building_name", ""))]
+	var building_lines: Array = []
+	if names.is_empty():
+		building_lines.append("None searched")
+	else:
+		for n in names:
+			building_lines.append("• %s" % n)
+	if recap_buildings_label:
+		recap_buildings_label.text = "Buildings Searched (%d)\n%s" % [int(recap.get("building_count", names.size())), "\n".join(building_lines)]
+	var gained: int = int(recap.get("supplies_gained", recap.get("supplies", recap.get("supplies_found", 0))))
+	var total_s: int = int(recap.get("supplies_total", GameState.supplies))
+	var need: int = int(recap.get("supplies_required", GameState.supplies_required_to_move))
+	if recap_supplies_label:
+		recap_supplies_label.text = "Total Supplies Gained: +%d\n%d / %d toward Move to Next Location" % [gained, total_s, need]
+	var survivor_bits: Array = []
+	for row in recap.get("survivors", []):
+		if typeof(row) == TYPE_DICTIONARY:
+			survivor_bits.append(str(row.get("name", row.get("id", ""))))
+		else:
+			survivor_bits.append(str(row))
+	if survivor_bits.is_empty() and str(recap.get("survivor", "")) != "":
+		survivor_bits.append(str(recap.get("survivor_name", recap.get("survivor", ""))))
+	if recap_survivors_label:
+		if survivor_bits.is_empty():
+			recap_survivors_label.text = "Survivors Found: None found"
+		else:
+			recap_survivors_label.text = "Survivors Found (%d): %s" % [survivor_bits.size(), ", ".join(survivor_bits)]
+	var gun_bits: Array = []
+	for row in recap.get("weapons", []):
+		if typeof(row) == TYPE_DICTIONARY:
+			gun_bits.append(str(row.get("name", row.get("id", ""))))
+		else:
+			gun_bits.append(str(row))
+	if gun_bits.is_empty() and str(recap.get("gun", "")) != "":
+		gun_bits.append(str(recap.get("gun_name", recap.get("gun", ""))))
+	if recap_weapons_label:
+		if gun_bits.is_empty():
+			recap_weapons_label.text = "Weapons Found: None found"
+		else:
+			recap_weapons_label.text = "Weapons Found (%d): %s" % [gun_bits.size(), ", ".join(gun_bits)]
+	var rh: int = int(recap.get("repair_hours", 0))
+	var hp: float = float(recap.get("hp_restored", 0.0))
+	if recap_repairs_label:
+		if rh <= 0:
+			recap_repairs_label.text = "Barricade Repairs Completed: none\nWall status: %s" % str(recap.get("barricade_status", "unchanged"))
+		else:
+			recap_repairs_label.text = "Barricade Repairs Completed: %dh  •  HP restored +%d\nUpdated wall: %s" % [
+				rh, int(hp), str(recap.get("barricade_status", "")),
+			]
+	if results_label:
+		results_label.text = ""
+	if recap_move_btn:
+		recap_move_btn.visible = GameState.can_move_to_next_location()
+		recap_move_btn.disabled = not GameState.can_move_to_next_location()
+	if recap_dimmer:
+		recap_dimmer.visible = true
 	results_panel.visible = true
 
 
 func _hide_results() -> void:
-	results_panel.visible = false
+	if recap_dimmer:
+		recap_dimmer.visible = false
+	if results_panel:
+		results_panel.visible = false
 	_refresh()
+
+
+func _continue_to_night() -> void:
+	GameState.request_continue_from_recap()
+	if GameState.test_mode:
+		_hide_results()
+		return
+	_start_night()
 
 
 func _on_daylight(_h: int) -> void:
@@ -655,18 +884,47 @@ func _on_ground_gui_input(event: InputEvent) -> void:
 
 
 func _place_selection_circle() -> void:
+	_place_selection_circles()
+
+
+func _place_selection_circles() -> void:
 	if selection_circle == null:
 		return
-	if selected_id == "" or not building_buttons.has(selected_id):
-		selection_circle.visible = false
-		return
-	var btn: Control = building_buttons[selected_id]
-	var pad := Vector2(18, 16)
-	selection_circle.position = btn.position - pad
-	selection_circle.size = btn.size + pad * 2.0
-	selection_circle.visible = true
-	selection_circle.queue_redraw()
-	map_world.move_child(selection_circle, map_world.get_child_count() - 1)
+	var planned: Array = GameState.get_planned_building_ids()
+	var keep: Dictionary = {}
+	for id in planned:
+		keep[str(id)] = true
+	var drop: Array = []
+	for id in plan_circles.keys():
+		if not keep.has(str(id)):
+			drop.append(id)
+	for id in drop:
+		var stale: Control = plan_circles[id]
+		if is_instance_valid(stale):
+			stale.queue_free()
+		plan_circles.erase(id)
+	for id in planned:
+		var bid := str(id)
+		if not building_buttons.has(bid):
+			continue
+		var btn: Control = building_buttons[bid]
+		var circle: Control = plan_circles.get(bid)
+		if circle == null or not is_instance_valid(circle):
+			circle = Control.new()
+			circle.set_script(load("res://scripts/ui/hand_drawn_circle.gd"))
+			circle.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			selection_circle.add_child(circle)
+			plan_circles[bid] = circle
+		var pad := Vector2(18, 16)
+		circle.position = btn.position - pad
+		circle.size = btn.size + pad * 2.0
+		circle.visible = true
+		circle.queue_redraw()
+	selection_circle.visible = planned.size() > 0
+	selection_circle.position = Vector2.ZERO
+	selection_circle.size = MAP_SIZE
+	if map_world:
+		map_world.move_child(selection_circle, map_world.get_child_count() - 1)
 
 
 func _input(event: InputEvent) -> void:
@@ -674,7 +932,7 @@ func _input(event: InputEvent) -> void:
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
 		if event.keycode == KEY_ESCAPE or event.physical_keycode == KEY_ESCAPE:
-			if selected_id != "":
+			if selected_id != "" or GameState.get_planned_building_ids().size() > 0 or GameState.planned_repair_hours > 0:
 				deselect_building()
 				get_viewport().set_input_as_handled()
 			return
@@ -705,7 +963,12 @@ func _refresh() -> void:
 	if day_label:
 		day_label.text = "Day %d" % GameState.night_index
 	if daylight_label:
-		daylight_label.text = "Daylight Remaining: %dh / %dh" % [GameState.daylight_hours, GameState.daylight_hours_max]
+		daylight_label.text = "Daylight Remaining: %dh / %dh" % [
+			GameState.remaining_plan_hours(),
+			GameState.daylight_hours_max,
+		]
+	if plan_hud_label:
+		plan_hud_label.text = "Planned: %dh / %dh" % [GameState.planned_total_hours(), GameState.daylight_hours_max]
 	if barricade_label:
 		var parts: Array = []
 		for id in GameState.barricades.keys():
@@ -722,51 +985,90 @@ func _refresh() -> void:
 		if GameState.supplies_required_to_move > 0:
 			pct = clampf(float(GameState.supplies) / float(GameState.supplies_required_to_move), 0.0, 1.0)
 		supplies_fill.size = Vector2(240.0 * pct, 12)
+	if plan_summary_label:
+		plan_summary_label.text = "Planned: %dh / %dh" % [GameState.planned_total_hours(), GameState.daylight_hours_max]
+	if plan_remaining_label:
+		plan_remaining_label.text = "Remaining: %dh" % GameState.remaining_plan_hours()
 	for id in building_buttons.keys():
 		var b: BuildingData = Catalog.get_building(str(id))
 		var btn: Button = building_buttons[id]
 		if b == null or btn == null:
 			continue
 		var searched := GameState.is_building_searched(b.id)
-		btn.tooltip_text = "%s\n%s · %dh\n%s" % [b.display_name, b.building_type, b.hour_cost, b.loot_hint]
+		var planned := GameState.is_building_planned(b.id)
+		var unaffordable := (not planned) and (not searched) and (not GameState.can_plan_building(b.id))
+		var tip := "%s\n%s · %dh\n%s" % [b.display_name, b.building_type, b.hour_cost, b.loot_hint]
+		if searched:
+			tip += "\nDepleted — already searched."
+		elif planned:
+			tip += "\nIn today's plan. Click to deselect and refund %dh." % b.hour_cost
+		elif unaffordable:
+			var why := GameState.plan_reject_reason(b.id)
+			tip += "\nCannot add: %s" % why
+		btn.tooltip_text = tip
 		btn.disabled = false
-		_style_building_button(btn, b, searched, selected_id == b.id)
+		_style_building_button(btn, b, searched, planned, unaffordable)
+	var planned_ids: Array = GameState.get_planned_building_ids()
+	if selected_id != "" and not GameState.is_building_planned(selected_id):
+		selected_id = ""
 	if selection_name:
-		if selected_id == "":
-			selection_name.text = "Click a building"
+		if planned_ids.is_empty():
+			selection_name.text = "Click buildings to plan the day."
 			if selection_meta:
-				selection_meta.text = ""
+				selection_meta.text = "No buildings in plan"
 			if selection_hint:
-				selection_hint.text = "Pick a rooftop on the map."
-			if deselect_btn:
-				deselect_btn.disabled = true
+				selection_hint.text = "Circles mark every building in the plan."
 		else:
-			var sb: BuildingData = Catalog.get_building(selected_id)
-			if sb:
-				selection_name.text = sb.display_name
-				if selection_meta:
-					var st := "DEPLETED" if GameState.is_building_searched(sb.id) else "Unsearched"
-					selection_meta.text = "%s  ·  %dh  ·  %s" % [sb.building_type, sb.hour_cost, st]
-				if selection_hint:
-					selection_hint.text = sb.loot_hint
-			if deselect_btn:
-				deselect_btn.disabled = false
-	if search_btn:
-		search_btn.disabled = selected_id == "" or not GameState.can_loot_building(selected_id)
-		if selected_id != "" and GameState.is_building_searched(selected_id):
-			search_btn.text = "Depleted"
-		elif selected_id != "" and not GameState.can_loot_building(selected_id):
-			search_btn.text = "Need more daylight"
+			var lines: Array = []
+			for pid in planned_ids:
+				var sb: BuildingData = Catalog.get_building(str(pid))
+				if sb:
+					lines.append("%s (%dh)" % [sb.display_name, sb.hour_cost])
+			selection_name.text = "\n".join(lines)
+			if selection_meta:
+				selection_meta.text = "%d building%s  ·  %dh search" % [
+					planned_ids.size(),
+					"" if planned_ids.size() == 1 else "s",
+					GameState.planned_building_hours(),
+				]
+			if selection_hint:
+				selection_hint.text = "Repair %dh  •  Remaining %dh" % [GameState.planned_repair_hours, GameState.remaining_plan_hours()]
+		if deselect_btn:
+			deselect_btn.disabled = planned_ids.is_empty() and GameState.planned_repair_hours <= 0
+	if confirm_btn:
+		var can_go := GameState.can_confirm_day_plan()
+		confirm_btn.disabled = not can_go
+		if GameState.recap_pending:
+			confirm_btn.text = "Day Confirmed"
+		elif can_go:
+			confirm_btn.text = "Confirm Day Plan"
 		else:
-			search_btn.text = "Search Building"
-	if repair_btn:
-		repair_btn.disabled = not GameState.can_repair_wall()
+			confirm_btn.text = "Plan a search or repair"
+		confirm_btn.tooltip_text = "" if can_go else "Plan at least one building or repair hour."
+	if search_btn and search_btn != confirm_btn:
+		search_btn.disabled = confirm_btn.disabled
+		search_btn.text = confirm_btn.text
+	if repair_hours_label:
+		repair_hours_label.text = "%dh" % GameState.planned_repair_hours
+	if repair_proj_label:
+		var proj: float = GameState.projected_repair_hp()
+		var need_h: int = GameState.max_repair_hours_needed()
 		if GameState.wall_is_full_hp():
-			repair_btn.text = "Repair Wall (full HP)"
-		elif GameState.daylight_hours <= 0:
-			repair_btn.text = "Repair Wall (no daylight)"
+			repair_proj_label.text = "Wall at full HP — no repairs needed."
 		else:
-			repair_btn.text = "Repair Wall (1h)"
+			repair_proj_label.text = "Projected HP restored: +%d  (max %dh)" % [int(proj), need_h]
+	if repair_minus_btn:
+		repair_minus_btn.disabled = GameState.planned_repair_hours <= 0 or GameState.recap_pending
+	if repair_plus_btn:
+		repair_plus_btn.disabled = not GameState.can_plan_repair_hour() or GameState.recap_pending
+	if repair_btn:
+		repair_btn.disabled = not GameState.can_plan_repair_hour() or GameState.recap_pending
+		if GameState.wall_is_full_hp():
+			repair_btn.text = "Full HP"
+		elif not GameState.can_plan_repair_hour() and GameState.remaining_plan_hours() <= 0:
+			repair_btn.text = "No hours"
+		else:
+			repair_btn.text = "+1h"
 	if start_night_btn:
 		if GameState.daylight_hours <= 0:
 			start_night_btn.text = "Start Night — Darkness Falls"
@@ -777,6 +1079,9 @@ func _refresh() -> void:
 		move_btn.text = "Move to Next Location" if GameState.can_move_to_next_location() else "Move to Next Location (locked)"
 	if relocation_label and GameState.next_location_ready:
 		relocation_label.text = GameState.RELOCATION_READY_MESSAGE
+	if recap_move_btn:
+		recap_move_btn.visible = GameState.can_move_to_next_location()
+		recap_move_btn.disabled = not GameState.can_move_to_next_location()
 	_update_zoom_label()
 	_place_selection_circle()
 
@@ -790,6 +1095,10 @@ func _start_night() -> void:
 
 @rpc("any_peer", "call_local", "reliable")
 func _rpc_go_night() -> void:
+	if GameState.test_mode:
+		if GameState.phase == GameState.Phase.DAY_RECAP or GameState.recap_pending:
+			GameState.continue_from_recap()
+		return
 	if is_inside_tree():
 		get_tree().change_scene_to_file("res://scenes/world/night_defense.tscn")
 
@@ -807,3 +1116,11 @@ func _exit_tree() -> void:
 		GameState.barricade_changed.disconnect(_on_barricade)
 	if GameState.relocation_unlocked.is_connected(_on_relocated):
 		GameState.relocation_unlocked.disconnect(_on_relocated)
+	if GameState.day_plan_changed.is_connected(_on_plan_changed):
+		GameState.day_plan_changed.disconnect(_on_plan_changed)
+	if GameState.day_recap_ready.is_connected(_on_day_recap):
+		GameState.day_recap_ready.disconnect(_on_day_recap)
+	if GameState.snapshot_applied.is_connected(_on_snapshot):
+		GameState.snapshot_applied.disconnect(_on_snapshot)
+	if GameState.phase_changed.is_connected(_on_phase):
+		GameState.phase_changed.disconnect(_on_phase)

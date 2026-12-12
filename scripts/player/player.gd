@@ -599,12 +599,16 @@ func _hitscan(origin: Vector2, dir: Vector2, w: WeaponData) -> void:
 		zone = str(collider.get_meta("hit_zone"))
 	elif collider and str(collider.name).to_lower().contains("head"):
 		zone = "head"
+	elif collider and str(collider.name).to_lower().contains("leg"):
+		zone = "leg"
 	_spawn_tracer(origin, hit.position, w.tracer_color, true)
 	var zombie = collider
 	while zombie and not zombie.is_in_group("zombies"):
 		zombie = zombie.get_parent()
-	if zombie and zombie.has_method("hit_zone_at") and str(zombie.hit_zone_at(hit.position)) == "head":
-		zone = "head"
+	if zombie and zombie.has_method("hit_zone_at"):
+		var classified := str(zombie.hit_zone_at(hit.position))
+		if classified == "head" or classified == "leg":
+			zone = classified
 	if zombie and zombie.has_method("take_hit"):
 		zombie.take_hit(w, zone, peer_id, dir)
 

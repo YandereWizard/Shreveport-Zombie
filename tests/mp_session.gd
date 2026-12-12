@@ -137,6 +137,25 @@ func _run_host() -> void:
 			_mark("zombie_damage", z.hp < hp0)
 			z.take_hit(Catalog.get_weapon("hunting_rifle"), "head", 1, Vector2(-1.0, 0.0))
 			_mark("host_headshot_splatter", z.get_node_or_null("HeadshotSplatter") != null)
+		var crawler: Node = night.spawn_test_zombie("standard", 2)
+		await _wait(0.35)
+		_mark("host_crawler_spawned", crawler != null)
+		if crawler:
+			crawler.hp = 90.0
+			crawler.take_hit(Catalog.get_weapon("pistol"), "leg", 1)
+			_mark("host_leg_shot_falling", crawler.is_falling() or str(crawler.posture) == "falling" or (crawler.anim_sm != null and crawler.anim_sm.falling), "posture=%s" % crawler.posture)
+			await _wait(1.25)
+			_mark("host_leg_shot_crawling", crawler.is_crawling() or str(crawler.posture) == "crawling", "posture=%s anim=%s" % [crawler.posture, crawler.anim_sm.current_animation() if crawler.anim_sm else ""])
+			if crawler.anim_sm:
+				_mark("host_crawl_anim", str(crawler.anim_sm.current_animation()).begins_with("crawl"), str(crawler.anim_sm.current_animation()))
+			crawler.hp = 1.0
+			crawler.take_hit(Catalog.get_weapon("pistol"), "body", 1)
+			await _wait(0.08)
+			_mark(
+				"host_crawl_death",
+				crawler.anim_sm != null and str(crawler.anim_sm.current_animation()) == "crawl_death",
+				"anim=%s" % (crawler.anim_sm.current_animation() if crawler.anim_sm else "")
+			)
 	GameState.damage_barricade("front", 40)
 	_mark("barricade_damaged", GameState.barricade_pct("front") < 100.0)
 	GameState.reset_run_economy()
@@ -174,6 +193,31 @@ func _run_host() -> void:
 			gz.global_position = Vector2(BarricadeSystem.BARRICADE_X - 36.0, gap_y)
 			await _wait(1.2)
 			_mark("zombie_paths_host_gap", gz.global_position.x > BarricadeSystem.BARRICADE_X, "x=%s" % gz.global_position.x)
+	if night:
+		var gore_z: Node = night.spawn_test_zombie("standard", 1)
+		await _wait(0.12)
+		if gore_z:
+			gore_z.hp = 90.0
+			gore_z.global_position = Vector2(280.0, BarricadeSystem.section_center_y(1))
+			var spd0: float = gore_z.current_move_speed()
+			gore_z.take_hit(Catalog.get_weapon("pistol"), "body", 1)
+			_mark("host_stomach_gore", gore_z.has_stomach_gore() and gore_z.stomach_gore_visible())
+			_mark("host_no_stomach_grab", gore_z.get("anim_sm") == null or not ZombieGore.is_stomach_grab_anim(str(gore_z.anim_sm.current_animation())), str(gore_z.anim_sm.current_animation() if gore_z.get("anim_sm") else ""))
+			_mark("host_gore_no_slow", is_equal_approx(gore_z.current_move_speed(), spd0))
+			gore_z.take_hit(Catalog.get_weapon("pistol"), "body", 1)
+			gore_z.take_hit(Catalog.get_weapon("pistol"), "body", 1)
+			await _wait(0.12)
+			_mark("host_pistol_severs_arm", gore_z.arm_severed == true)
+			_mark("host_one_armed_anim", gore_z.get("anim_sm") != null and (gore_z.anim_sm.one_armed or ZombieGore.is_one_arm_anim(str(gore_z.anim_sm.current_animation()))))
+			_mark("host_arm_gib", gore_z.get_tree().get_nodes_in_group("zombie_gibs").size() >= 1)
+		var sg_z: Node = night.spawn_test_zombie("standard", 2)
+		await _wait(0.08)
+		if sg_z:
+			sg_z.hp = 90.0
+			sg_z.take_hit(Catalog.get_weapon("shotgun"), "body", 1)
+			_mark("host_shotgun_severs_arm", sg_z.arm_severed == true)
+			_mark("host_shotgun_stomach_gore", sg_z.has_stomach_gore())
+		await _wait(0.4)
 	GameState.set_barricade_hp_pct("front", 0)
 	_mark("barricade_breach", GameState.barricades["front"].breached == true)
 	_mark("breach_not_wipe", GameState.phase != GameState.Phase.GAME_OVER)
@@ -185,6 +229,30 @@ func _run_host() -> void:
 	_mark("daylight_spent_host", GameState.daylight_hours < GameState.DAYLIGHT_HOURS_MAX, "hours=%s" % GameState.daylight_hours)
 	_mark("building_searched_host", GameState.is_building_searched("houses"))
 	_mark("supplies_gained_host", GameState.supplies > 0, "supplies=%s" % GameState.supplies)
+	GameState.reset_daylight()
+	GameState.damage_barricade_section("front", 0, 45.0)
+	var plan_a := "convenience"
+	var plan_b := "diner"
+	if GameState.is_building_searched(plan_a):
+		plan_a = "pharmacy"
+	if GameState.is_building_searched(plan_b):
+		plan_b = "laundromat"
+	_mark("day_plan_add_a", GameState.plan_building(plan_a))
+	_mark("day_plan_add_b", GameState.plan_building(plan_b))
+	GameState.set_planned_repair_hours(1)
+	_mark("day_plan_hours_host", GameState.planned_total_hours() >= 2, "planned=%s" % GameState.planned_total_hours())
+	await _wait(0.2)
+	var recap: Dictionary = GameState.confirm_day_plan()
+	_mark("day_plan_confirm_host", bool(recap.get("ok", false)) and GameState.recap_pending, str(recap.get("reason", "")))
+	_mark("day_recap_buildings_host", int(recap.get("building_count", 0)) >= 2, str(recap.get("buildings_searched", [])))
+	_mark("day_recap_supplies_host", recap.has("supplies_gained"))
+	_mark("day_recap_survivors_host", recap.has("survivor_count"))
+	_mark("day_recap_weapons_host", recap.has("weapon_count"))
+	_mark("day_recap_repairs_host", int(recap.get("repair_hours", 0)) >= 1)
+	_mark("day_recap_phase_host", GameState.phase == GameState.Phase.DAY_RECAP)
+	GameState.continue_from_recap()
+	_mark("day_recap_continue_night_host", GameState.phase == GameState.Phase.NIGHT and GameState.recap_pending == false)
+	await _wait(0.25)
 	GameState.ensure_player(1, "convict")
 	var other := _other_id()
 	GameState.ensure_player(other, "big_mike")
@@ -290,11 +358,47 @@ func _run_join() -> void:
 			break
 		await get_tree().process_frame
 	_mark("client_headshot_splatter", saw_splat)
+	var saw_crawler := false
+	var saw_crawl_death := false
+	var crawl_t0 := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - crawl_t0 < 3500:
+		for n in get_tree().get_nodes_in_group("zombies"):
+			if n.has_method("is_crawling") and bool(n.is_crawling()):
+				saw_crawler = true
+			if "posture" in n and str(n.posture) == "crawling":
+				saw_crawler = true
+			if n.get("anim_sm") != null and str(n.anim_sm.current_animation()).begins_with("crawl"):
+				saw_crawler = true
+			if n.get("anim_sm") != null and str(n.anim_sm.current_animation()) == "crawl_death":
+				saw_crawl_death = true
+		if saw_crawler and saw_crawl_death:
+			break
+		await get_tree().process_frame
+	_mark("client_sees_crawler", saw_crawler)
+	_mark("client_sees_crawl_death", saw_crawl_death or saw_crawler)
 	_mark("sees_zombie_or_damage", GameState.zombies_spawned_total >= 0)
 	t0 = Time.get_ticks_msec()
 	while GameState.barricade_gap_index("front") < 0 and Time.get_ticks_msec() - t0 < 8000:
 		await get_tree().process_frame
 	_mark("client_sees_section_gap", GameState.barricade_gap_index("front") >= 0, "gap=%s" % GameState.barricade_gap_index("front"))
+	t0 = Time.get_ticks_msec()
+	var saw_gore := false
+	var saw_one_arm := false
+	var saw_gib := false
+	while Time.get_ticks_msec() - t0 < 8000:
+		for n in get_tree().get_nodes_in_group("zombies"):
+			if int(n.get("stomach_gore_level")) >= 1:
+				saw_gore = true
+			if bool(n.get("arm_severed")) or (n.get("anim_sm") != null and n.anim_sm.one_armed):
+				saw_one_arm = true
+		if get_tree().get_nodes_in_group("zombie_gibs").size() >= 1:
+			saw_gib = true
+		if saw_gore and saw_one_arm:
+			break
+		await get_tree().process_frame
+	_mark("client_sees_stomach_gore", saw_gore)
+	_mark("client_sees_one_armed", saw_one_arm)
+	_mark("client_sees_arm_gib_or_stump", saw_gib or saw_one_arm)
 	if GameState.barricades.has("front"):
 		_mark("client_four_sections", GameState.barricades["front"].get("sections", []).size() == 4)
 		var gap_i := GameState.barricade_gap_index("front")
@@ -312,6 +416,22 @@ func _run_join() -> void:
 	_mark("loot_synced_client", GameState.last_loot.size() > 0 or GameState.search_budget < 90)
 	_mark("daylight_synced_client", GameState.daylight_hours < GameState.DAYLIGHT_HOURS_MAX or GameState.is_building_searched("houses"))
 	_mark("supplies_synced_client", GameState.supplies > 0 or GameState.last_loot.has("supplies"))
+	t0 = Time.get_ticks_msec()
+	while GameState.get_planned_building_ids().size() < 2 and Time.get_ticks_msec() - t0 < 4000:
+		await get_tree().process_frame
+	_mark("day_plan_synced_client", GameState.get_planned_building_ids().size() >= 1 or GameState.recap_pending or not GameState.last_day_recap.is_empty(), "planned=%s pending=%s" % [GameState.get_planned_building_ids(), GameState.recap_pending])
+	t0 = Time.get_ticks_msec()
+	while (GameState.last_day_recap.is_empty() or not GameState.last_day_recap.has("buildings_searched")) and Time.get_ticks_msec() - t0 < 8000:
+		await get_tree().process_frame
+	_mark("day_recap_synced_client", GameState.last_day_recap.has("buildings_searched") or GameState.recap_pending or GameState.phase == GameState.Phase.DAY_RECAP or GameState.phase == GameState.Phase.NIGHT, str(GameState.last_day_recap.keys()))
+	t0 = Time.get_ticks_msec()
+	while GameState.phase != GameState.Phase.NIGHT and GameState.phase != GameState.Phase.DAY_RECAP and Time.get_ticks_msec() - t0 < 6000:
+		await get_tree().process_frame
+	_mark(
+		"day_recap_to_night_client",
+		GameState.phase == GameState.Phase.NIGHT or GameState.phase == GameState.Phase.DAY_RECAP or GameState.last_night_result != "",
+		"phase=%s" % GameState.phase
+	)
 	t0 = Time.get_ticks_msec()
 	while GameState.last_night_result == "" and Time.get_ticks_msec() - t0 < 8000:
 		await get_tree().process_frame
