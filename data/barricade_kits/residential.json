@@ -1,74 +1,46 @@
 {
   "id": "residential",
-  "display_name": "Household furniture",
-  "theme": "household",
-  "notes": "Default Map 1 porch wall. Future maps swap this kit, not the Barricade node.",
-  "prop_dir": "tools/refs/props",
+  "display_name": "Last Stand illustrated wall",
+  "theme": "last_stand_illustrated",
+  "visual_mode": "illustrated",
+  "notes": "Hand-illustrated corrugated metal + planks + sandbags + barbed wire. Future maps swap this sprite set, not the Barricade node.",
+  "source": "tools/refs/illustrated_barricade_chroma.jpg",
+  "line_dir": "assets/barricades",
+  "intact": "assets/barricades/default_barricade_intact.png",
+  "damaged": "assets/barricades/default_barricade_damaged.png",
+  "collapsing": "assets/barricades/default_barricade_collapsing.png",
+  "rubble": "assets/barricades/default_barricade_rubble.png",
   "sprite_dir": "assets/sprites/barricade",
-  "canvas_w": 176,
+  "slant_deg": 7.0,
+  "front_u": 0.247,
+  "canvas_w": 401,
   "canvas_h": 190,
+  "visual_width": 86,
+  "visual_overlap": 36,
   "middle_prop_height": 54,
-  "end_prop_height": 84,
-  "visual_width": 176,
-  "visual_overlap": 44,
-  "stagger_x": [-8, 10, -6, 12],
+  "end_prop_height": 62,
+  "shoot_over_height": 54,
+  "stagger_x": [0, 0, 0, 0],
   "hooks": {
     "spinning_reel": "Casino kit: attach a spinning-reel animation to this prop node."
   },
-  "props": {
-    "wardrobe": "wardrobe.jpg",
-    "dresser": "dresser.jpg",
-    "sofa_low": "sofa_low.jpg",
-    "couch": "couch.jpg",
-    "armchair": "armchair.jpg",
-    "table": "table.jpg",
-    "chairs": "chairs.jpg",
-    "coffee": "coffee.jpg",
-    "boxes": "boxes.jpg",
-    "crates": "crates.jpg",
-    "door": "door.jpg",
-    "sideboard": "sideboard.jpg"
-  },
+  "props": {},
   "sections": [
     [
-      {"prop": "wardrobe", "h": 90, "x": 8, "y": -16, "angle": -3, "flip": false, "slot": "anchor_north"},
-      {"prop": "dresser", "h": 62, "x": -14, "y": 14, "angle": 4, "flip": false, "slot": "anchor_north"},
-      {"prop": "sofa_low", "h": 56, "x": 10, "y": 32, "angle": -6, "flip": true, "slot": "shoot_over"},
-      {"prop": "armchair", "h": 56, "x": -8, "y": 50, "angle": 5, "flip": false, "slot": "shoot_over"},
-      {"prop": "chairs", "h": 52, "x": 8, "y": 68, "angle": 8, "flip": true, "slot": "shoot_over"},
-      {"prop": "door", "h": 50, "x": -10, "y": 88, "angle": -4, "flip": false, "slot": "shoot_over"},
-      {"prop": "boxes", "h": 52, "x": 8, "y": 110, "angle": 3, "flip": false, "slot": "shoot_over"},
-      {"prop": "crates", "h": 50, "x": -6, "y": 134, "angle": -5, "flip": true, "slot": "shoot_over"}
+      {"slot": "anchor_north", "h": 62},
+      {"slot": "shoot_over", "h": 54}
     ],
     [
-      {"prop": "couch", "h": 56, "x": -6, "y": -8, "angle": 3, "flip": false, "slot": "shoot_over"},
-      {"prop": "armchair", "h": 54, "x": 10, "y": 12, "angle": -5, "flip": true, "slot": "shoot_over"},
-      {"prop": "coffee", "h": 48, "x": -10, "y": 30, "angle": 6, "flip": false, "slot": "shoot_over"},
-      {"prop": "chairs", "h": 52, "x": 8, "y": 48, "angle": -4, "flip": false, "slot": "shoot_over"},
-      {"prop": "door", "h": 48, "x": -8, "y": 66, "angle": 5, "flip": true, "slot": "shoot_over"},
-      {"prop": "crates", "h": 52, "x": 6, "y": 86, "angle": -3, "flip": false, "slot": "shoot_over"},
-      {"prop": "sideboard", "h": 52, "x": -4, "y": 108, "angle": 4, "flip": false, "slot": "shoot_over"},
-      {"prop": "boxes", "h": 50, "x": 8, "y": 132, "angle": -6, "flip": true, "slot": "shoot_over"}
+      {"slot": "shoot_over", "h": 54},
+      {"slot": "shoot_over", "h": 52}
     ],
     [
-      {"prop": "sofa_low", "h": 56, "x": 8, "y": -10, "angle": -7, "flip": false, "slot": "shoot_over"},
-      {"prop": "table", "h": 52, "x": -12, "y": 10, "angle": 5, "flip": true, "slot": "shoot_over"},
-      {"prop": "coffee", "h": 48, "x": 10, "y": 28, "angle": -5, "flip": false, "slot": "shoot_over"},
-      {"prop": "chairs", "h": 52, "x": -8, "y": 46, "angle": 6, "flip": true, "slot": "shoot_over"},
-      {"prop": "door", "h": 50, "x": 8, "y": 66, "angle": -4, "flip": false, "slot": "shoot_over"},
-      {"prop": "sideboard", "h": 52, "x": -6, "y": 86, "angle": 5, "flip": false, "slot": "shoot_over"},
-      {"prop": "crates", "h": 52, "x": 8, "y": 108, "angle": -3, "flip": true, "slot": "shoot_over"},
-      {"prop": "boxes", "h": 50, "x": -8, "y": 132, "angle": 4, "flip": false, "slot": "shoot_over"}
+      {"slot": "shoot_over", "h": 54},
+      {"slot": "shoot_over", "h": 52}
     ],
     [
-      {"prop": "chairs", "h": 52, "x": -8, "y": -6, "angle": 6, "flip": false, "slot": "shoot_over"},
-      {"prop": "coffee", "h": 48, "x": 10, "y": 14, "angle": -5, "flip": true, "slot": "shoot_over"},
-      {"prop": "sofa_low", "h": 56, "x": -6, "y": 32, "angle": 4, "flip": false, "slot": "shoot_over"},
-      {"prop": "dresser", "h": 62, "x": 8, "y": 52, "angle": -3, "flip": false, "slot": "anchor_south"},
-      {"prop": "door", "h": 50, "x": -10, "y": 74, "angle": 5, "flip": true, "slot": "shoot_over"},
-      {"prop": "crates", "h": 52, "x": 8, "y": 94, "angle": -4, "flip": false, "slot": "shoot_over"},
-      {"prop": "boxes", "h": 50, "x": -6, "y": 114, "angle": 3, "flip": false, "slot": "shoot_over"},
-      {"prop": "wardrobe", "h": 90, "x": 4, "y": 108, "angle": 2, "flip": true, "slot": "anchor_south"}
+      {"slot": "shoot_over", "h": 54},
+      {"slot": "anchor_south", "h": 62}
     ]
   ]
 }

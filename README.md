@@ -36,7 +36,7 @@ If at least one player is still standing when the night ends, **both** advance. 
 
 Each barricade line is **four independent box sections**. The first section whose HP hits zero breaks open a gap; zombies path through that hole. Remaining boxes keep their own health. A destroyed line is **not** an instant game over — they come into the yard. You keep shooting.
 
-Barricades are a **shared, data-driven system**: maps plug in a themed prop kit (`data/barricade_kits/`) instead of forking the wall. See [docs/barricade_system.md](docs/barricade_system.md).
+Barricades are a **shared, data-driven illustrated wall**: maps plug in a chroma-keyed sprite set (`data/barricade_kits/`) instead of forking the wall. See [docs/barricade_system.md](docs/barricade_system.md).
 
 ## Loop
 

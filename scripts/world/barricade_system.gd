@@ -23,17 +23,21 @@ const DEFENSE_MIN_X := 1044.0
 const DEFENSE_MAX_X := DEFENSE_MIN_X + DEFENSE_LANE_BODY_WIDTHS * BODY_WIDTH_PX
 const DEFENSE_SPAWN_X := DEFENSE_MIN_X + DEFENSE_LANE_BODY_WIDTHS * BODY_WIDTH_PX * 0.5
 const ZOMBIE_SPAWN_X := 56.0
-## Furniture stack is drawn wider than the collision box so couches/dressers read.
-const BARRICADE_VISUAL_WIDTH := 176.0
-## Standing height of middle props (waist-to-chest vs the 76px survivor).
+## Illustrated wall thickness in X (75–95 px band vs the 76px survivor).
+const BARRICADE_VISUAL_WIDTH := 86.0
+## Shoot-over ridge height (waist-to-chest vs the 76px survivor).
 const BARRICADE_MIDDLE_PROP_HEIGHT := 54.0
-## Taller north/south anchors (wardrobe / stacked dresser).
-const BARRICADE_END_PROP_HEIGHT := 84.0
-## Section sprite fills the lane; overlap jams neighbors so no empty Y-gaps.
+## Taller crate anchors at the north/south ends.
+const BARRICADE_END_PROP_HEIGHT := 62.0
+## Section slice fills the lane; overlap jams neighbors so no empty Y-gaps.
 const BARRICADE_VISUAL_HEIGHT := 190.0
-const BARRICADE_VISUAL_OVERLAP := 44.0
-## Per-section X offsets so the silhouette stays jagged, not a flat column.
-const BARRICADE_STAGGER_X := [-8.0, 10.0, -6.0, 12.0]
+const BARRICADE_VISUAL_OVERLAP := 36.0
+## Illustrated wall is one continuous sprite; no furniture-pile stagger.
+const BARRICADE_STAGGER_X := [0.0, 0.0, 0.0, 0.0]
+## Natural 3/4 perspective slant baked into the illustrated plate.
+const BARRICADE_SLANT_DEG := 7.0
+## Normalized X of the zombie-facing plank edge in the illustrated PNG.
+const BARRICADE_FRONT_U := 0.247
 
 
 static func kit_for(location_id: String = "") -> BarricadeKit:
@@ -57,6 +61,14 @@ static func section_stagger_x(index: int, kit: BarricadeKit = null) -> float:
 		return k.stagger_at(index)
 	var xs: Array = BARRICADE_STAGGER_X
 	return float(xs[posmod(index, xs.size())])
+
+
+static func front_offset_x(tex_width: float, scale: float, kit: BarricadeKit = null) -> float:
+	## Put the illustrated plank face on the collision's left (zombie) edge.
+	var k: BarricadeKit = kit if kit else kit_for()
+	var fu := k.front_u if k else BARRICADE_FRONT_U
+	var vis_w := tex_width * scale
+	return vis_w * (0.5 - fu) - SECTION_WIDTH * 0.5
 
 
 ## Zombie CharacterBody2D body is 22px wide (half 11). Combined with SECTION_WIDTH/2

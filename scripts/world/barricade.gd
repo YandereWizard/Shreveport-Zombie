@@ -161,7 +161,7 @@ func _apply_section_sprite(spr: Sprite2D, index: int, stage: int) -> void:
 	var th := float(tex.get_height())
 	if tw < 1.0 or th < 1.0:
 		return
-	## Uniform scale so the interlocking stack fills the section and overlaps neighbors.
+	## Uniform scale so illustrated slices reconstruct the continuous wall.
 	var overlap := kit.visual_overlap if kit else BarricadeSystem.BARRICADE_VISUAL_OVERLAP
 	var target_h := section_h + overlap
 	var s := target_h / th
@@ -169,7 +169,7 @@ func _apply_section_sprite(spr: Sprite2D, index: int, stage: int) -> void:
 	if holder:
 		s *= PerspectiveScale.at_y(holder.global_position.y)
 	spr.scale = Vector2(s, s)
-	spr.position.x = BarricadeSystem.section_stagger_x(index, kit)
+	spr.position.x = BarricadeSystem.front_offset_x(tw, s, kit)
 	spr.position.y = 0.0
 	spr.modulate = Color(1, 1, 1, 1)
 

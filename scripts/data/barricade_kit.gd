@@ -1,25 +1,34 @@
 class_name BarricadeKit
 extends Resource
 
-## Themed prop-kit for the shared Last Stand barricade. Maps supply cutout
-## props + this descriptor; Barricade / BarricadeSystem do the layering,
-## Y-depth, damage stages, and optional per-prop hooks.
+## Themed illustrated barricade kit. Maps supply an intact/damaged/collapsing/
+## rubble sprite set plus this descriptor; Barricade / BarricadeSystem handle
+## placement, Y-depth, HP sections, and optional hooks.
 
 @export var id: String = "residential"
-@export var display_name: String = "Household furniture"
-@export var theme: String = "household"
+@export var display_name: String = "Last Stand illustrated wall"
+@export var theme: String = "last_stand_illustrated"
+@export var visual_mode: String = "illustrated"
 @export var prop_dir: String = "tools/refs/props"
 @export var sprite_dir: String = "res://assets/sprites/barricade"
-@export var canvas_w: int = 176
+@export var line_dir: String = "res://assets/barricades"
+@export var canvas_w: int = 401
 @export var canvas_h: int = 190
 @export var middle_prop_height: float = 54.0
-@export var end_prop_height: float = 84.0
-@export var visual_width: float = 176.0
-@export var visual_overlap: float = 44.0
-@export var stagger_x: Array = [-8.0, 10.0, -6.0, 12.0]
+@export var end_prop_height: float = 62.0
+@export var shoot_over_height: float = 54.0
+@export var visual_width: float = 86.0
+@export var visual_overlap: float = 36.0
+@export var slant_deg: float = 7.0
+@export var front_u: float = 0.247
+@export var stagger_x: Array = [0.0, 0.0, 0.0, 0.0]
 @export var props: Dictionary = {}
 @export var sections: Array = []
 @export var hooks: Dictionary = {}
+@export var intact_path: String = "res://assets/barricades/default_barricade_intact.png"
+@export var damaged_path: String = "res://assets/barricades/default_barricade_damaged.png"
+@export var collapsing_path: String = "res://assets/barricades/default_barricade_collapsing.png"
+@export var rubble_path: String = "res://assets/barricades/default_barricade_rubble.png"
 
 
 static func from_json_text(text: String) -> BarricadeKit:
@@ -33,18 +42,26 @@ static func from_dict(d: Dictionary) -> BarricadeKit:
 	var k := BarricadeKit.new()
 	k.id = str(d.get("id", "residential"))
 	k.display_name = str(d.get("display_name", k.id))
-	k.theme = str(d.get("theme", "household"))
+	k.theme = str(d.get("theme", "last_stand_illustrated"))
+	k.visual_mode = str(d.get("visual_mode", "illustrated"))
 	k.prop_dir = str(d.get("prop_dir", "tools/refs/props"))
 	var sd := str(d.get("sprite_dir", "assets/sprites/barricade"))
 	if not sd.begins_with("res://"):
 		sd = "res://" + sd.trim_prefix("/")
 	k.sprite_dir = sd.rstrip("/")
-	k.canvas_w = int(d.get("canvas_w", 176))
+	var ld := str(d.get("line_dir", "assets/barricades"))
+	if not ld.begins_with("res://"):
+		ld = "res://" + ld.trim_prefix("/")
+	k.line_dir = ld.rstrip("/")
+	k.canvas_w = int(d.get("canvas_w", 401))
 	k.canvas_h = int(d.get("canvas_h", 190))
 	k.middle_prop_height = float(d.get("middle_prop_height", BarricadeSystem.BARRICADE_MIDDLE_PROP_HEIGHT))
 	k.end_prop_height = float(d.get("end_prop_height", BarricadeSystem.BARRICADE_END_PROP_HEIGHT))
+	k.shoot_over_height = float(d.get("shoot_over_height", k.middle_prop_height))
 	k.visual_width = float(d.get("visual_width", BarricadeSystem.BARRICADE_VISUAL_WIDTH))
 	k.visual_overlap = float(d.get("visual_overlap", BarricadeSystem.BARRICADE_VISUAL_OVERLAP))
+	k.slant_deg = float(d.get("slant_deg", BarricadeSystem.BARRICADE_SLANT_DEG))
+	k.front_u = float(d.get("front_u", BarricadeSystem.BARRICADE_FRONT_U))
 	k.stagger_x = []
 	for v in d.get("stagger_x", BarricadeSystem.BARRICADE_STAGGER_X):
 		k.stagger_x.append(float(v))
@@ -53,14 +70,28 @@ static func from_dict(d: Dictionary) -> BarricadeKit:
 	k.props = d.get("props", {})
 	k.sections = d.get("sections", [])
 	k.hooks = d.get("hooks", {})
+	k.intact_path = _res_path(d.get("intact", k.line_dir + "/default_barricade_intact.png"))
+	k.damaged_path = _res_path(d.get("damaged", k.line_dir + "/default_barricade_damaged.png"))
+	k.collapsing_path = _res_path(d.get("collapsing", k.line_dir + "/default_barricade_collapsing.png"))
+	k.rubble_path = _res_path(d.get("rubble", k.line_dir + "/default_barricade_rubble.png"))
 	return k
+
+
+static func _res_path(p: Variant) -> String:
+	var s := str(p)
+	if s == "":
+		return s
+	if not s.begins_with("res://"):
+		s = "res://" + s.trim_prefix("/")
+	return s
 
 
 static func fallback_residential() -> BarricadeKit:
 	var k := BarricadeKit.new()
 	k.id = "residential"
-	k.display_name = "Household furniture"
-	k.theme = "household"
+	k.display_name = "Last Stand illustrated wall"
+	k.theme = "last_stand_illustrated"
+	k.visual_mode = "illustrated"
 	return k
 
 
@@ -93,6 +124,9 @@ func all_section_sprite_paths() -> PackedStringArray:
 		for stage in range(1, 4):
 			paths.append(section_sprite_path(i, stage))
 		paths.append(section_sprite_path(i, 0))
+	for p in [intact_path, damaged_path, collapsing_path, rubble_path]:
+		if p != "" and not paths.has(p):
+			paths.append(p)
 	return paths
 
 
@@ -115,7 +149,9 @@ func shoot_over_heights() -> Array:
 			if typeof(p) != TYPE_DICTIONARY:
 				continue
 			if str(p.get("slot", "shoot_over")) == "shoot_over":
-				hs.append(float(p.get("h", middle_prop_height)))
+				hs.append(float(p.get("h", shoot_over_height)))
+	if hs.is_empty() and shoot_over_height > 0.0:
+		hs.append(shoot_over_height)
 	return hs
 
 

@@ -75,6 +75,22 @@ func _ok(name: String, cond: bool, detail: String = "") -> void:
 		print("FAIL  ", name, "  ", detail)
 
 
+func _image_has_no_green_fringe(img: Image) -> bool:
+	if img == null:
+		return false
+	var step := maxi(1, mini(img.get_width(), img.get_height()) / 48)
+	var y := 0
+	while y < img.get_height():
+		var x := 0
+		while x < img.get_width():
+			var c: Color = img.get_pixel(x, y)
+			if c.a > 0.08 and c.g > maxf(c.r, c.b) + 0.05:
+				return false
+			x += step
+		y += step
+	return true
+
+
 func _test_scene_boot() -> void:
 	for path in [
 		"res://scenes/ui/main_menu.tscn",
@@ -1007,6 +1023,12 @@ func _test_last_stand_layout() -> void:
 	_ok("house_behind_defender_lane", BarricadeSystem.HOUSE_X >= BarricadeSystem.DEFENSE_MIN_X)
 	_ok("furniture_visual_wider_than_hitbox", BarricadeSystem.BARRICADE_VISUAL_WIDTH > BarricadeSystem.SECTION_WIDTH)
 	_ok(
+		"illustrated_width_75_to_95",
+		BarricadeSystem.BARRICADE_VISUAL_WIDTH >= 75.0
+		and BarricadeSystem.BARRICADE_VISUAL_WIDTH <= 95.0,
+		"w=%s" % BarricadeSystem.BARRICADE_VISUAL_WIDTH
+	)
+	_ok(
 		"furniture_middle_chest_or_below",
 		BarricadeSystem.BARRICADE_MIDDLE_PROP_HEIGHT >= 45.0
 		and BarricadeSystem.BARRICADE_MIDDLE_PROP_HEIGHT <= 60.0,
@@ -1021,13 +1043,10 @@ func _test_last_stand_layout() -> void:
 		"furniture_middle_shorter_than_lane",
 		BarricadeSystem.BARRICADE_MIDDLE_PROP_HEIGHT < BarricadeSystem.SECTION_HEIGHT * 0.5
 	)
-	_ok(
-		"furniture_stagger_breaks_column",
-		absf(BarricadeSystem.section_stagger_x(0) - BarricadeSystem.section_stagger_x(1)) >= 8.0
-	)
 	var kit: BarricadeKit = BarricadeSystem.kit_for("residential")
 	_ok("residential_kit_loaded", kit != null and kit.id == "residential", str(kit.id if kit else "null"))
 	_ok("location_uses_kit", loc.barricade_kit_id == "residential")
+	_ok("kit_is_illustrated", kit.visual_mode == "illustrated")
 	_ok("kit_has_anchor_north", kit.has_slot("anchor_north"))
 	_ok("kit_has_anchor_south", kit.has_slot("anchor_south"))
 	_ok("kit_has_shoot_over", kit.has_slot("shoot_over"))
@@ -1037,7 +1056,7 @@ func _test_last_stand_layout() -> void:
 		if float(h) > 62.0:
 			mid_ok = false
 			break
-	_ok("kit_shoot_over_chest_band", mid_ok and mid_hs.size() >= 8, "n=%s" % mid_hs.size())
+	_ok("kit_shoot_over_chest_band", mid_ok and mid_hs.size() >= 2, "n=%s" % mid_hs.size())
 	_ok(
 		"kit_paths_match_system",
 		BarricadeSystem.section_sprite_path(0, 1, kit) == kit.section_sprite_path(0, 1)
@@ -1046,7 +1065,7 @@ func _test_last_stand_layout() -> void:
 	_ok("kit_documents_reel_hook", kit.hooks.has("spinning_reel"))
 	_ok("catalog_has_residential_kit", Catalog.barricade_kits.has("residential"))
 	_ok("kit_has_four_sections", kit.sections.size() == 4, "n=%s" % kit.sections.size())
-	_ok("kit_has_twelve_props", kit.props.size() >= 12, "n=%s" % kit.props.size())
+	_ok("kit_has_illustrated_intact", ResourceLoader.exists(kit.intact_path), kit.intact_path)
 	_ok(
 		"kit_middle_matches_system",
 		is_equal_approx(kit.middle_prop_height, BarricadeSystem.BARRICADE_MIDDLE_PROP_HEIGHT)
@@ -1055,6 +1074,7 @@ func _test_last_stand_layout() -> void:
 		"kit_overlap_matches_system",
 		is_equal_approx(kit.visual_overlap, BarricadeSystem.BARRICADE_VISUAL_OVERLAP)
 	)
+	_ok("kit_slant_is_last_stand", absf(kit.slant_deg - 7.0) < 0.2)
 	_ok(
 		"residential_lane_4_to_7_bodies",
 		loc.defense_lane_body_widths >= 4.0 and loc.defense_lane_body_widths <= 7.0,
@@ -4432,6 +4452,8 @@ func _test_barricade_art_stages() -> void:
 			var img: Image = tex.get_image()
 			_ok("barricade_tex_size:" + path.get_file(), img != null and img.get_width() > 16 and img.get_height() > 16)
 			_ok("barricade_tex_alpha:" + path.get_file(), img != null and img.get_pixel(0, 0).a < 0.1)
+			if img:
+				_ok("barricade_tex_no_green:" + path.get_file(), _image_has_no_green_fringe(img))
 
 
 func _test_world_art_loads() -> void:

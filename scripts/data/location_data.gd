@@ -17,8 +17,8 @@ extends Resource
 ## Walkable defender strip width in character body-widths (~24 px). Map 1
 ## stays in the 4–7 band; wider yards set a larger value.
 @export var defense_lane_body_widths: float = 5.5
-## Themed interlocking-prop kit (see data/barricade_kits/). Maps swap kits;
-## they do not fork Barricade / BarricadeSystem.
+## Illustrated barricade kit id (see data/barricade_kits/). Maps swap sprite
+## sets; they do not fork Barricade / BarricadeSystem.
 @export var barricade_kit_id: String = "residential"
 
 const BODY_WIDTH_PX := 24.0

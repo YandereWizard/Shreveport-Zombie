@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Last Stand–style night-defense art: household furniture barricades + Shreveport street/lawn/house plate."""
+"""Last Stand–style night-defense art: illustrated barricade kits + Shreveport street/lawn/house plate."""
 from __future__ import annotations
 
 import json
@@ -656,13 +656,27 @@ def contact_sheet() -> Image.Image:
 
 
 def layout_preview(scene: Image.Image) -> Image.Image:
-    """1280x720 plate with a continuous interlocking furniture line."""
+    """1280x720 plate with the illustrated Last Stand wall."""
     play = scene.copy()
+    kit = CURRENT_KIT or {}
+    intact_rel = str(kit.get("intact", "assets/barricades/default_barricade_intact.png"))
+    intact_path = ROOT / intact_rel
+    if intact_path.exists():
+        spr = Image.open(intact_path).convert("RGBA")
+        span = 656.0 - 72.0
+        s = span / max(1, spr.height)
+        tw, th = max(8, int(spr.width * s)), max(8, int(spr.height * s))
+        spr = spr.resize((tw, th), Image.LANCZOS)
+        fu = float(kit.get("front_u", 0.247))
+        front_x = 1008.0 - 52.0 * 0.5
+        x = int(front_x - fu * tw)
+        y = 72
+        play.alpha_composite(spr, (x, y))
+        return play
     span = 656.0 - 72.0
     sh = span / 4.0
-    kit = CURRENT_KIT or {}
-    stagger = tuple(kit.get("stagger_x", (-8, 10, -6, 12)))
-    overlap = int(kit.get("visual_overlap", 44))
+    stagger = tuple(kit.get("stagger_x", (0, 0, 0, 0)))
+    overlap = int(kit.get("visual_overlap", 36))
     target_h = int(sh + overlap)
     for i in range(4):
         spr = compose_section(i, 1)
@@ -671,7 +685,7 @@ def layout_preview(scene: Image.Image) -> Image.Image:
         tw, th = max(8, int(tw0 * s)), max(8, int(th0 * s))
         spr = spr.resize((tw, th), Image.LANCZOS)
         cy = 72.0 + sh * (0.5 + i)
-        x = 1008 - tw // 2 + stagger[i]
+        x = 1008 - tw // 2 + int(stagger[i] if i < len(stagger) else 0)
         y = int(cy - th / 2)
         play.alpha_composite(spr, (x, y))
     return play
@@ -681,6 +695,11 @@ def emit_kit_sprites(kit: dict) -> Path:
     set_kit(kit)
     out = ROOT / str(kit.get("sprite_dir", "assets/sprites/barricade"))
     out.mkdir(parents=True, exist_ok=True)
+    if str(kit.get("visual_mode", "")) == "illustrated":
+        from extract_illustrated_barricade import bake_kit
+
+        bake_kit(kit)
+        return out
     for i in range(4):
         for stage in (1, 2, 3):
             save(compose_section(i, stage), out / f"section_{i}_stage_{stage}.png")
