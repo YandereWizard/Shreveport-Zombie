@@ -19,12 +19,54 @@ func run(args: PackedStringArray) -> void:
 	GameState.location_id = "residential"
 	GameState.night_index = 1
 	await _shot_scene("res://scenes/world/night_defense.tscn", "03_night_defense.png")
+	await _shot_weapon_scale("weapon_scale_check.png")
 	await _shot_scene("res://scenes/ui/scavenge_map.tscn", "04_scavenge_map.png", "hardware")
 	GameState.night_index = 3
 	GameState.pending_location_select = true
 	await _shot_scene("res://scenes/ui/location_select.tscn", "05_location_select.png")
 	print("SCREENSHOTS written to ", out_dir)
 	get_tree().quit(0)
+
+
+func _shot_weapon_scale(filename: String) -> void:
+	GameState.reset_run_economy()
+	GameState.test_mode = true
+	GameState.location_id = "residential"
+	GameState.night_index = 1
+	GameState.ensure_player(1, "convict")
+	var night: Node = load("res://scenes/world/night_defense.tscn").instantiate()
+	add_child(night)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var player: Node = null
+	for n in night.get_tree().get_nodes_in_group("players"):
+		player = n
+		break
+	if player:
+		GameState.equip_weapon(int(player.peer_id), "pistol")
+		player.refresh_weapon_visual()
+		player.aim_angle = PI
+		player.facing = -1.0
+		player.global_position = Vector2(BarricadeSystem.DEFENSE_SPAWN_X, BarricadeSystem.section_center_y(1))
+		if player.has_method("_orient_weapon"):
+			player._orient_weapon()
+		if player.has_method("_update_anim"):
+			player._update_anim(0.0)
+		var cam: Camera2D = night.get_node_or_null("Camera2D")
+		if cam:
+			cam.position = player.global_position + Vector2(-36.0, -48.0)
+			cam.zoom = Vector2(2.4, 2.4)
+			cam.enabled = true
+			cam.make_current()
+	await get_tree().process_frame
+	await get_tree().create_timer(0.12).timeout
+	var img: Image = get_viewport().get_texture().get_image()
+	if img:
+		var dest := out_dir.path_join(filename)
+		img.save_png(dest)
+		print("saved ", dest, " ", img.get_width(), "x", img.get_height())
+	night.queue_free()
+	await get_tree().process_frame
 
 
 func _shot_scene(path: String, filename: String, select_id: String = "") -> void:
