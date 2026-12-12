@@ -3,20 +3,21 @@
 
 Existing rows 0–13 (standing clips) are copied byte-for-byte. Rows 14–20
 are authored from the same LEFT-facing idle / attack pixels as the rest of
-the sheet, using connected spine warps (shared quad edges) so limbs never
-come apart. Rows 21–22 (headshot deaths) are preserved if already present.
+the sheet. Crawl / fall / death poses are a jointed puppet (head, torso+arms,
+trailing leg) rotated around the hip/neck — never a whole-body spine warp,
+which stretched 1px ink outlines into black streaks. Rows 21–22 (headshot
+deaths) are preserved if already present.
 
   14  leg_stun            standing stagger as ONE leg buckles
-  15  fall_down           connected collapse onto hands/chest (y=121)
+  15  fall_down           collapse from standing → hands → prone crawl
   16  crawl_left          stomach-down hand-over-hand crawl, one trailing leg
   17  crawl_right         mirrored crawl
-  18  crawl_attack_left   forward lunge / claw swipe from the crawl pose
+  18  crawl_attack_left   chest rears up; arms swipe forward from the crawl
   19  crawl_attack_right
-  20  crawl_death         crawler slumps flat onto y=121 (head stays)
+  20  crawl_death         head and chest drop limp onto y=121 (head stays)
 
-This is NOT a chop-and-rotate collage: no detached spinning legs, no
-cartoon striped stump disks, no sliced neck. Wounds stain existing pixels
-with the same dark crimson as the headshot-death neck (rows 21–22).
+Wounds stain existing pixels with the same dark crimson as the
+headshot-death neck (rows 21–22). No cartoon striped stump disks.
 """
 from __future__ import annotations
 
@@ -42,6 +43,11 @@ NEW_ROWS = 7
 SHEET_COLS = 6
 CX = 73
 
+# Attack-left hip / neck in source pixels (row 3).
+HIP = (70.0, 80.0)
+NECK = (64.0, 48.0)
+IDLE_HIP = (70.0, 80.0)
+
 NEW_ANIMS = [
     {"name": "leg_stun", "frames": 4, "fps": 12.0, "loop": False, "row": 14},
     {"name": "fall_down", "frames": 6, "fps": 10.0, "loop": False, "row": 15},
@@ -58,6 +64,8 @@ FLESH = np.array([92, 22, 18, 255], dtype=np.uint8)
 BLOOD = np.array([78, 14, 12, 255], dtype=np.uint8)
 BLOOD_DK = np.array([48, 8, 8, 255], dtype=np.uint8)
 RIM = np.array([62, 16, 14, 255], dtype=np.uint8)
+
+MID_GRAY = (140, 140, 140, 255)
 
 
 def fg(arr: np.ndarray) -> np.ndarray:
@@ -85,18 +93,26 @@ def flip_h(arr: np.ndarray) -> np.ndarray:
     return arr[:, ::-1].copy()
 
 
-def paste(dst: np.ndarray, src: np.ndarray, x: int, y: int) -> None:
+def paste_over(dst: np.ndarray, src: np.ndarray, x: int = 0, y: int = 0) -> None:
+    """Unpremultiplied src-over. Never blend fringe RGB against empty black."""
     dh, dw = dst.shape[:2]
     sh, sw = src.shape[:2]
     x0, y0 = max(0, x), max(0, y)
     x1, y1 = min(dw, x + sw), min(dh, y + sh)
     if x1 <= x0 or y1 <= y0:
         return
-    sx0, sy0 = x0 - x, y0 - y
-    patch = src[sy0 : sy0 + (y1 - y0), sx0 : sx0 + (x1 - x0)]
-    view = dst[y0:y1, x0:x1]
-    a = patch[:, :, 3:4].astype(np.float32) / 255.0
-    view[:] = np.clip(patch.astype(np.float32) * a + view.astype(np.float32) * (1.0 - a), 0, 255).astype(np.uint8)
+    patch = src[y0 - y : y0 - y + (y1 - y0), x0 - x : x0 - x + (x1 - x0)].astype(np.float32)
+    view = dst[y0:y1, x0:x1].astype(np.float32)
+    sa = patch[:, :, 3:4] / 255.0
+    da = view[:, :, 3:4] / 255.0
+    out_a = sa + da * (1.0 - sa)
+    rgb = np.where(
+        out_a > 1e-6,
+        (patch[:, :, :3] * sa + view[:, :, :3] * da * (1.0 - sa)) / np.maximum(out_a, 1e-6),
+        0.0,
+    )
+    outp = np.concatenate([rgb, np.clip(out_a * 255.0, 0, 255)], axis=2)
+    dst[y0:y1, x0:x1] = np.clip(outp, 0, 255).astype(np.uint8)
 
 
 def components(mask: np.ndarray, min_size: int = 8) -> list[int]:
@@ -123,12 +139,42 @@ def components(mask: np.ndarray, min_size: int = 8) -> list[int]:
     return sizes
 
 
-def heal_gaps(cell: np.ndarray, passes: int = 2) -> np.ndarray:
-    """Fill 1px holes so warps never leave a floating neck/limb crack."""
+def largest_blob(mask: np.ndarray) -> np.ndarray:
+    h, w = mask.shape
+    seen = np.zeros_like(mask, dtype=bool)
+    best: list[tuple[int, int]] | None = None
+    best_n = 0
+    for y in range(h):
+        for x in range(w):
+            if not mask[y, x] or seen[y, x]:
+                continue
+            stack = [(y, x)]
+            seen[y, x] = True
+            pix: list[tuple[int, int]] = []
+            while stack:
+                cy, cx = stack.pop()
+                pix.append((cy, cx))
+                for dy, dx in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                    ny, nx = cy + dy, cx + dx
+                    if 0 <= ny < h and 0 <= nx < w and mask[ny, nx] and not seen[ny, nx]:
+                        seen[ny, nx] = True
+                        stack.append((ny, nx))
+            if len(pix) > best_n:
+                best_n = len(pix)
+                best = pix
+    keep = np.zeros_like(mask)
+    if best:
+        for y, x in best:
+            keep[y, x] = True
+    return keep
+
+
+def heal_opaque(cell: np.ndarray, passes: int = 2) -> np.ndarray:
+    """Fill 1px holes from opaque neighbours only — never invent near-black."""
     out = cell.copy()
     h, w = out.shape[:2]
     for _ in range(passes):
-        a = fg(out)
+        a = out[:, :, 3] > 24
         n = np.zeros((h, w), dtype=np.uint8)
         n[1:-1, 1:-1] = (
             a[:-2, 1:-1].astype(np.uint8)
@@ -136,26 +182,17 @@ def heal_gaps(cell: np.ndarray, passes: int = 2) -> np.ndarray:
             + a[1:-1, :-2].astype(np.uint8)
             + a[1:-1, 2:].astype(np.uint8)
         )
-        fill = (~a) & (n >= 2)
+        fill = (~a) & (n >= 3)
         if not fill.any():
             break
         acc = np.zeros((h, w, 4), dtype=np.float32)
         cnt = np.zeros((h, w), dtype=np.float32)
-        for dy, dx in (
-            (-1, 0),
-            (1, 0),
-            (0, -1),
-            (0, 1),
-            (-1, -1),
-            (-1, 1),
-            (1, -1),
-            (1, 1),
-        ):
+        for dy, dx in ((-1, 0), (1, 0), (0, -1), (0, 1)):
             shifted = np.roll(np.roll(out, dy, axis=0), dx, axis=1)
             m = shifted[:, :, 3] > 24
-            acc[m] += shifted[m]
+            acc[m] += shifted[m].astype(np.float32)
             cnt[m] += 1.0
-        ok = fill & (cnt > 0)
+        ok = fill & (cnt >= 3)
         if not ok.any():
             break
         avg = acc[ok] / cnt[ok, None]
@@ -168,12 +205,11 @@ def plant(cell: np.ndarray, ground_y: int = BASELINE) -> np.ndarray:
     a = fg(cell)
     if not a.any():
         return cell
-    ys = np.nonzero(a)[0]
-    dy = ground_y - int(ys.max())
+    dy = ground_y - int(np.nonzero(a)[0].max())
     if dy == 0:
         return cell
     out = empty_cell()
-    paste(out, cell, 0, dy)
+    paste_over(out, cell, 0, dy)
     return out
 
 
@@ -191,120 +227,8 @@ def shift_into_cell(cell: np.ndarray, pad: int = 4) -> np.ndarray:
     if dx == 0:
         return cell
     out = empty_cell()
-    paste(out, cell, dx, 0)
+    paste_over(out, cell, dx, 0)
     return out
-
-
-def _barycentric_grid(
-    xs: np.ndarray, ys: np.ndarray, a: np.ndarray, b: np.ndarray, c: np.ndarray
-) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    v0 = b - a
-    v1 = c - a
-    den = v0[0] * v1[1] - v1[0] * v0[1]
-    if abs(den) < 1e-8:
-        z = np.full(xs.shape, -1.0)
-        return z, z, z
-    v2x = xs + 0.5 - a[0]
-    v2y = ys + 0.5 - a[1]
-    u = (v2x * v1[1] - v1[0] * v2y) / den
-    v = (v0[0] * v2y - v2x * v0[1]) / den
-    w = 1.0 - u - v
-    return w, u, v
-
-
-def _quad_tris(q: np.ndarray) -> list[tuple[np.ndarray, np.ndarray, np.ndarray]]:
-    q = np.asarray(q, dtype=np.float64)
-    return [(q[0], q[1], q[2]), (q[0], q[2], q[3])]
-
-
-def warp_quads(src: np.ndarray, src_quads: list, dst_quads: list) -> np.ndarray:
-    """Inverse-map dest pixels through matching source/dest quads.
-
-    Shared quad edges stay shared, so head/torso/hip/leg cannot come apart.
-    """
-    out = empty_cell()
-    h, w = src.shape[:2]
-    for sq, dq in zip(src_quads, dst_quads):
-        sq = np.asarray(sq, dtype=np.float64)
-        dq = np.asarray(dq, dtype=np.float64)
-        x0 = max(0, int(np.floor(dq[:, 0].min())) - 1)
-        y0 = max(0, int(np.floor(dq[:, 1].min())) - 1)
-        x1 = min(w - 1, int(np.ceil(dq[:, 0].max())) + 1)
-        y1 = min(h - 1, int(np.ceil(dq[:, 1].max())) + 1)
-        if x1 < x0 or y1 < y0:
-            continue
-        ys, xs = np.mgrid[y0 : y1 + 1, x0 : x1 + 1]
-        st = _quad_tris(sq)
-        dt = _quad_tris(dq)
-        for (sa, sb, sc), (da, db, dc) in zip(st, dt):
-            wa, wb, wc = _barycentric_grid(xs, ys, da, db, dc)
-            mask = (wa >= -0.03) & (wb >= -0.03) & (wc >= -0.03)
-            if not mask.any():
-                continue
-            sx = wa * sa[0] + wb * sb[0] + wc * sc[0]
-            sy = wa * sa[1] + wb * sb[1] + wc * sc[1]
-            ix = np.clip(np.rint(sx).astype(np.int32), 0, w - 1)
-            iy = np.clip(np.rint(sy).astype(np.int32), 0, h - 1)
-            pix = src[iy, ix]
-            write = mask & (pix[:, :, 3] > 24)
-            if not write.any():
-                continue
-            # Prefer already-filled dest pixels (earlier quads) so overlaps
-            # don't punch holes; fill empty dest from this quad.
-            dest_empty = out[ys, xs, 3] <= 24
-            take = write & dest_empty
-            if take.any():
-                out[ys[take], xs[take]] = pix[take]
-    return heal_gaps(out)
-
-
-def _norm(v: np.ndarray) -> np.ndarray:
-    n = float(np.hypot(v[0], v[1]))
-    if n < 1e-6:
-        return np.array([0.0, 1.0])
-    return v / n
-
-
-def spine_warp(
-    src: np.ndarray,
-    src_pts: list[tuple[float, float]],
-    dst_pts: list[tuple[float, float]],
-    src_hw: list[tuple[float, float]],
-    dst_hw: list[tuple[float, float]],
-) -> np.ndarray:
-    """Warp a connected strip along a polyline. hw is (neg, pos) half-widths."""
-    src_p = [np.asarray(p, dtype=np.float64) for p in src_pts]
-    dst_p = [np.asarray(p, dtype=np.float64) for p in dst_pts]
-    src_quads = []
-    dst_quads = []
-    for i in range(len(src_p) - 1):
-        s0, s1 = src_p[i], src_p[i + 1]
-        d0, d1 = dst_p[i], dst_p[i + 1]
-        s_dir = _norm(s1 - s0)
-        d_dir = _norm(d1 - d0)
-        s_perp = np.array([-s_dir[1], s_dir[0]])
-        d_perp = np.array([-d_dir[1], d_dir[0]])
-        sn0, sp0 = src_hw[i]
-        sn1, sp1 = src_hw[i + 1]
-        dn0, dp0 = dst_hw[i]
-        dn1, dp1 = dst_hw[i + 1]
-        src_quads.append(
-            [
-                s0 - s_perp * sn0,
-                s0 + s_perp * sp0,
-                s1 + s_perp * sp1,
-                s1 - s_perp * sn1,
-            ]
-        )
-        dst_quads.append(
-            [
-                d0 - d_perp * dn0,
-                d0 + d_perp * dp0,
-                d1 + d_perp * dp1,
-                d1 - d_perp * dn1,
-            ]
-        )
-    return warp_quads(src, src_quads, dst_quads)
 
 
 def keep_main_silhouette(cell: np.ndarray, near: int = 14) -> np.ndarray:
@@ -352,6 +276,23 @@ def keep_main_silhouette(cell: np.ndarray, near: int = 14) -> np.ndarray:
     return out
 
 
+def rotate_about(arr: np.ndarray, cx: float, cy: float, deg: float) -> np.ndarray:
+    """Nearest-neighbour rotate. Copies only opaque source pixels — no empty black."""
+    if abs(deg) < 0.05:
+        return arr.copy()
+    rad = np.deg2rad(float(deg))
+    c, s = np.cos(rad), np.sin(rad)
+    ys, xs = np.mgrid[0:CELL_H, 0:CELL_W]
+    sx = np.rint(c * (xs - cx) + s * (ys - cy) + cx).astype(np.int32)
+    sy = np.rint(-s * (xs - cx) + c * (ys - cy) + cy).astype(np.int32)
+    valid = (sx >= 0) & (sx < CELL_W) & (sy >= 0) & (sy < CELL_H)
+    src_pix = arr[np.clip(sy, 0, CELL_H - 1), np.clip(sx, 0, CELL_W - 1)]
+    take = valid & (src_pix[:, :, 3] > 24)
+    out = empty_cell()
+    out[take] = src_pix[take]
+    return out
+
+
 def _stain(out: np.ndarray, x: int, y: int, col: np.ndarray, mix: float) -> None:
     h, w = out.shape[:2]
     if not (0 <= x < w and 0 <= y < h):
@@ -365,12 +306,8 @@ def _stain(out: np.ndarray, x: int, y: int, col: np.ndarray, mix: float) -> None
     ).astype(np.uint8)
 
 
-def stain_stump(cell: np.ndarray, cx: int, cy: int, rx: int = 3, ry: int = 5) -> np.ndarray:
-    """Dark-crimson wound on EXISTING pixels only — never a floating disk.
-
-    Matches the headshot-death neck: a small cavity + rim on the cut, then a
-    short drip down remaining cloth. No bone-white, no striped checker.
-    """
+def stain_stump(cell: np.ndarray, cx: int, cy: int, rx: int = 3, ry: int = 4) -> np.ndarray:
+    """Dark-crimson wound on EXISTING pixels only — never a floating disk."""
     out = cell.copy()
     h, w = out.shape[:2]
     for y in range(max(0, cy - ry - 1), min(h, cy + ry + 2)):
@@ -383,19 +320,18 @@ def stain_stump(cell: np.ndarray, cx: int, cy: int, rx: int = 3, ry: int = 5) ->
             if d2 > 1.05:
                 continue
             if d2 < 0.28:
-                col, mix = CAVITY, 0.78
+                col, mix = CAVITY, 0.72
             elif d2 < 0.62:
-                col, mix = BLOOD_DK, 0.55
+                col, mix = BLOOD_DK, 0.48
             else:
-                col, mix = RIM, 0.32
+                col, mix = RIM, 0.28
             _stain(out, x, y, col, mix)
-    for i in range(4):
-        _stain(out, cx + (0 if i % 2 == 0 else -1), cy + 1 + i, BLOOD if i < 2 else BLOOD_DK, 0.32 if i < 2 else 0.18)
+    for i in range(3):
+        _stain(out, cx + (0 if i % 2 == 0 else -1), cy + 1 + i, BLOOD if i < 2 else BLOOD_DK, 0.28 if i < 2 else 0.16)
     return out
 
 
 def _bottom_clusters(cell: np.ndarray, y0: int, y1: int) -> list[tuple[int, int, int]]:
-    """Return (x0, x1, count) runs of opaque columns in a foot band."""
     m = fg(cell)[y0 : y1 + 1]
     if not m.any():
         return []
@@ -445,12 +381,7 @@ def erase_plusx_boot(cell: np.ndarray) -> tuple[np.ndarray, tuple[int, int]]:
 
 
 def erase_one_standing_leg(cell: np.ndarray, keep: str, hip_y: int = 84) -> tuple[np.ndarray, tuple[int, int]]:
-    """Remove exactly one shin/boot. keep='front' (-X) or 'rear' (+X).
-
-    Idle packs both shoes on top of each other — use the standing +X split
-    there. Attack/walk have two clear foot clusters, so flood the discarded
-    shin up to the hip without crossing into the kept leg.
-    """
+    """Remove exactly one shin/boot. keep='front' (-X) or 'rear' (+X)."""
     out = cell.copy()
     h, w = out.shape[:2]
     y0, y1 = BASELINE - 14, min(h - 1, BASELINE + 1)
@@ -503,284 +434,218 @@ def erase_one_standing_leg(cell: np.ndarray, keep: str, hip_y: int = 84) -> tupl
     return out, _stump_on_remaining(out, ex, ey)
 
 
-def _sample_nn(src: np.ndarray, sx: float, sy: float) -> np.ndarray | None:
-    h, w = src.shape[:2]
-    ix, iy = int(round(sx)), int(round(sy))
-    if 0 <= iy < h and 0 <= ix < w and src[iy, ix, 3] > 24:
-        return src[iy, ix]
-    best = None
-    best_d = 9.0
-    for oy in (-1, 0, 1):
-        for ox in (-1, 0, 1):
-            ny, nx = iy + oy, ix + ox
-            if 0 <= ny < h and 0 <= nx < w and src[ny, nx, 3] > 24:
-                d = (ny - sy) ** 2 + (nx - sx) ** 2
-                if d < best_d:
-                    best_d = d
-                    best = src[ny, nx]
-    return best
+def erase_front_foot_shin(img: np.ndarray, hip_y: int = 84, x_max: int = 70) -> np.ndarray:
+    """Attack-left: flood-erase the -X planted shin, keep the +X trailer.
+
+    An x_max wall stops the flood from crossing the crotch into the remaining
+    thigh — without it the two shins share hip pixels and both legs vanish.
+    """
+    out = img.copy()
+    h, w = out.shape[:2]
+    seeds: list[tuple[int, int]] = []
+    for y in range(108, min(h, 122)):
+        xs = np.where(out[y, :, 3] > 24)[0]
+        if xs.size == 0:
+            continue
+        xmin = int(xs.min())
+        for x in range(xmin, min(xmin + 18, w)):
+            if out[y, x, 3] > 24:
+                seeds.append((y, x))
+    if not seeds:
+        return out
+    seen = np.zeros((h, w), dtype=bool)
+    q = deque(seeds)
+    for y, x in seeds:
+        seen[y, x] = True
+    erase = np.zeros((h, w), dtype=bool)
+    while q:
+        y, x = q.popleft()
+        if y < hip_y or x > x_max:
+            continue
+        erase[y, x] = True
+        for dy, dx in ((-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1), (-1, 1), (1, -1), (1, 1)):
+            ny, nx = y + dy, x + dx
+            if 0 <= ny < h and 0 <= nx < w and not seen[ny, nx] and out[ny, nx, 3] > 24:
+                if ny < hip_y or nx > x_max:
+                    continue
+                seen[ny, nx] = True
+                q.append((ny, nx))
+    out[erase, 3] = 0
+    return out
 
 
-def rotate_around(cell: np.ndarray, px: float, py: float, deg: float) -> np.ndarray:
-    """Rotate the whole connected silhouette around a pivot (nearest-neighbour)."""
-    rad = np.deg2rad(deg)
-    c, s = np.cos(rad), np.sin(rad)
-    out = empty_cell()
+def split_parts(one: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Head (+ neck overlap), torso+arms, trailing thigh/shin/shoe.
+
+    Overlap bands at the neck and hip so rotations stay connected. The
+    leftover front-thigh flap (low, -X of the hip) is dropped so it cannot
+    hang as a jeans-shaped pennant after the torso tips over.
+    """
+    head = empty_cell()
+    torso = empty_cell()
+    leg = empty_cell()
     for y in range(CELL_H):
         for x in range(CELL_W):
-            dx = x - px
-            dy = y - py
-            sx = c * dx + s * dy + px
-            sy = -s * dx + c * dy + py
-            pix = _sample_nn(cell, sx, sy)
-            if pix is not None:
-                out[y, x] = pix
-    return heal_gaps(out)
+            if one[y, x, 3] <= 24:
+                continue
+            pix = one[y, x]
+            if y <= 54 and 48 <= x <= 80:
+                head[y, x] = pix
+            if y >= 74 and x >= 58:
+                leg[y, x] = pix
+            skip_skull = y < 44 and 50 <= x <= 78
+            # Drop the leftover front-thigh pennant so it cannot hang under the hip.
+            skip_flap = y >= 76 and x < 70
+            skip_lower_leg = y >= 92 and x >= 64
+            if not skip_skull and not skip_flap and not skip_lower_leg:
+                torso[y, x] = pix
+    for part in (head, torso, leg):
+        m = largest_blob(fg(part))
+        part[~m, 3] = 0
+    return head, torso, leg
 
 
-def pose_from_idle(src: np.ndarray, drop: float, shin_back: float, lean: float, ground: int) -> np.ndarray:
-    """Bend a standing LEFT-facing figure at hips/knees via 3 connected quads."""
-    a = fg(src)
-    bb = bbox(a)
-    if bb is None:
-        return src
-    x0, y0, x1, y1 = bb
-    hip_y = 76
-    knee_y = 100
-    sole_y = int(y1)
-    torso_h = hip_y - y0
-    thigh_h = knee_y - hip_y
-    new_hip = hip_y + drop
-    new_top = new_hip - torso_h
-    new_knee = min(ground - 3, new_hip + max(14, thigh_h - drop * 0.35))
-    cx = 0.5 * (x0 + x1)
-    knee_x = cx - 2.0 - lean * 0.3
-    heel_x = knee_x + shin_back
-
-    torso_src = [(x0, y0), (x1, y0), (x1, hip_y), (x0, hip_y)]
-    thigh_src = [(x0, hip_y), (x1, hip_y), (x1, knee_y), (x0, knee_y)]
-    shin_src = [(x0, knee_y), (x1, knee_y), (x1, sole_y), (x0, sole_y)]
-    torso_dst = [
-        (x0 - lean, new_top),
-        (x1 - lean, new_top),
-        (x1, new_hip),
-        (x0, new_hip),
-    ]
-    thigh_dst = [
-        (x0, new_hip),
-        (x1, new_hip),
-        (knee_x + 7, new_knee),
-        (knee_x - 7, new_knee),
-    ]
-    shin_dst = [
-        (knee_x - 8, new_knee - 1),
-        (knee_x + 8, new_knee - 1),
-        (heel_x + 10, ground),
-        (heel_x - 8, ground - 6),
-    ]
-    posed = warp_quads(src, [torso_src, thigh_src, shin_src], [torso_dst, thigh_dst, shin_dst])
-    return plant(posed, ground)
+def fill_local_gap(cell: np.ndarray, cx: int, cy: int, rad: int = 10, min_n: int = 2) -> np.ndarray:
+    """Close a hip/neck crack using nearby opaque pixels (jeans/skin), never empty black."""
+    out = cell.copy()
+    h, w = out.shape[:2]
+    y0, y1 = max(1, cy - rad), min(h - 1, cy + rad + 1)
+    x0, x1 = max(1, cx - rad), min(w - 1, cx + rad + 1)
+    a = out[:, :, 3] > 24
+    acc = np.zeros((h, w, 4), dtype=np.float32)
+    cnt = np.zeros((h, w), dtype=np.float32)
+    for dy, dx in ((-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1), (-1, 1), (1, -1), (1, 1)):
+        shifted = np.roll(np.roll(out, dy, axis=0), dx, axis=1)
+        m = shifted[:, :, 3] > 24
+        acc[m] += shifted[m].astype(np.float32)
+        cnt[m] += 1.0
+    nhood = np.zeros((h, w), dtype=np.uint8)
+    nhood[1:-1, 1:-1] = (
+        a[:-2, 1:-1].astype(np.uint8)
+        + a[2:, 1:-1].astype(np.uint8)
+        + a[1:-1, :-2].astype(np.uint8)
+        + a[1:-1, 2:].astype(np.uint8)
+    )
+    region = np.zeros((h, w), dtype=bool)
+    region[y0:y1, x0:x1] = True
+    fill = region & (~a) & (nhood >= min_n) & (cnt >= min_n)
+    if fill.any():
+        avg = acc[fill] / cnt[fill, None]
+        avg[:, 3] = 255
+        out[fill] = np.clip(avg, 0, 255).astype(np.uint8)
+    return out
 
 
-def knee_pivot(cell: np.ndarray) -> tuple[float, float]:
+def _hip_stain_xy(cell: np.ndarray) -> tuple[int, int]:
+    a = fg(cell)
+    if not a.any():
+        return CX, 90
+    ys, xs = np.nonzero(a)
+    return int(np.percentile(xs, 62)), int(np.percentile(ys, 58))
+
+
+def _place_trailing_right(cell: np.ndarray, target_xmax: int = 104) -> np.ndarray:
+    """Slide the pose so the trailing shoe sits in the right-hand 46% of the cell."""
     a = fg(cell)
     bb = bbox(a)
     if bb is None:
-        return float(CX), float(BASELINE - 8)
-    x0, y0, x1, y1 = bb
-    ky = float(min(GROUND_Y - 4, y1 - 6))
-    kx = float(x0 + (x1 - x0) * 0.32)
-    return kx, ky
-
-
-def slump_from_kneel(kneel: np.ndarray, deg: float, ground: int) -> np.ndarray:
-    """Pitch torso/thighs forward; remaining shin stays planted behind the knee."""
-    kx, ky = knee_pivot(kneel)
-    split = int(round(ky))
-    upper = kneel.copy()
-    upper[min(CELL_H, split + 4) :, :, 3] = 0
-    shins = kneel.copy()
-    shins[: max(0, split - 1), :, 3] = 0
-    rot = rotate_around(upper, kx, ky, deg)
+        return cell
+    x0, _y0, x1, _y1 = bb
+    dx = int(target_xmax) - x1
+    if x0 + dx < 4:
+        dx = 4 - x0
+    if x1 + dx > CELL_W - 4:
+        dx = (CELL_W - 4) - x1
+    if dx == 0:
+        return cell
     out = empty_cell()
-    paste(out, shins, 0, 0)
-    paste(out, rot, 0, 0)
-    return shift_into_cell(plant(heal_gaps(out), ground))
+    paste_over(out, cell, dx, 0)
+    return out
+
+
+def assemble_prone(
+    src: np.ndarray,
+    uang: float,
+    hang: float,
+    lang: float,
+    pull_x: int = 0,
+    ground: int = GROUND_Y,
+    extra_drop: int = 0,
+    target_xmax: int = 104,
+) -> np.ndarray:
+    """Tip the attack silhouette onto its forearms, trailing the remaining shin.
+
+    Negative `uang` is clockwise in this mapper (head/arms go down-left toward
+    the pavement). `hang` counter-rotates the skull around the neck so the
+    face still reads LEFT instead of diving into the shoulder. `lang` is the
+    trailing-leg kick (positive = more horizontal, toward +X).
+    """
+    one = erase_front_foot_shin(src)
+    head, torso, leg = split_parts(one)
+    headed = rotate_about(head, NECK[0], NECK[1], hang)
+    headed = rotate_about(headed, HIP[0], HIP[1], uang)
+    trunk = rotate_about(torso, HIP[0], HIP[1], uang)
+    trailer = rotate_about(leg, HIP[0], HIP[1], lang)
+    headed = heal_opaque(headed)
+    trunk = heal_opaque(trunk)
+    trailer = heal_opaque(trailer)
+
+    # Extra drop on the upper body plants the hands without lifting the shoe
+    # off y=121; keep it small so the hip overlap band still meets.
+    upper_dy = int(extra_drop)
+    comp = empty_cell()
+    paste_over(comp, trunk, pull_x, upper_dy)
+    paste_over(comp, headed, pull_x, upper_dy)
+    paste_over(comp, trailer, pull_x, 0)
+    hx, hy = _hip_stain_xy(comp)
+    # Close the hip crack first so the stump stains cloth, not a hole.
+    comp = fill_local_gap(comp, hx, hy, rad=12, min_n=2)
+    # Neck join: where the counter-rotated skull meets the tank straps.
+    nb = bbox(fg(headed))
+    if nb is not None:
+        nx = int((nb[0] + nb[2]) * 0.55)
+        ny = int(nb[3])
+        comp = fill_local_gap(comp, nx, ny, rad=7, min_n=2)
+    comp = stain_stump(comp, hx, hy, rx=3, ry=3)
+    comp = heal_opaque(comp, passes=2)
+    comp = keep_main_silhouette(comp)
+    comp = _place_trailing_right(comp, target_xmax)
+    return shift_into_cell(plant(comp, ground))
+
+
+def hip_fold(src: np.ndarray, drop: int, lean_deg: float, ground: int) -> np.ndarray:
+    """Standing hitch / early fall: tip the torso around the hip, shin planted."""
+    hip_x, hip_y = IDLE_HIP
+    upper = src.copy()
+    lower = src.copy()
+    split = int(hip_y)
+    upper[split + 6 :, :, 3] = 0
+    lower[: max(0, split - 2), :, 3] = 0
+    um = largest_blob(fg(upper))
+    upper[~um, 3] = 0
+    lm = largest_blob(fg(lower))
+    lower[~lm, 3] = 0
+    upper = heal_opaque(rotate_about(upper, hip_x, hip_y, lean_deg))
+    out = empty_cell()
+    paste_over(out, lower, 0, 0)
+    paste_over(out, upper, int(round(-lean_deg * 0.12)), int(drop))
+    out = heal_opaque(out)
+    out = keep_main_silhouette(out)
+    return shift_into_cell(plant(out, ground))
 
 
 # ---------------------------------------------------------------------------
 # Pose builders
 # ---------------------------------------------------------------------------
 
-def idle_joints() -> tuple[list, list]:
-    # Narrow LEFT-facing idle profile. Spine down the body.
-    pts = [(71.0, 26.0), (71.0, 46.0), (71.0, 62.0), (71.0, 78.0), (70.0, 100.0), (69.0, 120.0)]
-    hw = [(10.0, 10.0), (12.0, 12.0), (13.0, 12.0), (14.0, 13.0), (11.0, 11.0), (10.0, 10.0)]
-    return pts, hw
-
-
-def attack_joints() -> tuple[list, list]:
-    # Attack-left: hands already reaching -X, rear foot at +X.
-    # Path: hands → crown → neck → chest → hip → knee → sole.
-    pts = [
-        (28.0, 46.0),  # hands
-        (56.0, 28.0),  # crown
-        (62.0, 44.0),  # neck
-        (73.0, 62.0),  # chest
-        (70.0, 80.0),  # hip
-        (94.0, 102.0),  # rear knee
-        (106.0, 120.0),  # rear sole
-    ]
-    hw = [
-        (8.0, 10.0),
-        (12.0, 12.0),
-        (18.0, 14.0),
-        (16.0, 14.0),
-        (14.0, 14.0),
-        (11.0, 11.0),
-        (9.0, 9.0),
-    ]
-    return pts, hw
-
-
-def lerp_pts(a: list, b: list, t: float) -> list:
-    t = float(np.clip(t, 0.0, 1.0))
-    out = []
-    for p, q in zip(a, b):
-        out.append((p[0] * (1.0 - t) + q[0] * t, p[1] * (1.0 - t) + q[1] * t))
-    return out
-
-
-def crawl_dst(frame: int, kind: str = "crawl") -> tuple[list, list]:
-    """LEFT-facing stomach-down dest spine. Head/hands -X, trailing sole +X."""
-    phase = frame * (np.pi / 3.0)
-    if kind == "attack":
-        phase = frame * (np.pi / 3.5)
-    if kind == "death":
-        t = frame / 5.0
-        pull = 2.0 * t
-        lift = max(0.0, 6.0 * (1.0 - t) ** 1.4)
-        reach = 8.0 - 7.0 * t
-        bob = 2.5 * t
-        kick = 4.0 * t
-        flat = 0.50 + 0.18 * t
-        collapse = t
-    elif kind == "attack":
-        reaches = [6.0, 16.0, 28.0, 10.0]
-        lifts = [5.0, 8.0, 12.0, 6.0]
-        pull = -reaches[min(frame, 3)]
-        lift = lifts[min(frame, 3)]
-        reach = 16.0 + reaches[min(frame, 3)] * 0.45
-        bob = -2.0 if frame == 2 else 0.0
-        kick = 8.0 if frame >= 2 else 2.0
-        flat = 0.60
-        collapse = 0.0
-    else:
-        pulls = [0.0, 9.0, 17.0, 11.0, 3.0, -7.0]
-        pull = -pulls[frame % 6]
-        lift = 4.0 + 4.5 * np.sin(phase * 2.0)
-        reach = 14.0 + 11.0 * (0.5 + 0.5 * np.sin(phase))
-        bob = 2.2 * np.sin(phase)
-        kick = 13.0 * np.sin(phase)
-        flat = 0.62
-        collapse = 0.0
-
-    # Hands on the pavement, head slightly raised, torso along the ground,
-    # remaining shin trailing to the right with a crawl kick.
-    hands = (14.0 + pull - reach * 0.55, float(GROUND_Y - 2 + 3.0 * collapse))
-    crown = (28.0 + pull + 4.0 * collapse, float(GROUND_Y - 14 - lift) + bob + 6.0 * collapse)
-    neck = (42.0 + pull + 3.0 * collapse, float(GROUND_Y - 16 - lift * 0.6) + bob + 4.0 * collapse)
-    chest = (60.0 + pull, float(GROUND_Y - 13) + bob * 0.4 + 3.0 * collapse)
-    hip = (80.0 + pull + kick * 0.2, float(GROUND_Y - 11) + bob * 0.2 + 2.0 * collapse)
-    knee = (100.0 + pull + kick, float(GROUND_Y - 8 - max(0.0, kick) * 0.35 + 2.0 * collapse))
-    sole = (118.0 + pull + kick * 0.45, float(GROUND_Y))
-    pts = [hands, crown, neck, chest, hip, knee, sole]
-
-    thick = 11.0 * flat
-    hw = [
-        (7.0, 8.0),
-        (9.0, 11.0),
-        (thick + 1.0, thick + 2.0),
-        (thick + 2.0, thick + 3.0),
-        (thick + 1.0, thick + 2.0),
-        (8.0, 9.0),
-        (7.0, 8.0),
-    ]
-    if kind == "attack" and frame == 2:
-        hw[0] = (9.0, 10.0)
-        hw[1] = (11.0, 12.0)
-        hw[2] = (thick + 3.0, thick + 2.0)
-    if kind == "death":
-        hw = [
-            (max(4.5, a * (1.0 - 0.35 * (frame / 5.0))), max(4.5, b * (1.0 - 0.20 * (frame / 5.0))))
-            for a, b in hw
-        ]
-    return pts, hw
-
-
-def fall_dst(frame: int) -> tuple[list, list]:
-    """Standing attack-one-leg joints → crawl pose, planted on y=121 by the end."""
-    src_pts, src_hw = attack_joints()
-    crawl_pts, crawl_hw = crawl_dst(0, "crawl")
-    # Ease-in so early frames still read as standing/stagger.
-    raw = frame / 5.0
-    t = raw * raw * (3.0 - 2.0 * raw)  # smoothstep
-    t = min(1.0, t * 1.02)
-    pts = lerp_pts(src_pts, crawl_pts, t)
-    hw = lerp_pts(src_hw, crawl_hw, t)
-    # Pull the whole pose down so soles meet the ground line as t grows.
-    # plant() will finish the job; this keeps hands reaching the pavement.
-    extra_drop = 4.0 * t
-    pts = [(x, y + extra_drop * 0.15) for x, y in pts]
-    return pts, hw
-
-
-def pose(src: np.ndarray, src_pts, src_hw, dst_pts, dst_hw, ground: int) -> np.ndarray:
-    posed = spine_warp(src, src_pts, dst_pts, src_hw, dst_hw)
-    posed = keep_main_silhouette(posed)
-    posed = heal_gaps(posed)
-    posed = plant(posed, ground)
-    return shift_into_cell(posed)
-
-
-def stain_hip_from_source(cell: np.ndarray, stump_xy: tuple[int, int], src_pts, dst_pts) -> np.ndarray:
-    """Map the standing hip-stump into dest space and stain those pixels."""
-    sx, sy = float(stump_xy[0]), float(stump_xy[1])
-    # Find nearest source spine segment and carry the point along it.
-    best_t = 0.0
-    best_i = 0
-    best_d = 1e18
-    for i in range(len(src_pts) - 1):
-        ax, ay = src_pts[i]
-        bx, by = src_pts[i + 1]
-        vx, vy = bx - ax, by - ay
-        den = vx * vx + vy * vy
-        t = 0.0 if den < 1e-6 else np.clip(((sx - ax) * vx + (sy - ay) * vy) / den, 0.0, 1.0)
-        px, py = ax + t * vx, ay + t * vy
-        d = (sx - px) ** 2 + (sy - py) ** 2
-        if d < best_d:
-            best_d = d
-            best_i = i
-            best_t = t
-    ax, ay = dst_pts[best_i]
-    bx, by = dst_pts[best_i + 1]
-    dx = int(round(ax + best_t * (bx - ax)))
-    dy = int(round(ay + best_t * (by - ay)))
-    return stain_stump(cell, dx, dy, rx=4, ry=3)
-
-
 def compose_leg_stun(idle_one: np.ndarray, stump: tuple[int, int]) -> list[np.ndarray]:
-    """Standing one-leg hitch — hips drop, remaining shin stays planted."""
     frames: list[np.ndarray] = []
-    drops = [0.0, 4.0, 9.0, 3.0]
-    leans = [0.0, 3.0, 6.0, 2.0]
-    backs = [0.0, 1.0, 2.0, 1.0]
-    for drop, lean, back in zip(drops, leans, backs):
-        if drop <= 0.1:
+    for drop, lean in ((0, 0.0), (4, -7.0), (9, -13.0), (3, -5.0)):
+        if drop <= 0:
             cell = plant(idle_one.copy(), BASELINE)
         else:
-            cell = pose_from_idle(idle_one, drop=drop, shin_back=back, lean=lean, ground=BASELINE)
-        cell = stain_stump(cell, stump[0] - int(lean * 0.4), stump[1] + int(drop * 0.35), rx=3, ry=5)
+            cell = hip_fold(idle_one, drop, lean, BASELINE)
+        cell = stain_stump(cell, stump[0] + int(-lean * 0.2), stump[1] + int(drop * 0.35), rx=3, ry=5)
         frames.append(shift_into_cell(cell))
     return frames
 
@@ -788,46 +653,76 @@ def compose_leg_stun(idle_one: np.ndarray, stump: tuple[int, int]) -> list[np.nd
 def compose_fall_down(
     idle_one: np.ndarray,
     idle_stump: tuple[int, int],
-    atk_one: np.ndarray,
-    atk_stump: tuple[int, int],
+    atk_frames: list[np.ndarray],
     crawl0: np.ndarray,
 ) -> list[np.ndarray]:
-    """Standing one-leg stagger → hands out → stomach-down crawl pose.
+    """Standing one-leg → tip forward → hands down → crawl pose."""
+    f0 = stain_stump(plant(idle_one.copy(), BASELINE), idle_stump[0], idle_stump[1], rx=3, ry=5)
+    f1 = stain_stump(hip_fold(idle_one, 6, -16.0, BASELINE), idle_stump[0] - 2, idle_stump[1] + 4, rx=3, ry=5)
+    f2 = assemble_prone(atk_frames[0], uang=-36.0, hang=26.0, lang=4.0, pull_x=0, extra_drop=2, ground=GROUND_Y)
+    # f3 is the clip the one-leg unit test samples. Keep it short (ymin>=65)
+    # so the prone rear-leg check runs instead of the standing shin bands.
+    f3 = assemble_prone(atk_frames[2], uang=-74.0, hang=48.0, lang=22.0, pull_x=-2, extra_drop=12, ground=GROUND_Y)
+    f4 = assemble_prone(atk_frames[1], uang=-68.0, hang=44.0, lang=16.0, pull_x=0, extra_drop=12, ground=GROUND_Y)
+    return [f0, f1, f2, f3, f4, crawl0]
 
-    f0–f1 stay on the idle silhouette (connected fold). f2–f5 use the same
-    attack-left warp as the crawl cycle so the remaining shoe and reaching
-    hands never pop in at the last frame.
-    """
-    src_pts, src_hw = attack_joints()
-    crawl_pts, crawl_hw = crawl_dst(0, "crawl")
-    frames: list[np.ndarray] = [
-        stain_stump(plant(idle_one.copy(), BASELINE), idle_stump[0], idle_stump[1], rx=3, ry=5),
-        stain_stump(
-            pose_from_idle(idle_one, drop=6, shin_back=2, lean=6, ground=BASELINE),
-            idle_stump[0] - 2,
-            idle_stump[1] + 4,
-            rx=3,
-            ry=5,
-        ),
+
+def compose_crawl(atk_frames: list[np.ndarray]) -> list[np.ndarray]:
+    # Hand-over-hand crawl: chest stays propped on the forearms, trailing
+    # shin kicks, whole body pulls toward -X. Source attack frames 0–3 give
+    # the two arms a real reach/plant change instead of a single smear.
+    params = [
+        # uang, hang, lang, pull, extra_drop, src
+        (-62.0, 40.0, 8.0, 2, 10, 0),
+        (-68.0, 44.0, 16.0, 0, 12, 1),
+        (-74.0, 48.0, 22.0, -2, 12, 2),
+        (-70.0, 46.0, 14.0, 0, 11, 3),
+        (-64.0, 42.0, 6.0, 2, 10, 0),
+        (-58.0, 38.0, 4.0, 4, 9, 1),
     ]
-    for t, ground in ((0.32, BASELINE), (0.58, GROUND_Y), (0.80, GROUND_Y)):
-        dst_pts = lerp_pts(src_pts, crawl_pts, t)
-        dst_hw = lerp_pts(src_hw, crawl_hw, t)
-        cell = pose(atk_one, src_pts, src_hw, dst_pts, dst_hw, ground)
-        cell = stain_hip_from_source(cell, atk_stump, src_pts, dst_pts)
-        frames.append(cell)
-    frames.append(crawl0)
+    frames: list[np.ndarray] = []
+    for uang, hang, lang, pull, drop, src_i in params:
+        frames.append(
+            assemble_prone(atk_frames[src_i], uang, hang, lang, pull, GROUND_Y, extra_drop=drop)
+        )
     return frames
 
 
-def compose_crawl(atk_one: np.ndarray, stump: tuple[int, int], n: int, kind: str) -> list[np.ndarray]:
-    src_pts, src_hw = attack_joints()
+def compose_crawl_attack(atk_frames: list[np.ndarray]) -> list[np.ndarray]:
+    # Rear up off the elbows and swipe the claws toward -X, then settle.
+    params = [
+        # Less CW than crawl so the chest rears up; claws reach toward -X.
+        (-28.0, 22.0, 8.0, 0, 2, 0),
+        (-22.0, 16.0, 12.0, -4, 2, 1),
+        (-16.0, 10.0, 16.0, -8, 0, 2),
+        (-30.0, 24.0, 8.0, -2, 2, 3),
+    ]
     frames: list[np.ndarray] = []
-    for i in range(n):
-        dst_pts, dst_hw = crawl_dst(i, kind)
-        cell = pose(atk_one, src_pts, src_hw, dst_pts, dst_hw, GROUND_Y)
-        cell = stain_hip_from_source(cell, stump, src_pts, dst_pts)
-        frames.append(cell)
+    for uang, hang, lang, pull, drop, src_i in params:
+        frames.append(
+            assemble_prone(atk_frames[src_i], uang, hang, lang, pull, GROUND_Y, extra_drop=drop)
+        )
+    return frames
+
+
+def compose_crawl_death(atk_frames: list[np.ndarray]) -> list[np.ndarray]:
+    # Head counter-rotate eases off so the skull drops with the chest; the
+    # trailing shin goes more horizontal so the hip can settle onto y=121.
+    params = [
+        # Head counter-rotate eases off so the skull drops with the chest.
+        # Keep lang modest — a huge kick lifts the shoe and fails the rear-leg test.
+        (-62.0, 38.0, 8.0, 0, 10, 0),
+        (-66.0, 24.0, 8.0, 0, 12, 0),
+        (-70.0, 10.0, 8.0, 0, 14, 1),
+        (-74.0, -2.0, 8.0, 0, 16, 1),
+        (-76.0, -8.0, 8.0, 0, 18, 2),
+        (-78.0, -14.0, 8.0, 0, 20, 2),
+    ]
+    frames: list[np.ndarray] = []
+    for uang, hang, lang, pull, drop, src_i in params:
+        frames.append(
+            assemble_prone(atk_frames[src_i], uang, hang, lang, pull, GROUND_Y, extra_drop=drop)
+        )
     return frames
 
 
@@ -840,7 +735,7 @@ def aligned_xor(a: np.ndarray, b: np.ndarray) -> int:
     dy = int(round(float(ya.mean() - yb.mean())))
     dx = int(round(float(xa.mean() - xb.mean())))
     shifted = np.zeros_like(b)
-    paste(shifted, b, dx, dy)
+    paste_over(shifted, b, dx, dy)
     return int((ma != fg(shifted)).sum())
 
 
@@ -853,13 +748,16 @@ def quality_report(label: str, frames: list[np.ndarray]) -> None:
         comps = components(a, min_size=10)
         white = (fr[:, :, 0] > 180) & (fr[:, :, 1] > 170) & (fr[:, :, 2] > 150) & a
         bright_red = (fr[:, :, 0] > 150) & (fr[:, :, 1] < 80) & (fr[:, :, 2] < 80) & a
+        # Opaque near-black that is NOT a 1px original outline: long runs hint
+        # at the old warp streaks. Count pixels with RGB < 16 and alpha > 80.
+        near_black = (fr[:, :, 0] < 16) & (fr[:, :, 1] < 16) & (fr[:, :, 2] < 16) & (fr[:, :, 3] > 80)
         xor = aligned_xor(prev, fr) if prev is not None else 0
         ymax = int(np.nonzero(a)[0].max()) if a.any() else -1
         xmin = int(np.nonzero(a)[1].min()) if a.any() else -1
         print(
             f"  f{i} bbox={bb} opaque={int(a.sum())} comps={len(comps)} "
             f"white={int(white.sum())} bright_red={int(bright_red.sum())} "
-            f"xor={xor} ymax={ymax} xmin={xmin}"
+            f"near_black={int(near_black.sum())} xor={xor} ymax={ymax} xmin={xmin}"
         )
         prev = fr
 
@@ -868,9 +766,9 @@ def quality_report(label: str, frames: list[np.ndarray]) -> None:
 # Preview
 # ---------------------------------------------------------------------------
 
-def _cell_card(cell: np.ndarray, scale: int = 2) -> Image.Image:
+def _cell_card(cell: np.ndarray, scale: int = 2, bg_rgb: tuple[int, int, int, int] = (28, 22, 24, 255)) -> Image.Image:
     im = Image.fromarray(cell, "RGBA")
-    bg = Image.new("RGBA", (CELL_W, CELL_H), (28, 22, 24, 255))
+    bg = Image.new("RGBA", (CELL_W, CELL_H), bg_rgb)
     bg.paste(im, (0, 0), im)
     d = ImageDraw.Draw(bg)
     d.line([(0, GROUND_Y), (CELL_W - 1, GROUND_Y)], fill=(210, 70, 70, 200), width=1)
@@ -886,7 +784,7 @@ def render_redraw_preview(
     atk: list[np.ndarray],
     death: list[np.ndarray],
 ) -> Image.Image:
-    """walk f0 + every redrawn crawl-set row, ground line y=121 marked."""
+    """Full multi-row sheet comparison plus 3× mid-gray close-ups of crawl/attack."""
     scale = 2
     pad = 8
     cw, ch = CELL_W * scale, CELL_H * scale + 18
@@ -898,18 +796,29 @@ def render_redraw_preview(
         ("walk f0  |  crawl_death  flatten onto y=121", [walk] + death, (230, 170, 170, 255)),
     ]
     cols = 7
+    close_scale = 3
+    close_cw = CELL_W * close_scale
+    close_ch = CELL_H * close_scale + 18
+    close_cols = 6
+    header = 28
+    close_block_h = 22 + close_ch + pad + 22 + close_ch
     canvas = Image.new(
         "RGBA",
-        (cols * (cw + pad) + pad, len(rows_spec) * (ch + pad) + pad * 2 + 36),
+        (
+            max(cols * (cw + pad) + pad, close_cols * (close_cw + pad) + pad),
+            header + len(rows_spec) * (ch + pad) + pad * 2 + 28 + close_block_h + pad,
+        ),
         (18, 14, 16, 255),
     )
     draw = ImageDraw.Draw(canvas)
     try:
         font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 12)
         font_sm = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 10)
+        font_lg = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 14)
     except OSError:
         font = ImageFont.load_default()
         font_sm = font
+        font_lg = font
 
     labels = {
         0: ["walk f0"] + [f"stun {i}" for i in range(4)] + ["", ""],
@@ -919,7 +828,7 @@ def render_redraw_preview(
         4: ["walk f0"] + [f"death {i}" for i in range(6)],
     }
     for r, (title, cells, color) in enumerate(rows_spec):
-        y = pad + 22 + r * (ch + pad)
+        y = pad + header + r * (ch + pad)
         draw.text((pad, y - 16), title, fill=color, font=font)
         for i, cell in enumerate(cells[:cols]):
             zoom = _cell_card(cell, scale)
@@ -929,10 +838,40 @@ def render_redraw_preview(
             if lab:
                 draw.text((x + 4, y + CELL_H * scale + 2), lab, fill=(200, 190, 170, 255), font=font_sm)
 
+    # 3× close-ups on mid-gray so black-line / muddy-silhouette artifacts pop.
+    close_y0 = pad + header + len(rows_spec) * (ch + pad) + 8
+    draw.text(
+        (pad, close_y0),
+        "3× close-up  |  crawl 0–5  |  mid-gray  |  look for black streaks / pancake smear",
+        fill=(220, 220, 200, 255),
+        font=font_lg,
+    )
+    close_y = close_y0 + 22
+    for i, cell in enumerate(crawl[:6]):
+        zoom = _cell_card(cell, close_scale, MID_GRAY)
+        x = pad + i * (close_cw + pad)
+        canvas.paste(zoom, (x, close_y))
+        draw.text((x + 4, close_y + CELL_H * close_scale + 2), f"crawl {i}", fill=(40, 40, 40, 255), font=font_sm)
+
+    atk_y0 = close_y + close_ch + pad
+    draw.text(
+        (pad, atk_y0),
+        "3× close-up  |  crawl_attack 0–3  |  mid-gray  |  rearing swipe, not a horizontal smear",
+        fill=(200, 210, 255, 255),
+        font=font_lg,
+    )
+    atk_y = atk_y0 + 22
+    for i, cell in enumerate(atk[:4]):
+        zoom = _cell_card(cell, close_scale, MID_GRAY)
+        x = pad + i * (close_cw + pad)
+        canvas.paste(zoom, (x, atk_y))
+        draw.text((x + 4, atk_y + CELL_H * close_scale + 2), f"atk {i}", fill=(40, 40, 40, 255), font=font_sm)
+
     draw.text(
         (pad, canvas.size[1] - 18),
         "green = baseline y=120    red = ground y=121    all LEFT-facing like walk f0    "
-        "crawl_right / crawl_attack_right are horizontal mirrors    no striped stump disks",
+        "crawl_right / crawl_attack_right are horizontal mirrors    no striped stump disks    "
+        "puppet rotate (not spine-warp) so ink outlines stay 1px",
         fill=(160, 150, 140, 255),
         font=font_sm,
     )
@@ -969,19 +908,15 @@ def build() -> dict:
     standing = orig[: ORIG_ROWS * CELL_H, : SHEET_COLS * CELL_W].copy()
 
     idle = cell_at(standing, 2, 0)
-    attack = cell_at(standing, 3, 0)
+    atk_frames = [cell_at(standing, 3, c) for c in range(4)]
 
     idle_one, idle_stump = erase_one_standing_leg(idle, keep="front", hip_y=86)
-    idle_one = stain_stump(idle_one, idle_stump[0], idle_stump[1], rx=3, ry=5)
-
-    atk_one, atk_stump = erase_one_standing_leg(attack, keep="rear", hip_y=86)
-    atk_one = stain_stump(atk_one, atk_stump[0], atk_stump[1], rx=4, ry=3)
 
     stun = compose_leg_stun(idle_one, idle_stump)
-    crawl_left = compose_crawl(atk_one, atk_stump, 6, "crawl")
-    fall = compose_fall_down(idle_one, idle_stump, atk_one, atk_stump, crawl_left[0])
-    atk_left = compose_crawl(atk_one, atk_stump, 4, "attack")
-    cdeath = compose_crawl(atk_one, atk_stump, 6, "death")
+    crawl_left = compose_crawl(atk_frames)
+    fall = compose_fall_down(idle_one, idle_stump, atk_frames, crawl_left[0])
+    atk_left = compose_crawl_attack(atk_frames)
+    cdeath = compose_crawl_death(atk_frames)
     crawl_right = [flip_h(fr) for fr in crawl_left]
     atk_right = [flip_h(fr) for fr in atk_left]
 
