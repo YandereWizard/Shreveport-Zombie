@@ -8,9 +8,16 @@
     "casino_promenade",
     "casino_structure"
   ],
-  "river": "far_background_flow",
-  "promenade": "organic_deck_cutout",
+  "composition": "eye_level_sideview",
+  "river": "far_background_flow_band",
+  "promenade": "driveway_water_punch",
   "bright_palette": true,
   "pad": "night_sky_fill",
-  "depth": "last_stand"
+  "depth": "last_stand",
+  "river_band": [
+    40,
+    268,
+    700,
+    316
+  ]
 }

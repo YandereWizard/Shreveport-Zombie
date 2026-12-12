@@ -15,11 +15,16 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 
 ROOT = Path(__file__).resolve().parents[1]
-REF = ROOT / "tools" / "refs" / "casino_promenade_empty.jpg"
+REF = ROOT / "tools" / "refs" / "casino_sideview_plate.png"
+LEGACY_REF = ROOT / "tools" / "refs" / "casino_promenade_empty.jpg"
 WORLD = ROOT / "assets" / "sprites" / "world"
 SCENE_W, SCENE_H = 1280, 720
 PAD_X, PAD_Y = 240, 120
 NIGHT_SKY = (0, 5, 17, 255)
+## Eye-level Last Stand river band (px). Below the bridge/skyline, above
+## the iron railing, left of the porte-cochère — never moss / SUV / casino.
+RIVER_X0, RIVER_X1 = 40, 700
+RIVER_Y0, RIVER_Y1 = 268, 316
 
 
 def save(img: Image.Image, path: Path) -> None:
@@ -294,27 +299,72 @@ def _defringe_and_feather(rgb: np.ndarray, alpha: np.ndarray, night=(8, 12, 26))
     return out, np.clip(a, 0, 255).astype(np.uint8)
 
 
+def sideview_water_mask(px: np.ndarray) -> np.ndarray:
+    """Open Red River water only — never bridge, skyline, railing, moss, SUV, casino."""
+    h, w = px.shape[:2]
+    r = px[:, :, 0].astype(np.int16)
+    g = px[:, :, 1].astype(np.int16)
+    b = px[:, :, 2].astype(np.int16)
+    lum = (r.astype(np.int32) + g + b) / 3.0
+    sat = np.maximum(np.maximum(r, g), b) - np.minimum(np.minimum(r, g), b)
+    ys = np.arange(h)[:, None]
+    xs = np.arange(w)[None, :]
+    # Geometric open-water band below the bridge/skyline and above the railing.
+    band = (ys >= RIVER_Y0) & (ys <= RIVER_Y1) & (xs >= RIVER_X0) & (xs <= RIVER_X1)
+    green = (g > r + 5) & (g > b) & (g > 24)
+    suv = (xs >= 498) & (xs <= 662) & (ys >= 286)
+    warm_build = (r > g + 10) & (r > 48) & (b < r) & (lum > 42) & (xs > 620)
+    keep = np.zeros((h, w), np.float32)
+    keep[band] = 255.0
+    keep[green] = 0.0
+    keep[suv] = 0.0
+    keep[warm_build] = 0.0
+    # Three globe lamps on the riverfront railing — keep posts in the scene plate.
+    for cx, cy, rad in ((95, 298, 16), (218, 296, 16), (448, 297, 15)):
+        dist = np.sqrt((xs - cx) ** 2 + (ys - cy) ** 2)
+        keep[dist <= rad] = 0.0
+        keep[(np.abs(xs - cx) <= 4) & (ys >= cy) & (ys <= RIVER_Y1)] = 0.0
+    # Soft falloff so the punch never becomes a hard navy rectangle.
+    top_fade = np.clip((ys - RIVER_Y0) / 7.0, 0.0, 1.0)
+    bot_fade = np.clip((RIVER_Y1 - ys) / 8.0, 0.0, 1.0)
+    keep *= top_fade * bot_fade
+    keep = cv2.GaussianBlur(keep, (0, 0), 0.9)
+    keep[:, :RIVER_X0] = 0
+    keep[:, RIVER_X1:] = 0
+    keep[:RIVER_Y0, :] = 0
+    keep[RIVER_Y1 + 1 :, :] = 0
+    keep[suv] = 0
+    return np.clip(keep, 0, 255).astype(np.uint8)
+
+
 def split_casino_layers(scene: Image.Image) -> dict[str, Image.Image]:
+    """Eye-level Last Stand stack: far water / driveway plate / porte-cochère."""
     px = np.array(scene.convert("RGB"))
-    water_u8 = _navy_water_mask(px)
-    filled_rgb = px.copy()
-    punch = _organic_water_punch(px, water_u8)
-    prom_a = np.where(punch > 0, np.uint8(0), np.uint8(255))
-    filled_rgb, prom_a = _defringe_and_feather(filled_rgb, prom_a)
-    bmask = _building_mask(px)
-    promenade = Image.fromarray(filled_rgb, "RGB").convert("RGBA")
-    promenade.putalpha(Image.fromarray(prom_a, "L"))
-    structure = Image.fromarray(filled_rgb, "RGB").convert("RGBA")
-    s_a = np.minimum(bmask, prom_a)
-    s_a = np.where(punch > 0, np.uint8(0), s_a)
-    s_rgb, s_a = _defringe_and_feather(filled_rgb, s_a)
-    structure = Image.fromarray(s_rgb, "RGB").convert("RGBA")
-    structure.putalpha(Image.fromarray(s_a, "L"))
-    far = make_far_river(scene, water_u8)
+    h, w = px.shape[:2]
+    water = sideview_water_mask(px)
+    far_rgba = np.zeros((h, w, 4), np.uint8)
+    far_rgba[:, :, :3] = px
+    far_rgba[:, :, 3] = water
+    # Complementary punch — same RGB, inverted alpha — so the undistorted
+    # stack reconstructs the plate and only the far layer is free to flow.
+    prom_rgba = np.zeros((h, w, 4), np.uint8)
+    prom_rgba[:, :, :3] = px
+    prom_rgba[:, :, 3] = 255 - water
+    struct_a = prom_rgba[:, :, 3].copy()
+    struct_x = 656
+    fade_w = 48
+    struct_a[:, :struct_x] = 0
+    fade = np.clip(np.linspace(0, 255, fade_w), 0, 255).astype(np.uint8)
+    struct_a[:, struct_x : struct_x + fade_w] = np.minimum(
+        struct_a[:, struct_x : struct_x + fade_w], fade[None, :]
+    )
+    struct_rgba = np.zeros((h, w, 4), np.uint8)
+    struct_rgba[:, :, :3] = px
+    struct_rgba[:, :, 3] = struct_a
     return {
-        "far_river": far,
-        "promenade": promenade,
-        "structure": structure,
+        "far_river": Image.fromarray(far_rgba, "RGBA"),
+        "promenade": Image.fromarray(prom_rgba, "RGBA"),
+        "structure": Image.fromarray(struct_rgba, "RGBA"),
     }
 
 
@@ -403,7 +453,8 @@ def emit_other_map_layers() -> None:
 
 def emit_casino_world() -> dict:
     WORLD.mkdir(parents=True, exist_ok=True)
-    src = Image.open(REF).convert("RGBA")
+    src_path = REF if REF.exists() else LEGACY_REF
+    src = Image.open(src_path).convert("RGBA")
     if src.size != (SCENE_W, SCENE_H):
         src = src.resize((SCENE_W, SCENE_H), Image.LANCZOS)
     scene = src
@@ -422,25 +473,25 @@ def emit_casino_world() -> dict:
     save(scene.crop((360, 70, 1008, SCENE_H)).resize((700, 760), Image.LANCZOS), WORLD / "casino_terrace.png")
     save(scene.crop((1008, 70, SCENE_W, SCENE_H)).resize((400, 760), Image.LANCZOS), WORLD / "casino_entrance.png")
 
-    river = river_mask(scene)
+    river = layers["far_river"]
     save(river, WORLD / "casino_river.png")
     save(pad_clean(river, PAD_X, PAD_Y, (0, 0, 0, 0)), WORLD / "casino_river_band.png")
 
-    strip = make_reel_strip()
-    save(strip, ROOT / "assets" / "sprites" / "barricade_casino" / "reel_strip.png")
-
-    emit_other_map_layers()
+    ## Farm / neighborhood plates are owned by their map PRs. Casino rebuild
+    ## only refreshes riverfront art.
 
     info = {
         "scene": [SCENE_W, SCENE_H],
         "layers": ["casino_far_river", "casino_promenade", "casino_structure"],
-        "river": "far_background_flow",
-        "promenade": "organic_deck_cutout",
+        "composition": "eye_level_sideview",
+        "river": "far_background_flow_band",
+        "promenade": "driveway_water_punch",
         "bright_palette": True,
         "pad": "night_sky_fill",
         "depth": "last_stand",
+        "river_band": [RIVER_X0, RIVER_Y0, RIVER_X1, RIVER_Y1],
     }
-    (WORLD / "casino_art.json").write_text(json.dumps(info, indent=2))
+    (WORLD / "casino_art.json").write_text(json.dumps(info, indent=2) + "\n")
     print("casino world", json.dumps(info))
     return info
 

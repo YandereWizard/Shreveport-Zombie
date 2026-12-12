@@ -216,20 +216,23 @@ func capture_casino_gameplay(args: PackedStringArray) -> void:
 			player._update_anim(0.0)
 		DepthSort.apply(player, 2)
 	if night.has_method("spawn_test_zombie"):
+		var lay_z: Dictionary = BarricadeSystem.layout_for("casino", "front")
 		var spots: Array = [
-			Vector2(180.0, BarricadeSystem.section_center_y(0)),
-			Vector2(320.0, BarricadeSystem.section_center_y(1)),
-			Vector2(460.0, BarricadeSystem.section_center_y(2)),
-			Vector2(600.0, BarricadeSystem.section_center_y(3)),
-			Vector2(240.0, BarricadeSystem.section_center_y(4)),
-			Vector2(380.0, BarricadeSystem.PLAYABLE_BOTTOM - 28.0),
+			Vector2(90.0, BarricadeSystem.section_center_y(0, float(lay_z.top), float(lay_z.section_h))),
+			Vector2(170.0, BarricadeSystem.section_center_y(1, float(lay_z.top), float(lay_z.section_h))),
+			Vector2(260.0, BarricadeSystem.section_center_y(2, float(lay_z.top), float(lay_z.section_h))),
+			Vector2(360.0, BarricadeSystem.section_center_y(3, float(lay_z.top), float(lay_z.section_h))),
+			Vector2(130.0, BarricadeSystem.section_center_y(4, float(lay_z.top), float(lay_z.section_h))),
+			Vector2(220.0, BarricadeSystem.section_center_y(5, float(lay_z.top), float(lay_z.section_h))),
 		]
 		for s in range(spots.size()):
 			var z: Node = night.spawn_test_zombie("standard", s % BarricadeSystem.SECTION_COUNT)
 			if z == null:
 				continue
 			z.global_position = spots[s]
-			z.velocity = Vector2.ZERO
+			if z.has_method("clamp_to_walkable"):
+				z.clamp_to_walkable()
+			z.velocity = Vector2(48.0, 0.0)
 			if z.has_method("_sync_perspective"):
 				z._last_persp = -1.0
 				z._sync_perspective()
@@ -240,13 +243,12 @@ func capture_casino_gameplay(args: PackedStringArray) -> void:
 	if cam:
 		cam.set_process(false)
 		cam.position = BarricadeSystem.CAMERA_CENTER
-		## Wide threat zoom matches in-game play when walkers close the wall,
-		## and reveals the padded-plate smear outside 1280×720.
-		cam.zoom = Vector2(ThreatCamera.WIDE_ZOOM, ThreatCamera.WIDE_ZOOM)
+		## Native 1280×720 so the eye-level plate is crisp and unpadded.
+		cam.zoom = Vector2(ThreatCamera.BASE_ZOOM, ThreatCamera.BASE_ZOOM)
 		cam.enabled = true
 		cam.make_current()
 	await get_tree().process_frame
-	await get_tree().create_timer(0.45).timeout
+	await get_tree().create_timer(0.55).timeout
 	await _save_shot(filename)
 	night.queue_free()
 	await get_tree().process_frame
