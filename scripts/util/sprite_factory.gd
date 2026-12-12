@@ -101,7 +101,7 @@ static var _weapon_cache: Dictionary = {}
 static var _fx_cache: Dictionary = {}
 
 ## Grip is the hand attach point in texture pixels. Barrel tip is the muzzle.
-## `on_screen_length` is the drawn width in world pixels next to Caleb (~76 px tall).
+## `on_screen_length` is the drawn width in world pixels next to Caleb.
 const PISTOL_ON_SCREEN_MIN := 16.0
 const PISTOL_ON_SCREEN_MAX := 22.0
 const RIFLE_ON_SCREEN_MIN := 36.0

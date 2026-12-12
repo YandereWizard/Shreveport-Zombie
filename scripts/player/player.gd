@@ -253,8 +253,6 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 var _last_persp: float = -1.0
-const BODY_SIZE := Vector2(24, 62)
-const BODY_OFF := Vector2(0, -31)
 
 
 func base_world_scale() -> float:
@@ -265,6 +263,14 @@ func world_scale() -> float:
 	return PerspectiveScale.combined(base_world_scale(), global_position.y)
 
 
+func identity_standing_height() -> float:
+	return SurvivorAnimationLibrary.standing_height_px(SurvivorRoster.resolve_id(character_id))
+
+
+func rendered_standing_height() -> float:
+	return identity_standing_height() * PerspectiveScale.at_y(global_position.y)
+
+
 func _sync_perspective() -> void:
 	var sc := world_scale()
 	if absf(sc - _last_persp) < 0.006:
@@ -273,20 +279,21 @@ func _sync_perspective() -> void:
 	var map_p := sc / maxf(base_world_scale(), 0.001)
 	if sprite:
 		sprite.scale = Vector2(sc, sc)
+	var stand := identity_standing_height()
 	var body := get_node_or_null("CollisionShape2D") as CollisionShape2D
 	if body:
 		var rect := RectangleShape2D.new()
-		rect.size = BODY_SIZE * map_p
+		rect.size = ModelScale.player_body_size(stand) * map_p
 		body.shape = rect
-		body.position = BODY_OFF * map_p
+		body.position = ModelScale.player_body_offset(stand) * map_p
 	if name_label:
 		name_label.z_index = 8
-		name_label.offset_top = -86.0 * map_p
-		name_label.offset_bottom = -66.0 * map_p
+		name_label.offset_top = -(stand + 10.0) * map_p
+		name_label.offset_bottom = -(stand - 10.0) * map_p
 	if hp_bar:
 		hp_bar.z_index = 8
-		hp_bar.offset_top = -74.0 * map_p
-		hp_bar.offset_bottom = -70.0 * map_p
+		hp_bar.offset_top = -(stand + 2.0) * map_p
+		hp_bar.offset_bottom = -(stand - 2.0) * map_p
 
 
 func _process(delta: float) -> void:
@@ -1125,8 +1132,10 @@ func _refresh_ground_shadow() -> void:
 	var downed := anim_sm != null and anim_sm.locked
 	ground_shadow.visible = true
 	ground_shadow.position = Vector2(0.0, 2.0)
-	var s := (1.0 if not downed else 1.35) * PerspectiveScale.map_character_scale()
-	ground_shadow.scale = Vector2(s, 0.55 * s)
+	var extra := 1.35 if downed else 1.0
+	ground_shadow.scale = ModelScale.shadow_scale(
+		rendered_standing_height() * PerspectiveScale.map_character_scale(), extra
+	)
 	ground_shadow.modulate = Color(0.05, 0.04, 0.03, 0.45 if not downed else 0.28)
 
 

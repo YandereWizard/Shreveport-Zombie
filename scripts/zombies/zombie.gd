@@ -634,6 +634,15 @@ func rendered_standing_height() -> float:
 	return ZombieAnimationLibrary.standing_height_px(type_id)
 
 
+func world_standing_height() -> float:
+	return rendered_standing_height() * PerspectiveScale.at_y(global_position.y)
+
+
+func display_standing_height() -> float:
+	## On-screen height including map-scoped character_scale (Residential 2.28).
+	return world_standing_height() * PerspectiveScale.map_character_scale()
+
+
 func _scaled_rect(r: Rect2) -> Rect2:
 	var s := world_scale()
 	return Rect2(r.position * s, r.size * s)
@@ -840,11 +849,10 @@ func _refresh_ground_shadow() -> void:
 	var crawl := is_crawling() or is_falling()
 	ground_shadow.visible = true
 	ground_shadow.position = Vector2(0.0, 2.0)
-	var s := 1.15 if crawl else 0.95
-	if dying:
-		s = 1.4
-	s *= PerspectiveScale.map_character_scale()
-	ground_shadow.scale = Vector2(s, 0.5 * s)
+	var extra := 1.4 if dying else (1.15 if crawl else 1.0)
+	ground_shadow.scale = ModelScale.shadow_scale(
+		world_standing_height() * PerspectiveScale.map_character_scale(), extra
+	)
 	ground_shadow.modulate = Color(0.05, 0.04, 0.03, 0.4 if not dying else 0.22)
 
 
@@ -980,14 +988,19 @@ func _update_hp_bar() -> void:
 		return
 	var mx := data.max_hp if data else 90.0
 	var pct := clampf(hp / maxf(mx, 1.0), 0.0, 1.0)
-	var width := 28.0 if type_id != "heavy" else 40.0
-	var y := -rendered_standing_height() - 10.0
+	var map_s := PerspectiveScale.map_character_scale()
+	var vis_h := display_standing_height()
+	var width := (28.0 if type_id != "heavy" else 40.0) * map_s
+	var bar_h := 4.0 * clampf(map_s, 1.0, 2.4)
+	## Sit the bar a few pixels above the crown, not at hip height when the
+	## map multiplies actors (Airline Dr. character_scale = 2.28).
+	var y := -vis_h - 8.0 * map_s
 	hp_bar_bg.position = Vector2(-width * 0.5, y)
-	hp_bar_bg.size = Vector2(width, 4.0)
+	hp_bar_bg.size = Vector2(width, bar_h)
 	hp_bar_bg.color = Color(0.08, 0.06, 0.06, 0.85)
 	hp_bar_bg.z_index = 20
 	hp_bar.position = Vector2(-width * 0.5, y)
-	hp_bar.size = Vector2(width * pct, 4.0)
+	hp_bar.size = Vector2(width * pct, bar_h)
 	hp_bar.z_index = 21
 	if pct > 0.55:
 		hp_bar.color = Color(0.62, 0.18, 0.14, 1.0) if type_id == "heavy" else Color(0.42, 0.16, 0.12, 1.0)
