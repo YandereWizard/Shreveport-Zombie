@@ -381,12 +381,11 @@ static func layout_for(location_id: String, barricade_id: String) -> Dictionary:
 	var top := PLAYABLE_TOP
 	var section_h := span / float(SECTION_COUNT)
 	if location_id == "casino":
-		## Sit the barricade on the stone promenade, left of the columns.
-		## Compress the six bays into the terrace band so they cannot clip
-		## the red awning (top) or the front iron railing (bottom).
-		wall_x = 812.0
-		top = 210.0
-		section_h = 52.0
+		## Eye-level valet drop-off: chest-high wall across the curb, left of
+		## the porte-cochère pillars and luggage cart, on the driveway.
+		wall_x = 708.0
+		top = 392.0
+		section_h = 42.0
 	return {
 		"top": top,
 		"section_h": section_h,

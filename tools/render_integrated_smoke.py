@@ -60,7 +60,7 @@ def render_maps() -> Path:
     panels = [
         (WORLD / "neighborhood_scene.png", "RESIDENTIAL HOUSE  •  6-bay illustrated wall"),
         (WORLD / "farm_scene.png", "RURAL LOUISIANA FARM  •  hay-and-tire wall"),
-        (WORLD / "casino_scene.png", "RIVERFRONT CASINO  •  terrace barricade"),
+        (WORLD / "casino_scene.png", "RIVERFRONT CASINO  •  valet driveway"),
     ]
     tiles: list[Image.Image] = []
     for path, title in panels:

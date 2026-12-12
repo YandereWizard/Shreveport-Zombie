@@ -193,8 +193,8 @@ static func _sky(parent: Node2D, location_id: String) -> void:
 
 static func _scene(parent: Node2D, location_id: String = "residential") -> void:
 	if location_id == "casino":
-		## Promenade deck only — wrap-around water is punched so the far
-		## Red River sits strictly behind the stone seawall.
+		## Driveway plate with the far Red River punched so the water
+		## shader sits strictly behind the railing, SUV, and porte-cochère.
 		var ground_path := CASINO_PROMENADE_PATH
 		if not ResourceLoader.exists(ground_path):
 			ground_path = scene_path_for(location_id)
@@ -308,11 +308,13 @@ static func _red_river(parent: Node2D) -> void:
 	if sh:
 		var mat := ShaderMaterial.new()
 		mat.shader = sh
-		mat.set_shader_parameter("flow_speed", 0.045)
-		mat.set_shader_parameter("ripple_amp", 0.006)
-		mat.set_shader_parameter("shimmer", 0.14)
-		mat.set_shader_parameter("use_silhouette", 0.0)
-		mat.set_shader_parameter("reflect_strength", 0.22)
+		mat.set_shader_parameter("flow_speed", 0.028)
+		mat.set_shader_parameter("ripple_amp", 0.0035)
+		mat.set_shader_parameter("shimmer", 0.10)
+		mat.set_shader_parameter("use_silhouette", 1.0)
+		mat.set_shader_parameter("reflect_strength", 0.16)
+		## Open water band on the 1280×720 plate (below bridge, above railing).
+		mat.set_shader_parameter("river_uv", Vector4(0.03125, 0.3722, 0.546875, 0.4389))
 		river.material = mat
 	_tag(river)
 	parent.add_child(river)

@@ -2,11 +2,12 @@ class_name RedRiverWater
 extends Sprite2D
 
 ## Headless-safe flowing Red River. Lives on the far-background band
-## (MapDepth.FAR_FEATURE) so it never paints over the promenade or building.
-## The canvas_item shader uses TIME; this node also ticks `flow_offset` so
-## the band keeps moving even if a capture path freezes shader TIME.
+## (MapDepth.FAR_FEATURE) so it never paints over the driveway, railing,
+## SUV, or porte-cochère. The canvas_item shader uses TIME; this node also
+## ticks `flow_offset` so the band keeps moving even if a capture path
+## freezes shader TIME.
 
-const FLOW_SPEED := 0.045
+const FLOW_SPEED := 0.028
 var flow_offset: float = 0.0
 var _mat: ShaderMaterial
 

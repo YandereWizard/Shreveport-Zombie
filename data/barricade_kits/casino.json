@@ -3,7 +3,7 @@
   "display_name": "Riverfront terrace barricade",
   "theme": "last_stand_illustrated",
   "visual_mode": "illustrated",
-  "notes": "Generic sandbag/timber/plank wall on the riverfront terrace. Six independently breakable bays, four hand-illustrated damage stages (100/60/30/0). Slot-machine-themed barricades are deferred — this kit reuses the shared illustrated wall plates and the shared Barricade/BarricadeSystem. Bright palette, no dusk tint.",
+  "notes": "Generic sandbag/timber/plank wall on the riverfront valet drop-off. Six independently breakable bays, four hand-illustrated damage stages (100/60/30/0). Slot-machine-themed barricades are deferred — this kit reuses the shared illustrated wall plates and the shared Barricade/BarricadeSystem. Bright palette, no dusk tint.",
   "source": "tools/refs/illustrated_barricade_intact_chroma.jpg",
   "source_damaged": "tools/refs/illustrated_barricade_damaged_chroma.jpg",
   "source_collapsing": "tools/refs/illustrated_barricade_collapsing_chroma.jpg",

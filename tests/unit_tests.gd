@@ -5641,6 +5641,10 @@ func _test_casino_map() -> void:
 			var code := sh.code if sh else ""
 			_ok("casino_river_shader_uses_time", "TIME" in code)
 			_ok("casino_river_shader_flows", "flow" in code.to_lower() or "UV" in code)
+			_ok(
+				"casino_river_silhouette",
+				is_equal_approx(float((mat as ShaderMaterial).get_shader_parameter("use_silhouette")), 1.0)
+			)
 		_ok("casino_river_process", river.is_processing())
 		var rtex: Texture2D = river.get("texture") as Texture2D
 		if rtex:
@@ -5652,7 +5656,10 @@ func _test_casino_map() -> void:
 			)
 			var rimg: Image = rtex.get_image()
 			if rimg:
-				_ok("casino_river_has_water", rimg.get_pixel(40, 40).a > 0.4, "a=%s" % rimg.get_pixel(40, 40).a)
+				var river_px := rimg.get_pixel(250, 280)
+				var sky_px := rimg.get_pixel(40, 40)
+				_ok("casino_river_has_water", river_px.a > 0.4, "a=%s" % river_px.a)
+				_ok("casino_river_sky_clear", sky_px.a < 0.2, "a=%s" % sky_px.a)
 			_ok(
 				"casino_river_far_plate",
 				str(rtex.resource_path).ends_with("casino_far_river.png") or rtex.get_width() >= 1280,
@@ -5714,8 +5721,8 @@ func _test_casino_map() -> void:
 				ipath
 			)
 			_ok(
-				"casino_bay_on_terrace_%d" % i,
-				bar.position.x >= 780.0 and bar.position.x <= 860.0,
+				"casino_bay_on_dropoff_%d" % i,
+				bar.position.x >= 680.0 and bar.position.x <= 740.0,
 				"x=%s" % bar.position.x
 			)
 		var s0h: Node = bar.get_node_or_null("Section0")
@@ -5750,7 +5757,7 @@ func _test_casino_map() -> void:
 		_ok("casino_neighbors_stand", bar.section_stage(1) == 1 and bar.section_stage(3) == 1)
 	var p0 := BarricadeSystem.player_spawn(0)
 	var casino_wall_x := float(BarricadeSystem.layout_for("casino", "front").get("x", 0.0))
-	_ok("casino_wall_left_of_columns", casino_wall_x < 900.0, "x=%s" % casino_wall_x)
+	_ok("casino_wall_left_of_columns", casino_wall_x < 760.0, "x=%s" % casino_wall_x)
 	_ok("casino_player_right_of_slots", p0.x > casino_wall_x, "p=%s wall=%s" % [p0.x, casino_wall_x])
 	_ok(
 		"casino_lane_behind_wall",
@@ -5763,13 +5770,19 @@ func _test_casino_map() -> void:
 	)
 	_ok(
 		"casino_player_grounded_below_awning",
-		p0.y >= 260.0 and p0.y <= 520.0,
+		p0.y >= 400.0 and p0.y <= 630.0,
 		"y=%s" % p0.y
 	)
 	_ok(
-		"casino_walkable_on_promenade",
-		loc != null and loc.walkable_min_x >= 200.0 and loc.walkable_max_x <= 820.0
-		and loc.walkable_min_y >= 240.0 and loc.walkable_max_y <= 540.0,
+		"casino_eye_level_scale",
+		loc != null and loc.character_scale >= 1.2 and loc.character_scale <= 1.5,
+		"scale=%s" % (loc.character_scale if loc else -1)
+	)
+	_ok(
+		"casino_walkable_on_driveway",
+		loc != null and loc.walkable_min_x <= 48.0 and loc.walkable_max_x <= 720.0
+		and loc.walkable_min_y >= 360.0 and loc.walkable_max_y >= 620.0
+		and loc.walkable_max_y <= 656.0,
 		"rect=%s" % (loc.walkable_rect() if loc else Rect2())
 	)
 	for lane_i in range(BarricadeSystem.SECTION_COUNT):
@@ -5779,7 +5792,11 @@ func _test_casino_map() -> void:
 			loc != null and loc.walkable_contains(zs),
 			"pos=%s" % zs
 		)
-		_ok("casino_zombie_not_on_water_%d" % lane_i, zs.x >= 250.0 and zs.y >= 280.0 and zs.y <= 520.0, "pos=%s" % zs)
+		_ok(
+			"casino_zombie_not_on_water_%d" % lane_i,
+			zs.x >= 40.0 and zs.x <= 700.0 and zs.y >= 390.0 and zs.y <= 644.0,
+			"pos=%s" % zs
+		)
 	var hud: Node = night.get_node_or_null("HUD")
 	if hud and hud.get("weapon_label") and hud.get("ammo_label"):
 		var flavor: Label = hud.weapon_label
@@ -5792,8 +5809,9 @@ func _test_casino_map() -> void:
 	var trap_title: Node = night.find_child("TrapHudTitle", true, false)
 	if trap_title is Control:
 		_ok(
-			"casino_traps_hud_below_signage",
-			(trap_title as Control).position.y >= 240.0,
+			"casino_traps_hud_off_river",
+			(trap_title as Control).position.y <= 120.0
+			or (trap_title as Control).position.y >= 330.0,
 			"y=%s" % (trap_title as Control).position.y
 		)
 	night.queue_free()
