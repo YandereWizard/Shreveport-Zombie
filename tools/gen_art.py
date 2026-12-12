@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 import os
 import random
+import sys
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
@@ -306,7 +307,15 @@ def main() -> None:
     save(draw_pistol_icon((70, 74, 68), long_barrel=True), "weapons/assault_rifle.png")
     save(draw_bat_icon(), "weapons/baseball_bat.png")
     save(draw_mp5_icon(), "weapons/mp5.png")
-    save(draw_m14_icon(), "weapons/m14.png")
+    try:
+        tools_dir = os.path.dirname(os.path.abspath(__file__))
+        if tools_dir not in sys.path:
+            sys.path.insert(0, tools_dir)
+        from extract_m14_sprite import extract as extract_m14
+        extract_m14()
+    except Exception as exc:
+        print("m14 illustrated extract failed, falling back to icon:", exc)
+        save(draw_m14_icon(), "weapons/m14.png")
     save(draw_chainsaw_icon(), "weapons/chainsaw.png")
 
 

@@ -749,7 +749,7 @@ func refresh_weapon_visual() -> void:
 		set_holding_attack(false)
 	if weapon_sprite:
 		weapon_sprite.texture = SpriteFactory.weapon_texture(wid, holding_attack and wid == "chainsaw")
-		weapon_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		weapon_sprite.texture_filter = SpriteFactory.weapon_texture_filter(wid)
 	if flash and flash.texture == null:
 		flash.texture = SpriteFactory.muzzle_flash_texture()
 	_sync_weapon_category()
@@ -767,7 +767,7 @@ func _ensure_weapon_nodes() -> void:
 		weapon_sprite = Sprite2D.new()
 		weapon_sprite.name = "WeaponSprite"
 		weapon_sprite.centered = true
-		weapon_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		weapon_sprite.texture_filter = SpriteFactory.weapon_texture_filter(equipped_weapon_id())
 		muzzle.add_child(weapon_sprite)
 	if flash == null:
 		flash = weapon_sprite.get_node_or_null("Flash")

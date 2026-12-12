@@ -95,6 +95,35 @@ func _ok(name: String, cond: bool, detail: String = "") -> void:
 		print("FAIL  ", name, "  ", detail)
 
 
+func _m14_green_fringe_count(img: Image) -> int:
+	if img == null:
+		return -1
+	var n := 0
+	for y in range(img.get_height()):
+		for x in range(img.get_width()):
+			var c: Color = img.get_pixel(x, y)
+			if c.a > 0.02 and c.g > 0.627 and c.g > c.r + 0.078 and c.g > c.b + 0.078 and c.r < 0.353 and c.b < 0.353:
+				n += 1
+	return n
+
+
+func _m14_vent_hole_count(img: Image) -> int:
+	if img == null:
+		return 0
+	var w := img.get_width()
+	var h := img.get_height()
+	var x0 := int(float(w) * 0.48)
+	var x1 := int(float(w) * 0.80)
+	var y0 := int(float(h) * 0.10)
+	var y1 := int(float(h) * 0.50)
+	var n := 0
+	for y in range(y0, y1):
+		for x in range(x0, x1):
+			if img.get_pixel(x, y).a < 0.18:
+				n += 1
+	return n
+
+
 func _image_has_no_green_fringe(img: Image) -> bool:
 	if img == null:
 		return false
@@ -1029,9 +1058,10 @@ func _test_pistol_visual_and_hunting_rifle() -> void:
 	_ok("rifle_aim_left_not_upside_down", player.weapon_sprite.scale.y < 0.0 and player.weapon_sprite.scale.x > 0.0)
 	for other_id in ["revolver", "shotgun", "mp5", "assault_rifle", "m14", "baseball_bat", "chainsaw"]:
 		var drawn: Vector2 = SpriteFactory.weapon_drawn_size(other_id)
+		var max_w := 58.0 if str(other_id) == "m14" else 46.0
 		_ok(
 			"weapon_proportional:" + other_id,
-			drawn.x >= 16.0 and drawn.x <= 46.0 and drawn.x < caleb_h * 0.70,
+			drawn.x >= 16.0 and drawn.x <= max_w and drawn.x < caleb_h * 0.70,
 			"w=%s" % drawn.x
 		)
 	var found_pistol := false
@@ -6176,8 +6206,23 @@ func _test_m14_battle_rifle() -> void:
 	_ok("m14_not_starter", "m14" not in GameState.STARTER_WEAPONS)
 	var tex: Texture2D = SpriteFactory.weapon_texture("m14")
 	var stats: Dictionary = _weapon_tex_stats(tex)
-	_ok("m14_model_crisp", tex != null and tex.get_width() >= 90 and int(stats.get("colors", 0)) >= 8, str(stats))
+	_ok("m14_model_crisp", tex != null and tex.get_width() >= 400 and int(stats.get("colors", 0)) >= 40, str(stats))
+	_ok("m14_illustrated_not_toy", tex != null and tex.get_width() >= 400 and tex.get_height() >= 80, "size=%sx%s" % [tex.get_width() if tex else 0, tex.get_height() if tex else 0])
+	_ok(
+		"m14_tex_matches_spec",
+		tex != null and tex.get_width() == int((SpriteFactory.weapon_spec("m14")["size"] as Vector2i).x)
+		and tex.get_height() == int((SpriteFactory.weapon_spec("m14")["size"] as Vector2i).y),
+		"tex=%sx%s spec=%s" % [tex.get_width() if tex else 0, tex.get_height() if tex else 0, SpriteFactory.weapon_spec("m14")["size"]]
+	)
 	_ok("m14_wood_and_steel", bool(stats.get("wood")) and bool(stats.get("metal")), str(stats))
+	_ok("m14_ink_outline", bool(stats.get("dark")), str(stats))
+	var m14_img: Image = tex.get_image() if tex else null
+	var fringe_n := _m14_green_fringe_count(m14_img) if m14_img else -1
+	var vent_n := _m14_vent_hole_count(m14_img) if m14_img else 0
+	_ok("m14_zero_green_fringe", m14_img != null and fringe_n == 0, "fringe=%s" % fringe_n)
+	_ok("m14_vented_handguard", m14_img != null and vent_n >= 80, "vents=%s" % vent_n)
+	_ok("m14_illustrated_flag", SpriteFactory.weapon_is_illustrated("m14"))
+	_ok("m14_linear_filter", SpriteFactory.weapon_texture_filter("m14") == CanvasItem.TEXTURE_FILTER_LINEAR)
 	_ok(
 		"m14_on_screen_band",
 		SpriteFactory.weapon_on_screen_length("m14") >= SpriteFactory.M14_ON_SCREEN_MIN
@@ -6309,6 +6354,13 @@ func _test_m14_battle_rifle() -> void:
 		player._sync_weapon_category()
 		_ok("m14_equipped_large", player.anim_sm != null and str(player.anim_sm.weapon_category) == SurvivorAnimationLibrary.LARGE_WEAPON)
 		_ok("m14_visual", player.weapon_sprite != null and player.weapon_sprite.texture == SpriteFactory.weapon_texture("m14"))
+		_ok("m14_live_linear_filter", player.weapon_sprite != null and player.weapon_sprite.texture_filter == CanvasItem.TEXTURE_FILTER_LINEAR)
+		_ok(
+			"m14_live_full_length",
+			player.weapon_on_screen_length() >= SpriteFactory.M14_ON_SCREEN_MIN
+			and player.weapon_on_screen_length() <= SpriteFactory.M14_ON_SCREEN_MAX,
+			"px=%s" % player.weapon_on_screen_length()
+		)
 		player.reload_left = 0.0
 		player.fire_cooldown = 0.0
 		player.aim_angle = PI

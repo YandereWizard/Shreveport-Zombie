@@ -160,6 +160,7 @@ static func seat_overlay(
 	var sz: Vector2i = spec["size"]
 	var vis := SpriteFactory.weapon_display_scale(weapon_id)
 	weapon_sprite.centered = true
+	weapon_sprite.texture_filter = SpriteFactory.weapon_texture_filter(weapon_id)
 	## Grip pixel sits on the muzzle origin (the palm). Never translate the
 	## sprite for recoil — that detaches the handle from the hand.
 	weapon_sprite.offset = Vector2(float(sz.x) * 0.5, float(sz.y) * 0.5) - grip

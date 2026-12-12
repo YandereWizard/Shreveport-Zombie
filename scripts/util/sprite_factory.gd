@@ -123,8 +123,8 @@ const CHAINSAW_ON_SCREEN_MIN := 36.0
 const CHAINSAW_ON_SCREEN_MAX := 40.0
 const AR_ON_SCREEN_MIN := 36.0
 const AR_ON_SCREEN_MAX := 42.0
-const M14_ON_SCREEN_MIN := 38.0
-const M14_ON_SCREEN_MAX := 46.0
+const M14_ON_SCREEN_MIN := 48.0
+const M14_ON_SCREEN_MAX := 58.0
 
 const WEAPON_SPEC := {
 	"pistol": {"size": Vector2i(56, 28), "grip": Vector2(12, 20), "barrel_tip": Vector2(54, 10), "on_screen_length": 19.0},
@@ -133,7 +133,7 @@ const WEAPON_SPEC := {
 	"shotgun": {"size": Vector2i(108, 32), "grip": Vector2(24, 22), "barrel_tip": Vector2(104, 12), "on_screen_length": 40.0},
 	"mp5": {"size": Vector2i(84, 28), "grip": Vector2(22, 22), "barrel_tip": Vector2(80, 10), "on_screen_length": 34.0},
 	"assault_rifle": {"size": Vector2i(96, 30), "grip": Vector2(22, 22), "barrel_tip": Vector2(92, 11), "on_screen_length": 38.0},
-	"m14": {"size": Vector2i(104, 34), "grip": Vector2(20, 24), "barrel_tip": Vector2(100, 12), "on_screen_length": 42.0},
+	"m14": {"size": Vector2i(1198, 230), "grip": Vector2(254, 148), "barrel_tip": Vector2(1194, 56), "on_screen_length": 54.0, "illustrated": true},
 	"baseball_bat": {"size": Vector2i(84, 24), "grip": Vector2(16, 12), "barrel_tip": Vector2(80, 12), "on_screen_length": 35.0},
 	"chainsaw": {"size": Vector2i(92, 34), "grip": Vector2(10, 22), "barrel_tip": Vector2(88, 14), "on_screen_length": 38.0},
 	"chainsaw_buzz": {"size": Vector2i(92, 34), "grip": Vector2(10, 22), "barrel_tip": Vector2(88, 14), "on_screen_length": 38.0},
@@ -174,12 +174,26 @@ static func weapon_drawn_size(id: String) -> Vector2:
 	return Vector2(float(sz.x) * s, float(sz.y) * s)
 
 
+static func weapon_is_illustrated(id: String) -> bool:
+	return bool(weapon_spec(id).get("illustrated", false))
+
+
+static func weapon_texture_filter(id: String) -> int:
+	if weapon_is_illustrated(id):
+		return CanvasItem.TEXTURE_FILTER_LINEAR
+	return CanvasItem.TEXTURE_FILTER_NEAREST
+
+
 static func weapon_texture(id: String, buzzing: bool = false) -> Texture2D:
 	var key := id
 	if buzzing and (id == "chainsaw" or id == "chainsaw_buzz"):
 		key = "chainsaw_buzz"
 	if _weapon_cache.has(key):
 		return _weapon_cache[key]
+	var illustrated := _load_illustrated_weapon(key)
+	if illustrated != null:
+		_weapon_cache[key] = illustrated
+		return illustrated
 	var spec := weapon_spec(key)
 	var sz: Vector2i = spec["size"]
 	var img := Image.create(sz.x, sz.y, false, Image.FORMAT_RGBA8)
@@ -207,6 +221,16 @@ static func weapon_texture(id: String, buzzing: bool = false) -> Texture2D:
 			_draw_pistol(img)
 	var tex := ImageTexture.create_from_image(img)
 	_weapon_cache[key] = tex
+	return tex
+
+
+static func _load_illustrated_weapon(id: String) -> Texture2D:
+	if not weapon_is_illustrated(id):
+		return null
+	var path := "res://art/weapons/%s.png" % id
+	if not ResourceLoader.exists(path):
+		return null
+	var tex: Texture2D = load(path)
 	return tex
 
 
