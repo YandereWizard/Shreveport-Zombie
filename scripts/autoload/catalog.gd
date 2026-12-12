@@ -251,12 +251,12 @@ func _build_defaults() -> void:
 		"gun_chance": 0.22, "supplies_min": 12, "supplies_max": 24,
 	})
 
-	survivors["dee"] = _surv("dee", "Dee", "Night-shift nurse. Still wearing the badge.", 55, 0.8, 15)
-	survivors["roland"] = _surv("roland", "Roland", "Retired millwright. Hands don't shake.", 48, 0.95, 16)
-	survivors["kay"] = _surv("kay", "Kay", "Runs her mouth. Shoots straighter than she talks.", 42, 0.7, 14)
-	survivors["tasha"] = _surv("tasha", "Tasha", "Parish dispatcher. Knows every street that still answers.", 46, 0.75, 14)
-	survivors["calvin"] = _surv("calvin", "Calvin", "Ex-Caddo deputy. Keeps the cylinder loaded out of habit.", 52, 0.9, 17)
-	survivors["june"] = _surv("june", "June", "Creswell teacher. Quieter than the rifle she found.", 44, 0.85, 15)
+	survivors["dee"] = _surv("dee", "Dee", "Night-shift nurse. Still wearing the badge.", 55, 0.8, 15, "pistol", "rescued_dee")
+	survivors["roland"] = _surv("roland", "Roland", "Retired millwright. Hands don't shake.", 48, 0.95, 16, "hunting_rifle", "rescued_roland")
+	survivors["kay"] = _surv("kay", "Kay", "Runs her mouth. Shoots straighter than she talks.", 42, 0.7, 14, "pistol", "rescued_dee")
+	survivors["tasha"] = _surv("tasha", "Tasha", "Parish dispatcher. Knows every street that still answers.", 46, 0.75, 14, "pistol", "rescued_dee")
+	survivors["calvin"] = _surv("calvin", "Calvin", "Ex-Caddo deputy. Keeps the cylinder loaded out of habit.", 52, 0.9, 17, "revolver", "rescued_roland")
+	survivors["june"] = _surv("june", "June", "Creswell teacher. Quieter than the rifle she found.", 44, 0.85, 15, "hunting_rifle", "rescued_dee")
 
 	nights[1] = _night(1, "Night 1 — First Watch", "They found the street. Not many. Enough.", 3.2, 1.0, [
 		{"delay": 1.5, "spawns": [{"type": "standard", "count": 2, "interval": 1.3, "lane": 0}, {"type": "standard", "count": 2, "interval": 1.4, "lane": 2}]},
@@ -374,7 +374,7 @@ func _bldg(id, name, flavor, danger, surv, loot, pool, pos, extra: Dictionary = 
 	return b
 
 
-func _surv(id, name, flavor, hp, fi, dmg) -> SurvivorData:
+func _surv(id, name, flavor, hp, fi, dmg, weapon := "pistol", variant := "") -> SurvivorData:
 	var s := SurvivorData.new()
 	s.id = id
 	s.display_name = name
@@ -382,6 +382,8 @@ func _surv(id, name, flavor, hp, fi, dmg) -> SurvivorData:
 	s.max_hp = hp
 	s.fire_interval = fi
 	s.damage = dmg
+	s.weapon_id = weapon
+	s.variant_id = variant if variant != "" else SurvivorRoster.variant_for(id)
 	return s
 
 

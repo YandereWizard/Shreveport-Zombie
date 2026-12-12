@@ -719,6 +719,13 @@ func _on_snapshot() -> void:
 func _on_phase(name: String) -> void:
 	if name == "day_recap" and not GameState.last_day_recap.is_empty():
 		_show_recap(GameState.last_day_recap)
+	elif name == "survivor_setup":
+		if GameState.test_mode:
+			_hide_results()
+			return
+		if is_inside_tree():
+			get_tree().change_scene_to_file("res://scenes/ui/survivor_setup.tscn")
+		return
 	elif name == "night" and GameState.test_mode:
 		_hide_results()
 		return
@@ -807,6 +814,12 @@ func _continue_to_night() -> void:
 	GameState.request_continue_from_recap()
 	if GameState.test_mode:
 		_hide_results()
+		return
+	if GameState.phase == GameState.Phase.SURVIVOR_SETUP or GameState.has_alive_survivors():
+		if Net.has_peer(self):
+			rpc("_rpc_go_setup")
+		else:
+			_rpc_go_setup()
 		return
 	_start_night()
 
@@ -1098,9 +1111,22 @@ func _rpc_go_night() -> void:
 	if GameState.test_mode:
 		if GameState.phase == GameState.Phase.DAY_RECAP or GameState.recap_pending:
 			GameState.continue_from_recap()
+		if GameState.phase == GameState.Phase.SURVIVOR_SETUP:
+			GameState.start_night_from_setup()
+		return
+	if GameState.phase == GameState.Phase.SURVIVOR_SETUP or GameState.has_alive_survivors():
+		_rpc_go_setup()
 		return
 	if is_inside_tree():
 		get_tree().change_scene_to_file("res://scenes/world/night_defense.tscn")
+
+
+@rpc("any_peer", "call_local", "reliable")
+func _rpc_go_setup() -> void:
+	if GameState.test_mode:
+		return
+	if is_inside_tree():
+		get_tree().change_scene_to_file("res://scenes/ui/survivor_setup.tscn")
 
 
 func _exit_tree() -> void:

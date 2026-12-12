@@ -18,8 +18,9 @@ signal progression_changed
 signal relocation_unlocked
 signal day_plan_changed
 signal day_recap_ready(recap: Dictionary)
+signal survivor_setup_changed
 
-enum Phase { MENU, LOBBY, NIGHT, PREP, SCAVENGE, DAY_RECAP, LOCATION_SELECT, GAME_OVER }
+enum Phase { MENU, LOBBY, NIGHT, PREP, SCAVENGE, DAY_RECAP, LOCATION_SELECT, GAME_OVER, SURVIVOR_SETUP }
 
 var phase: int = Phase.MENU
 var night_index: int = 1
@@ -979,10 +980,33 @@ func confirm_day_plan() -> Dictionary:
 
 func continue_from_recap() -> void:
 	recap_pending = false
-	if phase == Phase.DAY_RECAP or phase == Phase.SCAVENGE:
+	if alive_survivor_count() > 0:
+		apply_survivor_setup_defaults()
+		set_phase(Phase.SURVIVOR_SETUP, "survivor_setup")
+	else:
 		set_phase(Phase.NIGHT, "night")
-	log_event("day_recap_continue", {"night": night_index})
+	log_event("day_recap_continue", {"night": night_index, "setup": phase == Phase.SURVIVOR_SETUP})
 	_sync_full()
+
+
+func start_night_from_setup() -> void:
+	apply_survivor_setup_defaults()
+	set_phase(Phase.NIGHT, "night")
+	log_event("survivor_setup_confirmed", {"count": alive_survivor_count()})
+	_sync_full()
+
+
+func request_start_night_from_setup() -> void:
+	if Net.has_peer(self) and not Net.is_server(self):
+		rpc_id(1, "_rpc_request_start_from_setup")
+	else:
+		start_night_from_setup()
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _rpc_request_start_from_setup() -> void:
+	if Net.is_server(self):
+		start_night_from_setup()
 
 
 func roll_loot(building_id: String, duration: float) -> Dictionary:
@@ -1281,7 +1305,10 @@ func recruit_survivor(id: String) -> bool:
 		"hp": data.max_hp,
 		"max_hp": data.max_hp,
 		"post": "",
+		"weapon": _default_survivor_weapon(data),
+		"variant": SurvivorRoster.variant_for(id),
 		"alive": true,
+		"following": true,
 	})
 	last_found_survivor = id
 	survivor_recruited.emit(id)
@@ -1290,15 +1317,97 @@ func recruit_survivor(id: String) -> bool:
 	return true
 
 
+func _default_survivor_weapon(data: SurvivorData) -> String:
+	if data and data.weapon_id != "" and has_weapon(data.weapon_id):
+		return data.weapon_id
+	if has_weapon("pistol"):
+		return "pistol"
+	if unlocked_weapons.size() > 0:
+		return str(unlocked_weapons[0])
+	return "pistol"
+
+
+func alive_survivor_count() -> int:
+	var n := 0
+	for s in survivors:
+		if s.get("alive", true):
+			n += 1
+	return n
+
+
+func has_alive_survivors() -> bool:
+	return alive_survivor_count() > 0
+
+
+func apply_survivor_setup_defaults() -> void:
+	var idx := 0
+	for i in range(survivors.size()):
+		var s: Dictionary = survivors[i]
+		if not s.get("alive", true):
+			continue
+		if str(s.get("post", "")) == "":
+			s.post = SurvivorPosts.default_slot_id(idx)
+		if str(s.get("weapon", "")) == "" or not has_weapon(str(s.get("weapon", ""))):
+			s.weapon = _default_survivor_weapon(Catalog.survivors.get(str(s.get("id", ""))))
+		if str(s.get("variant", "")) == "":
+			s.variant = SurvivorRoster.variant_for(str(s.get("id", "")))
+		s.following = str(s.get("post", "")) == ""
+		survivors[i] = s
+		idx += 1
+	survivor_setup_changed.emit()
+
+
 func assign_survivor(id: String, post: String) -> bool:
 	for i in range(survivors.size()):
 		var s: Dictionary = survivors[i]
 		if s.id == id and s.get("alive", true):
 			s.post = post
+			s.following = post == ""
 			survivors[i] = s
+			survivor_setup_changed.emit()
 			_sync_full()
 			return true
 	return false
+
+
+func assign_survivor_weapon(id: String, weapon_id: String) -> bool:
+	if weapon_id != "" and not has_weapon(weapon_id) and weapon_id != "pistol":
+		return false
+	for i in range(survivors.size()):
+		var s: Dictionary = survivors[i]
+		if s.id == id and s.get("alive", true):
+			s.weapon = weapon_id if weapon_id != "" else _default_survivor_weapon(Catalog.survivors.get(id))
+			survivors[i] = s
+			survivor_setup_changed.emit()
+			_sync_full()
+			return true
+	return false
+
+
+func request_assign_survivor(id: String, post: String) -> void:
+	if Net.has_peer(self) and not Net.is_server(self):
+		rpc_id(1, "_rpc_request_assign_survivor", id, post)
+	else:
+		assign_survivor(id, post)
+
+
+func request_assign_survivor_weapon(id: String, weapon_id: String) -> void:
+	if Net.has_peer(self) and not Net.is_server(self):
+		rpc_id(1, "_rpc_request_assign_survivor_weapon", id, weapon_id)
+	else:
+		assign_survivor_weapon(id, weapon_id)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _rpc_request_assign_survivor(id: String, post: String) -> void:
+	if Net.is_server(self):
+		assign_survivor(id, post)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _rpc_request_assign_survivor_weapon(id: String, weapon_id: String) -> void:
+	if Net.is_server(self):
+		assign_survivor_weapon(id, weapon_id)
 
 
 func damage_survivor(id: String, amount: float) -> void:

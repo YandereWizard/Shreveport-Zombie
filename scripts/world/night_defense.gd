@@ -94,23 +94,49 @@ func _spawn_players() -> void:
 		i += 1
 
 
+func spawn_rescued_survivors() -> void:
+	_spawn_survivors()
+
+
 func _spawn_survivors() -> void:
+	if survivors_root == null:
+		return
 	var scene: PackedScene = load("res://scenes/entities/survivor_npc.tscn")
-	var posts: Array = map_info.get("posts", [])
+	var existing: Dictionary = {}
+	for child in survivors_root.get_children():
+		existing[str(child.get("survivor_id"))] = child
+	var follow_i := 0
+	var leader_pos: Vector2 = BarricadeSystem.player_spawn(0)
+	if players_root:
+		for p in players_root.get_children():
+			if p is Node2D:
+				leader_pos = (p as Node2D).global_position
+				break
 	for s in GameState.survivors:
 		if not s.get("alive", true):
 			continue
-		var post: String = str(s.get("post", ""))
-		if post == "":
+		var sid := str(s.get("id"))
+		if existing.has(sid):
 			continue
+		var post: String = str(s.get("post", ""))
 		var n: Node2D = scene.instantiate()
-		n.survivor_id = str(s.id)
-		n.post_id = post
-		for p in posts:
-			if str(p.get("id")) == post:
-				n.position = p.pos
-				n.facing = float(p.get("facing", 1.0))
+		n.name = "Survivor_%s" % sid
+		n.set("survivor_id", sid)
+		n.set("post_id", post)
+		n.set("follow_index", follow_i)
+		var slot := SurvivorPosts.slot_by_id(post)
+		if not slot.is_empty():
+			n.position = slot.pos
+			n.set("facing", float(slot.get("facing", -1.0)))
+			n.set("home_pos", slot.pos)
+		else:
+			var face := -1.0
+			n.position = SurvivorPosts.follow_target(leader_pos, follow_i, face)
+			n.set("facing", face)
 		survivors_root.add_child(n, true)
+		if Net.has_peer(n):
+			n.set_multiplayer_authority(1)
+		follow_i += 1
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -139,6 +165,8 @@ func _on_phase(name: String) -> void:
 			get_tree().change_scene_to_file("res://scenes/ui/prep.tscn")
 		"scavenge":
 			get_tree().change_scene_to_file("res://scenes/ui/scavenge_map.tscn")
+		"survivor_setup":
+			get_tree().change_scene_to_file("res://scenes/ui/survivor_setup.tscn")
 		"location_select":
 			get_tree().change_scene_to_file("res://scenes/ui/location_select.tscn")
 		"game_over":

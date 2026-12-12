@@ -32,6 +32,7 @@ func run(args: PackedStringArray) -> void:
 	GameState.night_index = 1
 	GameState.phase = GameState.Phase.SCAVENGE
 	await _shot_plan_and_recap()
+	await _shot_rescued_survivors()
 	GameState.night_index = 3
 	GameState.pending_location_select = true
 	await _shot_scene("res://scenes/ui/location_select.tscn", "05_location_select.png")
@@ -257,6 +258,78 @@ func _shot_leg_crawl_sequence() -> void:
 	for i in range(10):
 		await get_tree().physics_frame
 	await _save_shot("legshot_04_crawl_death_vs_standing_death.png")
+	night.queue_free()
+	await get_tree().process_frame
+
+
+func _shot_rescued_survivors() -> void:
+	GameState.reset_run_economy()
+	GameState.test_mode = true
+	GameState.location_id = "residential"
+	GameState.night_index = 1
+	GameState.ensure_player(1, "convict")
+	GameState.recruit_survivor("dee")
+	GameState.recruit_survivor("roland")
+	GameState.apply_survivor_setup_defaults()
+	var setup: Node = load("res://scenes/ui/survivor_setup.tscn").instantiate()
+	add_child(setup)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	await get_tree().create_timer(0.12).timeout
+	await _save_shot("pre_night_survivor_setup.png")
+	setup.queue_free()
+	await get_tree().process_frame
+	GameState.assign_survivor("dee", "")
+	GameState.assign_survivor("roland", SurvivorPosts.default_slot_id(1))
+	var night: Node = load("res://scenes/world/night_defense.tscn").instantiate()
+	add_child(night)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var player: Node = null
+	for n in night.get_tree().get_nodes_in_group("players"):
+		player = n
+		break
+	if player:
+		player.global_position = Vector2(BarricadeSystem.DEFENSE_SPAWN_X, BarricadeSystem.section_center_y(1))
+		player.aim_angle = PI
+		player.facing = -1.0
+		if player.has_method("_update_anim"):
+			player._update_anim(0.0)
+	var cam: Camera2D = night.get_node_or_null("Camera2D")
+	if cam and player:
+		cam.position = player.global_position + Vector2(-80.0, -30.0)
+		cam.zoom = Vector2(1.7, 1.7)
+		cam.enabled = true
+		cam.make_current()
+	for n in night.get_tree().get_nodes_in_group("survivor_npcs"):
+		if n.has_method("_physics_process"):
+			n._physics_process(0.016)
+	await get_tree().process_frame
+	await _save_shot("rescued_survivors_with_caleb.png")
+	if player:
+		player.global_position.x += 90.0
+		for n in night.get_tree().get_nodes_in_group("survivor_npcs"):
+			n._physics_process(0.05)
+			n._physics_process(0.05)
+			n._physics_process(0.05)
+	await get_tree().process_frame
+	await _save_shot("rescued_survivors_following.png")
+	var hold: Node = null
+	for n in night.get_tree().get_nodes_in_group("survivor_npcs"):
+		if str(n.get("post_id")) != "":
+			hold = n
+			break
+	if hold:
+		var z: Node = night.spawn_test_zombie("standard", 1)
+		if z:
+			z.global_position = hold.global_position + Vector2(-110.0, 0.0)
+			hold.fire_cd = 0.0
+			hold._physics_process(0.05)
+			if cam:
+				cam.position = hold.global_position + Vector2(-40.0, -40.0)
+				cam.zoom = Vector2(2.0, 2.0)
+	await get_tree().process_frame
+	await _save_shot("survivors_defending_night.png")
 	night.queue_free()
 	await get_tree().process_frame
 
