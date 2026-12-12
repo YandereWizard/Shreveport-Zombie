@@ -3,6 +3,11 @@ extends RefCounted
 
 const HEAD_ZONE := "head"
 const BODY_ZONE := "body"
+const LEG_ZONE := "leg"
+
+const POSTURE_STANDING := "standing"
+const POSTURE_FALLING := "falling"
+const POSTURE_CRAWLING := "crawling"
 
 ## project.godot 2D physics layers (bit values).
 const PHYSICS_LAYER_WORLD := 1
@@ -11,11 +16,15 @@ const PHYSICS_LAYER_ZOMBIE := 4
 const PHYSICS_LAYER_BARRICADE := 8
 const PHYSICS_LAYER_HEAD := 16
 const PHYSICS_LAYER_BODY := 32
+const PHYSICS_LAYER_LEG := 128
 
-## Player firearms (hitscan, pellets, tracers) hit zombie bodies/heads only.
+## Player firearms (hitscan, pellets, tracers) hit zombie bodies/heads/legs.
 ## Barricade layer 8 stays for movement so intact sections still block walking.
-const FIREARM_RAY_MASK := PHYSICS_LAYER_ZOMBIE + PHYSICS_LAYER_HEAD + PHYSICS_LAYER_BODY
-const MELEE_RAY_MASK := PHYSICS_LAYER_ZOMBIE + PHYSICS_LAYER_HEAD + PHYSICS_LAYER_BODY
+const FIREARM_RAY_MASK := PHYSICS_LAYER_ZOMBIE + PHYSICS_LAYER_HEAD + PHYSICS_LAYER_BODY + PHYSICS_LAYER_LEG
+## Melee never collides with the barricade — swings at the wall edge still connect.
+const MELEE_RAY_MASK := PHYSICS_LAYER_ZOMBIE + PHYSICS_LAYER_HEAD + PHYSICS_LAYER_BODY + PHYSICS_LAYER_LEG
+const DEFAULT_MELEE_ARC_DEGREES := 80.0
+const DEFAULT_MELEE_KNOCKBACK := 96.0
 
 
 static func is_instant_headshot_weapon(weapon: WeaponData) -> bool:
@@ -62,6 +71,9 @@ static func apply_hit(zombie: Dictionary, weapon: WeaponData, zone: String) -> D
 			zombie["helmet_hp"] = result["helmet_hp"]
 			return result
 		base *= weapon.headshot_multiplier
+	elif zone == LEG_ZONE:
+		## Leg shots deal body damage (no headshot multiplier) and can knockdown.
+		pass
 	result["damage"] = base
 	var hp: float = max(0.0, result["hp"] - base)
 	result["hp"] = hp
@@ -69,6 +81,10 @@ static func apply_hit(zombie: Dictionary, weapon: WeaponData, zone: String) -> D
 	zombie["hp"] = hp
 	zombie["helmet_hp"] = result["helmet_hp"]
 	return result
+
+
+static func should_leg_knockdown(zone: String, posture: String) -> bool:
+	return zone == LEG_ZONE and posture == POSTURE_STANDING
 
 
 static func visual_barricade_state(pct: float) -> String:
@@ -81,6 +97,55 @@ static func visual_barricade_state(pct: float) -> String:
 	if pct <= 75.0:
 		return "minor"
 	return "intact"
+
+
+static func melee_arc_degrees(weapon: WeaponData) -> float:
+	if weapon == null:
+		return DEFAULT_MELEE_ARC_DEGREES
+	if "melee_arc_degrees" in weapon and float(weapon.melee_arc_degrees) > 0.0:
+		return float(weapon.melee_arc_degrees)
+	return DEFAULT_MELEE_ARC_DEGREES
+
+
+static func melee_knockback(weapon: WeaponData) -> float:
+	if weapon == null or not weapon.is_melee:
+		return 0.0
+	if "knockback" in weapon and float(weapon.knockback) > 0.0:
+		return float(weapon.knockback)
+	return DEFAULT_MELEE_KNOCKBACK
+
+
+static func melee_range_of(weapon: WeaponData) -> float:
+	if weapon == null:
+		return 0.0
+	if weapon.melee_range > 0.0:
+		return weapon.melee_range
+	return weapon.max_range if weapon.is_melee else 0.0
+
+
+## True when `target` sits inside the swing cone in front of `origin`.
+## Uses facing/aim `dir` — zombies behind or far outside reach are misses.
+## Distance-only; no physics ray, so a barricade never occludes the arc.
+static func in_melee_arc(
+	origin: Vector2,
+	dir: Vector2,
+	target: Vector2,
+	melee_range: float,
+	arc_degrees: float = DEFAULT_MELEE_ARC_DEGREES
+) -> bool:
+	var to := target - origin
+	var dist := to.length()
+	if dist > melee_range + 0.01:
+		return false
+	if dist <= 6.0:
+		return true
+	var facing := dir
+	if facing.length_squared() < 0.0001:
+		facing = Vector2.LEFT
+	else:
+		facing = facing.normalized()
+	var half := deg_to_rad(maxf(arc_degrees, 1.0) * 0.5)
+	return absf(facing.angle_to(to)) <= half
 
 
 static func consume_shot(mag: int, reserve: int, mag_size: int) -> Dictionary:

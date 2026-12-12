@@ -16,8 +16,10 @@ signal weapon_unlocked(id: String)
 signal snapshot_applied
 signal progression_changed
 signal relocation_unlocked
+signal day_plan_changed
+signal day_recap_ready(recap: Dictionary)
 
-enum Phase { MENU, LOBBY, NIGHT, PREP, SCAVENGE, LOCATION_SELECT, GAME_OVER }
+enum Phase { MENU, LOBBY, NIGHT, PREP, SCAVENGE, DAY_RECAP, LOCATION_SELECT, GAME_OVER }
 
 var phase: int = Phase.MENU
 var night_index: int = 1
@@ -26,8 +28,8 @@ var test_mode: bool = false
 var rng := RandomNumberGenerator.new()
 
 var shared_inventory: Dictionary = {}
-const STARTER_WEAPONS: Array = ["pistol", "hunting_rifle"]
-var unlocked_weapons: Array = ["pistol", "hunting_rifle"]
+const STARTER_WEAPONS: Array = ["pistol", "hunting_rifle", "baseball_bat"]
+var unlocked_weapons: Array = ["pistol", "hunting_rifle", "baseball_bat"]
 var barricades: Dictionary = {}
 var survivors: Array = []
 var player_runtime: Dictionary = {}
@@ -52,6 +54,11 @@ var supplies: int = 0
 var supplies_required_to_move: int = SUPPLIES_REQUIRED_TO_MOVE
 var searched_buildings: Dictionary = {}
 var last_search_result: Dictionary = {}
+var planned_buildings: Array = []
+var planned_repair_hours: int = 0
+var last_day_recap: Dictionary = {}
+var recap_pending: bool = false
+var last_plan_error: String = ""
 var next_location_ready: bool = false
 var relocation_confirmed: bool = false
 var last_loot: Dictionary = {}
@@ -126,6 +133,8 @@ func reset_run_economy() -> void:
 	supplies_required_to_move = SUPPLIES_REQUIRED_TO_MOVE
 	next_location_ready = false
 	relocation_confirmed = false
+	last_day_recap.clear()
+	recap_pending = false
 	reset_daylight()
 	_init_barricades_for_location()
 	player_runtime.clear()
@@ -606,7 +615,9 @@ func reset_daylight() -> void:
 	daylight_hours = DAYLIGHT_HOURS_MAX
 	search_budget_max = float(DAYLIGHT_HOURS_MAX)
 	search_budget = float(daylight_hours)
+	_clear_day_plan(false)
 	daylight_changed.emit(daylight_hours)
+	day_plan_changed.emit()
 
 
 func daylight_remaining() -> int:
@@ -651,6 +662,327 @@ func can_repair_wall(hours: int = WALL_REPAIR_HOUR_COST) -> bool:
 
 func can_move_to_next_location() -> bool:
 	return supplies >= supplies_required_to_move
+
+
+func planned_building_hours() -> int:
+	var total := 0
+	for id in planned_buildings:
+		total += building_hour_cost(str(id))
+	return total
+
+
+func planned_total_hours() -> int:
+	return planned_building_hours() + maxi(0, planned_repair_hours)
+
+
+func remaining_plan_hours() -> int:
+	return maxi(0, daylight_hours - planned_total_hours())
+
+
+func is_building_planned(building_id: String) -> bool:
+	return building_id in planned_buildings
+
+
+func get_planned_building_ids() -> Array:
+	var out: Array = []
+	for id in planned_buildings:
+		out.append(str(id))
+	return out
+
+
+func wall_missing_hp() -> float:
+	var missing := 0.0
+	for item in barricades.values():
+		var line: Dictionary = item
+		BarricadeSystem.ensure_sections(line)
+		for s in line.get("sections", []):
+			var mx: float = float(s.get("max_hp", BarricadeSystem.SECTION_MAX_HP))
+			missing += maxf(0.0, mx - float(s.get("hp", 0.0)))
+	return missing
+
+
+func max_repair_hours_needed() -> int:
+	var missing := wall_missing_hp()
+	if missing <= 0.05:
+		return 0
+	return int(ceili(missing / WALL_REPAIR_HP))
+
+
+func projected_repair_hp(hours: int = -1) -> float:
+	var h: int = planned_repair_hours if hours < 0 else hours
+	return minf(float(maxi(0, h)) * WALL_REPAIR_HP, wall_missing_hp())
+
+
+func can_plan_building(building_id: String) -> bool:
+	last_plan_error = ""
+	var b: BuildingData = Catalog.get_building(building_id)
+	if b == null:
+		last_plan_error = "Unknown building."
+		return false
+	if recap_pending:
+		last_plan_error = "Day already confirmed."
+		return false
+	if is_building_searched(building_id):
+		last_plan_error = "Already searched — depleted."
+		return false
+	if is_building_planned(building_id):
+		return true
+	var cost: int = maxi(1, b.hour_cost)
+	if remaining_plan_hours() < cost:
+		last_plan_error = "Need %dh — only %dh of daylight left in the plan." % [cost, remaining_plan_hours()]
+		return false
+	return true
+
+
+func plan_reject_reason(building_id: String) -> String:
+	can_plan_building(building_id)
+	return last_plan_error
+
+
+func _clamp_planned_repairs() -> void:
+	var cap: int = mini(remaining_plan_hours() + planned_repair_hours, max_repair_hours_needed())
+	planned_repair_hours = clampi(planned_repair_hours, 0, maxi(0, cap))
+
+
+func _clear_day_plan(sync: bool = true) -> void:
+	planned_buildings.clear()
+	planned_repair_hours = 0
+	last_plan_error = ""
+	if sync:
+		day_plan_changed.emit()
+		_sync_full()
+
+
+func plan_building(building_id: String) -> bool:
+	if is_building_planned(building_id):
+		return true
+	if not can_plan_building(building_id):
+		return false
+	planned_buildings.append(building_id)
+	_clamp_planned_repairs()
+	log_event("day_plan_building", {"id": building_id, "planned": planned_total_hours()})
+	day_plan_changed.emit()
+	_sync_full()
+	return true
+
+
+func unplan_building(building_id: String) -> bool:
+	if not is_building_planned(building_id):
+		return false
+	planned_buildings.erase(building_id)
+	log_event("day_unplan_building", {"id": building_id, "planned": planned_total_hours()})
+	day_plan_changed.emit()
+	_sync_full()
+	return true
+
+
+func toggle_plan_building(building_id: String) -> bool:
+	if is_building_planned(building_id):
+		return unplan_building(building_id)
+	return plan_building(building_id)
+
+
+func clear_day_plan() -> void:
+	_clear_day_plan(true)
+
+
+func set_planned_repair_hours(hours: int) -> int:
+	var building_h := planned_building_hours()
+	var room := maxi(0, daylight_hours - building_h)
+	var cap := mini(room, max_repair_hours_needed())
+	planned_repair_hours = clampi(hours, 0, cap)
+	day_plan_changed.emit()
+	_sync_full()
+	return planned_repair_hours
+
+
+func add_planned_repair_hours(delta: int) -> int:
+	return set_planned_repair_hours(planned_repair_hours + delta)
+
+
+func can_plan_repair_hour() -> bool:
+	return remaining_plan_hours() > 0 and planned_repair_hours < max_repair_hours_needed()
+
+
+func can_confirm_day_plan() -> bool:
+	return not recap_pending and (planned_buildings.size() > 0 or planned_repair_hours > 0)
+
+
+func request_plan_building(building_id: String) -> void:
+	if Net.has_peer(self) and not Net.is_server(self):
+		rpc_id(1, "_rpc_request_plan_building", building_id)
+	else:
+		plan_building(building_id)
+
+
+func request_unplan_building(building_id: String) -> void:
+	if Net.has_peer(self) and not Net.is_server(self):
+		rpc_id(1, "_rpc_request_unplan_building", building_id)
+	else:
+		unplan_building(building_id)
+
+
+func request_toggle_plan_building(building_id: String) -> void:
+	if Net.has_peer(self) and not Net.is_server(self):
+		rpc_id(1, "_rpc_request_toggle_plan_building", building_id)
+	else:
+		toggle_plan_building(building_id)
+
+
+func request_clear_day_plan() -> void:
+	if Net.has_peer(self) and not Net.is_server(self):
+		rpc_id(1, "_rpc_request_clear_day_plan")
+	else:
+		clear_day_plan()
+
+
+func request_set_planned_repair_hours(hours: int) -> void:
+	if Net.has_peer(self) and not Net.is_server(self):
+		rpc_id(1, "_rpc_request_set_repair_hours", hours)
+	else:
+		set_planned_repair_hours(hours)
+
+
+func request_confirm_day_plan() -> Dictionary:
+	if Net.has_peer(self) and not Net.is_server(self):
+		rpc_id(1, "_rpc_request_confirm_day_plan")
+		return {"ok": false, "reason": "pending_host"}
+	return confirm_day_plan()
+
+
+func request_continue_from_recap() -> void:
+	if Net.has_peer(self) and not Net.is_server(self):
+		rpc_id(1, "_rpc_request_continue_recap")
+	else:
+		continue_from_recap()
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _rpc_request_plan_building(building_id: String) -> void:
+	if Net.is_server(self):
+		plan_building(building_id)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _rpc_request_unplan_building(building_id: String) -> void:
+	if Net.is_server(self):
+		unplan_building(building_id)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _rpc_request_toggle_plan_building(building_id: String) -> void:
+	if Net.is_server(self):
+		toggle_plan_building(building_id)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _rpc_request_clear_day_plan() -> void:
+	if Net.is_server(self):
+		clear_day_plan()
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _rpc_request_set_repair_hours(hours: int) -> void:
+	if Net.is_server(self):
+		set_planned_repair_hours(hours)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _rpc_request_confirm_day_plan() -> void:
+	if Net.is_server(self):
+		confirm_day_plan()
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _rpc_request_continue_recap() -> void:
+	if Net.is_server(self):
+		continue_from_recap()
+
+
+func confirm_day_plan() -> Dictionary:
+	if recap_pending and not last_day_recap.is_empty():
+		return last_day_recap
+	var building_ids: Array = get_planned_building_ids()
+	var repair_h: int = planned_repair_hours
+	var searches: Array = []
+	var survivor_rows: Array = []
+	var weapon_rows: Array = []
+	var supplies_before: int = supplies
+	var names: Array = []
+	for bid in building_ids:
+		var loot: Dictionary = loot_building(str(bid))
+		searches.append(loot)
+		var bname: String = str(loot.get("building_name", bid))
+		names.append(bname)
+		var sid: String = str(loot.get("survivor", ""))
+		if sid != "":
+			survivor_rows.append({
+				"id": sid,
+				"name": str(loot.get("survivor_name", sid)),
+			})
+		var gun: String = str(loot.get("gun", ""))
+		if gun != "":
+			weapon_rows.append({
+				"id": gun,
+				"name": str(loot.get("gun_name", gun)),
+			})
+		for wid in loot.get("weapons", []):
+			var w := str(wid)
+			if w == gun:
+				continue
+			var already := false
+			for row in weapon_rows:
+				if str(row.get("id", "")) == w:
+					already = true
+					break
+			if not already:
+				var wd: WeaponData = Catalog.get_weapon(w)
+				weapon_rows.append({"id": w, "name": wd.display_name if wd else w})
+	var repair: Dictionary = {}
+	if repair_h > 0:
+		repair = repair_wall_hour(repair_h)
+	var hp_restored: float = float(repair.get("hp_restored", 0.0))
+	var wall_parts: Array = []
+	for id in barricades.keys():
+		var bid := str(id)
+		wall_parts.append("%s %d%% [%s]" % [bid, int(barricade_pct(bid)), barricade_visual(bid)])
+	var recap := {
+		"ok": true,
+		"reason": "confirmed",
+		"buildings": searches,
+		"buildings_searched": names,
+		"building_count": names.size(),
+		"supplies_gained": supplies - supplies_before,
+		"supplies_total": supplies,
+		"supplies_required": supplies_required_to_move,
+		"survivors": survivor_rows,
+		"survivor_count": survivor_rows.size(),
+		"weapons": weapon_rows,
+		"weapon_count": weapon_rows.size(),
+		"repair_hours": int(repair.get("hours_spent", 0)) if repair.get("ok", false) else 0,
+		"hp_restored": hp_restored,
+		"barricade_status": "  •  ".join(wall_parts) if wall_parts.size() > 0 else "Barricade —",
+		"daylight_remaining": daylight_hours,
+		"empty": building_ids.is_empty() and repair_h <= 0,
+	}
+	_clear_day_plan(false)
+	last_day_recap = recap
+	last_search_result = recap
+	recap_pending = true
+	set_phase(Phase.DAY_RECAP, "day_recap")
+	day_recap_ready.emit(recap)
+	day_plan_changed.emit()
+	log_event("day_plan_confirmed", recap)
+	_sync_full()
+	return recap
+
+
+func continue_from_recap() -> void:
+	recap_pending = false
+	if phase == Phase.DAY_RECAP or phase == Phase.SCAVENGE:
+		set_phase(Phase.NIGHT, "night")
+	log_event("day_recap_continue", {"night": night_index})
+	_sync_full()
 
 
 func roll_loot(building_id: String, duration: float) -> Dictionary:
@@ -1075,6 +1407,10 @@ func _snapshot() -> Dictionary:
 		"supplies_required_to_move": supplies_required_to_move,
 		"searched_buildings": searched_buildings,
 		"last_search_result": last_search_result,
+		"planned_buildings": planned_buildings,
+		"planned_repair_hours": planned_repair_hours,
+		"last_day_recap": last_day_recap,
+		"recap_pending": recap_pending,
 		"next_location_ready": next_location_ready,
 		"relocation_confirmed": relocation_confirmed,
 		"last_loot": last_loot,
@@ -1117,6 +1453,14 @@ func _apply_snapshot(data: Dictionary) -> void:
 	supplies_required_to_move = int(data.get("supplies_required_to_move", supplies_required_to_move))
 	searched_buildings = data.get("searched_buildings", searched_buildings)
 	last_search_result = data.get("last_search_result", last_search_result)
+	planned_buildings = data.get("planned_buildings", planned_buildings)
+	if planned_buildings == null:
+		planned_buildings = []
+	planned_repair_hours = int(data.get("planned_repair_hours", planned_repair_hours))
+	last_day_recap = data.get("last_day_recap", last_day_recap)
+	if last_day_recap == null:
+		last_day_recap = {}
+	recap_pending = bool(data.get("recap_pending", recap_pending))
 	next_location_ready = bool(data.get("next_location_ready", next_location_ready))
 	relocation_confirmed = bool(data.get("relocation_confirmed", relocation_confirmed))
 	last_loot = data.get("last_loot", last_loot)
@@ -1133,6 +1477,9 @@ func _apply_snapshot(data: Dictionary) -> void:
 	inventory_changed.emit()
 	progression_changed.emit()
 	daylight_changed.emit(daylight_hours)
+	day_plan_changed.emit()
+	if recap_pending and not last_day_recap.is_empty():
+		day_recap_ready.emit(last_day_recap)
 	_emit_all_barricades()
 
 

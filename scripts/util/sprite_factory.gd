@@ -100,6 +100,8 @@ const PISTOL_ON_SCREEN_MIN := 16.0
 const PISTOL_ON_SCREEN_MAX := 22.0
 const RIFLE_ON_SCREEN_MIN := 36.0
 const RIFLE_ON_SCREEN_MAX := 46.0
+const BAT_ON_SCREEN_MIN := 32.0
+const BAT_ON_SCREEN_MAX := 38.0
 
 const WEAPON_SPEC := {
 	"pistol": {"size": Vector2i(56, 28), "grip": Vector2(12, 20), "barrel_tip": Vector2(54, 10), "on_screen_length": 19.0},
@@ -107,7 +109,7 @@ const WEAPON_SPEC := {
 	"revolver": {"size": Vector2i(56, 28), "grip": Vector2(12, 20), "barrel_tip": Vector2(52, 10), "on_screen_length": 20.0},
 	"shotgun": {"size": Vector2i(96, 28), "grip": Vector2(20, 20), "barrel_tip": Vector2(92, 12), "on_screen_length": 40.0},
 	"assault_rifle": {"size": Vector2i(88, 28), "grip": Vector2(22, 20), "barrel_tip": Vector2(84, 11), "on_screen_length": 38.0},
-	"baseball_bat": {"size": Vector2i(72, 20), "grip": Vector2(8, 10), "barrel_tip": Vector2(68, 10), "on_screen_length": 40.0},
+	"baseball_bat": {"size": Vector2i(84, 24), "grip": Vector2(10, 12), "barrel_tip": Vector2(80, 12), "on_screen_length": 35.0},
 }
 
 
@@ -162,8 +164,7 @@ static func weapon_texture(id: String) -> Texture2D:
 			_draw_pistol(img)
 			_rect(img, 28, 6, 40, 5, Color(0.18, 0.2, 0.18))
 		"baseball_bat":
-			_rect(img, 4, 7, 62, 6, Color(0.55, 0.38, 0.2))
-			_rect(img, 4, 8, 14, 4, Color(0.32, 0.22, 0.14))
+			_draw_baseball_bat(img)
 		_:
 			_draw_pistol(img)
 	var tex := ImageTexture.create_from_image(img)
@@ -185,6 +186,100 @@ static func muzzle_flash_texture() -> Texture2D:
 	var tex := ImageTexture.create_from_image(img)
 	_fx_cache["muzzle"] = tex
 	return tex
+
+
+static func stomach_gore_texture(level: int = 1) -> Texture2D:
+	var lv := clampi(level, 1, 3)
+	var key := "stomach_gore_%d" % lv
+	if _fx_cache.has(key):
+		return _fx_cache[key]
+	var img := Image.create(36, 44, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0, 0, 0, 0))
+	## Torn tank + missing flesh cavity + viscera, scaled by gore level.
+	var hole := 7 + lv * 3
+	var cx := 18
+	var cy := 16
+	_rect(img, cx - hole, cy - hole + 2, hole * 2, hole * 2 - 2, Color(0.12, 0.03, 0.03, 0.98))
+	_rect(img, cx - hole + 2, cy - hole + 4, hole * 2 - 4, hole * 2 - 6, Color(0.42, 0.05, 0.04, 0.96))
+	_rect(img, cx - 4, cy - 3, 8, 8, Color(0.62, 0.08, 0.06, 1.0))
+	_rect(img, cx - 2, cy - 1, 4, 4, Color(0.18, 0.02, 0.02, 1.0))
+	## Ragged flesh chunks around the cavity.
+	_rect(img, cx - hole - 2, cy - 2, 4, 5, Color(0.55, 0.18, 0.14, 0.95))
+	_rect(img, cx + hole - 2, cy, 4, 6, Color(0.5, 0.12, 0.1, 0.92))
+	_rect(img, cx - 3, cy - hole, 7, 3, Color(0.72, 0.22, 0.18, 0.9))
+	## Blood drips that hang off the gut while walking.
+	var drip_h := 8 + lv * 5
+	_rect(img, cx - 1, cy + hole - 2, 3, drip_h, Color(0.48, 0.05, 0.05, 0.95))
+	_rect(img, cx - 5, cy + hole, 2, drip_h - 3, Color(0.38, 0.04, 0.04, 0.88))
+	_rect(img, cx + 4, cy + hole - 1, 2, drip_h - 2, Color(0.42, 0.04, 0.04, 0.9))
+	if lv >= 2:
+		_rect(img, cx - hole + 1, cy + 2, 5, 4, Color(0.28, 0.04, 0.03, 1.0))
+		_rect(img, cx + 2, cy + hole + 4, 3, drip_h - 1, Color(0.5, 0.06, 0.05, 0.92))
+	if lv >= 3:
+		_rect(img, cx - 8, cy + 4, 6, 5, Color(0.2, 0.02, 0.02, 1.0))
+		_rect(img, cx - 6, cy + hole + 6, 4, 8, Color(0.44, 0.05, 0.04, 0.9))
+		_rect(img, cx + 6, cy - 4, 5, 4, Color(0.58, 0.1, 0.08, 0.85))
+	var tex := ImageTexture.create_from_image(img)
+	_fx_cache[key] = tex
+	return tex
+
+
+static func severed_arm_texture() -> Texture2D:
+	if _fx_cache.has("severed_arm"):
+		return _fx_cache["severed_arm"]
+	var img := Image.create(22, 40, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0, 0, 0, 0))
+	var skin := Color(0.42, 0.48, 0.36, 1)
+	var skin_d := Color(0.28, 0.32, 0.22, 1)
+	## Upper arm + forearm + hand, bloody shoulder stump at top.
+	_rect(img, 6, 8, 10, 16, skin)
+	_rect(img, 7, 22, 8, 12, skin_d)
+	_rect(img, 8, 32, 7, 6, skin)
+	_rect(img, 14, 34, 5, 4, skin_d)
+	_rect(img, 4, 0, 14, 10, Color(0.55, 0.08, 0.06, 1))
+	_rect(img, 6, 2, 10, 6, Color(0.28, 0.04, 0.03, 1))
+	_rect(img, 8, 4, 6, 4, Color(0.7, 0.12, 0.08, 1))
+	_rect(img, 5, 10, 3, 8, Color(0.5, 0.06, 0.05, 0.9))
+	_rect(img, 12, 18, 2, 10, Color(0.38, 0.05, 0.04, 0.85))
+	var tex := ImageTexture.create_from_image(img)
+	_fx_cache["severed_arm"] = tex
+	return tex
+
+
+static func arm_stump_texture() -> Texture2D:
+	if _fx_cache.has("arm_stump"):
+		return _fx_cache["arm_stump"]
+	var img := Image.create(16, 16, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0, 0, 0, 0))
+	_rect(img, 3, 3, 10, 10, Color(0.5, 0.08, 0.06, 1))
+	_rect(img, 5, 5, 6, 6, Color(0.22, 0.03, 0.03, 1))
+	_rect(img, 6, 6, 4, 4, Color(0.68, 0.12, 0.08, 1))
+	_rect(img, 7, 11, 2, 4, Color(0.42, 0.05, 0.04, 0.9))
+	var tex := ImageTexture.create_from_image(img)
+	_fx_cache["arm_stump"] = tex
+	return tex
+
+
+static func gore_texture_has_flesh_and_blood(tex: Texture2D) -> bool:
+	if tex == null:
+		return false
+	var img: Image = tex.get_image()
+	if img == null:
+		return false
+	var saw_dark := false
+	var saw_blood := false
+	for y in range(0, img.get_height(), 2):
+		for x in range(0, img.get_width(), 2):
+			var p := img.get_pixel(x, y)
+			if p.a < 0.4:
+				continue
+			if p.r > 0.3 and p.r > p.g + 0.12 and p.r > p.b + 0.1:
+				saw_blood = true
+			if p.r + p.g + p.b < 0.55:
+				saw_dark = true
+			if saw_dark and saw_blood:
+				return true
+	return saw_dark and saw_blood
 
 
 static func blood_burst_texture() -> Texture2D:
@@ -278,6 +373,46 @@ static func blood_ground_decal_texture() -> Texture2D:
 	var tex := ImageTexture.create_from_image(img)
 	_fx_cache["decal"] = tex
 	return tex
+
+
+static func _draw_baseball_bat(img: Image) -> void:
+	var outline := Color(0.12, 0.07, 0.04, 1)
+	var wood := Color(0.62, 0.4, 0.18, 1)
+	var wood_h := Color(0.78, 0.54, 0.26, 1)
+	var wood_d := Color(0.42, 0.25, 0.1, 1)
+	var grain := Color(0.5, 0.3, 0.12, 1)
+	var tape := Color(0.82, 0.78, 0.68, 1)
+	var tape_d := Color(0.58, 0.54, 0.44, 1)
+	var knob := Color(0.36, 0.2, 0.08, 1)
+	# Outline silhouette — knob, handle, tapering barrel.
+	_rect(img, 1, 8, 8, 8, outline)
+	_rect(img, 6, 9, 18, 6, outline)
+	_rect(img, 22, 8, 22, 8, outline)
+	_rect(img, 42, 6, 26, 12, outline)
+	_rect(img, 66, 5, 16, 14, outline)
+	# Knob.
+	_rect(img, 2, 9, 6, 6, knob)
+	_rect(img, 3, 10, 4, 2, wood_h)
+	# Taped handle.
+	_rect(img, 8, 10, 16, 4, tape)
+	_rect(img, 8, 10, 16, 1, tape_d)
+	for i in range(4):
+		_rect(img, 9 + i * 4, 11, 2, 3, tape_d)
+	# Mid taper / throat.
+	_rect(img, 24, 9, 20, 6, wood_d)
+	_rect(img, 26, 10, 16, 2, wood_h)
+	# Barrel.
+	_rect(img, 44, 7, 24, 10, wood)
+	_rect(img, 46, 8, 20, 2, wood_h)
+	_rect(img, 48, 13, 18, 3, wood_d)
+	_rect(img, 50, 9, 14, 1, grain)
+	_rect(img, 52, 11, 12, 1, grain)
+	# Sweet spot / barrel end.
+	_rect(img, 68, 6, 13, 12, wood)
+	_rect(img, 70, 7, 9, 3, wood_h)
+	_rect(img, 71, 14, 8, 3, wood_d)
+	_rect(img, 78, 9, 3, 6, wood_d)
+	_rect(img, 79, 10, 2, 4, Color(0.22, 0.12, 0.06, 1))
 
 
 static func _draw_pistol(img: Image) -> void:

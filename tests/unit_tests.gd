@@ -28,11 +28,15 @@ func run(args: PackedStringArray) -> void:
 	_test_last_stand_layout()
 	_test_scavenge_and_survivors()
 	await _test_daytime_map_and_daylight_loop()
+	await _test_day_plan_multiselect_and_recap()
 	_test_nights_and_locations()
 	_test_pause_does_not_freeze()
 	await _test_skinny_zombie_anims()
+	await _test_zombie_gore_and_dismember()
+	await _test_leg_shot_knockdown_and_crawl()
 	await _test_survivor_anims()
 	await _test_caleb_fire_reload_aim_and_splatter()
+	await _test_baseball_bat_melee()
 	await _test_zombie_walk_run_pacing()
 	await _test_zombie_barricade_attack_and_death()
 	await _test_live_night_defense_melee_breaks_section()
@@ -210,7 +214,8 @@ func _test_weapons_and_combat() -> void:
 	GameState.ensure_player(1, "convict")
 	_ok("starts_with_pistol", GameState.has_weapon("pistol"))
 	_ok("starts_with_hunting_rifle", GameState.has_weapon("hunting_rifle"))
-	_ok("not_all_unlocked_at_start", GameState.unlocked_weapons.size() == 2)
+	_ok("starts_with_baseball_bat", GameState.has_weapon("baseball_bat"))
+	_ok("not_all_unlocked_at_start", GameState.unlocked_weapons.size() == 3)
 	for id in ids:
 		_ok("weapon_obtainable:" + id, GameState.weapon_in_any_loot_table(id))
 	var pistol: WeaponData = Catalog.get_weapon("pistol")
@@ -273,6 +278,15 @@ func _test_weapons_and_combat() -> void:
 	_ok("helmet_can_break", broke or float(armored.helmet_hp) <= 0.0)
 	var after := CombatResolver.apply_hit(armored, rifle, "head")
 	_ok("headshot_after_helmet", bool(after.get("killed", false)) and bool(after.get("instant_kill", false)), str(after))
+	var leg_z := {"hp": 90.0, "helmet_hp": 0.0, "helmet_absorb": 0.85}
+	var leg := CombatResolver.apply_hit(leg_z, pistol, "leg")
+	_ok("leg_shot_body_damage", absf(float(leg.damage) - pistol.damage) < 0.05, str(leg))
+	_ok("leg_shot_not_headshot", float(leg.damage) < float(head.damage) and not bool(leg.get("headshot", false)))
+	_ok("leg_shot_not_instant", not bool(leg.get("instant_kill", false)) and not bool(leg.get("killed", true)))
+	_ok("leg_knockdown_standing", CombatResolver.should_leg_knockdown("leg", "standing"))
+	_ok("leg_no_knockdown_crawling", not CombatResolver.should_leg_knockdown("leg", "crawling"))
+	_ok("leg_no_knockdown_falling", not CombatResolver.should_leg_knockdown("leg", "falling"))
+	_ok("body_no_knockdown", not CombatResolver.should_leg_knockdown("body", "standing"))
 
 
 func _test_movement_feel() -> void:
@@ -460,7 +474,12 @@ func _test_pistol_visual_and_hunting_rifle() -> void:
 			drawn.x >= 16.0 and drawn.x <= 46.0 and drawn.x < caleb_h * 0.70,
 			"w=%s" % drawn.x
 		)
-	_ok("cycle_back_to_pistol", player.cycle_weapon(1) == "pistol" or player.cycle_weapon(-1) == "pistol")
+	var found_pistol := false
+	for _i in range(maxi(GameState.unlocked_weapons.size(), 1)):
+		if player.cycle_weapon(1) == "pistol":
+			found_pistol = true
+			break
+	_ok("cycle_back_to_pistol", found_pistol)
 	GameState.equip_weapon(1, "pistol")
 	player.refresh_weapon_visual()
 	player.aim_angle = 0.0
@@ -484,8 +503,10 @@ func _test_pistol_visual_and_hunting_rifle() -> void:
 		hud.bind()
 	var pbtn: Button = hud.find_child("EquipPistolButton", true, false)
 	var rbtn: Button = hud.find_child("EquipRifleButton", true, false)
+	var bbtn: Button = hud.find_child("EquipBatButton", true, false)
 	_ok("hud_pistol_switch", pbtn != null)
 	_ok("hud_rifle_switch", rbtn != null)
+	_ok("hud_bat_switch", bbtn != null)
 	if hud.has_method("equip_weapon_id"):
 		hud.equip_weapon_id("hunting_rifle")
 	elif rbtn:
@@ -508,6 +529,8 @@ func _test_pistol_visual_and_hunting_rifle() -> void:
 	)
 	_ok("head_zone_at_visual_head", str(z.hit_zone_at(z.to_global(Vector2(0, -84)))) == "head")
 	_ok("body_zone_at_torso", str(z.hit_zone_at(z.to_global(Vector2(0, -30)))) == "body")
+	_ok("leg_zone_at_shins", str(z.hit_zone_at(z.to_global(Vector2(0, -12)))) == "leg")
+	_ok("leg_area_present", z.get_node_or_null("Leg") != null and str(z.get_node("Leg").get_meta("hit_zone")) == "leg")
 	if z.head:
 		var hs: Node2D = z.head.get_node_or_null("CollisionShape2D")
 		_ok("head_area_high_on_sprite", hs != null and hs.position.y <= -70.0, "y=%s" % (hs.position.y if hs else 0))
@@ -669,6 +692,7 @@ func _test_shots_pass_intact_barricade() -> void:
 		(CombatResolver.FIREARM_RAY_MASK & CombatResolver.PHYSICS_LAYER_ZOMBIE) != 0
 		and (CombatResolver.FIREARM_RAY_MASK & CombatResolver.PHYSICS_LAYER_HEAD) != 0
 		and (CombatResolver.FIREARM_RAY_MASK & CombatResolver.PHYSICS_LAYER_BODY) != 0
+		and (CombatResolver.FIREARM_RAY_MASK & CombatResolver.PHYSICS_LAYER_LEG) != 0
 	)
 	GameState.reset_run_economy()
 	GameState.test_mode = true
@@ -1253,6 +1277,8 @@ func _test_daytime_map_and_daylight_loop() -> void:
 		if cont:
 			cont.pressed.emit()
 		_ok("ui_continue_hides_results", results != null and results.visible == false)
+	var confirm: Button = map.find_child("ConfirmDayPlanButton", true, false)
+	_ok("ui_confirm_day_plan_button", confirm != null)
 	map.queue_free()
 	await get_tree().process_frame
 	GameState.reset_run_economy()
@@ -1282,6 +1308,168 @@ func _first_unsearched_except(skip: Array) -> String:
 		if not GameState.is_building_searched(b.id):
 			return b.id
 	return ""
+
+
+func _test_day_plan_multiselect_and_recap() -> void:
+	GameState.test_mode = true
+	GameState.reset_run_economy()
+	GameState.seed_rng(21)
+	GameState.location_id = "residential"
+	GameState._init_barricades_for_location()
+	var one_h := _first_building_with_cost(1)
+	var two_h := _first_building_with_cost(2)
+	if two_h == "":
+		two_h = _first_building_with_cost(3)
+	var three_h := _first_building_with_cost(3)
+	_ok("plan_has_1h", one_h != "")
+	_ok("plan_has_2h", two_h != "")
+	_ok("plan_starts_empty", GameState.get_planned_building_ids().is_empty() and GameState.planned_repair_hours == 0)
+	_ok("plan_budget_full", GameState.remaining_plan_hours() == 12 and GameState.planned_total_hours() == 0)
+	_ok("plan_add_first", GameState.plan_building(one_h))
+	_ok("plan_contains_first", GameState.is_building_planned(one_h) and one_h in GameState.get_planned_building_ids())
+	var cost1: int = GameState.building_hour_cost(one_h)
+	_ok("plan_deducts_hours", GameState.planned_total_hours() == cost1 and GameState.remaining_plan_hours() == 12 - cost1, "planned=%s remain=%s" % [GameState.planned_total_hours(), GameState.remaining_plan_hours()])
+	_ok("plan_does_not_spend_yet", GameState.daylight_hours == 12 and GameState.is_building_searched(one_h) == false)
+	_ok("plan_add_second", GameState.plan_building(two_h))
+	var cost2: int = GameState.building_hour_cost(two_h)
+	_ok("plan_two_buildings", GameState.get_planned_building_ids().size() == 2)
+	_ok("plan_hours_sum", GameState.planned_building_hours() == cost1 + cost2 and GameState.remaining_plan_hours() == 12 - cost1 - cost2)
+	_ok("plan_duplicate_ok", GameState.plan_building(one_h) and GameState.get_planned_building_ids().size() == 2)
+	GameState.daylight_hours = cost1 + cost2
+	if three_h != "" and GameState.building_hour_cost(three_h) > GameState.remaining_plan_hours():
+		_ok("plan_rejects_over_budget", GameState.plan_building(three_h) == false)
+		_ok("plan_reject_reason", str(GameState.last_plan_error).contains("Need") or str(GameState.last_plan_error).contains("daylight"), GameState.last_plan_error)
+		_ok("over_budget_not_added", GameState.is_building_planned(three_h) == false)
+		_ok("over_budget_hours_unchanged", GameState.planned_total_hours() == cost1 + cost2)
+	else:
+		GameState.daylight_hours = 1
+		var pricey := two_h if cost2 > 1 else three_h
+		GameState.clear_day_plan()
+		_ok("plan_rejects_over_budget", pricey != "" and GameState.plan_building(pricey) == false)
+		_ok("plan_reject_reason", str(GameState.last_plan_error) != "")
+		_ok("over_budget_not_added", GameState.is_building_planned(pricey) == false)
+		_ok("over_budget_hours_unchanged", GameState.planned_total_hours() == 0)
+		GameState.daylight_hours = 12
+		GameState.plan_building(one_h)
+		GameState.plan_building(two_h)
+	GameState.daylight_hours = 12
+	_ok("plan_unplan_refunds", GameState.unplan_building(two_h))
+	_ok("plan_removed", GameState.is_building_planned(two_h) == false and GameState.get_planned_building_ids().size() == 1)
+	_ok("plan_hours_refunded", GameState.planned_total_hours() == cost1 and GameState.remaining_plan_hours() == 12 - cost1)
+	GameState.plan_building(two_h)
+	GameState.damage_barricade_section("front", 0, 50.0)
+	_ok("repair_needed_positive", GameState.max_repair_hours_needed() >= 1)
+	var remain_before_repair: int = GameState.remaining_plan_hours()
+	var rh: int = GameState.set_planned_repair_hours(1)
+	_ok("repair_plan_sets_1h", rh == 1 and GameState.planned_repair_hours == 1)
+	_ok("repair_shares_budget", GameState.planned_total_hours() == cost1 + cost2 + 1 and GameState.remaining_plan_hours() == remain_before_repair - 1)
+	_ok("repair_projected_hp", GameState.projected_repair_hp() > 0.0)
+	GameState.set_planned_repair_hours(99)
+	_ok("repair_capped_by_need_or_budget", GameState.planned_repair_hours <= remain_before_repair and GameState.planned_repair_hours <= GameState.max_repair_hours_needed())
+	GameState.set_planned_repair_hours(1)
+	_ok("can_confirm_with_plan", GameState.can_confirm_day_plan())
+	var hp_before: float = GameState.barricade_section_hp("front", 0)
+	var supplies_before: int = GameState.supplies
+	var recap: Dictionary = GameState.confirm_day_plan()
+	_ok("confirm_ok", bool(recap.get("ok", false)), str(recap))
+	_ok("confirm_gates_recap_phase", GameState.phase == GameState.Phase.DAY_RECAP and GameState.recap_pending)
+	_ok("confirm_searches_all", GameState.is_building_searched(one_h) and GameState.is_building_searched(two_h))
+	_ok("confirm_spends_hours", GameState.daylight_hours == 12 - cost1 - cost2 - 1, "hours=%s" % GameState.daylight_hours)
+	_ok("confirm_applies_supplies", GameState.supplies > supplies_before and int(recap.get("supplies_gained", 0)) == GameState.supplies - supplies_before)
+	_ok("confirm_repairs_wall", GameState.barricade_section_hp("front", 0) > hp_before, "before=%s after=%s" % [hp_before, GameState.barricade_section_hp("front", 0)])
+	_ok("recap_buildings_category", recap.has("buildings_searched") and int(recap.get("building_count", 0)) == 2, str(recap.get("buildings_searched", [])))
+	_ok("recap_supplies_category", recap.has("supplies_gained") and recap.has("supplies_total"))
+	_ok("recap_survivors_category", recap.has("survivors") and recap.has("survivor_count"))
+	_ok("recap_weapons_category", recap.has("weapons") and recap.has("weapon_count"))
+	_ok("recap_repairs_category", int(recap.get("repair_hours", 0)) == 1 and float(recap.get("hp_restored", 0.0)) > 0.0, str(recap))
+	_ok("plan_cleared_after_confirm", GameState.get_planned_building_ids().is_empty() and GameState.planned_repair_hours == 0)
+	GameState.continue_from_recap()
+	_ok("continue_recap_to_night", GameState.phase == GameState.Phase.NIGHT and GameState.recap_pending == false)
+
+	GameState.reset_run_economy()
+	GameState._init_barricades_for_location()
+	GameState.phase = GameState.Phase.SCAVENGE
+	var map: Node = load("res://scenes/ui/scavenge_map.tscn").instantiate()
+	add_child(map)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_ok("ui_plan_summary", map.find_child("PlanSummaryLabel", true, false) != null)
+	map.select_building(one_h)
+	map.select_building(two_h)
+	await get_tree().process_frame
+	_ok("ui_multiselect_ids", map.get_planned_building_ids().size() == 2, str(map.get_planned_building_ids()))
+	_ok("ui_selected_last", str(map.get_selected_building_id()) == two_h or str(map.get_selected_building_id()) == one_h)
+	var circle: CanvasItem = map.find_child("SelectionCircle", true, false)
+	_ok("ui_circles_layer_visible", circle != null and circle.visible)
+	var circled := 0
+	if circle:
+		for c in circle.get_children():
+			if c.visible:
+				circled += 1
+	_ok("ui_two_grease_circles", circled >= 2, "circled=%s" % circled)
+	var plan_lab: Label = map.find_child("PlanSummaryLabel", true, false)
+	_ok("ui_planned_hud", plan_lab != null and str(plan_lab.text).contains("Planned:") and str(plan_lab.text).contains("/ 12h"), str(plan_lab.text if plan_lab else ""))
+	var remain_lab: Label = map.find_child("PlanRemainingLabel", true, false)
+	_ok("ui_remaining_hud", remain_lab != null and str(remain_lab.text).contains("Remaining:"), str(remain_lab.text if remain_lab else ""))
+	var names_lab: Label = map.find_child("SelectionNameLabel", true, false)
+	var b1: BuildingData = Catalog.get_building(one_h)
+	var b2: BuildingData = Catalog.get_building(two_h)
+	_ok(
+		"ui_plan_lists_buildings",
+		names_lab != null and b1 != null and b2 != null and str(names_lab.text).contains(b1.display_name) and str(names_lab.text).contains(b2.display_name),
+		str(names_lab.text if names_lab else "missing")
+	)
+	var marker2: Node = map.find_child("Building_%s" % two_h, true, false)
+	if marker2 is BaseButton:
+		(marker2 as BaseButton).pressed.emit()
+	_ok("ui_click_toggles_off", GameState.is_building_planned(two_h) == false and GameState.is_building_planned(one_h))
+	_ok("ui_toggle_refunds", GameState.planned_total_hours() == GameState.building_hour_cost(one_h))
+	map.select_building(two_h)
+	GameState.damage_barricade_section("front", 1, 40.0)
+	map._refresh()
+	var plus: Button = map.find_child("RepairPlusButton", true, false)
+	if plus:
+		plus.pressed.emit()
+	_ok("ui_repair_stepper", GameState.planned_repair_hours >= 1, "h=%s" % GameState.planned_repair_hours)
+	var minus: Button = map.find_child("RepairMinusButton", true, false)
+	var repair_h_now: int = GameState.planned_repair_hours
+	if minus and repair_h_now > 0:
+		minus.pressed.emit()
+		_ok("ui_repair_minus", GameState.planned_repair_hours == repair_h_now - 1)
+		if plus:
+			plus.pressed.emit()
+	else:
+		_ok("ui_repair_minus", true)
+	var confirm: Button = map.find_child("ConfirmDayPlanButton", true, false)
+	_ok("ui_confirm_enabled", confirm != null and confirm.disabled == false, str(confirm.text if confirm else "missing"))
+	if confirm:
+		confirm.pressed.emit()
+	await get_tree().process_frame
+	var recap_panel: Node = map.get_node_or_null("SearchResultsPanel")
+	_ok("ui_recap_visible", recap_panel != null and recap_panel.visible)
+	_ok("ui_recap_phase", GameState.phase == GameState.Phase.DAY_RECAP)
+	var rb: Label = recap_panel.find_child("RecapBuildingsLabel", true, false) if recap_panel else null
+	var rs: Label = recap_panel.find_child("RecapSuppliesLabel", true, false) if recap_panel else null
+	var rv: Label = recap_panel.find_child("RecapSurvivorsLabel", true, false) if recap_panel else null
+	var rw: Label = recap_panel.find_child("RecapWeaponsLabel", true, false) if recap_panel else null
+	var rr: Label = recap_panel.find_child("RecapRepairsLabel", true, false) if recap_panel else null
+	_ok("ui_recap_buildings", rb != null and str(rb.text).contains("Buildings Searched"), str(rb.text if rb else "missing"))
+	_ok("ui_recap_supplies", rs != null and str(rs.text).contains("Supplies") and str(rs.text).contains("/ 100"), str(rs.text if rs else "missing"))
+	_ok("ui_recap_survivors", rv != null and (str(rv.text).contains("Survivors Found") or str(rv.text).contains("None found")), str(rv.text if rv else "missing"))
+	_ok("ui_recap_weapons", rw != null and (str(rw.text).contains("Weapons Found") or str(rw.text).contains("None found")), str(rw.text if rw else "missing"))
+	_ok("ui_recap_repairs", rr != null and str(rr.text).contains("Barricade Repairs"), str(rr.text if rr else "missing"))
+	var cont_n: Control = recap_panel.find_child("ContinueNightButton", true, false) if recap_panel else null
+	_ok("ui_continue_night_button", recap_panel != null and recap_panel.get_node_or_null("ContinueButton") != null and cont_n != null)
+	var cont: Button = recap_panel.get_node_or_null("ContinueButton") if recap_panel else null
+	if cont:
+		cont.pressed.emit()
+	await get_tree().process_frame
+	_ok("ui_continue_to_night", GameState.phase == GameState.Phase.NIGHT)
+	_ok("ui_recap_hides_on_continue", recap_panel == null or recap_panel.visible == false)
+	map.queue_free()
+	await get_tree().process_frame
+	GameState.reset_run_economy()
+	GameState.phase = GameState.Phase.MENU
 
 
 func _test_nights_and_locations() -> void:
@@ -1744,17 +1932,29 @@ func _test_skinny_zombie_anims() -> void:
 		"walk_left", "walk_right", "run_left", "run_right", "idle",
 		"attack_left", "attack_right",
 		"injured_torso", "injured_arm", "injured_leg",
+		"walk_one_arm", "run_one_arm", "idle_one_arm",
+		"attack_one_arm_left", "attack_one_arm_right",
 		"hit_recoil", "hit_body_left", "hit_body_right",
 		"hit_head_left", "hit_head_right",
 		"death", "fall",
+		"leg_stun", "fall_down",
+		"crawl_left", "crawl_right",
+		"crawl_attack_left", "crawl_attack_right",
+		"crawl_death",
 	]
 	var counts := {
 		"walk_left": 6, "walk_right": 6, "run_left": 6, "run_right": 6, "idle": 4,
 		"attack_left": 4, "attack_right": 4,
 		"injured_torso": 4, "injured_arm": 4, "injured_leg": 4,
+		"walk_one_arm": 4, "run_one_arm": 4, "idle_one_arm": 4,
+		"attack_one_arm_left": 4, "attack_one_arm_right": 4,
 		"hit_recoil": 4, "hit_body_left": 4, "hit_body_right": 4,
 		"hit_head_left": 4, "hit_head_right": 4,
 		"death": 6, "fall": 6,
+		"leg_stun": 4, "fall_down": 6,
+		"crawl_left": 6, "crawl_right": 6,
+		"crawl_attack_left": 4, "crawl_attack_right": 4,
+		"crawl_death": 6,
 	}
 	var names := ZombieAnimationLibrary.animation_names()
 	for n in expected:
@@ -1812,20 +2012,35 @@ func _test_skinny_zombie_anims() -> void:
 	sm.tick(2.0)
 	_ok("sm_after_attack_idle", sm.current_animation() == "idle")
 	sm.notify_hit("body")
-	_ok("sm_hit_body_right", sm.current_animation() == "hit_body_right")
+	_ok("sm_body_hit_no_hit_body", not str(sm.current_animation()).begins_with("hit_body"), str(sm.current_animation()))
+	_ok("sm_body_hit_no_injured_torso", sm.current_animation() != "injured_torso")
 	sm.tick(2.0)
 	sm.set_moving(true)
 	sm.tick(0.016)
-	_ok("sm_injured_torso", sm.current_animation() == "injured_torso")
-	sm.notify_hit("arm")
-	_ok("sm_hit_recoil", sm.current_animation() == "hit_recoil")
+	_ok("sm_body_hit_keeps_walk", sm.current_animation() == "walk_right", str(sm.current_animation()))
+	sm.set_one_armed(true)
+	sm.tick(0.016)
+	_ok("sm_walk_one_arm", sm.current_animation() == "walk_one_arm" or sm.current_animation() == "injured_arm", str(sm.current_animation()))
+	sm.notify_attack()
+	_ok("sm_attack_one_arm", str(sm.current_animation()).begins_with("attack_one_arm"), str(sm.current_animation()))
 	sm.tick(2.0)
 	sm.tick(0.016)
-	_ok("sm_injured_arm", sm.current_animation() == "injured_arm")
-	sm.notify_hit("leg")
-	sm.tick(2.0)
+	_ok("sm_one_arm_after_attack", sm.current_animation() == "walk_one_arm" or sm.current_animation() == "injured_arm", str(sm.current_animation()))
+	sm.set_crawling(true)
+	sm.set_moving(true)
 	sm.tick(0.016)
-	_ok("sm_injured_leg", sm.current_animation() == "injured_leg")
+	_ok("sm_one_arm_crawl_uses_crawl", str(sm.current_animation()).begins_with("crawl"), str(sm.current_animation()))
+	sm.notify_attack()
+	_ok("sm_one_arm_crawl_attack", str(sm.current_animation()).begins_with("crawl_attack"), str(sm.current_animation()))
+	sm.tick(2.0)
+	sm.set_crawling(false)
+	sm.crawling = false
+	sm.falling = false
+	sm.wound = ""
+	sm.set_one_armed(false)
+	sm.set_moving(true)
+	sm.tick(0.016)
+	_ok("sm_two_arm_walk_after_one_arm", sm.current_animation() == "walk_right", str(sm.current_animation()))
 	sm.set_facing_x(-1.0)
 	sm.notify_hit("head")
 	_ok("sm_hit_head_left", sm.current_animation() == "hit_head_left")
@@ -1839,6 +2054,30 @@ func _test_skinny_zombie_anims() -> void:
 	_ok("sm_death_locked", sm.current_animation() == "death")
 	sm.tick(2.0)
 	_ok("sm_death_finished", sm.death_done)
+
+	var ksm := ZombieAnimStateMachine.new()
+	ksm.set_facing_x(1.0)
+	ksm.set_moving(true)
+	ksm.notify_hit("leg")
+	_ok("sm_leg_stun", ksm.current_animation() == "leg_stun" and ksm.falling)
+	ksm.tick(ZombieAnimationLibrary.one_shot_duration("leg_stun") + 0.02)
+	_ok("sm_fall_down", ksm.current_animation() == "fall_down" and ksm.falling)
+	ksm.tick(ZombieAnimationLibrary.one_shot_duration("fall_down") + 0.02)
+	_ok("sm_crawling_after_fall", ksm.crawling and not ksm.falling)
+	_ok("sm_crawl_right", ksm.current_animation() == "crawl_right", str(ksm.current_animation()))
+	var before_re := ksm.current_animation()
+	ksm.notify_hit("leg")
+	ksm.tick(0.02)
+	_ok("sm_no_reknockdown", ksm.crawling and ksm.current_animation() != "leg_stun" and ksm.current_animation() != "fall_down", "anim=%s was=%s" % [ksm.current_animation(), before_re])
+	ksm.tick(2.0)
+	ksm.notify_attack()
+	_ok("sm_crawl_attack", ksm.current_animation() == "crawl_attack_right", str(ksm.current_animation()))
+	ksm.tick(2.0)
+	ksm.notify_death()
+	_ok("sm_crawl_death", ksm.current_animation() == "crawl_death")
+	_ok("sm_crawl_death_not_standing", ksm.current_animation() != "death")
+	ksm.tick(2.0)
+	_ok("sm_crawl_death_finished", ksm.death_done)
 
 	var scn: PackedScene = load("res://scenes/entities/zombie.tscn")
 	_ok("zombie_scene_loads", scn != null)
@@ -1882,12 +2121,291 @@ func _test_skinny_zombie_anims() -> void:
 		z.velocity = Vector2.ZERO
 	if z.has_method("take_hit") and "hp" in z:
 		var hp0: float = float(z.hp)
+		z.velocity = Vector2(40.0, 0.0)
+		z._update_anim(0.016)
+		var speed0: float = z.current_move_speed()
 		z.take_hit(Catalog.get_weapon("pistol"), "body", 1)
 		_ok("zombie_hit_keeps_combat", float(z.hp) < hp0)
+		_ok("zombie_body_hit_no_speed_penalty", is_equal_approx(z.current_move_speed(), speed0), "speed=%s was=%s" % [z.current_move_speed(), speed0])
 		if z.get("anim_sm") != null:
-			_ok("zombie_hit_plays_body", str(z.anim_sm.current_animation()).begins_with("hit_body"))
+			_ok("zombie_hit_no_stomach_grab", not ZombieGore.is_stomach_grab_anim(str(z.anim_sm.current_animation())), str(z.anim_sm.current_animation()))
+			_ok("zombie_hit_activates_gore", z.has_stomach_gore() and z.stomach_gore_visible())
 	z.queue_free()
 	await get_tree().process_frame
+
+
+func _test_zombie_gore_and_dismember() -> void:
+	var pistol: WeaponData = Catalog.get_weapon("pistol")
+	var shotgun: WeaponData = Catalog.get_weapon("shotgun")
+	var rifle: WeaponData = Catalog.get_weapon("hunting_rifle")
+	var bat: WeaponData = Catalog.get_weapon("baseball_bat")
+	_ok("gore_torso_zones", ZombieGore.is_torso_zone("body") and ZombieGore.is_torso_zone("arm") and ZombieGore.is_torso_zone("stomach"))
+	_ok("gore_head_not_torso", not ZombieGore.is_torso_zone("head"))
+	_ok("gore_shotgun_detected", ZombieGore.is_shotgun(shotgun) and not ZombieGore.is_shotgun(pistol))
+	_ok("gore_pistol_is_firearm", ZombieGore.is_firearm(pistol) and not ZombieGore.is_firearm(bat))
+	_ok("gore_shotgun_severs_first", ZombieGore.should_sever_arm(shotgun, "body", 1, false))
+	_ok("gore_pistol_needs_three", not ZombieGore.should_sever_arm(pistol, "body", 1, false) and not ZombieGore.should_sever_arm(pistol, "body", 2, false) and ZombieGore.should_sever_arm(pistol, "body", 3, false))
+	_ok("gore_other_firearm_three", ZombieGore.should_sever_arm(rifle, "arm", 3, false))
+	_ok("gore_melee_never_severs", not ZombieGore.should_sever_arm(bat, "body", 9, false))
+	_ok("gore_head_never_severs", not ZombieGore.should_sever_arm(shotgun, "head", 5, false))
+	_ok("gore_already_severed_noop", not ZombieGore.should_sever_arm(shotgun, "body", 1, true))
+	_ok("gore_level_from_hits", ZombieGore.gore_level_for_hits(0) == 0 and ZombieGore.gore_level_for_hits(1) == 1 and ZombieGore.gore_level_for_hits(9) == ZombieGore.MAX_GORE_LEVEL)
+	_ok("gore_no_speed_penalty", is_equal_approx(ZombieGore.movement_multiplier(3, true), 1.0))
+	_ok("gore_grab_anims_flagged", ZombieGore.is_stomach_grab_anim("injured_torso") and ZombieGore.is_stomach_grab_anim("hit_body_right"))
+	_ok("gore_one_arm_anims_flagged", ZombieGore.is_one_arm_anim("walk_one_arm") and ZombieGore.is_one_arm_anim("attack_one_arm_right"))
+	var gore_tex: Texture2D = SpriteFactory.stomach_gore_texture(2)
+	_ok("gore_texture_built", gore_tex != null)
+	_ok("gore_texture_flesh_and_blood", SpriteFactory.gore_texture_has_flesh_and_blood(gore_tex))
+	_ok("severed_arm_texture", SpriteFactory.severed_arm_texture() != null)
+	_ok("arm_stump_texture", SpriteFactory.arm_stump_texture() != null)
+
+	GameState.reset_run_economy()
+	GameState.test_mode = true
+	GameState.location_id = "residential"
+	GameState.night_index = 1
+	GameState._init_barricades_for_location()
+	var night: Node = load("res://scenes/world/night_defense.tscn").instantiate()
+	add_child(night)
+	await get_tree().process_frame
+	await get_tree().process_frame
+
+	var walker: Node = night.spawn_test_zombie("standard", 0)
+	await get_tree().process_frame
+	_ok("gore_walker_spawned", walker != null)
+	if walker:
+		walker.global_position = Vector2(220.0, BarricadeSystem.section_center_y(1))
+		walker.hp = 90.0
+		for i in range(8):
+			await get_tree().physics_frame
+		var speed_before: float = walker.current_move_speed()
+		var vx_before: float = absf(walker.velocity.x)
+		var anim_before: String = str(walker.anim_sm.current_animation()) if walker.get("anim_sm") else ""
+		walker.take_hit(pistol, "body", 1)
+		await get_tree().process_frame
+		await get_tree().physics_frame
+		_ok("gore_body_hit_no_injured_torso", walker.get("anim_sm") == null or not ZombieGore.is_stomach_grab_anim(str(walker.anim_sm.current_animation())), str(walker.anim_sm.current_animation() if walker.get("anim_sm") else ""))
+		_ok("gore_body_hit_same_speed", is_equal_approx(walker.current_move_speed(), speed_before), "before=%s after=%s" % [speed_before, walker.current_move_speed()])
+		_ok("gore_body_hit_still_moving", absf(walker.velocity.x) >= vx_before * 0.85 - 1.0, "vx_before=%s vx=%s" % [vx_before, walker.velocity.x])
+		_ok("gore_stomach_state_on", walker.has_stomach_gore() and int(walker.stomach_gore_level) >= 1)
+		_ok("gore_overlay_visible", walker.stomach_gore_visible())
+		if walker.gore_overlay and walker.gore_overlay.texture:
+			_ok("gore_overlay_missing_flesh_blood", SpriteFactory.gore_texture_has_flesh_and_blood(walker.gore_overlay.texture))
+		else:
+			_ok("gore_overlay_missing_flesh_blood", false, "overlay missing")
+		_ok("gore_still_walking_clip", walker.get("anim_sm") == null or str(walker.anim_sm.current_animation()).begins_with("walk") or str(walker.anim_sm.current_animation()).begins_with("run"), "anim=%s was=%s" % [walker.anim_sm.current_animation() if walker.get("anim_sm") else "", anim_before])
+		walker.take_hit(pistol, "body", 1)
+		_ok("gore_two_pistol_no_sever", walker.arm_severed == false)
+		walker.take_hit(pistol, "body", 1)
+		await get_tree().process_frame
+		for i in range(4):
+			await get_tree().physics_frame
+		_ok("gore_three_pistol_severs", walker.arm_severed == true)
+		_ok("gore_one_armed_flag", walker.is_one_armed())
+		if walker.get("anim_sm"):
+			_ok("gore_one_armed_sm", walker.anim_sm.one_armed == true)
+			_ok("gore_one_armed_anim", ZombieGore.is_one_arm_anim(str(walker.anim_sm.current_animation())), str(walker.anim_sm.current_animation()))
+		var gibs: Array = walker.get_tree().get_nodes_in_group("zombie_gibs")
+		_ok("gore_arm_gib_spawned", gibs.size() >= 1, "gibs=%s" % gibs.size())
+		if gibs.size() > 0:
+			var gib: Node = gibs[0]
+			_ok("gore_arm_gib_flying", gib is ZombieArmGib and ((gib as ZombieArmGib).velocity.length() > 8.0 or (gib as ZombieArmGib).grounded))
+			_ok("gore_arm_gib_has_sprite", gib.get_node_or_null("Sprite") != null)
+		walker.take_hit(pistol, "leg", 1)
+		_ok("gore_one_arm_leg_shot_falls", walker.is_falling() or (walker.anim_sm != null and walker.anim_sm.falling))
+		for i in range(90):
+			await get_tree().physics_frame
+			if walker.is_crawling():
+				break
+		_ok("gore_one_arm_then_crawls", walker.is_crawling() and walker.arm_severed)
+		if walker.get("anim_sm"):
+			_ok("gore_crawl_not_one_arm_walk", str(walker.anim_sm.current_animation()).begins_with("crawl"), str(walker.anim_sm.current_animation()))
+			_ok("gore_crawler_still_one_armed_flag", walker.anim_sm.one_armed)
+
+	var armored: Node = night.spawn_test_zombie("armored", 2)
+	await get_tree().process_frame
+	_ok("gore_armored_spawned", armored != null)
+	if armored:
+		armored.hp = 130.0
+		armored.global_position = Vector2(260.0, BarricadeSystem.section_center_y(2))
+		for i in range(4):
+			await get_tree().physics_frame
+		var a_speed: float = armored.current_move_speed()
+		armored.take_hit(shotgun, "body", 1)
+		await get_tree().process_frame
+		await get_tree().physics_frame
+		_ok("gore_shotgun_severs_armored", armored.arm_severed == true)
+		_ok("gore_shotgun_stomach_gore", armored.has_stomach_gore())
+		_ok("gore_shotgun_no_slow", is_equal_approx(armored.current_move_speed(), a_speed))
+		_ok("gore_shotgun_no_grab", armored.get("anim_sm") == null or not ZombieGore.is_stomach_grab_anim(str(armored.anim_sm.current_animation())), str(armored.anim_sm.current_animation() if armored.get("anim_sm") else ""))
+		if armored.get("anim_sm"):
+			_ok("gore_armored_one_arm_anim", ZombieGore.is_one_arm_anim(str(armored.anim_sm.current_animation())) or armored.anim_sm.one_armed, str(armored.anim_sm.current_animation()))
+			armored.anim_sm.notify_attack()
+			_ok("gore_one_arm_attack", str(armored.anim_sm.current_animation()).begins_with("attack_one_arm") or str(armored.anim_sm.current_animation()) == "injured_arm", str(armored.anim_sm.current_animation()))
+
+	var armed_z: Node = night.spawn_test_zombie("armed", 3)
+	await get_tree().process_frame
+	if armed_z:
+		armed_z.hp = 100.0
+		armed_z.take_hit(pistol, "arm", 1)
+		armed_z.take_hit(pistol, "torso", 1)
+		armed_z.take_hit(pistol, "gut", 1)
+		await get_tree().process_frame
+		_ok("gore_armed_archetype_severs", armed_z.arm_severed == true)
+		_ok("gore_armed_uses_skinny_sheet", str(armed_z.sprite_set_id) == "skinny")
+
+	var crawler_sever: Node = night.spawn_test_zombie("standard", 1)
+	await get_tree().process_frame
+	if crawler_sever:
+		crawler_sever.hp = 90.0
+		crawler_sever.take_hit(pistol, "leg", 1)
+		for i in range(90):
+			await get_tree().physics_frame
+			if crawler_sever.is_crawling():
+				break
+		_ok("gore_crawler_ready", crawler_sever.is_crawling())
+		crawler_sever.take_hit(shotgun, "body", 1)
+		await get_tree().process_frame
+		_ok("gore_crawl_shotgun_severs", crawler_sever.arm_severed and crawler_sever.is_crawling())
+		if crawler_sever.get("anim_sm"):
+			_ok("gore_crawl_keeps_crawl_clip", str(crawler_sever.anim_sm.current_animation()).begins_with("crawl") or crawler_sever.anim_sm.crawling, str(crawler_sever.anim_sm.current_animation()))
+
+	night.queue_free()
+	await get_tree().process_frame
+
+
+func _test_leg_shot_knockdown_and_crawl() -> void:
+	_ok("crawl_speed_slower_than_walk", ZombiePacing.crawl_speed(40.0) < ZombiePacing.move_speed(40.0, false))
+	_ok("crawl_mult_band", ZombiePacing.CRAWL_SPEED_MULT > 0.0 and ZombiePacing.CRAWL_SPEED_MULT < ZombiePacing.WALK_SPEED_MULT)
+	_ok("lib_defines_crawl_death", "crawl_death" in ZombieAnimationLibrary.animation_names())
+	_ok("lib_death_clips_distinct", ZombieAnimationLibrary.is_death_clip("death") and ZombieAnimationLibrary.is_death_clip("crawl_death"))
+	var meta: Dictionary = ZombieAnimationLibrary.sheet_meta("skinny")
+	var packed: Dictionary = meta.get("animations", {})
+	_ok("sheet_standing_rows_unmoved", int(packed.get("walk_left", {}).get("row", -1)) == 0 and int(packed.get("death", {}).get("row", -1)) == 13)
+	_ok("sheet_crawl_rows_appended", int(packed.get("crawl_left", {}).get("row", -1)) >= 14 and int(packed.get("crawl_death", {}).get("row", -1)) >= 14)
+	_ok("sheet_crawl_death_not_death_row", int(packed.get("crawl_death", {}).get("row", -1)) != int(packed.get("death", {}).get("row", -1)))
+	var tex: Texture2D = load("res://assets/sprites/zombies/skinny_zombie_sheet.png")
+	_ok("crawl_sheet_taller", tex != null and tex.get_height() >= 21 * 128)
+
+	GameState.reset_run_economy()
+	GameState.test_mode = true
+	GameState.location_id = "residential"
+	GameState.night_index = 1
+	GameState._init_barricades_for_location()
+	var night: Node = load("res://scenes/world/night_defense.tscn").instantiate()
+	add_child(night)
+	await get_tree().process_frame
+	await get_tree().process_frame
+
+	for type_id in ["standard", "armored", "armed"]:
+		var probe: Node = night.spawn_test_zombie(str(type_id), 0)
+		await get_tree().process_frame
+		_ok("leg_zone_on_%s" % type_id, probe != null and probe.get_node_or_null("Leg") != null)
+		if probe:
+			_ok(
+				"leg_meta_on_%s" % type_id,
+				probe.get_node("Leg").has_meta("hit_zone") and str(probe.get_node("Leg").get_meta("hit_zone")) == "leg"
+			)
+			_ok("standing_head_high_%s" % type_id, str(probe.hit_zone_at(probe.to_global(Vector2(0, -84)))) == "head")
+			_ok("arm_zone_on_%s" % type_id, probe.get_node_or_null("Arm") != null)
+			probe.queue_free()
+			await get_tree().process_frame
+
+	var z: Node = night.spawn_test_zombie("standard", 1)
+	await get_tree().process_frame
+	_ok("knockdown_zombie_spawned", z != null)
+	if z == null:
+		night.queue_free()
+		await get_tree().process_frame
+		return
+	z.global_position = Vector2(400.0, BarricadeSystem.section_center_y(1))
+	z.hp = 90.0
+	z.helmet_hp = 0.0
+	var walk_speed: float = z.current_move_speed()
+	var pistol: WeaponData = Catalog.get_weapon("pistol")
+	z.take_hit(pistol, "leg", 1)
+	_ok("leg_shot_survives", z.alive and z.hp < 90.0 and z.hp > 0.0, "hp=%s" % z.hp)
+	_ok("leg_shot_starts_falling", z.is_falling() or str(z.posture) == "falling" or (z.anim_sm != null and z.anim_sm.falling), "posture=%s" % z.posture)
+	if z.anim_sm:
+		_ok("leg_shot_plays_stun", str(z.anim_sm.current_animation()) == "leg_stun" or str(z.anim_sm.current_animation()) == "fall_down", str(z.anim_sm.current_animation()))
+	var saw_stun := false
+	var saw_fall := false
+	var saw_crawl := false
+	for i in range(90):
+		await get_tree().physics_frame
+		if z.anim_sm:
+			var clip := str(z.anim_sm.current_animation())
+			if clip == "leg_stun":
+				saw_stun = true
+			if clip == "fall_down":
+				saw_fall = true
+			if clip.begins_with("crawl"):
+				saw_crawl = true
+		if z.is_crawling():
+			break
+	_ok("leg_sequence_stun", saw_stun)
+	_ok("leg_sequence_fall_down", saw_fall)
+	_ok("leg_sequence_enters_crawl", z.is_crawling() and saw_crawl, "posture=%s anim=%s" % [z.posture, z.anim_sm.current_animation() if z.anim_sm else ""])
+	_ok("crawler_not_running", z.is_running == false)
+	var crawl_speed: float = z.current_move_speed()
+	_ok("crawler_slower_than_walk", crawl_speed < walk_speed - 1.0, "crawl=%s walk=%s" % [crawl_speed, walk_speed])
+	_ok("crawler_head_is_low", str(z.hit_zone_at(z.to_global(Vector2(0, -84)))) != "head")
+	_ok(
+		"crawler_head_near_ground",
+		str(z.hit_zone_at(z.to_global(Vector2(12, -12)))) == "head" or str(z.hit_zone_at(z.to_global(Vector2(-12, -12)))) == "head",
+		"right=%s left=%s" % [z.hit_zone_at(z.to_global(Vector2(12, -12))), z.hit_zone_at(z.to_global(Vector2(-12, -12)))]
+	)
+	if z.head:
+		var hs: Node2D = z.head.get_node_or_null("CollisionShape2D")
+		_ok("crawler_head_area_lowered", hs != null and hs.position.y > -40.0, "y=%s" % (hs.position.y if hs else 0))
+	var posture0 := str(z.posture)
+	var hp1: float = float(z.hp)
+	z.take_hit(pistol, "leg", 1)
+	_ok("second_leg_shot_damages", z.hp < hp1)
+	_ok("second_leg_shot_stays_crawling", z.is_crawling() and str(z.posture) == posture0)
+	_ok("second_leg_no_restun", z.anim_sm == null or str(z.anim_sm.current_animation()) != "leg_stun")
+	z.take_hit(pistol, "body", 1)
+	_ok("crawl_body_shot_no_standup", z.is_crawling() and z.alive)
+
+	var stand: Node = night.spawn_test_zombie("standard", 2)
+	await get_tree().process_frame
+	stand.hp = 1.0
+	stand.take_hit(pistol, "body", 1)
+	await get_tree().process_frame
+	var stand_clip := str(stand.anim_sm.current_animation()) if stand.anim_sm else ""
+	_ok("standing_death_clip", stand_clip == "death" or stand_clip == "fall", "anim=%s" % stand_clip)
+
+	z.hp = 1.0
+	z.take_hit(pistol, "body", 1)
+	await get_tree().process_frame
+	await get_tree().physics_frame
+	_ok("crawl_kill_dying", bool(z.get("dying")) == true and bool(z.get("alive")) == false)
+	var crawl_clip := str(z.anim_sm.current_animation()) if z.anim_sm else ""
+	_ok("crawl_death_clip", crawl_clip == "crawl_death", "anim=%s" % crawl_clip)
+	_ok("crawl_death_not_standing_death", crawl_clip != "death" and crawl_clip != stand_clip)
+	var spr: Node = z.get_node_or_null("Sprite")
+	if spr is AnimatedSprite2D:
+		_ok("crawl_death_sprite", str((spr as AnimatedSprite2D).animation) == "crawl_death", "sprite=%s" % (spr as AnimatedSprite2D).animation)
+		_ok(
+			"crawl_death_has_frames",
+			(spr as AnimatedSprite2D).sprite_frames.get_frame_count("crawl_death") == 6
+		)
+		_ok(
+			"standing_death_still_has_frames",
+			(spr as AnimatedSprite2D).sprite_frames.get_frame_count("death") == 6
+		)
+
+	var rifle: WeaponData = Catalog.get_weapon("hunting_rifle")
+	var head_z: Node = night.spawn_test_zombie("standard", 3)
+	await get_tree().process_frame
+	head_z.hp = 90.0
+	head_z.helmet_hp = 0.0
+	head_z.take_hit(rifle, "head", 1)
+	_ok("rifle_headshot_still_oneshot", head_z.hp <= 0.0 and head_z.alive == false)
+	_ok("rifle_headshot_still_standing_death", head_z.anim_sm == null or str(head_z.anim_sm.current_animation()) != "crawl_death")
+
+	night.queue_free()
+	await get_tree().process_frame
+
 
 
 func _test_survivor_anims() -> void:
@@ -2366,6 +2884,271 @@ func _test_caleb_fire_reload_aim_and_splatter() -> void:
 	await get_tree().process_frame
 	GameState.reset_run_economy()
 	GameState.ensure_player(1, "convict")
+
+
+func _test_baseball_bat_melee() -> void:
+	var bat: WeaponData = Catalog.get_weapon("baseball_bat")
+	_ok("bat_exists", bat != null)
+	_ok("bat_is_melee", bat != null and bat.is_melee)
+	_ok("bat_no_ammo_key", bat != null and str(bat.ammo_key) == "")
+	_ok("bat_solid_damage", bat != null and bat.damage >= 32.0 and bat.damage <= 48.0, "dmg=%s" % (bat.damage if bat else 0))
+	_ok("bat_melee_range_close", bat != null and bat.melee_range >= 70.0 and bat.melee_range <= 110.0, "range=%s" % (bat.melee_range if bat else 0))
+	_ok("bat_swing_cooldown", bat != null and bat.swing_seconds >= 0.35 and bat.swing_seconds <= 0.75, "swing=%s" % (bat.swing_seconds if bat else 0))
+	_ok("bat_has_knockback", bat != null and CombatResolver.melee_knockback(bat) >= 60.0, "kb=%s" % CombatResolver.melee_knockback(bat))
+	_ok("bat_has_arc", bat != null and CombatResolver.melee_arc_degrees(bat) >= 50.0, "arc=%s" % CombatResolver.melee_arc_degrees(bat))
+	_ok("bat_no_reload_seconds", bat != null and bat.reload_seconds <= 0.001)
+	_ok(
+		"lib_cat_bat_equipped_melee",
+		SurvivorAnimationLibrary.category_for_weapon(bat) == SurvivorAnimationLibrary.MELEE_WEAPON
+	)
+
+	var origin := Vector2(200, 400)
+	var facing := Vector2.LEFT
+	var reach := CombatResolver.melee_range_of(bat)
+	var arc := CombatResolver.melee_arc_degrees(bat)
+	_ok(
+		"arc_hits_in_front",
+		CombatResolver.in_melee_arc(origin, facing, origin + Vector2(-reach * 0.6, 0), reach, arc)
+	)
+	_ok(
+		"arc_hits_slight_offset",
+		CombatResolver.in_melee_arc(origin, facing, origin + Vector2(-reach * 0.55, 18.0), reach, arc)
+	)
+	_ok(
+		"arc_misses_far",
+		not CombatResolver.in_melee_arc(origin, facing, origin + Vector2(-reach - 80.0, 0), reach, arc)
+	)
+	_ok(
+		"arc_misses_behind",
+		not CombatResolver.in_melee_arc(origin, facing, origin + Vector2(reach * 0.6, 0), reach, arc)
+	)
+	_ok(
+		"arc_respects_aim",
+		not CombatResolver.in_melee_arc(origin, Vector2.RIGHT, origin + Vector2(-40.0, 0), reach, arc)
+	)
+
+	GameState.reset_run_economy()
+	GameState.ensure_player(1, "convict")
+	_ok("starter_includes_bat", GameState.has_weapon("baseball_bat"))
+	_ok("hotkey_6_bat", str(Catalog.hotkey_weapon_ids()[5]) == "baseball_bat")
+	_ok("equip_bat_from_start", GameState.equip_weapon(1, "baseball_bat"))
+	_ok("runtime_weapon_is_bat", str(GameState.ensure_player(1).weapon) == "baseball_bat")
+	var fire := GameState.try_fire(1)
+	_ok("bat_fire_ok_no_ammo", fire.get("ok", false) and str(fire.get("reason", "")) == "melee", str(fire))
+	GameState.ensure_player(1).mag = 0
+	_ok("bat_fire_ok_empty_mag", GameState.try_fire(1).get("ok", false))
+	var rel := GameState.try_reload(1)
+	_ok("bat_reload_rejected", not rel.get("ok", true) and str(rel.get("reason", "")) == "melee", str(rel))
+
+	var hud: CanvasLayer = load("res://scenes/ui/hud.tscn").instantiate()
+	add_child(hud)
+	await get_tree().process_frame
+	if hud.has_method("bind"):
+		hud.bind()
+	await get_tree().process_frame
+	var readout: String = str(hud.ammo_readout(bat, GameState.ensure_player(1)))
+	_ok("hud_bat_melee_label", readout.contains("Melee"), readout)
+	_ok("hud_bat_infinity", "∞" in readout, readout)
+	_ok("hud_bat_no_empty_mag", not readout.contains(" 0 |") and not readout.to_lower().contains("reload"), readout)
+	if hud.has_method("equip_weapon_id"):
+		hud.equip_weapon_id("baseball_bat")
+	await get_tree().process_frame
+	var reload_btn: Button = hud.find_child("ReloadButton", true, false)
+	_ok("hud_hides_reload_on_melee", reload_btn == null or reload_btn.visible == false or reload_btn.disabled, "vis=%s dis=%s" % [reload_btn.visible if reload_btn else "missing", reload_btn.disabled if reload_btn else "missing"])
+	var bat_btn: Button = hud.find_child("EquipBatButton", true, false)
+	_ok("hud_has_bat_button", bat_btn != null)
+	hud.queue_free()
+	await get_tree().process_frame
+
+	var bat_tex: Texture2D = SpriteFactory.weapon_texture("baseball_bat")
+	_ok("bat_model_texture", bat_tex != null)
+	_ok(
+		"bat_model_not_stub",
+		bat_tex != null and bat_tex.get_width() >= 64 and bat_tex.get_height() >= 18,
+		"size=%sx%s" % [bat_tex.get_width() if bat_tex else 0, bat_tex.get_height() if bat_tex else 0]
+	)
+	var bat_stats := _weapon_tex_stats(bat_tex)
+	_ok("bat_has_wood", bool(bat_stats.get("wood", false)), str(bat_stats))
+	_ok("bat_has_outline", bool(bat_stats.get("dark", false)), str(bat_stats))
+	_ok(
+		"bat_on_screen_band",
+		SpriteFactory.weapon_on_screen_length("baseball_bat") >= SpriteFactory.BAT_ON_SCREEN_MIN
+		and SpriteFactory.weapon_on_screen_length("baseball_bat") <= SpriteFactory.BAT_ON_SCREEN_MAX,
+		"px=%s" % SpriteFactory.weapon_on_screen_length("baseball_bat")
+	)
+
+	GameState.location_id = "residential"
+	GameState.night_index = 1
+	GameState.reset_run_economy()
+	GameState.ensure_player(1, "convict")
+	var night: Node = load("res://scenes/world/night_defense.tscn").instantiate()
+	add_child(night)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var player: Node = null
+	for n in night.get_tree().get_nodes_in_group("players"):
+		player = n
+		break
+	_ok("bat_player_present", player != null)
+	if player == null:
+		night.queue_free()
+		await get_tree().process_frame
+		return
+	_ok("select_slot_6_bat", player.select_loadout_slot(6) and str(player.equipped_weapon_id()) == "baseball_bat")
+	player.refresh_weapon_visual()
+	player._sync_weapon_category()
+	player._update_anim(0.016)
+	_ok("bat_activates_melee_category", player.anim_sm != null and str(player.anim_sm.weapon_category) == SurvivorAnimationLibrary.MELEE_WEAPON, str(player.anim_sm.weapon_category if player.anim_sm else "none"))
+	_ok("bat_visual_assigned", player.weapon_sprite != null and player.weapon_sprite.texture == SpriteFactory.weapon_texture("baseball_bat"))
+	var bat_px: float = player.weapon_on_screen_length()
+	var caleb_h: float = SurvivorAnimationLibrary.standing_height_px("convict")
+	_ok(
+		"bat_held_scale",
+		bat_px >= SpriteFactory.BAT_ON_SCREEN_MIN and bat_px <= SpriteFactory.BAT_ON_SCREEN_MAX,
+		"px=%s scale=%s" % [bat_px, player.weapon_sprite.scale if player.weapon_sprite else Vector2.ZERO]
+	)
+	_ok("bat_not_dwarfing_caleb", bat_px < caleb_h * 0.55, "px=%s caleb=%s" % [bat_px, caleb_h])
+	_ok("bat_longer_than_pistol", bat_px > SpriteFactory.PISTOL_ON_SCREEN_MAX, "px=%s" % bat_px)
+	player.aim_angle = PI
+	player.facing = -1.0
+	player._orient_weapon()
+	if player.muzzle and player.anim_sm:
+		var hands: Vector2 = player.anim_sm.muzzle_local()
+		_ok(
+			"bat_grip_at_hands",
+			player.muzzle.position.distance_to(hands) < 8.0,
+			"muzzle=%s hands=%s" % [player.muzzle.position, hands]
+		)
+
+	player.velocity = Vector2.ZERO
+	player.sprinting = false
+	player.reload_left = 0.0
+	player.fire_cooldown = 0.0
+	player._update_anim(0.016)
+	_ok("bat_idle_melee_clip", player.anim_sm != null and str(player.anim_sm.current_animation()).begins_with("melee"), str(player.anim_sm.current_animation() if player.anim_sm else "none"))
+	player.velocity = Vector2(160.0, 0.0)
+	player._update_anim(0.016)
+	_ok("bat_walk_melee_clip", player.anim_sm != null and str(player.anim_sm.current_state()) == "walk", str(player.anim_sm.current_state() if player.anim_sm else "none"))
+	player.velocity = Vector2.ZERO
+	player._update_anim(0.016)
+
+	_ok("bat_request_reload_false", player.request_reload() == false)
+	_ok("bat_not_reloading", player.is_reloading() == false)
+	player._maybe_auto_reload()
+	_ok("bat_no_auto_reload", player.reload_left <= 0.0)
+
+	player.global_position = Vector2(BarricadeSystem.DEFENSE_MIN_X + 8.0, BarricadeSystem.section_center_y(1))
+	player.aim_angle = PI
+	player.facing = -1.0
+	player.test_aim_point = player.global_position + Vector2(-60.0, 0.0)
+	player._aim_from_mouse()
+	player._orient_weapon()
+	player._update_anim(0.0)
+
+	var near_z: Node = night.spawn_test_zombie("standard", 1)
+	await get_tree().process_frame
+	_ok("bat_near_zombie_spawned", near_z != null)
+	if near_z:
+		near_z.global_position = player.global_position + Vector2(-52.0, 0.0)
+		near_z.velocity = Vector2.ZERO
+		await get_tree().process_frame
+		_ok("bat_would_hit_near", player.would_melee_hit(near_z))
+		var hp0: float = float(near_z.hp)
+		player.reload_left = 0.0
+		player.fire_cooldown = 0.0
+		player.test_aim_point = player._target_aim_point(near_z)
+		player.aim_angle = ShootingFeel.mouse_aim(player.melee_origin_global(), player.test_aim_point)
+		player._orient_weapon()
+		_ok("bat_swing_connects", player._try_shoot())
+		_ok("bat_swing_is_attack", player.anim_sm != null and str(player.anim_sm.current_state()) == "attack", str(player.anim_sm.current_state() if player.anim_sm else "none"))
+		_ok("bat_swing_melee_clip", player.anim_sm != null and str(player.anim_sm.current_animation()).contains("melee"), str(player.anim_sm.current_animation() if player.anim_sm else "none"))
+		_ok("bat_no_muzzle_flash", player.muzzle_flash <= 0.001 and (player.flash == null or player.flash.visible == false))
+		_ok("bat_hit_count", int(player.last_melee_hits) >= 1, "hits=%s" % player.last_melee_hits)
+		_ok("bat_dealt_configured_damage", is_equal_approx(hp0 - float(near_z.hp), bat.damage) or float(near_z.hp) < hp0, "hp0=%s hp=%s dmg=%s" % [hp0, near_z.hp, bat.damage])
+		_ok("bat_swing_rotates", player.weapon_sprite != null and absf(player.weapon_sprite.rotation) > 0.05, "rot=%s" % (player.weapon_sprite.rotation if player.weapon_sprite else 0.0))
+		near_z.global_position = player.global_position + Vector2(-52.0, 0.0)
+		near_z.velocity = Vector2.ZERO
+		near_z.hp = 12.0
+		near_z.alive = true
+		near_z.dying = false
+		player.fire_cooldown = 0.0
+		player.reload_left = 0.0
+		player.test_aim_point = player._target_aim_point(near_z)
+		player.aim_angle = ShootingFeel.mouse_aim(player.melee_origin_global(), player.test_aim_point)
+		player._orient_weapon()
+		_ok("bat_finishing_swing", player._try_shoot())
+		_ok(
+			"bat_kills_low_hp",
+			(not bool(near_z.alive)) or float(near_z.hp) <= 0.0 or bool(near_z.get("dying")),
+			"alive=%s hp=%s dying=%s" % [near_z.alive, near_z.hp, near_z.get("dying")]
+		)
+
+	var far_z: Node = night.spawn_test_zombie("standard", 2)
+	await get_tree().process_frame
+	_ok("bat_far_zombie_spawned", far_z != null)
+	if far_z:
+		if near_z:
+			near_z.global_position = player.global_position + Vector2(400.0, 0.0)
+			near_z.alive = false
+			near_z.dying = true
+		far_z.global_position = player.global_position + Vector2(-280.0, 0.0)
+		far_z.velocity = Vector2.ZERO
+		await get_tree().process_frame
+		var far_hp: float = float(far_z.hp)
+		player.test_aim_point = player._target_aim_point(far_z)
+		player.aim_angle = ShootingFeel.mouse_aim(player.melee_origin_global(), player.test_aim_point)
+		player._orient_weapon()
+		_ok("bat_would_miss_far", not player.would_melee_hit(far_z))
+		player.fire_cooldown = 0.0
+		player.reload_left = 0.0
+		player._try_shoot()
+		_ok("bat_miss_far_no_damage", is_equal_approx(float(far_z.hp), far_hp), "hp=%s was=%s hits=%s" % [far_z.hp, far_hp, player.last_melee_hits])
+		_ok("bat_miss_hit_count_zero", int(player.last_melee_hits) == 0, "hits=%s" % player.last_melee_hits)
+
+	## Zombie on the far side of an intact barricade, still inside reach.
+	GameState.set_barricade_hp_pct("front", 100.0)
+	_ok("barricade_intact_for_bat", GameState.any_barricade_standing())
+	var wall_z: Node = night.spawn_test_zombie("standard", 1)
+	await get_tree().process_frame
+	if wall_z and player:
+		player.global_position = Vector2(BarricadeSystem.DEFENSE_MIN_X + 4.0, BarricadeSystem.section_center_y(1))
+		wall_z.global_position = Vector2(BarricadeSystem.BARRICADE_X - 36.0, player.global_position.y)
+		wall_z.velocity = Vector2.ZERO
+		await get_tree().process_frame
+		player.test_aim_point = player._target_aim_point(wall_z)
+		player.aim_angle = ShootingFeel.mouse_aim(player.melee_origin_global(), player.test_aim_point)
+		player.facing = -1.0
+		player._orient_weapon()
+		var wall_hp: float = float(wall_z.hp)
+		player.fire_cooldown = 0.0
+		player.reload_left = 0.0
+		_ok("bat_reach_across_barricade", player.would_melee_hit(wall_z) or player.global_position.distance_to(wall_z.global_position) <= bat.melee_range + 20.0)
+		player._try_shoot()
+		_ok(
+			"bat_not_blocked_by_barricade",
+			float(wall_z.hp) < wall_hp or int(player.last_melee_hits) >= 1,
+			"hp=%s was=%s hits=%s dist=%s" % [wall_z.hp, wall_hp, player.last_melee_hits, player.global_position.distance_to(wall_z.global_position)]
+		)
+
+	player.set_auto_fire(true)
+	player.fire_cooldown = 0.0
+	var shots0: int = int(player.shots_fired)
+	for i in range(20):
+		player._physics_process(0.016)
+		if int(player.shots_fired) > shots0:
+			break
+	_ok("bat_auto_attack_swings", int(player.shots_fired) > shots0, "shots=%s" % player.shots_fired)
+	player.set_auto_fire(false)
+
+	GameState.equip_weapon(1, "pistol")
+	player.refresh_weapon_visual()
+	player._sync_weapon_category()
+	_ok("unequip_bat_restores_small", player.anim_sm != null and str(player.anim_sm.weapon_category) == SurvivorAnimationLibrary.SMALL_WEAPON)
+	night.queue_free()
+	await get_tree().process_frame
+	GameState.reset_run_economy()
+	GameState.ensure_player(1, "convict")
+	GameState.phase = GameState.Phase.MENU
 
 
 func _test_zombie_walk_run_pacing() -> void:

@@ -11,6 +11,8 @@ const RUN_PROXIMITY_PX := 280.0
 const WALK_SPEED_MULT := 0.42
 ## Fraction of `data.move_speed` once running (or as a late-night sprinter).
 const RUN_SPEED_MULT := 1.0
+## Fraction of `data.move_speed` while permanently crawling after a leg knockdown.
+const CRAWL_SPEED_MULT := 0.20
 ## Chance a zombie spawns already running, after the night-time gate.
 const SPRINTER_CHANCE := 0.05
 ## Sprinters are disabled until this fraction of the night has elapsed.
@@ -37,6 +39,10 @@ static func sprinter_unlocks_at(night_duration: float) -> float:
 
 static func move_speed(base_speed: float, is_running: bool) -> float:
 	return base_speed * (RUN_SPEED_MULT if is_running else WALK_SPEED_MULT)
+
+
+static func crawl_speed(base_speed: float) -> float:
+	return base_speed * CRAWL_SPEED_MULT
 
 
 static func threat_distance(origin: Vector2, barricade_x: float, player_pos: Vector2 = Vector2(INF, INF)) -> float:
