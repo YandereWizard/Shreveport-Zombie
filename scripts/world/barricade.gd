@@ -150,14 +150,13 @@ func _apply_section_sprite(spr: Sprite2D, index: int, stage: int) -> void:
 	var th := float(tex.get_height())
 	if tw < 1.0 or th < 1.0:
 		return
-	## Uniform scale to chest height (never stretch-to-fill the 146px lane).
-	var s := BarricadeSystem.BARRICADE_VISUAL_HEIGHT / th
-	if tw * s > BarricadeSystem.BARRICADE_VISUAL_WIDTH:
-		s = BarricadeSystem.BARRICADE_VISUAL_WIDTH / tw
+	## Uniform scale so the interlocking stack fills the section and overlaps neighbors.
+	var target_h := section_h + BarricadeSystem.BARRICADE_VISUAL_OVERLAP
+	var s := target_h / th
 	var holder := spr.get_parent() as Node2D
 	if holder:
 		s *= PerspectiveScale.at_y(holder.global_position.y)
 	spr.scale = Vector2(s, s)
 	spr.position.x = BarricadeSystem.section_stagger_x(index)
-	spr.position.y = BarricadeSystem.BARRICADE_PLANT_Y - (th * s) * 0.5
+	spr.position.y = 0.0
 	spr.modulate = Color(1, 1, 1, 1)

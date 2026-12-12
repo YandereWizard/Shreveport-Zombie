@@ -23,16 +23,17 @@ const DEFENSE_MIN_X := 1044.0
 const DEFENSE_MAX_X := DEFENSE_MIN_X + DEFENSE_LANE_BODY_WIDTHS * BODY_WIDTH_PX
 const DEFENSE_SPAWN_X := DEFENSE_MIN_X + DEFENSE_LANE_BODY_WIDTHS * BODY_WIDTH_PX * 0.5
 const ZOMBIE_SPAWN_X := 56.0
-## Furniture cluster is drawn wider than the collision box so couches/dressers read.
-const BARRICADE_VISUAL_WIDTH := 128.0
-## Chest-or-below vs the 76px survivor so the player can shoot over the pile.
-const BARRICADE_VISUAL_HEIGHT := 50.0
-## No vertical overlap — four discrete clusters with visible gaps between them.
-const BARRICADE_VISUAL_OVERLAP := 0.0
-## Plant the sprite so its bottom sits just below the section origin (feet).
-const BARRICADE_PLANT_Y := 6.0
-## Per-section X offsets so the four piles don't line up into a slab.
-const BARRICADE_STAGGER_X := [-14.0, 18.0, -8.0, 22.0]
+## Furniture stack is drawn wider than the collision box so couches/dressers read.
+const BARRICADE_VISUAL_WIDTH := 176.0
+## Standing height of middle props (waist-to-chest vs the 76px survivor).
+const BARRICADE_MIDDLE_PROP_HEIGHT := 54.0
+## Taller north/south anchors (wardrobe / stacked dresser).
+const BARRICADE_END_PROP_HEIGHT := 84.0
+## Section sprite fills the lane; overlap jams neighbors so no empty Y-gaps.
+const BARRICADE_VISUAL_HEIGHT := 190.0
+const BARRICADE_VISUAL_OVERLAP := 44.0
+## Per-section X offsets so the silhouette stays jagged, not a flat column.
+const BARRICADE_STAGGER_X := [-8.0, 10.0, -6.0, 12.0]
 
 
 static func section_stagger_x(index: int) -> float:
