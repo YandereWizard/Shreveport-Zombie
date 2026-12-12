@@ -268,6 +268,7 @@ func run(args: PackedStringArray) -> void:
 	GameState.reset_run_economy()
 	GameState.location_id = "residential"
 	GameState.night_index = 1
+	await _shot_airline_dr_verify("airline_dr_residential.png")
 	await _shot_default_map_preview("default_map_last_stand_preview.png")
 	await _shot_map_preview("farm", "farm_map_preview.png")
 	await _shot_casino_map_preview("casino_map_preview.png")
@@ -1319,6 +1320,84 @@ func _shot_map_preview(location_id: String, filename: String) -> void:
 	GameState.location_id = saved
 
 
+func _shot_airline_dr_verify(filename: String) -> void:
+	## Single 1280×720 verification still of the rebuilt Residential House.
+	GameState.reset_run_economy()
+	GameState.test_mode = true
+	GameState.location_id = "residential"
+	GameState.night_index = 1
+	GameState.ensure_player(1, "convict")
+	var night: Node = load("res://scenes/world/night_defense.tscn").instantiate()
+	add_child(night)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var hud: Node = night.get_node_or_null("HUD")
+	if hud:
+		hud.visible = false
+	var pause: Node = night.get_node_or_null("PauseMenu")
+	if pause:
+		pause.visible = false
+	var grid: Node = night.get_node_or_null("TrapGrid")
+	if grid:
+		grid.visible = false
+		var trap_hud: Node = grid.get_node_or_null("TrapHud")
+		if trap_hud:
+			trap_hud.visible = false
+	for n in night.get_tree().get_nodes_in_group("map_built"):
+		if n is Label:
+			n.visible = false
+	var loc: LocationData = Catalog.get_location("residential")
+	var lay: Dictionary = BarricadeSystem.layout_for("residential", "front")
+	var player: Node = null
+	for n in night.get_tree().get_nodes_in_group("players"):
+		player = n
+		break
+	if player:
+		player.global_position = Vector2(loc.defense_spawn_x(), BarricadeSystem.section_center_y(2, float(lay.top), float(lay.section_h)))
+		player.aim_angle = PI
+		player.facing = -1.0
+		if player.has_method("_sync_perspective"):
+			player._last_persp = -1.0
+			player._sync_perspective()
+		if player.has_method("_update_anim"):
+			player._update_anim(0.0)
+		var nametag: Node = player.get_node_or_null("NameLabel")
+		if nametag:
+			nametag.visible = false
+		DepthSort.apply(player, 2)
+	if night.has_method("spawn_test_zombie"):
+		for i in range(BarricadeSystem.SECTION_COUNT):
+			var z: Node = night.spawn_test_zombie("standard", i)
+			if z == null:
+				continue
+			var y: float = BarricadeSystem.section_center_y(i, float(lay.top), float(lay.section_h))
+			z.global_position = loc.clamp_walkable(Vector2(120.0 + float(i) * 110.0, y))
+			z.velocity = Vector2.ZERO
+			if z.has_method("_sync_perspective"):
+				z._last_persp = -1.0
+				z._sync_perspective()
+			if z.has_method("_update_anim"):
+				z._update_anim(0.016)
+			DepthSort.apply(z)
+	var cam: Camera2D = night.get_node_or_null("Camera2D")
+	if cam:
+		cam.position = BarricadeSystem.CAMERA_CENTER
+		cam.zoom = Vector2(1.0, 1.0)
+		cam.enabled = true
+		cam.make_current()
+	await get_tree().process_frame
+	await get_tree().create_timer(0.18).timeout
+	var img: Image = get_viewport().get_texture().get_image()
+	if img:
+		if img.get_format() != Image.FORMAT_RGBA8:
+			img.convert(Image.FORMAT_RGBA8)
+		var dest := out_dir.path_join(filename)
+		img.save_png(dest)
+		print("saved ", dest, " ", img.get_width(), "x", img.get_height())
+	night.queue_free()
+	await get_tree().process_frame
+
+
 func _shot_default_map_preview(filename: String) -> void:
 	GameState.reset_run_economy()
 	GameState.test_mode = true
@@ -1351,13 +1430,18 @@ func _shot_default_map_preview(filename: String) -> void:
 			var sl: Node = bar.get_node_or_null("Section%d/Label" % i)
 			if sl:
 				sl.visible = false
+	var loc: LocationData = Catalog.get_location(GameState.location_id)
+	var lay: Dictionary = BarricadeSystem.layout_for(str(GameState.location_id), "front")
 	var player: Node = null
 	for n in night.get_tree().get_nodes_in_group("players"):
 		player = n
 		break
 	if player:
-		## Stand immediately behind cluster 1 so the shot-over silhouette is obvious.
-		player.global_position = Vector2(BarricadeSystem.DEFENSE_MIN_X + 16.0, BarricadeSystem.section_center_y(1))
+		## Stand immediately behind the wall on the grass/porch band.
+		var py: float = BarricadeSystem.section_center_y(2, float(lay.top), float(lay.section_h))
+		if loc:
+			py = clampf(py, loc.player_min_y, loc.player_max_y)
+		player.global_position = Vector2((loc.defense_spawn_x() if loc else BarricadeSystem.DEFENSE_SPAWN_X), py)
 		player.aim_angle = PI
 		player.facing = -1.0
 		if player.has_method("_sync_perspective"):
@@ -1370,15 +1454,20 @@ func _shot_default_map_preview(filename: String) -> void:
 			nametag.visible = false
 		DepthSort.apply(player, 2)
 	if night.has_method("spawn_test_zombie"):
+		var y0: float = BarricadeSystem.section_center_y(0, float(lay.top), float(lay.section_h))
+		var y1: float = BarricadeSystem.section_center_y(1, float(lay.top), float(lay.section_h))
+		var y2: float = BarricadeSystem.section_center_y(2, float(lay.top), float(lay.section_h))
+		var y3: float = BarricadeSystem.section_center_y(3, float(lay.top), float(lay.section_h))
+		var y5: float = BarricadeSystem.section_center_y(5, float(lay.top), float(lay.section_h))
 		var spots: Array = [
-			Vector2(110.0, BarricadeSystem.PLAYABLE_TOP + 16.0),
-			Vector2(210.0, BarricadeSystem.section_center_y(0)),
-			Vector2(340.0, BarricadeSystem.section_center_y(1)),
-			Vector2(520.0, BarricadeSystem.section_center_y(2)),
-			Vector2(700.0, BarricadeSystem.section_center_y(3) - 18.0),
-			Vector2(160.0, BarricadeSystem.PLAYABLE_BOTTOM - 22.0),
-			Vector2(300.0, BarricadeSystem.PLAYABLE_BOTTOM - 36.0),
-			Vector2(460.0, BarricadeSystem.PLAYABLE_BOTTOM - 18.0),
+			Vector2(110.0, y0),
+			Vector2(210.0, y0),
+			Vector2(340.0, y1),
+			Vector2(520.0, y2),
+			Vector2(700.0, y3),
+			Vector2(160.0, y5),
+			Vector2(300.0, y5 - 16.0),
+			Vector2(460.0, y3 + 12.0),
 		]
 		for i in range(spots.size()):
 			var z: Node = night.spawn_test_zombie("standard", i % BarricadeSystem.SECTION_COUNT)

@@ -58,7 +58,7 @@ def render_maps() -> Path:
         print("keep existing", dest, dest.stat().st_size)
         return dest
     panels = [
-        (WORLD / "neighborhood_scene.png", "RESIDENTIAL HOUSE  •  6-bay illustrated wall"),
+        (WORLD / "residential_scene.png", "RESIDENTIAL HOUSE  •  Airline Dr. porch wall"),
         (WORLD / "farm_scene.png", "RURAL LOUISIANA FARM  •  hay-and-tire wall"),
         (WORLD / "casino_scene.png", "RIVERFRONT CASINO  •  terrace barricade"),
     ]

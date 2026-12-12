@@ -59,6 +59,7 @@ func run(args: PackedStringArray) -> void:
 	_test_world_art_loads()
 	await _test_casino_map()
 	await _test_map_depth_stack()
+	await _test_airline_dr_map()
 	await _test_gun_to_hand_all_states()
 	await _test_player_zombie_animation_polish()
 	await _test_integrated_overnight_smoke()
@@ -1212,13 +1213,13 @@ func _test_last_stand_layout() -> void:
 	)
 	_ok("kit_slant_is_last_stand", absf(kit.slant_deg - 7.0) < 0.2)
 	_ok(
-		"residential_lane_4_to_7_bodies",
-		loc.defense_lane_body_widths >= 4.0 and loc.defense_lane_body_widths <= 7.0,
+		"residential_lane_generous",
+		loc.defense_lane_body_widths >= 8.0 and loc.defense_lane_body_widths <= 10.0,
 		"w=%s" % loc.defense_lane_body_widths
 	)
 	_ok(
 		"residential_lane_px_band",
-		loc.defense_lane_width_px() >= 96.0 and loc.defense_lane_width_px() <= 168.0,
+		loc.defense_lane_width_px() >= 192.0 and loc.defense_lane_width_px() <= 240.0,
 		"px=%s" % loc.defense_lane_width_px()
 	)
 	var comm: LocationData = Catalog.get_location("commercial")
@@ -1246,8 +1247,10 @@ func _test_last_stand_layout() -> void:
 	_ok("players_have_vertical_separation", absf(p0.y - p1.y) > 40.0, "y0=%s y1=%s" % [p0.y, p1.y])
 	var z0 := BarricadeSystem.zombie_spawn("residential", "front", 0)
 	var z3 := BarricadeSystem.zombie_spawn("residential", "front", 3)
+	var z5 := BarricadeSystem.zombie_spawn("residential", "front", 5)
 	_ok("zombie_lane0_left", z0.x < 120.0)
-	_ok("zombie_lanes_spread_vertically", absf(z0.y - z3.y) > 200.0, "y0=%s y3=%s" % [z0.y, z3.y])
+	_ok("zombie_lanes_spread_vertically", absf(z0.y - z5.y) > 200.0, "y0=%s y5=%s" % [z0.y, z5.y])
+	_ok("zombie_mid_lane_between_ends", z3.y > z0.y and z3.y < z5.y, "y0=%s y3=%s y5=%s" % [z0.y, z3.y, z5.y])
 	var y_top := BarricadeSystem.section_center_y(0)
 	var y_bot := BarricadeSystem.section_center_y(BarricadeSystem.SECTION_COUNT - 1)
 	_ok("section0_is_top", y_top < y_bot)
@@ -1272,7 +1275,7 @@ func _test_last_stand_layout() -> void:
 	var comm_alley: Dictionary = BarricadeSystem.layout_for("commercial", "alley")
 	_ok("commercial_stacked_vertical", float(comm_alley.top) > float(comm_front.top))
 	_ok("commercial_same_x", is_equal_approx(float(comm_front.x), float(comm_alley.x)))
-	_ok("player_min_y_allows_lanes", loc.player_max_y - loc.player_min_y > 400.0)
+	_ok("player_min_y_allows_lanes", loc.player_max_y - loc.player_min_y > 250.0, "span=%s" % (loc.player_max_y - loc.player_min_y))
 	_ok("breach_opens_left_field", loc.breach_min_x < loc.barricade_x)
 
 
@@ -1291,8 +1294,8 @@ func _test_farm_map() -> void:
 		loc != null and loc.defense_lane_body_widths >= 4.0 and loc.defense_lane_body_widths <= 7.0
 	)
 	_ok(
-		"farm_lane_wider_than_residential",
-		loc != null and loc.defense_lane_body_widths > Catalog.get_location("residential").defense_lane_body_widths
+		"farm_lane_stays_six_bodies",
+		loc != null and is_equal_approx(loc.defense_lane_body_widths, 6.0)
 	)
 	_ok(
 		"farm_lane_px",
@@ -2051,7 +2054,7 @@ func _test_night_scene_smoke() -> void:
 	_ok("night_players_vertical", pspawns.size() >= 2 and absf(pspawns[0].y - pspawns[1].y) > 30.0)
 	var zspawns: Array = info.get("spawn_points", [])
 	_ok("night_zombie_spawns_left", zspawns.size() >= 4 and zspawns[0].x < 200.0, str(zspawns))
-	_ok("night_zombie_lanes_vertical", zspawns.size() >= 4 and absf(zspawns[0].y - zspawns[3].y) > 200.0)
+	_ok("night_zombie_lanes_vertical", zspawns.size() >= 4 and absf(zspawns[0].y - zspawns[zspawns.size() - 1].y) > 200.0, str(zspawns))
 	var cam: Camera2D = night.get_node_or_null("Camera2D")
 	_ok("night_camera_framed", cam != null and cam.enabled)
 	var bars := night.get_tree().get_nodes_in_group("barricades")
@@ -2062,7 +2065,7 @@ func _test_night_scene_smoke() -> void:
 		var s5: Node2D = bars[0].get_node_or_null("Section5")
 		_ok("night_six_section_nodes", s0 != null and s5 != null)
 		if s0 and s5:
-			_ok("night_sections_stacked_vertically", absf(s0.global_position.y - s5.global_position.y) > 300.0, "y0=%s y5=%s" % [s0.global_position.y, s5.global_position.y])
+			_ok("night_sections_stacked_vertically", absf(s0.global_position.y - s5.global_position.y) > 240.0, "y0=%s y5=%s" % [s0.global_position.y, s5.global_position.y])
 	var z: Node = night.spawn_test_zombie("standard", 0)
 	await get_tree().process_frame
 	_ok("zombie_spawned", z != null)
@@ -4945,8 +4948,9 @@ func _test_four_new_weapons() -> void:
 	var sg_px: float = player.weapon_on_screen_length()
 	_ok("shotgun_held_scale", sg_px >= SpriteFactory.SHOTGUN_ON_SCREEN_MIN and sg_px <= SpriteFactory.SHOTGUN_ON_SCREEN_MAX, "px=%s" % sg_px)
 	_ok("shotgun_not_dwarfing", sg_px < caleb_h * 0.70, "px=%s caleb=%s" % [sg_px, caleb_h])
-	## Mid-yard Y (~old 4-section lane 1) so perspective-1 hitscan still finds the arm box.
-	var lane_y: float = BarricadeSystem.section_center_y(2)
+	## Mid-yard Y on the Airline Dr. grass band so hitscan still finds the arm box.
+	var lay_w: Dictionary = BarricadeSystem.layout_for("residential", "front")
+	var lane_y: float = BarricadeSystem.section_center_y(2, float(lay_w.top), float(lay_w.section_h))
 	player.global_position = Vector2(BarricadeSystem.DEFENSE_MIN_X + 8.0, lane_y)
 	_silence_night_combat(night, player)
 	var sg_z: Node = night.spawn_test_zombie("standard", 2)
@@ -5249,7 +5253,8 @@ func _test_zombie_barricade_attack_and_death() -> void:
 		var section_i := 1
 		attacker.target_section = section_i
 		attacker.target_barricade = "front"
-		var section_y := BarricadeSystem.section_center_y(section_i)
+		var lay: Dictionary = BarricadeSystem.layout_for("residential", "front")
+		var section_y := BarricadeSystem.section_center_y(section_i, float(lay.top), float(lay.section_h))
 		attacker.global_position = Vector2(BarricadeSystem.BARRICADE_X - BarricadeSystem.attack_standoff() + 2.0, section_y)
 		attacker.attack_cd = 0.0
 		var hp_before: float = GameState.barricade_section_hp("front", section_i)
@@ -5346,7 +5351,8 @@ func _test_live_night_defense_melee_breaks_section() -> void:
 		await get_tree().process_frame
 		return
 	var section_i := 1
-	var section_y := BarricadeSystem.section_center_y(section_i)
+	var lay_live: Dictionary = BarricadeSystem.layout_for("residential", "front")
+	var section_y := BarricadeSystem.section_center_y(section_i, float(lay_live.top), float(lay_live.section_h))
 	var start_x: float = BarricadeSystem.BARRICADE_X - 140.0
 	z.target_section = section_i
 	z.target_barricade = "front"
@@ -5523,8 +5529,8 @@ func _test_casino_map() -> void:
 		loc != null and loc.defense_lane_body_widths >= 4.0 and loc.defense_lane_body_widths <= 7.0
 	)
 	_ok(
-		"casino_lane_wider_than_residential",
-		loc != null and loc.defense_lane_body_widths > Catalog.get_location("residential").defense_lane_body_widths
+		"casino_lane_stays_6_2_bodies",
+		loc != null and is_equal_approx(loc.defense_lane_body_widths, 6.2)
 	)
 	_ok("casino_kit_id", loc != null and loc.barricade_kit_id == "casino")
 	var kit: BarricadeKit = BarricadeSystem.kit_for("casino")
@@ -5901,6 +5907,108 @@ func _test_map_depth_stack() -> void:
 	GameState.location_id = "residential"
 
 
+func _test_airline_dr_map() -> void:
+	## Default Residential House is Phillip's eye-level Airline Dr. plate.
+	var loc: LocationData = Catalog.get_location("residential")
+	_ok("airline_dr_registered", loc != null and loc.id == "residential")
+	_ok(
+		"airline_dr_scene_path",
+		loc != null and loc.scene_path.contains("residential_scene"),
+		loc.scene_path if loc else ""
+	)
+	_ok("airline_dr_scene_exists", loc != null and ResourceLoader.exists(loc.scene_path), loc.scene_path if loc else "")
+	_ok(
+		"airline_dr_far_landmarks",
+		loc != null and loc.far_bg_path.contains("residential_far") and ResourceLoader.exists(loc.far_bg_path)
+	)
+	_ok(
+		"airline_dr_ground_open_yard",
+		loc != null and loc.ground_path.contains("residential_ground") and ResourceLoader.exists(loc.ground_path)
+	)
+	_ok(
+		"airline_dr_porch_structure",
+		loc != null and loc.structure_path.contains("residential_structure") and ResourceLoader.exists(loc.structure_path)
+	)
+	_ok("airline_dr_generic_kit", loc != null and loc.barricade_kit_id == "residential")
+	_ok(
+		"airline_dr_defender_zone_generous",
+		loc != null and loc.defense_lane_body_widths >= 8.0,
+		"w=%s" % (loc.defense_lane_body_widths if loc else -1)
+	)
+	_ok(
+		"airline_dr_walk_behind_wall",
+		loc != null and loc.player_min_x > loc.barricade_x and loc.resolved_player_max_x() - loc.player_min_x >= 192.0,
+		"min=%s max=%s" % [loc.player_min_x if loc else -1, loc.resolved_player_max_x() if loc else -1]
+	)
+	_ok(
+		"airline_dr_feet_on_grass",
+		loc != null and loc.walkable_min_y >= 320.0 and loc.player_min_y >= 320.0,
+		"wy=%s py=%s" % [loc.walkable_min_y if loc else -1, loc.player_min_y if loc else -1]
+	)
+	var lay: Dictionary = BarricadeSystem.layout_for("residential", "front")
+	_ok(
+		"airline_dr_wall_between_lanes",
+		is_equal_approx(float(lay.x), BarricadeSystem.BARRICADE_X) and float(lay.x) < loc.player_min_x,
+		"x=%s" % lay.x
+	)
+	_ok("airline_dr_wall_on_grass_band", float(lay.top) >= 320.0, "top=%s" % lay.top)
+	_ok(
+		"airline_dr_character_scale",
+		loc != null and loc.character_scale >= 1.15 and loc.character_scale <= 1.35,
+		"s=%s" % (loc.character_scale if loc else -1)
+	)
+	GameState.reset_run_economy()
+	GameState.test_mode = true
+	GameState.location_id = "residential"
+	GameState.night_index = 1
+	GameState.ensure_player(1, "convict")
+	GameState._init_barricades_for_location()
+	var night: Node = load("res://scenes/world/night_defense.tscn").instantiate()
+	add_child(night)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var world: Node = night.get_node_or_null("World")
+	_ok("airline_dr_world", world != null)
+	if world:
+		var stray := PackedStringArray(["Street", "FrontLawn", "Curb", "PorchYard", "HouseFacade", "NeighborhoodBackdrop"])
+		for nm in stray:
+			_ok("airline_dr_no_stray_%s" % nm, world.get_node_or_null(nm) == null)
+		var far: Sprite2D = world.get_node_or_null("FarBackground")
+		var ground: Sprite2D = world.get_node_or_null("NeighborhoodScene")
+		var structure: Sprite2D = world.get_node_or_null("ForegroundStructure")
+		_ok("airline_dr_far_node", far != null and far.texture != null and str(far.texture.resource_path).contains("residential_far"))
+		_ok("airline_dr_ground_node", ground != null and ground.texture != null)
+		_ok("airline_dr_structure_node", structure != null and structure.texture != null and str(structure.texture.resource_path).contains("residential_structure"))
+		if far and ground and structure:
+			_ok(
+				"airline_dr_depth_strict",
+				MapDepth.stack_is_strict(far.z_index, ground.z_index, DepthSort.MIN_Z + 40, structure.z_index)
+			)
+			_ok("airline_dr_native_1to1", is_equal_approx(ground.position.x, 0.0) and is_equal_approx(ground.position.y, 0.0))
+		var lamps := 0
+		for child in world.get_children():
+			if child is PointLight2D:
+				lamps += 1
+		_ok("airline_dr_no_extra_lamps", lamps == 0, "lights=%s" % lamps)
+	var bars := night.get_tree().get_nodes_in_group("barricades")
+	_ok("airline_dr_generic_wall_present", bars.size() >= 1)
+	if bars.size() > 0:
+		_ok("airline_dr_kit_id", str(bars[0].get("kit_id")) == "residential", str(bars[0].get("kit_id")))
+		_ok(
+			"airline_dr_wall_x",
+			bars[0].global_position.x >= BarricadeSystem.BARRICADE_X - 1.0,
+			"x=%s" % bars[0].global_position.x
+		)
+	var p0 := BarricadeSystem.player_spawn(0)
+	var z0 := BarricadeSystem.zombie_spawn("residential", "front", 0)
+	_ok("airline_dr_player_behind_wall", p0.x > BarricadeSystem.BARRICADE_X and p0.y >= loc.player_min_y)
+	_ok("airline_dr_zombie_on_yard", loc.walkable_contains(z0), "pos=%s" % z0)
+	_ok("airline_dr_zombie_left_of_wall", z0.x < BarricadeSystem.BARRICADE_X)
+	night.queue_free()
+	await get_tree().process_frame
+	GameState.location_id = "residential"
+
+
 func _test_threat_camera_zoom() -> void:
 	_ok("zoom_far_is_base", is_equal_approx(ThreatCamera.target_zoom_for_distance(999.0), ThreatCamera.BASE_ZOOM))
 	_ok("zoom_none_is_base", is_equal_approx(ThreatCamera.target_zoom_for_distance(INF), ThreatCamera.BASE_ZOOM))
@@ -5957,25 +6065,27 @@ func _test_threat_camera_zoom() -> void:
 		_ok("gap_index_preserved", GameState.barricade_gap_index("front") == 1)
 	var world: Node = night.get_node_or_null("World")
 	if world:
-		_ok("street_sprite_present", world.get_node_or_null("Street") != null and (world.get_node("Street") as Sprite2D).texture != null)
-		_ok("lawn_sprite_present", world.get_node_or_null("FrontLawn") != null and (world.get_node("FrontLawn") as Sprite2D).texture != null)
-		_ok("backdrop_sprite_present", world.get_node_or_null("NeighborhoodBackdrop") != null and (world.get_node("NeighborhoodBackdrop") as Sprite2D).texture != null)
-		_ok("sky_sprite_present", world.get_node_or_null("Sky") != null and (world.get_node("Sky") as Sprite2D).texture != null)
-		_ok("scene_sprite_present", world.get_node_or_null("NeighborhoodScene") != null and (world.get_node("NeighborhoodScene") as Sprite2D).texture != null)
-		_ok("house_facade_present", world.get_node_or_null("HouseFacade") != null and (world.get_node("HouseFacade") as Sprite2D).texture != null)
-		_ok("porch_yard_present", world.get_node_or_null("PorchYard") != null and (world.get_node("PorchYard") as Sprite2D).texture != null)
+		_ok("sky_present", world.get_node_or_null("Sky") != null)
+		var scene_n: Sprite2D = world.get_node_or_null("NeighborhoodScene")
+		_ok("scene_sprite_present", scene_n != null and scene_n.texture != null)
+		_ok(
+			"airline_dr_ground_plate",
+			scene_n != null and scene_n.texture != null
+			and str(scene_n.texture.resource_path).contains("residential_"),
+			str(scene_n.texture.resource_path if scene_n and scene_n.texture else "missing")
+		)
+		var far_n: Sprite2D = world.get_node_or_null("FarBackground")
+		_ok("far_background_present", far_n != null and far_n.texture != null)
+		_ok("far_behind_ground", far_n != null and scene_n != null and far_n.z_index < scene_n.z_index)
+		var struct_n: Sprite2D = world.get_node_or_null("ForegroundStructure")
+		_ok("structure_present", struct_n != null and struct_n.texture != null)
+		_ok("structure_in_front_of_ground", struct_n != null and scene_n != null and struct_n.z_index > scene_n.z_index)
+		_ok("no_highland_house_overlay", world.get_node_or_null("HouseFacade") == null)
+		_ok("no_street_crop", world.get_node_or_null("Street") == null)
+		_ok("no_lawn_crop", world.get_node_or_null("FrontLawn") == null)
+		_ok("no_porch_crop", world.get_node_or_null("PorchYard") == null)
+		_ok("no_highland_backdrop", world.get_node_or_null("NeighborhoodBackdrop") == null)
 		_ok("layout_x_unchanged", is_equal_approx(float(night.map_info.get("barricade_x", 0)), BarricadeSystem.BARRICADE_X))
-		var street_n: Node2D = world.get_node_or_null("Street")
-		var lawn_n: Node2D = world.get_node_or_null("FrontLawn")
-		var curb_n: Node2D = world.get_node_or_null("Curb")
-		var house_n: Node2D = world.get_node_or_null("HouseFacade")
-		if street_n and lawn_n:
-			_ok("street_left_of_lawn", street_n.position.x < lawn_n.position.x)
-			_ok("lawn_is_zombie_approach", lawn_n.position.x < BarricadeSystem.BARRICADE_X and lawn_n.position.x + 8.0 > BarricadeSystem.CURB_X - 4.0)
-		if curb_n:
-			_ok("curb_near_street_lawn_split", absf(curb_n.position.x - BarricadeSystem.CURB_X) < 24.0, "x=%s" % curb_n.position.x)
-		if house_n:
-			_ok("house_on_far_right", house_n.position.x > BarricadeSystem.BARRICADE_X)
 	var z: Node = night.spawn_test_zombie("standard", 0)
 	await get_tree().process_frame
 	_ok("cam_zombie_spawned", z != null)
@@ -7170,8 +7280,8 @@ func _test_integrated_overnight_smoke() -> void:
 			)
 			if loc_id == "casino":
 				_ok("smoke_river_%s" % loc_id, world.get_node_or_null("RedRiverWater") != null)
-			if loc_id == "farm":
-				_ok("smoke_farm_no_house", world.get_node_or_null("HouseFacade") == null)
+			if loc_id == "farm" or loc_id == "residential":
+				_ok("smoke_%s_no_house" % loc_id, world.get_node_or_null("HouseFacade") == null)
 		var bar: Node = null
 		for n in night.get_tree().get_nodes_in_group("barricades"):
 			bar = n

@@ -29,6 +29,10 @@ const FARM_STRUCTURE_PATH := "res://assets/sprites/world/farm_structure.png"
 const NEIGHBORHOOD_FAR_PATH := "res://assets/sprites/world/neighborhood_far.png"
 const NEIGHBORHOOD_GROUND_PATH := "res://assets/sprites/world/neighborhood_ground.png"
 const NEIGHBORHOOD_STRUCTURE_PATH := "res://assets/sprites/world/neighborhood_structure.png"
+const RESIDENTIAL_SCENE_PATH := "res://assets/sprites/world/residential_scene.png"
+const RESIDENTIAL_FAR_PATH := "res://assets/sprites/world/residential_far.png"
+const RESIDENTIAL_GROUND_PATH := "res://assets/sprites/world/residential_ground.png"
+const RESIDENTIAL_STRUCTURE_PATH := "res://assets/sprites/world/residential_structure.png"
 
 
 static func world_texture_paths() -> PackedStringArray:
@@ -40,7 +44,14 @@ static func world_texture_paths() -> PackedStringArray:
 		CASINO_RIVER_FULL_PATH, CASINO_FAR_RIVER_PATH, CASINO_PROMENADE_PATH,
 		CASINO_STRUCTURE_PATH, FARM_FAR_PATH, FARM_GROUND_PATH, FARM_STRUCTURE_PATH,
 		NEIGHBORHOOD_FAR_PATH, NEIGHBORHOOD_GROUND_PATH, NEIGHBORHOOD_STRUCTURE_PATH,
+		RESIDENTIAL_SCENE_PATH, RESIDENTIAL_FAR_PATH, RESIDENTIAL_GROUND_PATH,
+		RESIDENTIAL_STRUCTURE_PATH,
 	])
+
+
+static func _uses_native_plate(location_id: String) -> bool:
+	## 1280×720 Last Stand plates placed 1:1. Never stretch with ART_MARGIN.
+	return location_id == "casino" or location_id == "residential"
 
 
 static func scene_path_for(location_id: String) -> String:
@@ -79,15 +90,15 @@ static func build(parent: Node2D, location_id: String) -> Dictionary:
 	if location_id == "casino":
 		_red_river(parent)
 	_scene(parent, location_id)
-	if location_id != "casino":
-		## Street / lawn / curb / porch crops are Highland leftovers. On casino
-		## they stacked under the promenade plate and smeared when zoomed.
+	if not _uses_native_plate(location_id):
+		## Street / lawn / curb / porch crops are Highland leftovers. On the
+		## native Airline Dr. / casino plates they smear under the painted yard.
 		_field(parent, location_id)
 	_house_sprite(parent, location_id)
 	_foreground_structure(parent, location_id)
 	_bounds(parent)
-	if location_id != "casino":
-		## Painted terrace lamps already live in the casino plate.
+	if not _uses_native_plate(location_id):
+		## Painted porch / terrace lamps already live in the native plates.
 		_lights(parent, location_id)
 	info.player_spawns = [BarricadeSystem.player_spawn(0), BarricadeSystem.player_spawn(1)]
 	var bids: PackedStringArray = info.barricade_ids
@@ -102,10 +113,12 @@ static func build(parent: Node2D, location_id: String) -> Dictionary:
 		_add_barricade(parent, "alley", location_id)
 		_label(parent, Vector2(24, 18), "LINE AVE — SMALL COMMERCIAL  •  front (upper) + alley (lower)")
 	else:
-		info.posts = [{"id": "front", "pos": Vector2(BarricadeSystem.DEFENSE_MIN_X + 40.0, BarricadeSystem.section_center_y(1)), "facing": -1.0}]
+		var front_lay: Dictionary = BarricadeSystem.layout_for(location_id, "front")
+		var post_x: float = loc.player_min_x + 40.0 if loc else BarricadeSystem.DEFENSE_MIN_X + 40.0
+		info.posts = [{"id": "front", "pos": Vector2(post_x, BarricadeSystem.section_center_y(1, float(front_lay.top), float(front_lay.section_h))), "facing": -1.0}]
 		_add_barricade(parent, "front", location_id)
 		if location_id != "casino":
-			var caption := "HIGHLAND — SHREVEPORT  •  hold the illustrated wall"
+			var caption := "AIRLINE DR. — SHREVEPORT  •  hold the porch wall"
 			if loc and str(loc.map_label) != "":
 				caption = loc.map_label
 			elif location_id == "farm":
@@ -151,14 +164,17 @@ static func _place_sprite(parent: Node2D, path: String, pos: Vector2, size: Vect
 
 static func _sky(parent: Node2D, location_id: String) -> void:
 	var cover := Vector2(BarricadeSystem.PLAYFIELD_WIDTH + ART_MARGIN * 2.0, BarricadeSystem.PLAYFIELD_HEIGHT + ART_MARGIN_Y * 2.0)
-	if location_id == "casino":
-		## Solid night fill for threat-zoom margins. A cropped/stretched sky or
-		## backdrop duplicated the SHREVEPORT CASINO marquee as a ghost sign.
+	if _uses_native_plate(location_id):
+		## Solid night fill for threat-zoom margins. Stretching the painted
+		## sky/backdrop ghosted landmarks (Airline Dr. sign, casino marquee).
 		var fill := ColorRect.new()
 		fill.name = "Sky"
 		fill.position = Vector2(-ART_MARGIN, -ART_MARGIN_Y)
 		fill.size = cover
-		fill.color = Color(0.0, 0.02, 0.067, 1)
+		if location_id == "residential":
+			fill.color = Color(0.041, 0.054, 0.084, 1)
+		else:
+			fill.color = Color(0.0, 0.02, 0.067, 1)
 		fill.z_index = MapDepth.FAR_SKY
 		fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		_tag(fill)
@@ -177,11 +193,10 @@ static func _sky(parent: Node2D, location_id: String) -> void:
 		)
 		backdrop.modulate = Color(1, 1, 1, 1)
 	var mod := CanvasModulate.new()
-	## Scene plates are already painted — keep a light wash only. Casino stays bright neon/brass.
-	if location_id == "casino":
+	## Scene plates are already painted — keep a light wash only. Native
+	## Airline Dr. / casino plates stay as illustrated.
+	if location_id == "casino" or location_id == "residential":
 		mod.color = Color(1, 1, 1, 1)
-	elif location_id == "residential":
-		mod.color = Color(0.94, 0.92, 0.97, 1)
 	elif location_id == "farm":
 		mod.color = Color(0.93, 0.90, 0.86, 1)
 	else:
@@ -205,6 +220,25 @@ static func _scene(parent: Node2D, location_id: String = "residential") -> void:
 			Vector2(BarricadeSystem.PLAYFIELD_WIDTH, BarricadeSystem.PLAYFIELD_HEIGHT),
 			MapDepth.MID_SCENE,
 			"CasinoScene"
+		)
+		scene.modulate = Color(1, 1, 1, 1)
+		scene.texture_repeat = CanvasItem.TEXTURE_REPEAT_DISABLED
+		return
+	if location_id == "residential":
+		## Native 1280×720 Airline Dr. grass plane. Landmarks live on FarBackground.
+		var ground_path := RESIDENTIAL_GROUND_PATH
+		var loc: LocationData = Catalog.get_location(location_id) if Catalog else null
+		if loc and str(loc.ground_path) != "" and ResourceLoader.exists(loc.ground_path):
+			ground_path = loc.ground_path
+		elif not ResourceLoader.exists(ground_path):
+			ground_path = scene_path_for(location_id)
+		var scene := _place_sprite(
+			parent,
+			ground_path,
+			Vector2.ZERO,
+			Vector2(BarricadeSystem.PLAYFIELD_WIDTH, BarricadeSystem.PLAYFIELD_HEIGHT),
+			MapDepth.MID_SCENE,
+			"NeighborhoodScene"
 		)
 		scene.modulate = Color(1, 1, 1, 1)
 		scene.texture_repeat = CanvasItem.TEXTURE_REPEAT_DISABLED
@@ -267,6 +301,8 @@ static func _resolved_far_path(location_id: String) -> String:
 		return CASINO_FAR_RIVER_PATH
 	if location_id == "farm":
 		return FARM_FAR_PATH
+	if location_id == "residential":
+		return RESIDENTIAL_FAR_PATH
 	return NEIGHBORHOOD_FAR_PATH
 
 
@@ -278,6 +314,8 @@ static func _resolved_structure_path(location_id: String) -> String:
 		return CASINO_STRUCTURE_PATH
 	if location_id == "farm":
 		return FARM_STRUCTURE_PATH
+	if location_id == "residential":
+		return RESIDENTIAL_STRUCTURE_PATH
 	return NEIGHBORHOOD_STRUCTURE_PATH
 
 
@@ -378,7 +416,7 @@ static func _field(parent: Node2D, location_id: String) -> void:
 
 
 static func _house_sprite(parent: Node2D, location_id: String) -> void:
-	if location_id == "casino" or location_id == "farm":
+	if location_id == "casino" or location_id == "farm" or location_id == "residential":
 		## Full-plate maps already paint the building. Don't overlay the Highland house.
 		return
 	var hx := BarricadeSystem.HOUSE_X

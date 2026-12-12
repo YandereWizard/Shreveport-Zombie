@@ -387,6 +387,13 @@ static func layout_for(location_id: String, barricade_id: String) -> Dictionary:
 		wall_x = 812.0
 		top = 210.0
 		section_h = 52.0
+	elif location_id == "residential":
+		## Sit the generic wall between the open grassy approach and the
+		## generous porch/yard. Compress the six bays into the grass band
+		## below the chain-link so the wall never clips the skyline/roof.
+		wall_x = BARRICADE_X
+		top = 340.0
+		section_h = 52.0
 	return {
 		"top": top,
 		"section_h": section_h,

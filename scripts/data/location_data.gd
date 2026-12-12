@@ -14,9 +14,10 @@ extends Resource
 @export var breach_min_x: float = 40.0
 @export var breach_max_x: float = 1256.0
 @export var barricade_x: float = 1008.0
-## Walkable defender strip width in character body-widths (~24 px). Map 1
-## stays in the 4–7 band; wider yards set a larger value.
-@export var defense_lane_body_widths: float = 5.5
+## Walkable defender zone width in character body-widths (~24 px). Airline Dr.
+## (Map 1) keeps this generous so players can move behind the wall; cramped
+## 4–7 strips are for leftover Highland layouts only.
+@export var defense_lane_body_widths: float = 8.5
 ## Illustrated barricade kit id (see data/barricade_kits/). Maps swap sprite
 ## sets; they do not fork Barricade / BarricadeSystem.
 @export var barricade_kit_id: String = "residential"

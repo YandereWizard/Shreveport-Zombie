@@ -5,7 +5,7 @@ func _ready() -> void:
 	ThemeUtil.paint_root(self)
 	ThemeUtil.label(self, "THREE NIGHTS. NOW PICK WHERE YOU RUN.", Vector2(24, 20), 22, ThemeUtil.AMBER)
 	ThemeUtil.label(self, "The Highland porch held. Barely. Choose the next hole in the map.", Vector2(24, 50), 13, ThemeUtil.DIM)
-	_card("residential", Vector2(16, 88), Vector2(304, 600), "RESIDENTIAL HOUSE", "Six breakable barricade segments from the left.\nHold the right-side porch behind the illustrated wall.")
+	_card("residential", Vector2(16, 88), Vector2(304, 600), "RESIDENTIAL HOUSE", "Airline Dr. open yard below the chain-link.\nSix breakable barricade segments.\nHold the generous right-side porch behind the illustrated wall.")
 	_card("farm", Vector2(332, 88), Vector2(304, 600), "RURAL FARM", "Caddo Parish pasture at dusk.\nHay bales, tractor tires, split-rail posts.\nSix breakable bays. Shoot over the wall.")
 	_card("casino", Vector2(648, 88), Vector2(304, 600), "RIVERFRONT CASINO", "Bright neon and brass on the Red River.\nSix breakable barricade bays on the terrace.")
 	_card("commercial", Vector2(964, 88), Vector2(300, 600), "SMALL COMMERCIAL", "Line Avenue storefront.\nFront lot (upper) and alley (lower) — two 6-segment walls.")
