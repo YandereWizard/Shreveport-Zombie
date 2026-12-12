@@ -4,11 +4,11 @@ extends RefCounted
 ## Master animation table shared by every playable survivor.
 ## Sprite sets (Caleb today, Characters #2–#4 later) plug in a 6×12
 ## sheet (7-row masters still fall back cleanly). Three weapon categories swap on the same rig:
-##   large_weapon  — rifles, shotguns, carbines
-##   small_weapon  — pistols, handguns, SMGs
-##   melee_weapon  — crowbar, bat, machete
-## Logical states (idle/walk/run/attack/reload/hit/death) resolve to
-## per-category clips with fallbacks to shared locomotion/damage/death rows.
+##   large_weapon  — shotgun, assault_rifle, hunting_rifle, mp5
+##   small_weapon  — pistol, revolver
+##   melee_weapon  — baseball_bat, chainsaw
+## Walk / run / hurt / death are ONE shared unarmed set (no baked guns).
+## Overlay SpriteFactory guns are the only per-weapon visual.
 ## State-machine logic lives in SurvivorAnimStateMachine.
 
 const IDLE := "idle"
@@ -43,11 +43,11 @@ const ALIASES := {
 	RESCUED: FOLLOWING,
 }
 
-## Base clip table. `row` is the 12-row layout; clips with min_rows > sheet
-## height fall back to `fallback` so a 7-row large_weapon master still works.
+## Preferred clips: large_idle / large_attack / large_reload, small_*, melee_*,
+## plus shared unarmed walk / run / hurt / death. Remaining names are aliases.
 const CLIP_SPEC := {
-	"idle": {"frames": 4, "fps": 6.0, "loop": true, "row": 0, "logical": IDLE, "category": LARGE_WEAPON},
 	"large_idle": {"frames": 4, "fps": 6.0, "loop": true, "row": 0, "logical": IDLE, "category": LARGE_WEAPON},
+	"idle": {"frames": 4, "fps": 6.0, "loop": true, "row": 0, "logical": IDLE, "category": LARGE_WEAPON, "source": "large_idle"},
 	"walk": {"frames": 6, "fps": 10.0, "loop": true, "row": 1, "logical": WALK, "shared": true},
 	"large_walk": {"frames": 6, "fps": 10.0, "loop": true, "row": 1, "logical": WALK, "category": LARGE_WEAPON, "source": "walk"},
 	"small_walk": {"frames": 6, "fps": 10.0, "loop": true, "row": 1, "logical": WALK, "category": SMALL_WEAPON, "source": "walk"},
@@ -56,14 +56,14 @@ const CLIP_SPEC := {
 	"large_run": {"frames": 6, "fps": 14.0, "loop": true, "row": 2, "logical": RUN, "category": LARGE_WEAPON, "source": "run"},
 	"small_run": {"frames": 6, "fps": 14.0, "loop": true, "row": 2, "logical": RUN, "category": SMALL_WEAPON, "source": "run"},
 	"melee_run": {"frames": 6, "fps": 14.0, "loop": true, "row": 2, "logical": RUN, "category": MELEE_WEAPON, "source": "run"},
-	"fire": {"frames": 4, "fps": 14.0, "loop": false, "one_shot": true, "row": 3, "logical": ATTACK, "category": LARGE_WEAPON},
-	"attack": {"frames": 4, "fps": 14.0, "loop": false, "one_shot": true, "row": 3, "logical": ATTACK, "category": LARGE_WEAPON},
 	"large_attack": {"frames": 4, "fps": 14.0, "loop": false, "one_shot": true, "row": 3, "logical": ATTACK, "category": LARGE_WEAPON},
-	"large_fire": {"frames": 4, "fps": 14.0, "loop": false, "one_shot": true, "row": 3, "logical": ATTACK, "category": LARGE_WEAPON},
-	"reload": {"frames": 4, "fps": 8.0, "loop": false, "one_shot": true, "row": 4, "logical": RELOAD, "category": LARGE_WEAPON},
+	"fire": {"frames": 4, "fps": 14.0, "loop": false, "one_shot": true, "row": 3, "logical": ATTACK, "category": LARGE_WEAPON, "source": "large_attack"},
+	"attack": {"frames": 4, "fps": 14.0, "loop": false, "one_shot": true, "row": 3, "logical": ATTACK, "category": LARGE_WEAPON, "source": "large_attack"},
+	"large_fire": {"frames": 4, "fps": 14.0, "loop": false, "one_shot": true, "row": 3, "logical": ATTACK, "category": LARGE_WEAPON, "source": "large_attack"},
 	"large_reload": {"frames": 4, "fps": 8.0, "loop": false, "one_shot": true, "row": 4, "logical": RELOAD, "category": LARGE_WEAPON},
+	"reload": {"frames": 4, "fps": 8.0, "loop": false, "one_shot": true, "row": 4, "logical": RELOAD, "category": LARGE_WEAPON, "source": "large_reload"},
 	"hurt": {"frames": 3, "fps": 10.0, "loop": false, "one_shot": true, "row": 5, "logical": HIT, "shared": true},
-	"hit": {"frames": 3, "fps": 10.0, "loop": false, "one_shot": true, "row": 5, "logical": HIT, "shared": true},
+	"hit": {"frames": 3, "fps": 10.0, "loop": false, "one_shot": true, "row": 5, "logical": HIT, "shared": true, "source": "hurt"},
 	"large_hit": {"frames": 3, "fps": 10.0, "loop": false, "one_shot": true, "row": 5, "logical": HIT, "category": LARGE_WEAPON, "source": "hurt"},
 	"small_hit": {"frames": 3, "fps": 10.0, "loop": false, "one_shot": true, "row": 5, "logical": HIT, "category": SMALL_WEAPON, "source": "hurt"},
 	"melee_hit": {"frames": 3, "fps": 10.0, "loop": false, "one_shot": true, "row": 5, "logical": HIT, "category": MELEE_WEAPON, "source": "hurt"},
@@ -75,12 +75,12 @@ const CLIP_SPEC := {
 	"small_death": {"frames": 5, "fps": 8.0, "loop": false, "one_shot": true, "row": 6, "logical": DEATH, "category": SMALL_WEAPON, "source": "death"},
 	"melee_death": {"frames": 5, "fps": 8.0, "loop": false, "one_shot": true, "row": 6, "logical": DEATH, "category": MELEE_WEAPON, "source": "death"},
 	"small_idle": {"frames": 4, "fps": 6.0, "loop": true, "row": 7, "min_rows": 12, "fallback": "idle", "logical": IDLE, "category": SMALL_WEAPON},
-	"small_fire": {"frames": 4, "fps": 14.0, "loop": false, "one_shot": true, "row": 8, "min_rows": 12, "fallback": "fire", "logical": ATTACK, "category": SMALL_WEAPON},
 	"small_attack": {"frames": 4, "fps": 14.0, "loop": false, "one_shot": true, "row": 8, "min_rows": 12, "fallback": "attack", "logical": ATTACK, "category": SMALL_WEAPON},
+	"small_fire": {"frames": 4, "fps": 14.0, "loop": false, "one_shot": true, "row": 8, "min_rows": 12, "fallback": "fire", "logical": ATTACK, "category": SMALL_WEAPON, "source": "small_attack"},
 	"small_reload": {"frames": 4, "fps": 8.0, "loop": false, "one_shot": true, "row": 9, "min_rows": 12, "fallback": "reload", "logical": RELOAD, "category": SMALL_WEAPON},
 	"melee_idle": {"frames": 4, "fps": 6.0, "loop": true, "row": 10, "min_rows": 12, "fallback": "idle", "logical": IDLE, "category": MELEE_WEAPON},
 	"melee_attack": {"frames": 5, "fps": 14.0, "loop": false, "one_shot": true, "row": 11, "min_rows": 12, "fallback": "attack", "logical": ATTACK, "category": MELEE_WEAPON},
-	"melee_fire": {"frames": 5, "fps": 14.0, "loop": false, "one_shot": true, "row": 11, "min_rows": 12, "fallback": "fire", "logical": ATTACK, "category": MELEE_WEAPON},
+	"melee_fire": {"frames": 5, "fps": 14.0, "loop": false, "one_shot": true, "row": 11, "min_rows": 12, "fallback": "fire", "logical": ATTACK, "category": MELEE_WEAPON, "source": "melee_attack"},
 	"following": {"frames": 4, "fps": 6.0, "loop": true, "row": 0, "logical": FOLLOWING, "shared": true, "source": "idle"},
 	"rescued": {"frames": 4, "fps": 6.0, "loop": true, "row": 0, "logical": FOLLOWING, "shared": true, "source": "idle"},
 }
@@ -343,8 +343,8 @@ const ARM_PALM_PX := Vector2(34, 25)
 
 static func uses_aim_arms(logical: String) -> bool:
 	var state := canonicalize(logical)
-	## Overlay sleeve + equipped gun cover locomotion and fire so the baked
-	## sheet rifle cannot float next to a pistol / shotgun / bat.
+	## Overlay sleeve + equipped gun cover idle / walk / run / fire / reload /
+	## melee swing. Body rows are gunless; hurt / death hide the overlay.
 	return state == IDLE or state == WALK or state == RUN or state == ATTACK or state == RELOAD
 
 

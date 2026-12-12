@@ -28,7 +28,7 @@ const FALLBACK_HAND := Vector2(10.0, -36.0)
 const RELOAD_DIP := 0.52
 const LOWERED_DIP := 0.70
 const RELOAD_FRAME_DIP := [0.22, 0.48, 0.72, 0.36]
-const WALK_BOB_PX := 2.4
+const WALK_BOB_PX := 7.0
 
 
 static func all_weapon_ids() -> PackedStringArray:

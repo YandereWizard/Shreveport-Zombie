@@ -146,7 +146,7 @@ def capture_screenshots() -> None:
         "--path",
         str(ROOT),
         "--quit-after",
-        "20000",
+        "180000",
         "--",
         "--capture-screenshots",
         "--out",
@@ -178,6 +178,10 @@ def capture_screenshots() -> None:
     except Exception as e:
         print("casino preview error", e)
     # Always write atmospheric fallback/key art so PR has images
+    try:
+        run([sys.executable, str(ROOT / "tools" / "label_agent2_contact_sheets.py")], cwd=ROOT, timeout=20)
+    except Exception as e:
+        print("agent2 contact label error", e)
     try:
         run([sys.executable, str(ROOT / "tools" / "render_animation_audit.py")], cwd=ROOT, timeout=20)
     except Exception as e:

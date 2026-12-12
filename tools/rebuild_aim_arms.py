@@ -91,6 +91,12 @@ def paint_fallback(kind: str) -> Image.Image:
 
 def main() -> int:
     ARM_DIR.mkdir(parents=True, exist_ok=True)
+    paths = [ARM_DIR / name for name in NAMES]
+    if all(p.exists() for p in paths):
+        # Authored painted overlays (rebuild_player_gunless_sheet.py) must stay
+        # distinct. Never copy one sleeve onto small/large/melee.
+        print("keeping authored painted arms (distinct small/large/melee)")
+        return 0
     try:
         small_src = git_show("assets/sprites/survivors/caleb_arm_small.png")
     except (subprocess.CalledProcessError, OSError):

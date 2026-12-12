@@ -9,6 +9,12 @@ func run(args: PackedStringArray) -> void:
 		out_dir = args[i + 1]
 	DirAccess.make_dir_recursive_absolute(out_dir)
 	GameState.test_mode = true
+	if "--agent2-anims" in args:
+		await _shot_agent2_player_states_fixed()
+		await _shot_agent2_player_weapons_fixed()
+		print("AGENT2 SHEETS written to ", out_dir)
+		get_tree().quit(0)
+		return
 	await _shot_scene("res://scenes/ui/main_menu.tscn", "01_main_menu.png")
 	Net.host_game(24601)
 	Net.set_local_character("convict")
@@ -40,6 +46,8 @@ func run(args: PackedStringArray) -> void:
 	await _shot_leg_crawl_sequence()
 	await _shot_weapon_grip_proof()
 	await _shot_player_guns_reload_check()
+	await _shot_agent2_player_states_fixed()
+	await _shot_agent2_player_weapons_fixed()
 	await _shot_zombie_animation_audit()
 	await _shot_ankle_monitor()
 	await _shot_zombie_height_match()
@@ -1047,6 +1055,238 @@ func _shot_zombie_animation_audit() -> void:
 	await _save_shot("zombie_animation_audit_live.png")
 	night.queue_free()
 	await get_tree().process_frame
+
+
+func _shot_agent2_player_states_fixed() -> void:
+	var player := await _agent2_spawn_player()
+	if player == null:
+		return
+	var night: Node = player.get_meta("capture_night")
+	var cam: Camera2D = night.get_node_or_null("Camera2D") if night else null
+	var rows: Array = [
+		{"title": "idle", "clip": "idle", "frames": 4, "pose": WeaponGrip.POSE_AIM},
+		{"title": "walk", "clip": "walk", "frames": 6, "pose": WeaponGrip.POSE_AIM, "moving": true},
+		{"title": "run", "clip": "run", "frames": 6, "pose": WeaponGrip.POSE_AIM, "moving": true, "running": true},
+		{"title": "hurt", "clip": "hurt", "frames": 3, "pose": WeaponGrip.POSE_AIM, "hurt": true},
+		{"title": "death", "clip": "death", "frames": 5, "pose": WeaponGrip.POSE_LOWERED, "dead": true},
+	]
+	var cell_w := 300
+	var cell_h := 250
+	var max_f := 6
+	var composite := Image.create(cell_w * max_f, cell_h * rows.size(), false, Image.FORMAT_RGBA8)
+	composite.fill(Color(0.07, 0.06, 0.07, 1))
+	GameState.unlock_weapon("pistol")
+	GameState.equip_weapon(int(player.peer_id), "pistol")
+	player.refresh_weapon_visual()
+	player.aim_angle = PI
+	player.facing = -1.0
+	var ry := 0
+	for spec in rows:
+		for i in range(int(spec.frames)):
+			await _agent2_pose(player, spec, i)
+			if bool(spec.get("dead", false)):
+				_agent2_lock_cam(cam, player, Vector2(-10.0, 18.0), Vector2(3.2, 3.2))
+			elif bool(spec.get("hurt", false)):
+				_agent2_lock_cam(cam, player, Vector2(-24.0, -44.0), Vector2(4.1, 4.1))
+			else:
+				_agent2_lock_cam(cam, player)
+			await get_tree().process_frame
+			await RenderingServer.frame_post_draw
+			await get_tree().create_timer(0.08).timeout
+			if player.has_method("_orient_weapon"):
+				player._orient_weapon()
+			var frame: Image = get_viewport().get_texture().get_image()
+			if frame:
+				var crop := _center_crop(frame, cell_w, cell_h)
+				composite.blit_rect(crop, Rect2i(0, 0, cell_w, cell_h), Vector2i(i * cell_w, ry * cell_h))
+		ry += 1
+	var dest := out_dir.path_join("agent2_player_states_fixed.png")
+	composite.save_png(dest)
+	print("saved ", dest, " ", composite.get_width(), "x", composite.get_height())
+	if night:
+		night.queue_free()
+	await get_tree().process_frame
+
+
+func _shot_agent2_player_weapons_fixed() -> void:
+	var player := await _agent2_spawn_player()
+	if player == null:
+		return
+	var night: Node = player.get_meta("capture_night")
+	var cam: Camera2D = night.get_node_or_null("Camera2D") if night else null
+	var ids: PackedStringArray = WeaponGrip.all_weapon_ids()
+	var poses: Array = [
+		{"label": "AIM", "force": WeaponGrip.POSE_AIM, "frame": 0, "reload": 0.0, "flash": 0.0},
+		{"label": "FIRE0", "force": WeaponGrip.POSE_FIRE, "frame": 0, "reload": 0.0, "flash": 0.35},
+		{"label": "FIRE1", "force": WeaponGrip.POSE_FIRE, "frame": 1, "reload": 0.0, "flash": 0.35},
+		{"label": "FIRE2", "force": WeaponGrip.POSE_FIRE, "frame": 2, "reload": 0.0, "flash": 0.2},
+		{"label": "FIRE3", "force": WeaponGrip.POSE_FIRE, "frame": 3, "reload": 0.0, "flash": 0.0},
+		{"label": "REL0", "force": WeaponGrip.POSE_RELOAD, "frame": 0, "reload": 0.08, "flash": 0.0},
+		{"label": "REL1", "force": WeaponGrip.POSE_RELOAD, "frame": 1, "reload": 0.35, "flash": 0.0},
+		{"label": "REL2", "force": WeaponGrip.POSE_RELOAD, "frame": 2, "reload": 0.55, "flash": 0.0},
+		{"label": "REL3", "force": WeaponGrip.POSE_RELOAD, "frame": 3, "reload": 0.85, "flash": 0.0},
+	]
+	var cell_w := 220
+	var cell_h := 200
+	var composite := Image.create(cell_w * poses.size(), cell_h * ids.size(), false, Image.FORMAT_RGBA8)
+	composite.fill(Color(0.07, 0.06, 0.07, 1))
+	var wy := 0
+	for wid in ids:
+		GameState.unlock_weapon(str(wid))
+		GameState.equip_weapon(int(player.peer_id), str(wid))
+		player.refresh_weapon_visual()
+		player.aim_angle = PI
+		var w: WeaponData = Catalog.get_weapon(str(wid))
+		var melee := w != null and w.is_melee
+		var px := 0
+		for pose in poses:
+			var spec: Dictionary = pose
+			if melee and str(spec["force"]) == WeaponGrip.POSE_RELOAD:
+				spec = {"label": "SWING", "force": WeaponGrip.POSE_FIRE, "frame": int(spec["frame"]), "reload": 0.0, "flash": 0.0}
+			await _agent2_weapon_pose(player, str(wid), spec, melee)
+			_agent2_lock_cam(cam, player)
+			await get_tree().process_frame
+			await RenderingServer.frame_post_draw
+			await get_tree().create_timer(0.08).timeout
+			if player.has_method("_orient_weapon"):
+				player._orient_weapon()
+			var frame: Image = get_viewport().get_texture().get_image()
+			if frame:
+				var crop := _center_crop(frame, cell_w, cell_h)
+				composite.blit_rect(crop, Rect2i(0, 0, cell_w, cell_h), Vector2i(px * cell_w, wy * cell_h))
+			px += 1
+		wy += 1
+	var dest := out_dir.path_join("agent2_player_weapons_fixed.png")
+	composite.save_png(dest)
+	print("saved ", dest, " ", composite.get_width(), "x", composite.get_height())
+	if night:
+		night.queue_free()
+	await get_tree().process_frame
+
+
+func _agent2_spawn_player() -> Node:
+	GameState.reset_run_economy()
+	GameState.test_mode = true
+	GameState.location_id = "residential"
+	GameState.night_index = 1
+	GameState.ensure_player(1, "convict")
+	var night: Node = load("res://scenes/world/night_defense.tscn").instantiate()
+	add_child(night)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_hide_night_chrome(night)
+	for n in night.get_children():
+		if n is CanvasLayer:
+			n.visible = false
+	var player: Node = null
+	for n in night.get_tree().get_nodes_in_group("players"):
+		player = n
+		break
+	if player == null:
+		night.queue_free()
+		await get_tree().process_frame
+		return null
+	player.set_meta("capture_night", night)
+	player.global_position = Vector2(BarricadeSystem.DEFENSE_SPAWN_X, BarricadeSystem.section_center_y(1))
+	player.set_physics_process(false)
+	player.set_process(false)
+	if player.name_label:
+		player.name_label.visible = false
+	if player.hp_bar:
+		player.hp_bar.visible = false
+	if player.ankle_light:
+		player.ankle_light.visible = false
+	if player.ankle_glow:
+		player.ankle_glow.visible = false
+	var cam: Camera2D = night.get_node_or_null("Camera2D")
+	_agent2_lock_cam(cam, player)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	return player
+
+
+func _agent2_lock_cam(cam: Camera2D, player: Node, offset: Vector2 = Vector2(-24.0, -44.0), zoom: Vector2 = Vector2(4.1, 4.1)) -> void:
+	if cam == null or player == null:
+		return
+	cam.set_process(false)
+	cam.set_physics_process(false)
+	cam.position_smoothing_enabled = false
+	cam.enabled = true
+	cam.make_current()
+	cam.zoom = zoom
+	cam.position = player.global_position + offset
+	if cam.has_method("reset_smoothing"):
+		cam.reset_smoothing()
+	if cam.has_method("force_update_scroll"):
+		cam.force_update_scroll()
+
+
+func _agent2_pose(player: Node, spec: Dictionary, frame_i: int) -> void:
+	player.test_force_pose = str(spec.get("pose", WeaponGrip.POSE_AIM))
+	player.reload_left = 0.0
+	player.muzzle_flash = 0.0
+	player.holding_attack = false
+	player.aim_angle = PI
+	player.velocity = Vector2(180.0, 0.0) if bool(spec.get("moving", false)) else Vector2.ZERO
+	player.sprinting = bool(spec.get("running", false))
+	if player.anim_sm:
+		if bool(spec.get("dead", false)):
+			player.anim_sm.notify_death()
+		elif bool(spec.get("hurt", false)):
+			player.anim_sm.notify_hit()
+		player.anim_sm.set_moving(bool(spec.get("moving", false)))
+		player.anim_sm.set_running(bool(spec.get("running", false)))
+		player.anim_sm.tick(0.016)
+	if player.has_method("_update_anim"):
+		player._update_anim(0.0)
+	var clip := str(spec["clip"])
+	if player.sprite and player.sprite.sprite_frames and player.sprite.sprite_frames.has_animation(clip):
+		player.sprite.animation = clip
+		var n: int = player.sprite.sprite_frames.get_frame_count(clip)
+		player.sprite.frame = clampi(frame_i, 0, maxi(n - 1, 0))
+		player.sprite.pause()
+	if player.has_method("_orient_weapon"):
+		player._orient_weapon()
+
+
+func _agent2_weapon_pose(player: Node, wid: String, spec: Dictionary, melee: bool) -> void:
+	player.test_force_pose = str(spec["force"])
+	player.aim_angle = PI
+	player.velocity = Vector2.ZERO
+	player.sprinting = false
+	player.holding_attack = false
+	var w: WeaponData = Catalog.get_weapon(wid)
+	player.reload_left = 0.0
+	if not melee and w:
+		player.reload_left = w.reload_seconds * float(spec["reload"])
+		if player.anim_sm and str(spec["force"]) == WeaponGrip.POSE_RELOAD:
+			player.anim_sm.set_reloading(true)
+			player.anim_sm.notify_reload()
+	elif player.anim_sm:
+		player.anim_sm.set_reloading(false)
+	player.muzzle_flash = float(spec["flash"])
+	if melee and str(spec["force"]) == WeaponGrip.POSE_FIRE and player.anim_sm:
+		player.anim_sm.notify_attack()
+	if player.has_method("_update_anim"):
+		player._update_anim(0.0)
+	var clip := "melee_attack" if melee and str(spec["force"]) == WeaponGrip.POSE_FIRE else ""
+	if clip == "" and str(spec["force"]) == WeaponGrip.POSE_FIRE:
+		clip = "small_attack" if SurvivorAnimationLibrary.category_for_weapon_id(wid) == SurvivorAnimationLibrary.SMALL_WEAPON else "large_attack"
+	if clip == "" and str(spec["force"]) == WeaponGrip.POSE_RELOAD:
+		clip = "small_reload" if SurvivorAnimationLibrary.category_for_weapon_id(wid) == SurvivorAnimationLibrary.SMALL_WEAPON else "large_reload"
+	if clip == "":
+		clip = "small_idle" if SurvivorAnimationLibrary.category_for_weapon_id(wid) == SurvivorAnimationLibrary.SMALL_WEAPON else (
+			"melee_idle" if melee else "large_idle"
+		)
+	if player.sprite and player.sprite.sprite_frames and player.sprite.sprite_frames.has_animation(clip):
+		player.sprite.animation = clip
+		var n: int = player.sprite.sprite_frames.get_frame_count(clip)
+		player.sprite.frame = clampi(int(spec["frame"]), 0, maxi(n - 1, 0))
+		player.sprite.pause()
+	if player.has_method("_orient_weapon"):
+		player._orient_weapon()
+	if player.flash:
+		player.flash.visible = player.muzzle_flash > 0.0 and not melee
 
 
 func _center_crop(src: Image, w: int, h: int) -> Image:

@@ -59,6 +59,7 @@ func run(args: PackedStringArray) -> void:
 	_test_world_art_loads()
 	await _test_casino_map()
 	await _test_gun_to_hand_all_states()
+	await _test_shared_weapon_groups_and_gunless_sheet()
 	await _test_player_zombie_animation_polish()
 	await _test_integrated_overnight_smoke()
 	_write_out()
@@ -6741,8 +6742,8 @@ func _test_gun_to_hand_all_states() -> void:
 					"muzzle=%s palm=%s" % [p.muzzle.position if p.muzzle else Vector2.ZERO, glued]
 				)
 				_ok(
-					"reload_body_hides_baked_gun_p%s_%s" % [str(int(step * 100.0)), wid],
-					p.sprite == null or not str(p.sprite.animation).contains("reload"),
+					"reload_plays_gunless_body_p%s_%s" % [str(int(step * 100.0)), wid],
+					p.sprite != null and str(p.sprite.animation).contains("reload"),
 					"clip=%s" % (p.sprite.animation if p.sprite else "")
 				)
 			p.aim_angle = 0.0
@@ -6771,15 +6772,224 @@ func _test_gun_to_hand_all_states() -> void:
 		p.anim_sm.notify_hit()
 		p._orient_weapon()
 		_ok(
-			"hand_hurt_%s" % wid,
-			p.weapon_sprite.visible and p.is_weapon_grip_aligned(),
-			"err=%s state=%s" % [p.grip_alignment_error(), p.anim_sm.current_state() if p.anim_sm else ""]
+			"hurt_hides_overlay_gun_%s" % wid,
+			p.weapon_sprite == null or p.weapon_sprite.visible == false,
+			"state=%s vis=%s" % [p.anim_sm.current_state() if p.anim_sm else "", p.weapon_sprite.visible if p.weapon_sprite else false]
+		)
+		_ok(
+			"hurt_hides_overlay_arm_%s" % wid,
+			p.shoulder_pivot == null or p.shoulder_pivot.visible == false
 		)
 		p.anim_sm.tick(2.0)
 		p._orient_weapon()
 	p.anim_sm.notify_death()
 	p._orient_weapon()
 	_ok("death_hides_overlay_gun", p.weapon_sprite == null or p.weapon_sprite.visible == false)
+	p.queue_free()
+	await get_tree().process_frame
+	GameState.reset_run_economy()
+	GameState.ensure_player(1, "convict")
+
+
+func _chest_gun_pixels(cell: Image) -> int:
+	## Dark leftover rifles / pistols / crowbars live in the forward chest cone.
+	var n := 0
+	for y in range(40, 92):
+		for x in range(0, 72):
+			var px := cell.get_pixel(x, y)
+			if px.a < 0.4:
+				continue
+			var mx := maxf(px.r, maxf(px.g, px.b))
+			var mn := minf(px.r, minf(px.g, px.b))
+			if mx < 0.28 and (mx - mn) < 0.14:
+				n += 1
+			if px.r > 0.62 and px.g > 0.42 and px.b < 0.44:
+				n += 1
+	return n
+
+
+func _held_gun_pixels(cell: Image) -> int:
+	## Dangling pistol / rifle in front of the thigh (death f0 / death f4).
+	## Do not scan the shirt silhouette — those outlines are legitimately dark.
+	var n := 0
+	for y in range(100, 148):
+		for x in range(0, 62):
+			var px := cell.get_pixel(x, y)
+			if px.a < 0.4:
+				continue
+			var mx := maxf(px.r, maxf(px.g, px.b))
+			var mn := minf(px.r, minf(px.g, px.b))
+			if mx < 0.22 and (mx - mn) < 0.10:
+				n += 1
+	return n
+
+
+func _images_mean_abs(a: Image, b: Image) -> float:
+	var acc := 0.0
+	var n := 0
+	for y in range(mini(a.get_height(), b.get_height())):
+		for x in range(mini(a.get_width(), b.get_width())):
+			var pa := a.get_pixel(x, y)
+			var pb := b.get_pixel(x, y)
+			acc += absf(pa.r - pb.r) + absf(pa.g - pb.g) + absf(pa.b - pb.b) + absf(pa.a - pb.a)
+			n += 1
+	if n == 0:
+		return 0.0
+	return acc / float(n)
+
+
+func _test_shared_weapon_groups_and_gunless_sheet() -> void:
+	var groups := {
+		"pistol": SurvivorAnimationLibrary.SMALL_WEAPON,
+		"revolver": SurvivorAnimationLibrary.SMALL_WEAPON,
+		"shotgun": SurvivorAnimationLibrary.LARGE_WEAPON,
+		"assault_rifle": SurvivorAnimationLibrary.LARGE_WEAPON,
+		"hunting_rifle": SurvivorAnimationLibrary.LARGE_WEAPON,
+		"mp5": SurvivorAnimationLibrary.LARGE_WEAPON,
+		"baseball_bat": SurvivorAnimationLibrary.MELEE_WEAPON,
+		"chainsaw": SurvivorAnimationLibrary.MELEE_WEAPON,
+	}
+	for wid in groups.keys():
+		var cat := SurvivorAnimationLibrary.category_for_weapon_id(str(wid), str(wid) in ["baseball_bat", "chainsaw"])
+		_ok("shared_group_%s" % wid, cat == str(groups[wid]), "got=%s" % cat)
+	_ok(
+		"pref_pistol_small_idle",
+		SurvivorAnimationLibrary.preferred_clip(SurvivorAnimationLibrary.SMALL_WEAPON, "idle") == "small_idle"
+	)
+	_ok(
+		"pref_pistol_small_attack",
+		SurvivorAnimationLibrary.preferred_clip(SurvivorAnimationLibrary.SMALL_WEAPON, "attack") == "small_attack"
+	)
+	_ok(
+		"pref_pistol_small_reload",
+		SurvivorAnimationLibrary.preferred_clip(SurvivorAnimationLibrary.SMALL_WEAPON, "reload") == "small_reload"
+	)
+	_ok(
+		"pref_shotgun_large_idle",
+		SurvivorAnimationLibrary.preferred_clip(SurvivorAnimationLibrary.LARGE_WEAPON, "idle") == "large_idle"
+	)
+	_ok(
+		"pref_ar_large_attack",
+		SurvivorAnimationLibrary.preferred_clip(SurvivorAnimationLibrary.LARGE_WEAPON, "attack") == "large_attack"
+	)
+	_ok(
+		"pref_mp5_large_reload",
+		SurvivorAnimationLibrary.preferred_clip(SurvivorAnimationLibrary.LARGE_WEAPON, "reload") == "large_reload"
+	)
+	_ok(
+		"pref_bat_melee_idle",
+		SurvivorAnimationLibrary.preferred_clip(SurvivorAnimationLibrary.MELEE_WEAPON, "idle") == "melee_idle"
+	)
+	_ok(
+		"pref_chainsaw_melee_attack",
+		SurvivorAnimationLibrary.preferred_clip(SurvivorAnimationLibrary.MELEE_WEAPON, "attack") == "melee_attack"
+	)
+	for cat in SurvivorAnimationLibrary.weapon_categories():
+		var walk := SurvivorAnimationLibrary.preferred_clip(cat, "walk")
+		var run := SurvivorAnimationLibrary.preferred_clip(cat, "run")
+		var hurt := SurvivorAnimationLibrary.preferred_clip(cat, "hurt")
+		var death := SurvivorAnimationLibrary.preferred_clip(cat, "death")
+		_ok("shared_walk_row_%s" % cat, int(SurvivorAnimationLibrary.spec_for(walk).get("row", -1)) == 1, walk)
+		_ok("shared_run_row_%s" % cat, int(SurvivorAnimationLibrary.spec_for(run).get("row", -1)) == 2, run)
+		_ok("shared_hurt_row_%s" % cat, int(SurvivorAnimationLibrary.spec_for(hurt).get("row", -1)) == 5, hurt)
+		_ok("shared_death_row_%s" % cat, int(SurvivorAnimationLibrary.spec_for(death).get("row", -1)) == 6, death)
+	_ok("header_mp5_is_large", "mp5" in SurvivorAnimationLibrary.LARGE_WEAPON_IDS)
+	_ok("header_pistol_is_small", "pistol" in SurvivorAnimationLibrary.SMALL_WEAPON_IDS)
+	_ok("header_revolver_is_small", "revolver" in SurvivorAnimationLibrary.SMALL_WEAPON_IDS)
+	_ok("header_bat_is_melee", "baseball_bat" in SurvivorAnimationLibrary.MELEE_WEAPON_IDS)
+
+	var tex: Texture2D = load("res://assets/sprites/survivors/survivor_base_sheet.png")
+	_ok("gunless_sheet_loads", tex != null)
+	var img: Image = tex.get_image() if tex else null
+	if img and img.is_compressed():
+		img.decompress()
+	_ok("gunless_sheet_image", img != null)
+	if img:
+		var overlay_rows := [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
+		for row in overlay_rows:
+			var n := 6 if row in [1, 2] else (5 if row in [6, 11] else 4)
+			if row == 5:
+				n = 3
+			for col in range(n):
+				var cell := _sheet_cell(img, row, col)
+				var guns := _chest_gun_pixels(cell)
+				_ok(
+					"no_baked_weapon_r%s_f%s" % [row, col],
+					guns < 90,
+					"gun_px=%s" % guns
+				)
+				if row in [5, 6]:
+					var held := _held_gun_pixels(cell)
+					_ok(
+						"no_held_weapon_r%s_f%s" % [row, col],
+						held < 40,
+						"held=%s" % held
+					)
+		var death4 := _sheet_cell(img, 6, 4)
+		var under := 0
+		for y in range(132, 160):
+			for x in range(0, 70):
+				var px := death4.get_pixel(x, y)
+				if px.a < 0.4:
+					continue
+				var mx := maxf(px.r, maxf(px.g, px.b))
+				var mn := minf(px.r, minf(px.g, px.b))
+				if mx < 0.22 and (mx - mn) < 0.10:
+					under += 1
+		_ok("death_f4_no_floating_gun", under < 50, "under=%s" % under)
+		var rel1 := _sheet_cell(img, 4, 1)
+		var rel2 := _sheet_cell(img, 4, 2)
+		var srel1 := _sheet_cell(img, 9, 1)
+		var srel2 := _sheet_cell(img, 9, 2)
+		var fire0 := _sheet_cell(img, 3, 0)
+		var sfire0 := _sheet_cell(img, 8, 0)
+		_ok("large_reload_f1_ne_f2", _images_mean_abs(rel1, rel2) > 0.015)
+		_ok("small_reload_f1_ne_f2", _images_mean_abs(srel1, srel2) > 0.015)
+		_ok("large_reload_not_copy_of_fire", _images_mean_abs(_sheet_cell(img, 4, 0), fire0) > 0.008)
+		_ok("small_reload_not_copy_of_fire", _images_mean_abs(_sheet_cell(img, 9, 0), sfire0) > 0.008)
+
+	var small_arm: Texture2D = load("res://assets/sprites/survivors/caleb_arm_small.png")
+	var large_arm: Texture2D = load("res://assets/sprites/survivors/caleb_arm_large.png")
+	var melee_arm: Texture2D = load("res://assets/sprites/survivors/caleb_arm_melee.png")
+	_ok("arms_exist", small_arm != null and large_arm != null and melee_arm != null)
+	if small_arm and large_arm and melee_arm:
+		var sa := small_arm.get_image()
+		var la := large_arm.get_image()
+		var ma := melee_arm.get_image()
+		if sa and sa.is_compressed():
+			sa.decompress()
+		if la and la.is_compressed():
+			la.decompress()
+		if ma and ma.is_compressed():
+			ma.decompress()
+		_ok("arm_small_ne_large", _images_mean_abs(sa, la) > 0.02)
+		_ok("arm_small_ne_melee", _images_mean_abs(sa, ma) > 0.02)
+		_ok("arm_large_ne_melee", _images_mean_abs(la, ma) > 0.008)
+
+	GameState.reset_run_economy()
+	GameState.ensure_player(1, "convict")
+	var scn: PackedScene = load("res://scenes/entities/player.tscn")
+	var p: Node = scn.instantiate()
+	p.name = "1"
+	add_child(p)
+	await get_tree().process_frame
+	_ok(
+		"body_filter_nearest",
+		p.sprite != null and p.sprite.texture_filter == CanvasItem.TEXTURE_FILTER_NEAREST
+	)
+	_ok(
+		"arm_filter_nearest",
+		p.arm_sprite != null and p.arm_sprite.texture_filter == CanvasItem.TEXTURE_FILTER_NEAREST
+	)
+	GameState.unlock_weapon("baseball_bat")
+	GameState.equip_weapon(int(p.peer_id), "baseball_bat")
+	p._sync_weapon_category()
+	p.anim_sm.notify_attack()
+	p._orient_weapon()
+	_ok(
+		"melee_swing_keeps_overlay_arm",
+		p.anim_sm != null and p.anim_sm.uses_aim_arms() and p.shoulder_pivot != null and p.shoulder_pivot.visible
+	)
 	p.queue_free()
 	await get_tree().process_frame
 	GameState.reset_run_economy()
