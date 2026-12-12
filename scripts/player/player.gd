@@ -508,7 +508,7 @@ func _start_reload() -> bool:
 	if int(rt.get("mag", 0)) >= w.mag_size:
 		return false
 	reload_left = w.reload_seconds
-	AudioDirector.play("reload")
+	AudioDirector.play_reload(w.id)
 	if anim_sm:
 		anim_sm.notify_reload()
 	return true

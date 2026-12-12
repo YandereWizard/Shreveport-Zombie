@@ -56,7 +56,7 @@ scenes/     UI, night defense, entities
 scripts/    Autoloads, combat, world, UI (one system per script)
 data/       Configurable .tres for weapons, zombies, buildings, locations; barricade kits in data/barricade_kits/
 art/        Original generated environment / character sheets
-audio/sfx/  Procedural WAV (tools/gen_audio.py)
+audio/sfx/  Recorded CC0/PD weapon WAV (docs/AUDIO_CREDITS.md); other SFX via tools/gen_audio.py
 tools/      Asset generators + headless test runner
 tests/      Unit + two-process ENet session
 docs/       Design notes (barricade_system.md)

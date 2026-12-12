@@ -1,5 +1,10 @@
 #!/usr/bin/env python3
-"""Procedural horror / weapon WAV generator for Shreveport Zombie Survival."""
+"""Procedural horror WAV generator for Shreveport Zombie Survival.
+
+Weapon fire/reload/bat/chainsaw files are recorded CC0/PD assets. This script
+leaves them alone when they already exist (see tools/master_weapon_audio.py and
+docs/AUDIO_CREDITS.md).
+"""
 from __future__ import annotations
 
 import math
@@ -242,6 +247,26 @@ def ambience() -> list[float]:
     return out
 
 
+# Recorded CC0/PD weapon assets — never overwrite with the synth fallback.
+RECORDED_SFX = {
+    "gun_pistol",
+    "gun_revolver",
+    "gun_rifle",
+    "gun_shotgun",
+    "gun_ar",
+    "gun_mp5",
+    "chainsaw_buzz",
+    "bat_swing",
+    "reload",
+    "reload_pistol",
+    "reload_revolver",
+    "reload_shotgun",
+    "reload_rifle",
+    "reload_ar",
+    "reload_mp5",
+}
+
+
 def main() -> None:
     os.makedirs(OUT, exist_ok=True)
     pairs = {
@@ -270,6 +295,9 @@ def main() -> None:
     }
     for name, samples in pairs.items():
         path = os.path.join(OUT, f"{name}.wav")
+        if name in RECORDED_SFX and os.path.isfile(path):
+            print("keep recorded", path)
+            continue
         write_wav(path, samples)
         print("wrote", path)
 
