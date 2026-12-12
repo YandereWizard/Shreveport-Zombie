@@ -11,6 +11,8 @@ var pct: float = 100.0
 var gap_index: int = -1
 var section_stages: Array = [1, 1, 1, 1, 1, 1]
 
+static var _opaque_cache: Dictionary = {}
+
 const BOX_COLORS := {
 	"intact": Color(0.42, 0.30, 0.18, 0.96),
 	"minor": Color(0.38, 0.24, 0.12, 0.92),
@@ -71,6 +73,7 @@ func _ensure_sections() -> void:
 			lab.z_index = 2
 			lab.add_theme_font_size_override("font_size", 11)
 			lab.add_theme_color_override("font_color", Color(0.92, 0.82, 0.55))
+			lab.visible = false
 			holder.add_child(lab)
 			var body := StaticBody2D.new()
 			body.name = "Body"
@@ -150,6 +153,7 @@ func _apply_sections() -> void:
 				box.position.y = -box.size.y * 0.5
 				box.modulate.a = 0.35 if vis == "destroyed" else 1.0
 		if lab:
+			lab.visible = false
 			lab.text = "%s%d %d%%" % [barricade_id.substr(0, 1).to_upper(), i + 1, int(round(spct))]
 			if i == gap_index:
 				lab.text = "GAP"
@@ -178,6 +182,10 @@ func _apply_section_sprite(spr: Sprite2D, index: int, stage: int) -> void:
 	var th := float(tex.get_height())
 	if tw < 1.0 or th < 1.0:
 		return
+	if kit and kit.per_bay_layout:
+		_apply_per_bay_sprite(spr, index, stage, kit, tex, tw, th)
+		return
+	spr.region_enabled = false
 	## Full-canvas masked bays share one wall transform so intact segments
 	## composite as a single unbroken illustration.
 	var line_span := section_h * float(BarricadeSystem.SECTION_COUNT)
@@ -190,6 +198,69 @@ func _apply_section_sprite(spr: Sprite2D, index: int, stage: int) -> void:
 	spr.position.y = wall_center_y - holder.position.y if holder else 0.0
 	spr.z_index = -1 if stage <= 0 else 0
 	spr.modulate = Color(1, 1, 1, 1)
+
+
+func _apply_per_bay_sprite(spr: Sprite2D, index: int, stage: int, kit: BarricadeKit, tex: Texture2D, tw: float, th: float) -> void:
+	## Each slot machine is its own prop on the defender line. Reconstructing
+	## the full 3/4 canvas at wall-center stacked six copies over the awning.
+	var region := _texture_opaque_rect(tex)
+	if region.size.x < 2.0 or region.size.y < 2.0:
+		region = Rect2(0, 0, tw, th)
+	spr.region_enabled = true
+	spr.region_rect = region
+	var rw := region.size.x
+	var rh := region.size.y
+	var holder := spr.get_parent() as Node2D
+	var y := holder.global_position.y if holder else BarricadeSystem.section_center_y(index, line_top, section_h)
+	var bay_h := BarricadeSystem.section_band_height(index, section_h, kit)
+	var overlap := kit.visual_overlap if kit.visual_overlap > 0.0 else 16.0
+	## Fit each cabinet to its terrace bay so the stack stays flush with
+	## the floor — no stretch into the awning or front railing.
+	var s := (bay_h + overlap) / maxf(8.0, rh)
+	s *= lerpf(0.94, 1.08, PerspectiveScale.t_at_y(y))
+	var target_w := kit.visual_width if kit.visual_width > 8.0 else 84.0
+	var vis_w := rw * s
+	if vis_w > target_w + 8.0:
+		s *= (target_w + 8.0) / vis_w
+		vis_w = rw * s
+	if vis_w < 56.0:
+		s *= 56.0 / vis_w
+		vis_w = rw * s
+	spr.scale = Vector2(s, s)
+	var fu := kit.bay_front_u if kit.bay_front_u >= 0.0 else kit.front_u
+	spr.position.x = vis_w * (0.5 - fu) - BarricadeSystem.SECTION_WIDTH * 0.5
+	spr.position.y = 0.0
+	spr.centered = true
+	spr.z_index = -1 if stage <= 0 else 0
+	spr.modulate = Color(1, 1, 1, 1)
+	spr.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+
+
+func _texture_opaque_rect(tex: Texture2D) -> Rect2:
+	if tex == null:
+		return Rect2()
+	var key := str(tex.resource_path)
+	if key != "" and _opaque_cache.has(key):
+		return _opaque_cache[key]
+	var img: Image = tex.get_image()
+	var rect := Rect2(0, 0, tex.get_width(), tex.get_height())
+	if img:
+		var minx := img.get_width()
+		var miny := img.get_height()
+		var maxx := -1
+		var maxy := -1
+		for y in range(img.get_height()):
+			for x in range(img.get_width()):
+				if img.get_pixel(x, y).a > 0.06:
+					minx = mini(minx, x)
+					miny = mini(miny, y)
+					maxx = maxi(maxx, x)
+					maxy = maxi(maxy, y)
+		if maxx >= minx and maxy >= miny:
+			rect = Rect2(minx, miny, maxx - minx + 1, maxy - miny + 1)
+	if key != "":
+		_opaque_cache[key] = rect
+	return rect
 
 
 func _apply_kit_hooks(holder: Node2D, index: int, stage: int) -> void:

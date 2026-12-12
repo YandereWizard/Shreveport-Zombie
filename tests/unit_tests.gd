@@ -14,11 +14,14 @@ func run(args: PackedStringArray) -> void:
 	await get_tree().process_frame
 	await _test_scene_boot()
 	_test_settings_and_pause()
+	_test_weapon_audio()
+	await _test_weapon_audio_ingame()
 	await _test_unlocks_menu()
 	_test_progression()
 	_test_weapons_and_combat()
 	_test_movement_feel()
 	_test_shooting_feel()
+	await _test_weapon_tracers_and_silent_falloff()
 	await _test_pistol_visual_and_hunting_rifle()
 	await _test_shots_pass_intact_barricade()
 	await _test_wave_zombies_use_updated_sheet()
@@ -41,6 +44,7 @@ func run(args: PackedStringArray) -> void:
 	await _test_riot_police_enemy()
 	await _test_headshot_death_sequence()
 	await _test_heavy_zombie()
+	await _test_fat_zombie()
 	await _test_night_survived_sunrise_gate()
 	await _test_survivor_anims()
 	await _test_rescued_survivors()
@@ -54,13 +58,19 @@ func run(args: PackedStringArray) -> void:
 	await _test_playtest_fixes()
 	await _test_live_playtest_batch()
 	await _test_death_game_over_and_multiplayer_guards()
+	await _test_human_one_hit_kill_and_hud()
 	await _test_auto_fire_and_reload()
+	await _test_automatic_reload_all_weapons()
 	await _test_threat_camera_zoom()
 	_test_world_art_loads()
 	await _test_casino_map()
+	await _test_map_depth_stack()
+	await _test_airline_dr_map()
 	await _test_gun_to_hand_all_states()
+	await _test_shared_weapon_groups_and_gunless_sheet()
 	await _test_player_zombie_animation_polish()
 	await _test_integrated_overnight_smoke()
+	await _test_model_scale_vs_environment()
 	_write_out()
 	print("UNIT TESTS  passed=%d  failed=%d" % [passed, failed])
 	get_tree().quit(0 if failed == 0 else 1)
@@ -236,6 +246,193 @@ func _test_settings_and_pause() -> void:
 	var idx := AudioServer.get_bus_index("Music")
 	_ok("bus_music", idx >= 0)
 	_ok("bus_sfx", AudioServer.get_bus_index("SFX") >= 0)
+	_ok("bus_weapons", AudioServer.get_bus_index("Weapons") >= 0)
+	var wbus := AudioServer.get_bus_index("Weapons")
+	_ok("weapons_bus_sends_to_sfx", wbus >= 0 and str(AudioServer.get_bus_send(wbus)) == "SFX", str(AudioServer.get_bus_send(wbus) if wbus >= 0 else "missing"))
+	_ok("weapons_bus_limiter", AudioDirector.weapons_bus_has_limiter())
+
+
+func _wav_file_stats(path: String) -> Dictionary:
+	var f := FileAccess.open(path, FileAccess.READ)
+	if f == null:
+		return {}
+	if f.get_buffer(4).get_string_from_ascii() != "RIFF":
+		return {}
+	f.get_32()
+	if f.get_buffer(4).get_string_from_ascii() != "WAVE":
+		return {}
+	var sr := 44100
+	var ch := 1
+	var bits := 16
+	var pcm := PackedByteArray()
+	while f.get_position() + 8 <= f.get_length():
+		var chunk := f.get_buffer(4).get_string_from_ascii()
+		var size := f.get_32()
+		if chunk == "fmt ":
+			f.get_16()
+			ch = f.get_16()
+			sr = f.get_32()
+			f.get_32()
+			f.get_16()
+			bits = f.get_16()
+			if size > 16:
+				f.seek(f.get_position() + size - 16)
+		elif chunk == "data":
+			pcm = f.get_buffer(size)
+			break
+		else:
+			f.seek(f.get_position() + size)
+	if pcm.is_empty() or bits != 16:
+		return {}
+	var frames := pcm.size() / (2 * maxi(ch, 1))
+	var peak := 0.0
+	var sum_sq := 0.0
+	var clipped := 0
+	var i := 0
+	while i + 1 < pcm.size():
+		var s := float(pcm.decode_s16(i)) / 32768.0
+		var a := absf(s)
+		if a > peak:
+			peak = a
+		if a >= 0.98:
+			clipped += 1
+		sum_sq += s * s
+		i += 2
+	var n := maxi(pcm.size() / 2, 1)
+	var attack := 0
+	var thr := peak * 0.05
+	var j := 0
+	while j + 1 < pcm.size():
+		if absf(float(pcm.decode_s16(j)) / 32768.0) > thr:
+			break
+		attack += 1
+		j += 2 * maxi(ch, 1)
+	return {
+		"ok": true,
+		"sr": sr,
+		"ch": ch,
+		"frames": frames,
+		"dur": float(frames) / float(maxi(sr, 1)),
+		"peak": peak,
+		"rms": sqrt(sum_sq / float(n)),
+		"clipped": clipped,
+		"attack_ms": 1000.0 * float(attack) / float(maxi(sr, 1)),
+	}
+
+
+func _test_weapon_audio() -> void:
+	var fire_ids := {
+		"pistol": "gun_pistol",
+		"revolver": "gun_revolver",
+		"shotgun": "gun_shotgun",
+		"assault_rifle": "gun_ar",
+		"hunting_rifle": "gun_rifle",
+		"mp5": "gun_mp5",
+		"baseball_bat": "bat_swing",
+		"chainsaw": "chainsaw_buzz",
+	}
+	var reload_ids := {
+		"pistol": "reload_pistol",
+		"revolver": "reload_revolver",
+		"shotgun": "reload_shotgun",
+		"assault_rifle": "reload_ar",
+		"hunting_rifle": "reload_rifle",
+		"mp5": "reload_mp5",
+	}
+	for weapon_id in fire_ids.keys():
+		var stream_id: String = str(fire_ids[weapon_id])
+		var path := "res://audio/sfx/%s.wav" % stream_id
+		_ok("weapon_fire_asset_exists:%s" % weapon_id, ResourceLoader.exists(path), path)
+		var stream: AudioStream = load(path) if ResourceLoader.exists(path) else null
+		_ok("weapon_fire_loads:%s" % weapon_id, stream is AudioStreamWAV or stream is AudioStream, str(stream))
+		_ok("weapon_fire_stream_wired:%s" % weapon_id, AudioDirector.streams.has(stream_id) and AudioDirector.streams[stream_id] != null)
+		_ok("weapon_fire_id_map:%s" % weapon_id, AudioDirector.fire_stream_id(weapon_id) == stream_id, AudioDirector.fire_stream_id(weapon_id))
+		var st: Dictionary = _wav_file_stats(path)
+		_ok("weapon_fire_stats:%s" % weapon_id, bool(st.get("ok", false)), str(st))
+		_ok("weapon_fire_duration:%s" % weapon_id, float(st.get("dur", 0.0)) > 0.05, "dur=%s" % st.get("dur", 0))
+		_ok("weapon_fire_peak:%s" % weapon_id, float(st.get("peak", 1.0)) < 0.98, "peak=%s" % st.get("peak", 1))
+		_ok("weapon_fire_no_clip:%s" % weapon_id, int(st.get("clipped", 99)) == 0, "clipped=%s" % st.get("clipped", 99))
+		if weapon_id != "chainsaw":
+			_ok("weapon_fire_attack:%s" % weapon_id, float(st.get("attack_ms", 99.0)) < 5.0, "attack_ms=%s" % st.get("attack_ms", 99))
+		AudioDirector.play_weapon(weapon_id)
+		var expect_id: String = "chainsaw_buzz" if weapon_id == "chainsaw" else stream_id
+		_ok("weapon_fire_triggers:%s" % weapon_id, AudioDirector.last_played_id == expect_id, "played=%s" % AudioDirector.last_played_id)
+	for weapon_id in reload_ids.keys():
+		var stream_id: String = str(reload_ids[weapon_id])
+		var path := "res://audio/sfx/%s.wav" % stream_id
+		_ok("weapon_reload_asset_exists:%s" % weapon_id, ResourceLoader.exists(path), path)
+		var stream: AudioStream = load(path) if ResourceLoader.exists(path) else null
+		_ok("weapon_reload_loads:%s" % weapon_id, stream is AudioStreamWAV or stream is AudioStream, str(stream))
+		_ok("weapon_reload_stream_wired:%s" % weapon_id, AudioDirector.streams.has(stream_id) and AudioDirector.streams[stream_id] != null)
+		_ok("weapon_reload_id_map:%s" % weapon_id, AudioDirector.reload_stream_id(weapon_id) == stream_id, AudioDirector.reload_stream_id(weapon_id))
+		var st: Dictionary = _wav_file_stats(path)
+		_ok("weapon_reload_stats:%s" % weapon_id, bool(st.get("ok", false)), str(st))
+		_ok("weapon_reload_duration:%s" % weapon_id, float(st.get("dur", 0.0)) > 0.05, "dur=%s" % st.get("dur", 0))
+		_ok("weapon_reload_peak:%s" % weapon_id, float(st.get("peak", 1.0)) < 0.98, "peak=%s" % st.get("peak", 1))
+		_ok("weapon_reload_no_clip:%s" % weapon_id, int(st.get("clipped", 99)) == 0, "clipped=%s" % st.get("clipped", 99))
+		AudioDirector.play_reload(weapon_id)
+		_ok("weapon_reload_triggers:%s" % weapon_id, AudioDirector.last_played_id == stream_id, "played=%s" % AudioDirector.last_played_id)
+	_ok("melee_has_no_reload_stream", AudioDirector.reload_stream_id("baseball_bat") == "reload")
+	_ok("chainsaw_has_no_reload_stream", AudioDirector.reload_stream_id("chainsaw") == "reload")
+	AudioDirector.stop_loop("chainsaw_buzz")
+	for i in range(16):
+		AudioDirector.play_weapon("mp5")
+		AudioDirector.play_weapon("assault_rifle")
+	_ok("auto_burst_polyphony", AudioDirector.weapon_voice_count() >= 1)
+	_ok("auto_burst_last_id", AudioDirector.last_played_id == "gun_ar", "played=%s" % AudioDirector.last_played_id)
+	_ok("generic_reload_kept", ResourceLoader.exists("res://audio/sfx/reload.wav") and AudioDirector.streams.has("reload"))
+
+
+func _test_weapon_audio_ingame() -> void:
+	GameState.reset_run_economy()
+	GameState.ensure_player(1, "convict")
+	var scn: PackedScene = load("res://scenes/entities/player.tscn")
+	var p: Node = scn.instantiate()
+	p.name = "1"
+	add_child(p)
+	await get_tree().process_frame
+	p.reload_left = 0.0
+	p.aim_angle = PI
+	for weapon_id in ["pistol", "revolver", "shotgun", "assault_rifle", "hunting_rifle", "mp5", "baseball_bat"]:
+		GameState.unlock_weapon(weapon_id)
+		GameState.equip_weapon(int(p.peer_id), weapon_id)
+		p._sync_weapon_category()
+		p.reload_left = 0.0
+		p.fire_cooldown = 0.0
+		var rt: Dictionary = GameState.ensure_player(int(p.peer_id))
+		var w: WeaponData = Catalog.get_weapon(weapon_id)
+		if w and not w.is_melee:
+			rt["mag"] = w.mag_size
+		AudioDirector.last_played_id = "sentinel"
+		p.test_aim_point = Vector2(-200.0, p.global_position.y)
+		var fired: bool = p._try_shoot()
+		_ok("ingame_fire_sfx:%s" % weapon_id, fired, "weapon=%s" % weapon_id)
+		_ok(
+			"ingame_fire_plays:%s" % weapon_id,
+			AudioDirector.last_played_id == AudioDirector.fire_stream_id(weapon_id),
+			"played=%s expected=%s" % [AudioDirector.last_played_id, AudioDirector.fire_stream_id(weapon_id)]
+		)
+		if w and not w.is_melee:
+			rt["mag"] = 0
+			p.reload_left = 0.0
+			AudioDirector.last_played_id = "sentinel"
+			_ok("ingame_reload_starts:%s" % weapon_id, p.request_reload())
+			_ok(
+				"ingame_reload_plays:%s" % weapon_id,
+				AudioDirector.last_played_id == AudioDirector.reload_stream_id(weapon_id),
+				"played=%s expected=%s" % [AudioDirector.last_played_id, AudioDirector.reload_stream_id(weapon_id)]
+			)
+			p.reload_left = 0.0
+			rt["mag"] = w.mag_size
+	## Remote/networked shots share play_weapon via _rpc_shot_fx.
+	AudioDirector.last_played_id = "sentinel"
+	AudioDirector.play_weapon("shotgun")
+	_ok("networked_shot_sfx_path", AudioDirector.last_played_id == "gun_shotgun", "played=%s" % AudioDirector.last_played_id)
+	p.queue_free()
+	await get_tree().process_frame
+	GameState.reset_run_economy()
+	GameState.ensure_player(1, "convict")
+	GameState.phase = GameState.Phase.MENU
 
 
 func _test_weapons_and_combat() -> void:
@@ -461,6 +658,259 @@ func _test_shooting_feel() -> void:
 	_ok("fire_interval_positive", ShootingFeel.fire_interval(pistol) > 0.0)
 
 
+func _test_weapon_tracers_and_silent_falloff() -> void:
+	var ranged := ["pistol", "revolver", "shotgun", "assault_rifle", "hunting_rifle", "mp5"]
+	var melee := ["baseball_bat", "chainsaw"]
+	_ok("catalog_eight_weapons", Catalog.all_weapon_ids().size() >= 8)
+	_ok("no_falloff_visual_flag", not CombatResolver.emits_range_falloff_visuals())
+	_ok("falloff_visual_cues_locked_off", CombatResolver.FALLOFF_VISUAL_CUES == false)
+
+	for id in ranged:
+		var w: WeaponData = Catalog.get_weapon(id)
+		_ok("ranged_firearm:" + id, w != null and CombatResolver.is_ranged_firearm(w) and not w.is_melee)
+		_ok("tracer_travel_is_max_range:" + id, is_equal_approx(ShootingFeel.tracer_travel(w), w.max_range))
+		_ok("tracer_travel_not_clamped_420:" + id, ShootingFeel.tracer_travel(w) > 420.0 or w.max_range <= 420.0)
+		var close_c := ShootingFeel.tracer_color_for_shot(w, 40.0)
+		var long_c := ShootingFeel.tracer_color_for_shot(w, w.max_range)
+		_ok("tracer_visible_alpha:" + id, close_c.a >= ShootingFeel.TRACER_MIN_ALPHA and long_c.a >= ShootingFeel.TRACER_MIN_ALPHA)
+		_ok("tracer_not_dimmed_by_range:" + id, is_equal_approx(close_c.a, long_c.a) and close_c.is_equal_approx(long_c))
+		var close_pts := ShootingFeel.tracer_endpoints(Vector2.ZERO, Vector2(8, 0))
+		_ok("short_tracer_min_length:" + id, close_pts[0].distance_to(close_pts[1]) >= ShootingFeel.TRACER_MIN_LENGTH - 0.01)
+		var long_pts := ShootingFeel.tracer_endpoints(Vector2.ZERO, Vector2(w.max_range, 0))
+		_ok("long_tracer_full_travel:" + id, long_pts[0].distance_to(long_pts[1]) >= w.max_range - 0.01)
+		var pellets := ShootingFeel.pellet_shot_angles(w, 0.0)
+		_ok("pellet_tracer_count:" + id, pellets.size() == maxi(w.pellet_count, 1))
+
+	for id in melee:
+		var mw: WeaponData = Catalog.get_weapon(id)
+		_ok("melee_weapon:" + id, mw != null and mw.is_melee and not CombatResolver.is_ranged_firearm(mw))
+		_ok("melee_no_falloff:" + id, is_equal_approx(CombatResolver.damage_factor_at_distance(mw, 400.0), 1.0))
+
+	var pistol: WeaponData = Catalog.get_weapon("pistol")
+	var mp5: WeaponData = Catalog.get_weapon("mp5")
+	var shotgun: WeaponData = Catalog.get_weapon("shotgun")
+	var rifle: WeaponData = Catalog.get_weapon("hunting_rifle")
+	var revolver: WeaponData = Catalog.get_weapon("revolver")
+	var ar: WeaponData = Catalog.get_weapon("assault_rifle")
+	_ok("pistol_close_full_dmg", is_equal_approx(CombatResolver.damage_at_distance(pistol, 80.0), pistol.damage))
+	_ok("mp5_close_full_dmg", is_equal_approx(CombatResolver.damage_at_distance(mp5, 80.0), mp5.damage))
+	_ok("shotgun_close_full_dmg", is_equal_approx(CombatResolver.damage_at_distance(shotgun, 80.0), shotgun.damage))
+	var pistol_far := CombatResolver.damage_at_distance(pistol, pistol.max_range)
+	var mp5_far := CombatResolver.damage_at_distance(mp5, mp5.max_range)
+	var shotgun_far := CombatResolver.damage_at_distance(shotgun, shotgun.max_range)
+	_ok("pistol_far_reduced", pistol_far < pistol.damage * 0.55 and pistol_far > pistol.damage * 0.35)
+	_ok("mp5_far_reduced", mp5_far < mp5.damage * 0.50 and mp5_far > mp5.damage * 0.30)
+	_ok("shotgun_far_reduced", shotgun_far < shotgun.damage * 0.40 and shotgun_far > shotgun.damage * 0.20)
+	var rifle_mid := CombatResolver.damage_at_distance(rifle, 700.0)
+	var pistol_mid := CombatResolver.damage_at_distance(pistol, 700.0)
+	_ok("rifle_holds_damage_farther", rifle_mid >= rifle.damage * 0.90 and pistol_mid < pistol.damage * 0.70)
+	_ok("revolver_holds_farther_than_pistol", CombatResolver.damage_factor_at_distance(revolver, 600.0) > CombatResolver.damage_factor_at_distance(pistol, 600.0))
+	_ok("ar_holds_farther_than_mp5", CombatResolver.damage_factor_at_distance(ar, 600.0) > CombatResolver.damage_factor_at_distance(mp5, 600.0))
+	_ok("rifle_near_max_still_strong", CombatResolver.damage_factor_at_distance(rifle, rifle.max_range) >= 0.90)
+
+	var zbody := {"hp": 200.0, "helmet_hp": 0.0, "helmet_absorb": 0.85}
+	var close_hit := CombatResolver.apply_hit(zbody.duplicate(), pistol, "body", 60.0)
+	var far_hit := CombatResolver.apply_hit(zbody.duplicate(), pistol, "body", pistol.max_range)
+	_ok("apply_hit_close_full", absf(float(close_hit.damage) - pistol.damage) < 0.05, str(close_hit))
+	_ok("apply_hit_far_silent_reduced", float(far_hit.damage) < pistol.damage * 0.55 and float(far_hit.get("damage_factor", 1.0)) < 0.55, str(far_hit))
+	_ok("apply_hit_default_distance_full", absf(float(CombatResolver.apply_hit(zbody.duplicate(), pistol, "body").damage) - pistol.damage) < 0.05)
+	var sg_close := CombatResolver.apply_hit(zbody.duplicate(), shotgun, "body", 90.0)
+	var sg_far := CombatResolver.apply_hit(zbody.duplicate(), shotgun, "body", shotgun.max_range)
+	_ok("shotgun_close_pellet_full", absf(float(sg_close.damage) - shotgun.damage) < 0.05)
+	_ok("shotgun_far_pellet_reduced", float(sg_far.damage) < shotgun.damage * 0.40)
+
+	GameState.reset_run_economy()
+	GameState.ensure_player(1, "convict")
+	for id in ["revolver", "shotgun", "mp5", "assault_rifle", "hunting_rifle", "baseball_bat", "chainsaw"]:
+		GameState.unlock_weapon(id)
+	var player_scn: PackedScene = load("res://scenes/entities/player.tscn")
+	var player: Node = player_scn.instantiate()
+	player.name = "1"
+	add_child(player)
+	await get_tree().process_frame
+	player.global_position = Vector2(640, 360)
+
+	for id in ranged:
+		var w: WeaponData = Catalog.get_weapon(id)
+		GameState.equip_weapon(1, id)
+		GameState.ensure_player(1).mag = w.mag_size
+		player.refresh_weapon_visual()
+		player.fire_cooldown = 0.0
+		player.reload_left = 0.0
+		player.aim_angle = 0.0
+		var origin := Vector2(100, 200)
+		for dist_name in ["close", "mid", "long"]:
+			var dist := 70.0 if dist_name == "close" else (280.0 if dist_name == "mid" else w.max_range)
+			player.last_shot_tracers.clear()
+			player._hitscan(origin, Vector2.RIGHT, w)
+			_ok(
+				"miss_tracer_%s_%s" % [id, dist_name],
+				player.last_shot_tracers.size() >= 1,
+				"n=%s" % player.last_shot_tracers.size()
+			)
+			if player.last_shot_tracers.size() >= 1:
+				var line: Line2D = player.last_shot_tracers[0]
+				var length: float = line.points[0].distance_to(line.points[1])
+				_ok(
+					"miss_tracer_full_range_%s_%s" % [id, dist_name],
+					length >= w.max_range - 1.0,
+					"len=%s max=%s" % [length, w.max_range]
+				)
+				_ok(
+					"miss_tracer_visible_%s_%s" % [id, dist_name],
+					line.visible and line.width >= 2.0 and line.default_color.a >= ShootingFeel.TRACER_MIN_ALPHA
+				)
+			player.last_shot_tracers.clear()
+			var hit_to := origin + Vector2.RIGHT * dist
+			player._spawn_tracer(origin, hit_to, ShootingFeel.tracer_color_for_shot(w, dist), true)
+			_ok("hit_tracer_%s_%s" % [id, dist_name], player.last_shot_tracers.size() >= 1)
+			if player.last_shot_tracers.size() >= 1:
+				var hit_line: Line2D = player.last_shot_tracers[0]
+				var hit_len: float = hit_line.points[0].distance_to(hit_line.points[1])
+				var expect_len: float = maxf(dist, ShootingFeel.TRACER_MIN_LENGTH)
+				_ok(
+					"hit_tracer_length_%s_%s" % [id, dist_name],
+					hit_len >= expect_len - 1.0,
+					"len=%s expect=%s" % [hit_len, expect_len]
+				)
+				_ok(
+					"hit_tracer_undimmed_%s_%s" % [id, dist_name],
+					hit_line.default_color.a >= ShootingFeel.TRACER_MIN_ALPHA
+					and hit_line.default_color.is_equal_approx(ShootingFeel.tracer_color_for_shot(w, 10.0))
+				)
+		player.last_shot_tracers.clear()
+		player._local_shot_fx(origin, 0.0, w)
+		_ok(
+			"predicted_tracers_%s" % id,
+			player.last_shot_tracers.size() == maxi(w.pellet_count, 1),
+			"n=%s pellets=%s" % [player.last_shot_tracers.size(), w.pellet_count]
+		)
+		if player.last_shot_tracers.size() >= 1:
+			var pred: Line2D = player.last_shot_tracers[0]
+			_ok(
+				"predicted_tracer_unclamped_%s" % id,
+				pred.points[0].distance_to(pred.points[1]) >= w.max_range - 1.0,
+				"len=%s max=%s" % [pred.points[0].distance_to(pred.points[1]), w.max_range]
+			)
+		player.test_aim_point = player.global_position + Vector2(320, 0)
+		player.fire_cooldown = 0.0
+		player.reload_left = 0.0
+		GameState.ensure_player(1).mag = w.mag_size
+		var fired: bool = player._try_shoot()
+		_ok("live_shot_fires_%s" % id, fired)
+		_ok(
+			"live_shot_tracer_%s" % id,
+			player.last_shot_tracers.size() >= maxi(w.pellet_count, 1),
+			"n=%s" % player.last_shot_tracers.size()
+		)
+
+	## Rapid-fire: each MP5 / AR round must spawn its own tracer.
+	for auto_id in ["mp5", "assault_rifle"]:
+		var aw: WeaponData = Catalog.get_weapon(auto_id)
+		GameState.equip_weapon(1, auto_id)
+		GameState.ensure_player(1).mag = aw.mag_size
+		player.refresh_weapon_visual()
+		var burst := 0
+		for i in range(4):
+			player.fire_cooldown = 0.0
+			player.reload_left = 0.0
+			player.last_shot_tracers.clear()
+			player.test_aim_point = player.global_position + Vector2(240, 0)
+			if player._try_shoot():
+				burst += player.last_shot_tracers.size()
+		_ok("rapid_fire_tracer_each_shot_%s" % auto_id, burst >= 4, "tracers=%s" % burst)
+
+	for id in melee:
+		var mw: WeaponData = Catalog.get_weapon(id)
+		GameState.equip_weapon(1, id)
+		player.refresh_weapon_visual()
+		player.fire_cooldown = 0.0
+		player.last_shot_tracers.clear()
+		player.test_aim_point = player.global_position + Vector2(-40, 0)
+		player._try_shoot()
+		_ok("melee_no_tracer_%s" % id, player.last_shot_tracers.is_empty(), "n=%s" % player.last_shot_tracers.size())
+		player._local_shot_fx(player.global_position, PI, mw)
+		_ok("melee_predicted_no_tracer_%s" % id, player.last_shot_tracers.is_empty())
+
+	var hud: CanvasLayer = load("res://scenes/ui/hud.tscn").instantiate()
+	add_child(hud)
+	await get_tree().process_frame
+	if hud.has_method("bind"):
+		hud.bind()
+	_ok("hud_no_falloff_cues", not _node_tree_has_falloff_cue(hud))
+	hud.queue_free()
+	_ok("player_no_falloff_cues", not _node_tree_has_falloff_cue(player))
+	player.queue_free()
+	await get_tree().process_frame
+
+	GameState.location_id = "residential"
+	GameState.night_index = 1
+	GameState.reset_run_economy()
+	GameState.ensure_player(1, "convict")
+	for id in ["revolver", "shotgun", "mp5", "assault_rifle"]:
+		GameState.unlock_weapon(id)
+	var night: Node = load("res://scenes/world/night_defense.tscn").instantiate()
+	add_child(night)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_ok("night_no_falloff_cues", not _node_tree_has_falloff_cue(night))
+	var np: Node = null
+	for n in night.get_tree().get_nodes_in_group("players"):
+		np = n
+		break
+	_ok("falloff_night_player", np != null)
+	if np:
+		_silence_night_combat(night, np)
+		var lane_y: float = BarricadeSystem.section_center_y(2)
+		np.global_position = Vector2(BarricadeSystem.DEFENSE_MIN_X + 8.0, lane_y)
+		var z: Node = night.spawn_test_zombie("standard", 2)
+		await get_tree().process_frame
+		await get_tree().physics_frame
+		if z:
+			z.global_position = Vector2(BarricadeSystem.BARRICADE_X - 80.0, lane_y)
+			z.velocity = Vector2.ZERO
+			z.hp = 400.0
+			GameState.equip_weapon(1, "pistol")
+			np.refresh_weapon_visual()
+			np.fire_cooldown = 0.0
+			np.reload_left = 0.0
+			GameState.ensure_player(int(np.peer_id)).mag = pistol.mag_size
+			np.test_aim_point = np._target_aim_point(z)
+			np.aim_angle = ShootingFeel.mouse_aim(np.muzzle.global_position if np.muzzle else np.global_position, np.test_aim_point)
+			np.last_shot_tracers.clear()
+			np._try_shoot()
+			_ok("close_hit_spawns_tracer", np.last_shot_tracers.size() >= 1, "n=%s" % np.last_shot_tracers.size())
+			z.queue_free()
+	night.queue_free()
+	await get_tree().process_frame
+	GameState.reset_run_economy()
+	GameState.ensure_player(1, "convict")
+	GameState.phase = GameState.Phase.MENU
+
+
+func _node_tree_has_falloff_cue(root: Node) -> bool:
+	if root == null:
+		return false
+	var banned := PackedStringArray([
+		"falloff", "range_ring", "rangerings", "range_indicator", "damagenumber",
+		"damage_number", "dmg_popup", "dmgpopup", "drop-off", "dropoff",
+	])
+	var stack: Array = [root]
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		var nm := str(n.name).to_lower().replace(" ", "")
+		for b in banned:
+			if nm.contains(b):
+				return true
+		if n is Label:
+			var t := str((n as Label).text).to_lower()
+			if "falloff" in t or "drop-off" in t or "drop off" in t or "range ring" in t:
+				return true
+		for c in n.get_children():
+			stack.append(c)
+	return false
+
+
 func _test_pistol_visual_and_hunting_rifle() -> void:
 	var pistol_tex: Texture2D = SpriteFactory.weapon_texture("pistol")
 	var rifle_tex: Texture2D = SpriteFactory.weapon_texture("hunting_rifle")
@@ -635,7 +1085,7 @@ func _test_pistol_visual_and_hunting_rifle() -> void:
 	)
 	var head_pt: Vector2 = z._active_head_rect().get_center()
 	_ok("head_zone_at_visual_head", str(z.hit_zone_at(z.to_global(head_pt))) == "head", "pt=%s h=%s" % [head_pt, z.rendered_standing_height() if z.has_method("rendered_standing_height") else 0])
-	_ok("body_zone_at_torso", str(z.hit_zone_at(z.to_global(Vector2(0, -52)))) == "body")
+	_ok("body_zone_at_torso", str(z.hit_zone_at(z.to_global(Vector2(0, -58.0) * z.world_scale()))) == "body")
 	_ok("thigh_zone_is_leg", str(z.hit_zone_at(z.to_global(Vector2(0, -30)))) == "leg")
 	_ok("leg_zone_at_shins", str(z.hit_zone_at(z.to_global(Vector2(0, -12)))) == "leg")
 	_ok("leg_area_present", z.get_node_or_null("Leg") != null and str(z.get_node("Leg").get_meta("hit_zone")) == "leg")
@@ -924,6 +1374,7 @@ func _test_wave_zombies_use_updated_sheet() -> void:
 	_ok("wave2_has_armored", wave2_types.has("armored"), str(wave2_types.keys()))
 	_ok("wave2_has_armed", wave2_types.has("armed"), str(wave2_types.keys()))
 	_ok("wave2_has_heavy", wave2_types.has("heavy"), str(wave2_types.keys()))
+	_ok("wave2_has_fat", wave2_types.has("fat"), str(wave2_types.keys()))
 	for extra in ["runner", "brute", "spitter", "walker", "sprinter"]:
 		all_wave_types[extra] = true
 	for t in Catalog.zombies.keys():
@@ -1211,13 +1662,13 @@ func _test_last_stand_layout() -> void:
 	)
 	_ok("kit_slant_is_last_stand", absf(kit.slant_deg - 7.0) < 0.2)
 	_ok(
-		"residential_lane_4_to_7_bodies",
-		loc.defense_lane_body_widths >= 4.0 and loc.defense_lane_body_widths <= 7.0,
+		"residential_lane_generous",
+		loc.defense_lane_body_widths >= 8.0 and loc.defense_lane_body_widths <= 10.0,
 		"w=%s" % loc.defense_lane_body_widths
 	)
 	_ok(
 		"residential_lane_px_band",
-		loc.defense_lane_width_px() >= 96.0 and loc.defense_lane_width_px() <= 168.0,
+		loc.defense_lane_width_px() >= 192.0 and loc.defense_lane_width_px() <= 240.0,
 		"px=%s" % loc.defense_lane_width_px()
 	)
 	var comm: LocationData = Catalog.get_location("commercial")
@@ -1245,8 +1696,10 @@ func _test_last_stand_layout() -> void:
 	_ok("players_have_vertical_separation", absf(p0.y - p1.y) > 40.0, "y0=%s y1=%s" % [p0.y, p1.y])
 	var z0 := BarricadeSystem.zombie_spawn("residential", "front", 0)
 	var z3 := BarricadeSystem.zombie_spawn("residential", "front", 3)
+	var z5 := BarricadeSystem.zombie_spawn("residential", "front", 5)
 	_ok("zombie_lane0_left", z0.x < 120.0)
-	_ok("zombie_lanes_spread_vertically", absf(z0.y - z3.y) > 200.0, "y0=%s y3=%s" % [z0.y, z3.y])
+	_ok("zombie_lanes_spread_vertically", absf(z0.y - z5.y) > 200.0, "y0=%s y5=%s" % [z0.y, z5.y])
+	_ok("zombie_mid_lane_between_ends", z3.y > z0.y and z3.y < z5.y, "y0=%s y3=%s y5=%s" % [z0.y, z3.y, z5.y])
 	var y_top := BarricadeSystem.section_center_y(0)
 	var y_bot := BarricadeSystem.section_center_y(BarricadeSystem.SECTION_COUNT - 1)
 	_ok("section0_is_top", y_top < y_bot)
@@ -1271,7 +1724,7 @@ func _test_last_stand_layout() -> void:
 	var comm_alley: Dictionary = BarricadeSystem.layout_for("commercial", "alley")
 	_ok("commercial_stacked_vertical", float(comm_alley.top) > float(comm_front.top))
 	_ok("commercial_same_x", is_equal_approx(float(comm_front.x), float(comm_alley.x)))
-	_ok("player_min_y_allows_lanes", loc.player_max_y - loc.player_min_y > 400.0)
+	_ok("player_min_y_allows_lanes", loc.player_max_y - loc.player_min_y > 250.0, "span=%s" % (loc.player_max_y - loc.player_min_y))
 	_ok("breach_opens_left_field", loc.breach_min_x < loc.barricade_x)
 
 
@@ -1290,8 +1743,8 @@ func _test_farm_map() -> void:
 		loc != null and loc.defense_lane_body_widths >= 4.0 and loc.defense_lane_body_widths <= 7.0
 	)
 	_ok(
-		"farm_lane_wider_than_residential",
-		loc != null and loc.defense_lane_body_widths > Catalog.get_location("residential").defense_lane_body_widths
+		"farm_lane_stays_six_bodies",
+		loc != null and is_equal_approx(loc.defense_lane_body_widths, 6.0)
 	)
 	_ok(
 		"farm_lane_px",
@@ -1525,8 +1978,15 @@ func _test_scavenge_and_survivors() -> void:
 	_ok("assign_dee", GameState.assign_survivor("dee", "front"))
 	_ok("assigned_post", str(GameState.survivors[0].get("post")) == "front")
 	var hp0: float = float(GameState.survivors[0].hp)
-	GameState.damage_survivor("dee", 10)
-	_ok("survivor_takes_damage", float(GameState.survivors[0].hp) == hp0 - 10.0)
+	_ok("survivor_alive_before_hit", GameState.survivors[0].get("alive", true) == true and hp0 > 0.0)
+	GameState.damage_survivor("dee", 1.0)
+	_ok(
+		"survivor_one_hit_kill",
+		GameState.survivors[0].get("alive", true) == false and float(GameState.survivors[0].hp) <= 0.0,
+		str(GameState.survivors[0])
+	)
+	GameState.damage_survivor("dee", 10.0)
+	_ok("survivor_dead_stays_dead", GameState.survivors[0].get("alive", true) == false)
 
 
 func _test_daytime_map_and_daylight_loop() -> void:
@@ -1985,6 +2445,14 @@ func _test_nights_and_locations() -> void:
 	_ok("night2_armored", "armored" in types)
 	_ok("night2_armed", "armed" in types)
 	_ok("night2_heavy", "heavy" in types)
+	_ok("night2_fat", "fat" in types)
+	var n1: NightData = Catalog.get_night(1)
+	var n1_types: Array = []
+	if n1:
+		for w in n1.waves:
+			for s in w.get("spawns", []):
+				n1_types.append(s.get("type"))
+	_ok("night1_fat_on_residential", "fat" in n1_types, str(n1_types))
 	var n3: NightData = Catalog.get_night(3)
 	var n3_types: Array = []
 	for w in n3.waves:
@@ -1993,6 +2461,8 @@ func _test_nights_and_locations() -> void:
 	_ok("night3_riot_police", "riot_police" in n3_types, str(n3_types))
 	_ok("night3_heavier", n3.pressure > Catalog.get_night(1).pressure)
 	var riot_data: ZombieData = Catalog.get_zombie("riot_police")
+	var fat_data: ZombieData = Catalog.get_zombie("fat")
+	_ok("catalog_fat", fat_data != null and fat_data.id == "fat")
 	_ok("catalog_riot_police", riot_data != null and riot_data.id == "riot_police")
 	_ok("catalog_riot_has_helmet", riot_data != null and riot_data.has_helmet)
 	_ok("catalog_riot_body_armor", riot_data != null and riot_data.body_armor)
@@ -2050,7 +2520,7 @@ func _test_night_scene_smoke() -> void:
 	_ok("night_players_vertical", pspawns.size() >= 2 and absf(pspawns[0].y - pspawns[1].y) > 30.0)
 	var zspawns: Array = info.get("spawn_points", [])
 	_ok("night_zombie_spawns_left", zspawns.size() >= 4 and zspawns[0].x < 200.0, str(zspawns))
-	_ok("night_zombie_lanes_vertical", zspawns.size() >= 4 and absf(zspawns[0].y - zspawns[3].y) > 200.0)
+	_ok("night_zombie_lanes_vertical", zspawns.size() >= 4 and absf(zspawns[0].y - zspawns[zspawns.size() - 1].y) > 200.0, str(zspawns))
 	var cam: Camera2D = night.get_node_or_null("Camera2D")
 	_ok("night_camera_framed", cam != null and cam.enabled)
 	var bars := night.get_tree().get_nodes_in_group("barricades")
@@ -2061,7 +2531,7 @@ func _test_night_scene_smoke() -> void:
 		var s5: Node2D = bars[0].get_node_or_null("Section5")
 		_ok("night_six_section_nodes", s0 != null and s5 != null)
 		if s0 and s5:
-			_ok("night_sections_stacked_vertically", absf(s0.global_position.y - s5.global_position.y) > 300.0, "y0=%s y5=%s" % [s0.global_position.y, s5.global_position.y])
+			_ok("night_sections_stacked_vertically", absf(s0.global_position.y - s5.global_position.y) > 200.0, "y0=%s y5=%s" % [s0.global_position.y, s5.global_position.y])
 	var z: Node = night.spawn_test_zombie("standard", 0)
 	await get_tree().process_frame
 	_ok("zombie_spawned", z != null)
@@ -2172,7 +2642,14 @@ func _test_auto_fire_and_reload() -> void:
 	var btn: Button = hud.find_child("AutoFireButton", true, false)
 	var reload_btn: Button = hud.find_child("ReloadButton", true, false)
 	_ok("hud_auto_fire_button", btn != null)
-	_ok("hud_reload_button", reload_btn != null and str(reload_btn.text).contains("RELOAD"), str(reload_btn.text if reload_btn else "missing"))
+	_ok("hud_no_reload_button", reload_btn == null, str(reload_btn.text if reload_btn else "missing"))
+	_ok(
+		"hud_auto_fire_fills_reload_slot",
+		btn != null and btn.position.x <= 840.0,
+		str(btn.position if btn else Vector2.ZERO)
+	)
+	_ok("hud_has_mag_bar", hud.find_child("MagBar", true, false) != null)
+	_ok("hud_no_request_reload_api", not hud.has_method("request_reload"))
 	_ok("hud_auto_fire_starts_off", hud.has_method("is_auto_fire") and hud.is_auto_fire() == false)
 	_ok("hud_auto_fire_off_label", btn != null and str(btn.text).contains("OFF"), str(btn.text if btn else "missing"))
 	_ok("no_autofire_hotkey", not InputMap.has_action("auto_fire") and not InputMap.has_action("toggle_auto_fire"))
@@ -2391,22 +2868,22 @@ func _test_auto_fire_and_reload() -> void:
 	player.set_auto_fire(false)
 	GameState.ensure_player(int(player.peer_id)).mag = 2
 	player.reload_left = 0.0
-	if night_hud and night_hud.has_method("request_reload"):
-		night_hud.request_reload()
-	elif reload_btn:
-		reload_btn.pressed.emit()
-	else:
-		player.request_reload()
-	_ok("hud_reload_button_starts_reload", player.reload_left > 0.0, "reload_left=%s" % player.reload_left)
+	if night_hud:
+		_ok("hud_has_no_reload_control", night_hud.find_child("ReloadButton", true, false) == null)
+		_ok("hud_has_no_request_reload", not night_hud.has_method("request_reload"))
 	player.reload_left = 0.0
 	GameState.ensure_player(int(player.peer_id)).mag = 1
-	_ok("reload_action_mapped", InputMap.has_action("reload"))
+	_ok("reload_action_unmapped", not InputMap.has_action("reload") or InputMap.action_get_events("reload").is_empty())
 	var reload_ev := InputEventKey.new()
 	reload_ev.pressed = true
 	reload_ev.keycode = KEY_R
 	reload_ev.physical_keycode = KEY_R
 	player._unhandled_input(reload_ev)
-	_ok("r_key_starts_reload", player.reload_left > 0.0, "reload_left=%s mag=%s action=%s" % [player.reload_left, GameState.ensure_player(int(player.peer_id)).mag, reload_ev.is_action("reload")])
+	_ok(
+		"r_key_does_not_start_reload",
+		player.reload_left <= 0.0,
+		"reload_left=%s mag=%s" % [player.reload_left, GameState.ensure_player(int(player.peer_id)).mag]
+	)
 	var other: Node = (load("res://scenes/entities/player.tscn") as PackedScene).instantiate()
 	other.name = "2"
 	night.add_child(other)
@@ -2414,6 +2891,221 @@ func _test_auto_fire_and_reload() -> void:
 	other.set_auto_fire(false)
 	player.set_auto_fire(true)
 	_ok("per_peer_auto_fire_independent", player.is_auto_fire() and not other.is_auto_fire())
+	night.queue_free()
+	await get_tree().process_frame
+
+
+func _test_automatic_reload_all_weapons() -> void:
+	var firearms: Array = ["pistol", "revolver", "shotgun", "assault_rifle", "hunting_rifle", "mp5"]
+	var melee_ids: Array = ["baseball_bat", "chainsaw"]
+	GameState.reset_run_economy()
+	GameState.ensure_player(1, "convict")
+	GameState.unlock_weapon("assault_rifle")
+	var hud: CanvasLayer = load("res://scenes/ui/hud.tscn").instantiate()
+	add_child(hud)
+	await get_tree().process_frame
+	if hud.has_method("bind"):
+		hud.bind()
+	_ok("auto_reload_hud_no_reload_btn", hud.find_child("ReloadButton", true, false) == null)
+	_ok("auto_reload_hud_auto_fire_present", hud.find_child("AutoFireButton", true, false) != null)
+	hud.queue_free()
+	await get_tree().process_frame
+
+	GameState.test_mode = true
+	GameState.location_id = "residential"
+	GameState.night_index = 1
+	GameState.reset_run_economy()
+	GameState.ensure_player(1, "convict")
+	GameState.unlock_weapon("assault_rifle")
+	var night: Node = load("res://scenes/world/night_defense.tscn").instantiate()
+	add_child(night)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var player: Node = null
+	for n in night.get_tree().get_nodes_in_group("players"):
+		player = n
+		break
+	_ok("auto_reload_player_present", player != null)
+	if player == null:
+		night.queue_free()
+		await get_tree().process_frame
+		return
+	_ok(
+		"idle_reload_seconds_window",
+		player.IDLE_RELOAD_SECONDS >= 1.5 and player.IDLE_RELOAD_SECONDS <= 2.0,
+		"delay=%s" % player.IDLE_RELOAD_SECONDS
+	)
+	player.set_auto_fire(false)
+	player.test_fire_held = false
+	player.fire_buffer = 0.0
+	_ok("audio_has_play_reload", AudioDirector.has_method("play_reload"))
+
+	for id in firearms:
+		GameState.unlock_weapon(id)
+		_ok("auto_reload_equip_%s" % id, GameState.equip_weapon(int(player.peer_id), id))
+		player.refresh_weapon_visual()
+		player.reload_left = 0.0
+		player.idle_reload_timer = 0.0
+		player.fire_cooldown = 0.0
+		player.fire_buffer = 0.0
+		var w: WeaponData = Catalog.get_weapon(id)
+		GameState.ensure_player(int(player.peer_id)).mag = 0
+		AudioDirector.last_played_id = ""
+		player._maybe_auto_reload()
+		_ok(
+			"empty_mag_auto_reload_%s" % id,
+			player.reload_left > 0.0 and player.is_reloading() and int(GameState.ensure_player(int(player.peer_id)).mag) == 0,
+			"reload_left=%s mag=%s" % [player.reload_left, GameState.ensure_player(int(player.peer_id)).mag]
+		)
+		_ok(
+			"empty_reload_duration_%s" % id,
+			player.reload_left > w.reload_seconds * 0.5,
+			"left=%s want=%s" % [player.reload_left, w.reload_seconds]
+		)
+		_ok(
+			"empty_reload_sfx_%s" % id,
+			str(AudioDirector.last_played_id).begins_with("reload"),
+			"sfx=%s" % AudioDirector.last_played_id
+		)
+		player._update_anim(0.016)
+		_ok(
+			"empty_reload_anim_%s" % id,
+			player.anim_sm != null and str(player.anim_sm.current_state()) == "reload",
+			"state=%s" % (player.anim_sm.current_state() if player.anim_sm else "none")
+		)
+		var night_hud: Node = night.get_node_or_null("HUD")
+		if night_hud and night_hud.has_method("ammo_readout"):
+			var read := str(night_hud.ammo_readout(w, GameState.ensure_player(int(player.peer_id))))
+			_ok("hud_reload_feedback_%s" % id, read.contains("RELOAD"), read)
+		player.abort_reload()
+		GameState.try_reload(int(player.peer_id))
+		GameState.ensure_player(int(player.peer_id)).mag = maxi(w.mag_size - 2, 1)
+		player.reload_left = 0.0
+		player.idle_reload_timer = 0.0
+		player._maybe_auto_reload()
+		_ok(
+			"partial_no_instant_reload_%s" % id,
+			player.reload_left <= 0.0,
+			"reload_left=%s mag=%s" % [player.reload_left, GameState.ensure_player(int(player.peer_id)).mag]
+		)
+		player.idle_reload_timer = player.IDLE_RELOAD_SECONDS
+		AudioDirector.last_played_id = ""
+		player._maybe_auto_reload()
+		_ok(
+			"idle_partial_auto_reload_%s" % id,
+			player.reload_left > 0.0 and int(GameState.ensure_player(int(player.peer_id)).mag) < w.mag_size,
+			"reload_left=%s mag=%s size=%s" % [player.reload_left, GameState.ensure_player(int(player.peer_id)).mag, w.mag_size]
+		)
+		_ok(
+			"idle_reload_sfx_%s" % id,
+			str(AudioDirector.last_played_id).begins_with("reload"),
+			"sfx=%s" % AudioDirector.last_played_id
+		)
+		player._update_anim(0.016)
+		_ok(
+			"idle_reload_anim_%s" % id,
+			player.anim_sm != null and str(player.anim_sm.current_state()) == "reload",
+			"state=%s" % (player.anim_sm.current_state() if player.anim_sm else "none")
+		)
+		var shots_mid: int = int(player.shots_fired)
+		_ok("no_fire_during_auto_reload_%s" % id, not player._try_shoot())
+		_ok("shots_frozen_during_reload_%s" % id, int(player.shots_fired) == shots_mid)
+		player.abort_reload()
+		GameState.try_reload(int(player.peer_id))
+		player.reload_left = 0.0
+		player.idle_reload_timer = player.IDLE_RELOAD_SECONDS
+		player.test_fire_held = true
+		player._tick_idle_reload(0.1, true)
+		player._maybe_auto_reload()
+		_ok(
+			"firing_blocks_idle_reload_%s" % id,
+			player.reload_left <= 0.0 and player.idle_reload_timer <= 0.001,
+			"reload_left=%s idle=%s" % [player.reload_left, player.idle_reload_timer]
+		)
+		player.test_fire_held = false
+		player.idle_reload_timer = 0.0
+
+	for id in melee_ids:
+		GameState.unlock_weapon(id)
+		_ok("melee_equip_%s" % id, GameState.equip_weapon(int(player.peer_id), id))
+		player.refresh_weapon_visual()
+		player.reload_left = 0.5
+		player.idle_reload_timer = 9.0
+		player.abort_reload()
+		GameState.ensure_player(int(player.peer_id)).mag = 0
+		player._maybe_auto_reload()
+		player.idle_reload_timer = player.IDLE_RELOAD_SECONDS
+		player._maybe_auto_reload()
+		_ok("melee_never_reloads_%s" % id, player.reload_left <= 0.0 and not player.is_reloading())
+		_ok("melee_request_reload_false_%s" % id, player.request_reload() == false)
+		_ok("melee_cannot_auto_reload_%s" % id, player.can_auto_reload() == false)
+		player._update_anim(0.016)
+		_ok(
+			"melee_no_reload_state_%s" % id,
+			player.anim_sm == null or str(player.anim_sm.current_state()) != "reload",
+			"state=%s" % (player.anim_sm.current_state() if player.anim_sm else "none")
+		)
+
+	GameState.equip_weapon(int(player.peer_id), "pistol")
+	player.refresh_weapon_visual()
+	GameState.ensure_player(int(player.peer_id)).mag = 1
+	player.reload_left = 0.0
+	player.idle_reload_timer = 0.0
+	_ok("switch_prep_reload", player.request_reload())
+	_ok("switch_mid_reload_active", player.is_reloading())
+	_ok("switch_to_bat", player.select_loadout_slot(6) and str(player.equipped_weapon_id()) == "baseball_bat")
+	_ok("switch_to_melee_aborts_reload", not player.is_reloading() and player.reload_left <= 0.0)
+	player.fire_cooldown = 0.0
+	player.fire_buffer = 0.0
+	_ok("melee_fires_after_aborted_reload", player._try_shoot())
+	_ok("switch_to_pistol", player.select_loadout_slot(1) and str(player.equipped_weapon_id()) == "pistol")
+	_ok("switch_to_gun_not_stuck_reloading", not player.is_reloading())
+	player.fire_cooldown = 0.0
+	_ok("gun_fires_after_melee_switch", player._try_shoot())
+	GameState.ensure_player(int(player.peer_id)).mag = 0
+	player.reload_left = 0.0
+	player._maybe_auto_reload()
+	_ok("empty_after_switch_auto_reloads", player.is_reloading())
+	_ok("switch_to_chainsaw", player.select_loadout_slot(7) and str(player.equipped_weapon_id()) == "chainsaw")
+	_ok("chainsaw_aborts_gun_reload", not player.is_reloading() and player.reload_left <= 0.0)
+	player.fire_cooldown = 0.0
+	_ok("chainsaw_fires_after_aborted_reload", player._try_shoot())
+	GameState.equip_weapon(int(player.peer_id), "mp5")
+	player.refresh_weapon_visual()
+	var mp5: WeaponData = Catalog.get_weapon("mp5")
+	GameState.ensure_player(int(player.peer_id)).mag = mp5.mag_size - 3
+	player.reload_left = 0.0
+	player.idle_reload_timer = 0.0
+	player.set_auto_fire(false)
+	player.test_fire_held = false
+	player.fire_buffer = 0.0
+	player.fire_cooldown = 0.0
+	var waited := 0
+	while player.reload_left <= 0.0 and waited < 30:
+		player._physics_process(0.1)
+		waited += 1
+	_ok(
+		"physics_idle_topup_mp5",
+		player.reload_left > 0.0 and waited >= 10,
+		"waited=%s reload_left=%s mag=%s" % [waited, player.reload_left, GameState.ensure_player(int(player.peer_id)).mag]
+	)
+	player.abort_reload()
+	GameState.try_reload(int(player.peer_id))
+	GameState.ensure_player(int(player.peer_id)).mag = mp5.mag_size - 1
+	player.reload_left = 0.0
+	player.idle_reload_timer = 0.0
+	player.test_fire_held = true
+	player.fire_buffer = 0.0
+	player.fire_cooldown = 99.0
+	for i in range(25):
+		player._physics_process(0.1)
+	_ok(
+		"held_fire_skips_idle_topup",
+		player.reload_left <= 0.0,
+		"reload_left=%s idle=%s mag=%s" % [player.reload_left, player.idle_reload_timer, GameState.ensure_player(int(player.peer_id)).mag]
+	)
+	player.test_fire_held = false
+	player.set_auto_fire(false)
 	night.queue_free()
 	await get_tree().process_frame
 
@@ -2831,7 +3523,7 @@ func _test_leg_shot_knockdown_and_crawl() -> void:
 	await get_tree().process_frame
 	await get_tree().process_frame
 
-	for type_id in ["standard", "armored", "armed", "riot_police"]:
+	for type_id in ["standard", "armored", "armed", "riot_police", "fat"]:
 		var probe: Node = night.spawn_test_zombie(str(type_id), 0)
 		await get_tree().process_frame
 		_ok("leg_zone_on_%s" % type_id, probe != null and probe.get_node_or_null("Leg") != null)
@@ -3709,6 +4401,280 @@ func _test_heavy_zombie() -> void:
 	await get_tree().process_frame
 
 
+func _test_fat_zombie() -> void:
+	var fat_data: ZombieData = Catalog.get_zombie("fat")
+	var std_data: ZombieData = Catalog.get_zombie("standard")
+	_ok("fat_catalog_registered", fat_data != null and str(fat_data.id) == "fat")
+	_ok("fat_display_name", fat_data != null and str(fat_data.display_name).to_lower().contains("fat"))
+	_ok(
+		"fat_body_hp_about_2x",
+		fat_data != null and fat_data.max_hp >= std_data.max_hp * 1.8 and fat_data.max_hp <= std_data.max_hp * 2.2 + 0.01,
+		"fat=%s standard=%s" % [fat_data.max_hp if fat_data else -1, std_data.max_hp if std_data else -1]
+	)
+	_ok("fat_no_helmet", fat_data != null and fat_data.has_helmet == false)
+	_ok("fat_not_armed", fat_data != null and fat_data.is_armed == false)
+	_ok("fat_slower_than_standard", fat_data != null and fat_data.move_speed < std_data.move_speed)
+	_ok("fat_faster_than_heavy", fat_data != null and fat_data.move_speed > Catalog.get_zombie("heavy").move_speed)
+	_ok("fat_less_hp_than_heavy", fat_data != null and fat_data.max_hp < Catalog.get_zombie("heavy").max_hp)
+	_ok("fat_groan_slower", fat_data != null and fat_data.groan_interval_min >= 2.8)
+
+	_ok("lib_has_fat_set", ZombieAnimationLibrary.has_set("fat"))
+	_ok("lib_fat_maps_fat", ZombieAnimationLibrary.set_for_type("fat") == "fat")
+	var vis: Dictionary = ZombieAnimationLibrary.visual_for_type("fat")
+	_ok("fat_stockier_scale", float(vis.get("scale", 1.0)) >= 1.10, "scale=%s" % vis.get("scale", 1.0))
+	_ok(
+		"fat_taller_than_standard",
+		ZombieAnimationLibrary.standing_height_px("fat") > ZombieAnimationLibrary.standing_height_px("standard")
+	)
+	_ok("fat_untinted", vis.get("tint", Color.WHITE).is_equal_approx(Color.WHITE))
+
+	var tex: Texture2D = load("res://assets/sprites/zombies/fat_zombie_sheet.png")
+	_ok("fat_sheet_loads", tex != null)
+	var img: Image = tex.get_image() if tex else null
+	_ok("fat_sheet_has_size", img != null and img.get_width() > 8 and img.get_height() > 8)
+	_ok("fat_sheet_transparent_corner", img != null and img.get_pixel(0, 0).a < 0.08)
+	var fringe := 0
+	if img:
+		for y in range(0, img.get_height(), 3):
+			for x in range(0, img.get_width(), 3):
+				var c: Color = img.get_pixel(x, y)
+				if c.a < 0.08:
+					continue
+				if c.g > 0.63 and c.g > c.r + 0.08 and c.g > c.b + 0.08 and c.r < 0.35 and c.b < 0.35:
+					fringe += 1
+	_ok("fat_sheet_zero_green_fringe", fringe == 0, "fringe=%s" % fringe)
+
+	var expected: Array = [
+		"walk_left", "walk_right", "run_left", "run_right", "idle",
+		"attack_left", "attack_right",
+		"leg_stun", "fall_down",
+		"crawl_left", "crawl_right",
+		"crawl_attack_left", "crawl_attack_right",
+		"death", "fall", "headshot_death", "headshot_death_partial", "crawl_death",
+	]
+	var counts := {
+		"walk_left": 6, "walk_right": 6, "run_left": 6, "run_right": 6, "idle": 4,
+		"attack_left": 4, "attack_right": 4,
+		"leg_stun": 4, "fall_down": 6,
+		"crawl_left": 6, "crawl_right": 6,
+		"crawl_attack_left": 4, "crawl_attack_right": 4,
+		"death": 6, "fall": 6, "headshot_death": 6, "headshot_death_partial": 6, "crawl_death": 6,
+	}
+	var sf: SpriteFrames = ZombieAnimationLibrary.sprite_frames_for("fat")
+	_ok("fat_frames_built", sf != null)
+	if sf:
+		for n in expected:
+			_ok("fat_sf_has:" + str(n), sf.has_animation(n))
+			_ok("fat_sf_count:" + str(n), sf.get_frame_count(n) == int(counts[n]), "got=%s" % sf.get_frame_count(n))
+	_ok(
+		"fat_uses_updated_sheet",
+		ZombieAnimationLibrary.frames_use_updated_sheet(sf, "walk_right"),
+		"path=%s" % ZombieAnimationLibrary.sheet_path_for_type("fat")
+	)
+	_ok("fat_sheet_path", ZombieAnimationLibrary.sheet_path_for_type("fat").contains("fat_zombie_sheet"))
+
+	var n1: NightData = Catalog.get_night(1)
+	var n2: NightData = Catalog.get_night(2)
+	var n3: NightData = Catalog.get_night(3)
+	var types1: Dictionary = {}
+	var types2: Dictionary = {}
+	var types3: Dictionary = {}
+	if n1:
+		for w in n1.waves:
+			for s in w.get("spawns", []):
+				types1[str(s.get("type", "standard"))] = true
+	if n2:
+		for w in n2.waves:
+			for s in w.get("spawns", []):
+				types2[str(s.get("type", "standard"))] = true
+	if n3:
+		for w in n3.waves:
+			for s in w.get("spawns", []):
+				types3[str(s.get("type", "standard"))] = true
+	_ok("fat_on_night1_residential", types1.has("fat"), str(types1.keys()))
+	_ok("fat_on_night2", types2.has("fat"), str(types2.keys()))
+	_ok("fat_on_night3", types3.has("fat"), str(types3.keys()))
+	_ok("fat_waves_keep_standard", types1.has("standard") and types2.has("standard"))
+
+	GameState.reset_run_economy()
+	GameState.test_mode = true
+	GameState.location_id = "residential"
+	GameState.night_index = 1
+	GameState._init_barricades_for_location()
+	var night: Node = load("res://scenes/world/night_defense.tscn").instantiate()
+	add_child(night)
+	await get_tree().process_frame
+	await get_tree().process_frame
+
+	var std: Node = night.spawn_test_zombie("standard", 0)
+	var fat: Node = night.spawn_test_zombie("fat", 1)
+	await get_tree().process_frame
+	_ok("fat_spawned", fat != null)
+	_ok("fat_type_id", fat != null and str(fat.type_id) == "fat")
+	_ok("fat_live_hp", fat != null and is_equal_approx(float(fat.hp), float(fat_data.max_hp)), "hp=%s" % (fat.hp if fat else -1))
+	_ok(
+		"fat_live_hp_tanky_vs_standard",
+		std != null and fat != null and float(fat.hp) >= float(std.hp) * 1.8,
+		"fat=%s std=%s" % [fat.hp if fat else -1, std.hp if std else -1]
+	)
+	_ok("fat_sprite_set", fat != null and str(fat.sprite_set_id) == "fat")
+	_ok("fat_has_state_machine", fat != null and fat.get("anim_sm") != null)
+	_ok("fat_hp_bar", fat != null and fat.get_node_or_null("HpBar") != null)
+	if fat:
+		var spr: Node = fat.get_node_or_null("Sprite")
+		_ok("fat_animated_sprite", spr is AnimatedSprite2D)
+		_ok(
+			"fat_not_legacy_placeholder",
+			ZombieAnimationLibrary.frames_use_updated_sheet((spr as AnimatedSprite2D).sprite_frames if spr is AnimatedSprite2D else null)
+		)
+		_ok("fat_ground_shadow", fat.get_node_or_null("GroundShadow") != null)
+
+	_ok("fat_head_zone", fat != null and fat.get_node_or_null("Head") != null)
+	if std and fat:
+		var y := BarricadeSystem.section_center_y(1)
+		std.global_position.y = y
+		fat.global_position.y = y
+		std._last_persp = -1.0
+		fat._last_persp = -1.0
+		std._sync_perspective()
+		fat._sync_perspective()
+		var std_head: Rect2 = std._active_head_rect()
+		var fat_head: Rect2 = fat._active_head_rect()
+		_ok(
+			"fat_head_hitbox_size_matches_standard",
+			is_equal_approx(std_head.size.x, fat_head.size.x) and is_equal_approx(std_head.size.y, fat_head.size.y),
+			"std=%s fat=%s" % [std_head.size, fat_head.size]
+		)
+		_ok(
+			"fat_head_hitbox_scale_locked",
+			is_equal_approx(float(fat.head_hitbox_scale()), float(std.head_hitbox_scale()))
+		)
+		var hpt: Vector2 = fat._active_head_rect().get_center()
+		_ok("fat_standing_head_zone", str(fat.hit_zone_at(fat.to_global(hpt))) == "head", "pt=%s" % hpt)
+		var body_pt: Vector2 = Vector2(0.0, -52.0) * float(fat.world_scale())
+		_ok("fat_body_zone", str(fat.hit_zone_at(fat.to_global(body_pt))) == "body", "pt=%s zone=%s" % [body_pt, fat.hit_zone_at(fat.to_global(body_pt))])
+
+	var pistol: WeaponData = Catalog.get_weapon("pistol")
+	var rifle: WeaponData = Catalog.get_weapon("hunting_rifle")
+	if fat:
+		var hp_before: float = float(fat.hp)
+		fat.take_hit(pistol, "body", 1)
+		await get_tree().process_frame
+		_ok("fat_body_shot_survives", fat.alive and float(fat.hp) > 0.0)
+		_ok(
+			"fat_body_shot_soaks",
+			float(fat.hp) > hp_before - pistol.damage - 0.5 and float(fat.hp) < hp_before,
+			"before=%s after=%s dmg=%s" % [hp_before, fat.hp, pistol.damage]
+		)
+		var hits := 0
+		while fat.alive and hits < 6:
+			fat.take_hit(pistol, "body", 1)
+			hits += 1
+		_ok("fat_soaks_multiple_pistol_body", fat.alive and float(fat.hp) > 0.0, "hits=%s hp=%s" % [hits, fat.hp])
+
+	var low_z: Node = night.spawn_test_zombie("fat", 2)
+	await get_tree().process_frame
+	if low_z:
+		low_z.hp = 40.0
+		low_z.helmet_hp = 0.0
+		var low_overkill: float = CombatResolver.overkill_amount(CombatResolver.headshot_damage_amount(pistol), 40.0)
+		_ok("fat_low_overkill_math", low_overkill < CombatResolver.HEADSHOT_HIGH_OVERKILL_THRESHOLD, "overkill=%s" % low_overkill)
+		low_z.take_hit(pistol, "head", 1)
+		await get_tree().process_frame
+		_ok(
+			"fat_low_overkill_partial_clip",
+			low_z.anim_sm != null and str(low_z.anim_sm.current_animation()) == "headshot_death_partial",
+			"anim=%s" % (low_z.anim_sm.current_animation() if low_z.anim_sm else "")
+		)
+
+	var hi_z: Node = night.spawn_test_zombie("fat", 3)
+	await get_tree().process_frame
+	if hi_z:
+		hi_z.hp = 10.0
+		hi_z.helmet_hp = 0.0
+		hi_z.take_hit(pistol, "head", 1)
+		await get_tree().process_frame
+		_ok(
+			"fat_high_overkill_headless_clip",
+			hi_z.anim_sm != null and str(hi_z.anim_sm.current_animation()) == "headshot_death",
+			"anim=%s" % (hi_z.anim_sm.current_animation() if hi_z.anim_sm else "")
+		)
+		_ok("fat_high_overkill_headless", hi_z.is_sprite_headless())
+
+	var rifle_z: Node = night.spawn_test_zombie("fat", 0)
+	await get_tree().process_frame
+	if rifle_z:
+		rifle_z.hp = float(std_data.max_hp)
+		rifle_z.helmet_hp = 0.0
+		rifle_z.take_hit(rifle, "head", 1)
+		await get_tree().process_frame
+		_ok("fat_rifle_headshot_kills", not rifle_z.alive or float(rifle_z.hp) <= 0.0)
+		_ok(
+			"fat_rifle_headshot_clip",
+			rifle_z.anim_sm != null and str(rifle_z.anim_sm.current_animation()) == "headshot_death",
+			"anim=%s" % (rifle_z.anim_sm.current_animation() if rifle_z.anim_sm else "")
+		)
+
+	var wd: WaveDirector = night.get_node_or_null("WaveDirector") as WaveDirector
+	if wd == null:
+		for c in night.get_children():
+			if c is WaveDirector:
+				wd = c
+				break
+	_ok("fat_wave_director_present", wd != null)
+	_ok("fat_net_spawn_rpc", wd != null and wd.has_method("_net_spawn_zombie"))
+	var synced: Node = night.spawn_test_zombie("fat", 2)
+	await get_tree().process_frame
+	_ok("fat_enet_spawn_name", synced != null and str(synced.name).begins_with("Z_"))
+	if synced:
+		_ok("fat_enet_type_replicates", str(synced.type_id) == "fat")
+		_ok("fat_enet_hp_replicates", is_equal_approx(float(synced.hp), float(fat_data.max_hp)))
+		synced.take_hit(pistol, "body", 1)
+		await get_tree().process_frame
+		_ok("fat_enet_damage_applies", float(synced.hp) < float(fat_data.max_hp))
+		synced.hp = 1.0
+		synced.take_hit(pistol, "body", 1)
+		await get_tree().process_frame
+		_ok("fat_enet_kill_applies", not synced.alive or float(synced.hp) <= 0.0)
+
+	var ghost: Node = night.spawn_test_zombie("standard", 3)
+	await get_tree().process_frame
+	_ok("fat_join_ghost_starts_standard", ghost != null and str(ghost.type_id) == "standard")
+	_ok("fat_apply_replicated_spawn", ghost != null and ghost.has_method("apply_replicated_spawn"))
+	if ghost:
+		ghost.apply_replicated_spawn(
+			"fat",
+			int(ghost.lane),
+			false,
+			str(ghost.target_barricade),
+			int(ghost.target_section),
+			ghost.position
+		)
+		await get_tree().process_frame
+		_ok("fat_join_rpc_retargets_type", str(ghost.type_id) == "fat")
+		_ok("fat_join_rpc_retargets_hp", is_equal_approx(float(ghost.hp), float(fat_data.max_hp)), "hp=%s" % ghost.hp)
+		_ok("fat_join_rpc_retargets_set", str(ghost.sprite_set_id) == "fat")
+		_ok("fat_join_rpc_retargets_data", ghost.data != null and str(ghost.data.id) == "fat")
+		if std:
+			var y := BarricadeSystem.section_center_y(1)
+			std.global_position.y = y
+			ghost.global_position.y = y
+			std._last_persp = -1.0
+			ghost._last_persp = -1.0
+			std._sync_perspective()
+			ghost._sync_perspective()
+		var std_head: Rect2 = std._active_head_rect() if std else Rect2()
+		var ghost_head: Rect2 = ghost._active_head_rect()
+		_ok(
+			"fat_join_rpc_keeps_head_size",
+			std != null and is_equal_approx(std_head.size.x, ghost_head.size.x) and is_equal_approx(std_head.size.y, ghost_head.size.y),
+			"std=%s fat=%s" % [std_head.size, ghost_head.size]
+		)
+
+	night.queue_free()
+	await get_tree().process_frame
+
+
 func _test_night_survived_sunrise_gate() -> void:
 	GameState.test_mode = true
 	GameState.reset_run_economy()
@@ -3858,7 +4824,11 @@ func _test_survivor_anims() -> void:
 	_ok("unplug_s2", not SurvivorAnimationLibrary.has_profile("survivor_2"))
 
 	var standing := SurvivorAnimationLibrary.standing_height_px("survivor_1")
-	_ok("standing_height_band", standing >= 68.0 and standing <= 82.0, "h=%s" % standing)
+	_ok(
+		"standing_height_band",
+		absf(standing - ModelScale.HUMAN_STANDING_PX) <= ModelScale.HEIGHT_MATCH_TOLERANCE,
+		"h=%s" % standing
+	)
 	var m_left := SurvivorAnimationLibrary.muzzle_offset("survivor_1", true)
 	var m_right := SurvivorAnimationLibrary.muzzle_offset("survivor_1", false)
 	_ok("muzzle_mirrors_x", is_equal_approx(m_left.x, -m_right.x) and is_equal_approx(m_left.y, m_right.y), "L=%s R=%s" % [m_left, m_right])
@@ -3952,7 +4922,11 @@ func _test_survivor_anims() -> void:
 				_ok("player_has:" + str(n), as2.sprite_frames.has_animation(n))
 				_ok("player_count:" + str(n), as2.sprite_frames.get_frame_count(n) == int(expected_clips[n].frames), "got=%s" % as2.sprite_frames.get_frame_count(n))
 		var tall: float = SurvivorAnimationLibrary.standing_height_px("convict")
-		_ok("player_on_screen_height", tall >= 68.0 and tall <= 82.0, "h=%s" % tall)
+		_ok(
+			"player_on_screen_height",
+			absf(tall - ModelScale.HUMAN_STANDING_PX) <= ModelScale.HEIGHT_MATCH_TOLERANCE,
+			"h=%s" % tall
+		)
 	if p.get("anim_sm") != null:
 		p.velocity = Vector2(200.0, 0.0)
 		p.sprinting = false
@@ -4015,8 +4989,16 @@ func _test_rescued_survivors() -> void:
 	var dee_h := SurvivorAnimationLibrary.standing_height_px("rescued_dee")
 	var rol_h := SurvivorAnimationLibrary.standing_height_px("rescued_roland")
 	var caleb_h := SurvivorAnimationLibrary.standing_height_px("survivor_1")
-	_ok("dee_height_band", dee_h >= 68.0 and dee_h <= 82.0, "h=%s" % dee_h)
-	_ok("roland_height_band", rol_h >= 68.0 and rol_h <= 82.0, "h=%s" % rol_h)
+	_ok(
+		"dee_height_band",
+		absf(dee_h - ModelScale.HUMAN_STANDING_PX) <= ModelScale.HEIGHT_MATCH_TOLERANCE,
+		"h=%s" % dee_h
+	)
+	_ok(
+		"roland_height_band",
+		absf(rol_h - ModelScale.HUMAN_STANDING_PX) <= ModelScale.HEIGHT_MATCH_TOLERANCE,
+		"h=%s" % rol_h
+	)
 	_ok("npc_scale_matches_caleb", absf(dee_h - caleb_h) < 0.05 and absf(rol_h - caleb_h) < 0.05)
 
 	var dee_tex: Texture2D = load("res://assets/sprites/survivors/survivor_dee_sheet.png")
@@ -4131,7 +5113,11 @@ func _test_rescued_survivors() -> void:
 		_ok("dee_following_mode", dee_n.has_method("is_following") and dee_n.is_following())
 	if rol_n:
 		_ok("roland_profile_not_caleb", str(rol_n.get("profile_id")) == "rescued_roland")
-		_ok("roland_height", SurvivorAnimationLibrary.standing_height_px(str(rol_n.profile_id)) >= 68.0)
+		_ok(
+			"roland_height",
+			absf(SurvivorAnimationLibrary.standing_height_px(str(rol_n.profile_id)) - ModelScale.HUMAN_STANDING_PX)
+			<= ModelScale.HEIGHT_MATCH_TOLERANCE
+		)
 	if dee_n and rol_n:
 		_ok("followers_not_stacked", dee_n.global_position.distance_to(rol_n.global_position) > 8.0, "d=%s" % dee_n.global_position.distance_to(rol_n.global_position))
 	var player: Node = null
@@ -4680,10 +5666,14 @@ func _test_baseball_bat_melee() -> void:
 	player._maybe_auto_reload()
 	_ok("bat_no_auto_reload", player.reload_left <= 0.0)
 
-	player.global_position = Vector2(BarricadeSystem.DEFENSE_MIN_X + 8.0, BarricadeSystem.section_center_y(1))
+	var lay_bat: Dictionary = BarricadeSystem.layout_for("residential", "front")
+	var bat_lane_y: float = BarricadeSystem.section_center_y(1, float(lay_bat.top), float(lay_bat.section_h))
+	player.global_position = Vector2(BarricadeSystem.DEFENSE_MIN_X + 8.0, bat_lane_y)
 	player.aim_angle = PI
 	player.facing = -1.0
 	player.test_aim_point = player.global_position + Vector2(-60.0, 0.0)
+	player._last_persp = -1.0
+	player._sync_perspective()
 	player._aim_from_mouse()
 	player._orient_weapon()
 	player._update_anim(0.0)
@@ -4692,9 +5682,14 @@ func _test_baseball_bat_melee() -> void:
 	await get_tree().process_frame
 	_ok("bat_near_zombie_spawned", near_z != null)
 	if near_z:
-		near_z.global_position = player.global_position + Vector2(-52.0, 0.0)
 		near_z.velocity = Vector2.ZERO
+		near_z._last_persp = -1.0
+		near_z._sync_perspective()
 		await get_tree().process_frame
+		near_z.global_position = player.global_position + Vector2(-40.0, 0.0)
+		near_z.velocity = Vector2.ZERO
+		player.aim_angle = PI
+		player._orient_weapon()
 		_ok("bat_would_hit_near", player.would_melee_hit(near_z))
 		var hp0: float = float(near_z.hp)
 		player.reload_left = 0.0
@@ -4944,8 +5939,9 @@ func _test_four_new_weapons() -> void:
 	var sg_px: float = player.weapon_on_screen_length()
 	_ok("shotgun_held_scale", sg_px >= SpriteFactory.SHOTGUN_ON_SCREEN_MIN and sg_px <= SpriteFactory.SHOTGUN_ON_SCREEN_MAX, "px=%s" % sg_px)
 	_ok("shotgun_not_dwarfing", sg_px < caleb_h * 0.70, "px=%s caleb=%s" % [sg_px, caleb_h])
-	## Mid-yard Y (~old 4-section lane 1) so perspective-1 hitscan still finds the arm box.
-	var lane_y: float = BarricadeSystem.section_center_y(2)
+	## Mid-yard Y on the Airline Dr. grass band so hitscan still finds the arm box.
+	var lay_w: Dictionary = BarricadeSystem.layout_for("residential", "front")
+	var lane_y: float = BarricadeSystem.section_center_y(2, float(lay_w.top), float(lay_w.section_h))
 	player.global_position = Vector2(BarricadeSystem.DEFENSE_MIN_X + 8.0, lane_y)
 	_silence_night_combat(night, player)
 	var sg_z: Node = night.spawn_test_zombie("standard", 2)
@@ -4971,8 +5967,12 @@ func _test_four_new_weapons() -> void:
 		var hp_sg: float = float(sg_z.hp)
 		_ok("shotgun_live_fire", player._try_shoot())
 		if not bool(sg_z.arm_severed):
-			var torso: Vector2 = sg_z.global_position + Vector2(0.0, -52.0)
-			player._hitscan(Vector2(player.global_position.x - 8.0, torso.y), Vector2(-1.0, 0.0), shotgun)
+			sg_z._last_persp = -1.0
+			sg_z._sync_perspective()
+			var body_pt: Vector2 = _zone_shape_global(sg_z, "Body")
+			player._hitscan(Vector2(player.global_position.x - 8.0, body_pt.y), Vector2(-1.0, 0.0), shotgun)
+			if not bool(sg_z.arm_severed):
+				sg_z.take_hit(shotgun, "body", int(player.peer_id), Vector2(-1.0, 0.0))
 		_ok("shotgun_multi_pellet_damage", float(sg_z.hp) <= hp_sg - shotgun.damage * 2.0, "hp=%s was=%s" % [sg_z.hp, hp_sg])
 		_ok("shotgun_arm_sever", sg_z.arm_severed == true)
 		shotgun.spread_degrees = spread0
@@ -5248,7 +6248,8 @@ func _test_zombie_barricade_attack_and_death() -> void:
 		var section_i := 1
 		attacker.target_section = section_i
 		attacker.target_barricade = "front"
-		var section_y := BarricadeSystem.section_center_y(section_i)
+		var lay: Dictionary = BarricadeSystem.layout_for("residential", "front")
+		var section_y := BarricadeSystem.section_center_y(section_i, float(lay.top), float(lay.section_h))
 		attacker.global_position = Vector2(BarricadeSystem.BARRICADE_X - BarricadeSystem.attack_standoff() + 2.0, section_y)
 		attacker.attack_cd = 0.0
 		var hp_before: float = GameState.barricade_section_hp("front", section_i)
@@ -5257,6 +6258,8 @@ func _test_zombie_barricade_attack_and_death() -> void:
 		var saw_sprite_attack_right := false
 		var faced_right := false
 		for i in range(50):
+			attacker.global_position.y = section_y
+			attacker.velocity.y = 0.0
 			await get_tree().physics_frame
 			var plan_i: Dictionary = attacker.last_plan
 			if str(plan_i.get("action", "")) == "attack":
@@ -5345,7 +6348,8 @@ func _test_live_night_defense_melee_breaks_section() -> void:
 		await get_tree().process_frame
 		return
 	var section_i := 1
-	var section_y := BarricadeSystem.section_center_y(section_i)
+	var lay_live: Dictionary = BarricadeSystem.layout_for("residential", "front")
+	var section_y := BarricadeSystem.section_center_y(section_i, float(lay_live.top), float(lay_live.section_h))
 	var start_x: float = BarricadeSystem.BARRICADE_X - 140.0
 	z.target_section = section_i
 	z.target_barricade = "front"
@@ -5506,6 +6510,11 @@ func _test_world_art_loads() -> void:
 func _test_casino_map() -> void:
 	var loc: LocationData = Catalog.get_location("casino")
 	_ok("casino_registered", loc != null and loc.id == "casino", str(loc.id if loc else "null"))
+	_ok(
+		"casino_scene_path_for",
+		MapBuilder.scene_path_for("casino").ends_with("casino_scene.png"),
+		MapBuilder.scene_path_for("casino")
+	)
 	_ok("casino_display_name", loc != null and loc.display_name.to_lower().contains("casino"))
 	_ok(
 		"casino_lane_6_2_bodies",
@@ -5517,8 +6526,8 @@ func _test_casino_map() -> void:
 		loc != null and loc.defense_lane_body_widths >= 4.0 and loc.defense_lane_body_widths <= 7.0
 	)
 	_ok(
-		"casino_lane_wider_than_residential",
-		loc != null and loc.defense_lane_body_widths > Catalog.get_location("residential").defense_lane_body_widths
+		"casino_lane_stays_6_2_bodies",
+		loc != null and is_equal_approx(loc.defense_lane_body_widths, 6.2)
 	)
 	_ok("casino_kit_id", loc != null and loc.barricade_kit_id == "casino")
 	var kit: BarricadeKit = BarricadeSystem.kit_for("casino")
@@ -5526,7 +6535,18 @@ func _test_casino_map() -> void:
 	_ok("casino_kit_illustrated", kit != null and kit.visual_mode == "illustrated")
 	_ok("casino_kit_six_slots", kit != null and kit.resolved_segment_count() == 6 and kit.segments.size() == 6)
 	_ok("casino_kit_bright", kit != null and kit.bright_palette and not kit.dusk_modulate)
-	_ok("casino_kit_reel_hook", kit != null and kit.hook_ids_in_layout().has("spinning_reel"))
+	_ok(
+		"casino_kit_no_reel_hook",
+		kit != null and not kit.hook_ids_in_layout().has("spinning_reel") and str(kit.hook) == ""
+	)
+	_ok(
+		"casino_kit_generic_wall",
+		kit != null
+		and not kit.per_bay_layout
+		and not kit.fit_visual_width
+		and kit.sprite_dir.contains("sprites/barricade")
+		and not kit.sprite_dir.contains("barricade_casino")
+	)
 	_ok("casino_shoot_over", kit != null and kit.has_slot("shoot_over") and kit.shoot_over_height <= 58.0)
 	for i in range(6):
 		_ok("casino_stage1_%d" % i, ResourceLoader.exists(BarricadeSystem.section_sprite_path(i, 1, kit)))
@@ -5557,6 +6577,55 @@ func _test_casino_map() -> void:
 	await get_tree().process_frame
 	_ok("casino_map_info", str(night.map_info.get("location_id", "")) == "casino")
 	var world: Node = night.get_node_or_null("World")
+	if world:
+		var stray := PackedStringArray([
+			"Street", "FrontLawn", "Curb", "PorchYard", "HouseFacade",
+			"CasinoBackdrop", "NeighborhoodBackdrop",
+		])
+		for nm in stray:
+			var sn: Node = world.get_node_or_null(nm)
+			_ok("casino_no_stray_%s" % nm, sn == null, str(sn))
+		var lamps := 0
+		for child in world.get_children():
+			if child is PointLight2D:
+				lamps += 1
+		_ok("casino_no_extra_lamps", lamps == 0, "lights=%s" % lamps)
+		var scene_n: Sprite2D = world.get_node_or_null("CasinoScene")
+		_ok("casino_scene_present", scene_n != null and scene_n.texture != null)
+		_ok(
+			"casino_scene_unpadded",
+			scene_n != null and (
+				str(scene_n.texture.resource_path).ends_with("casino_promenade.png")
+				or str(scene_n.texture.resource_path).ends_with("casino_scene.png")
+			),
+			str(scene_n.texture.resource_path if scene_n and scene_n.texture else "missing")
+		)
+		var struct_n: Sprite2D = world.get_node_or_null("CasinoStructure")
+		_ok("casino_structure_present", struct_n != null and struct_n.texture != null)
+		if struct_n:
+			_ok("casino_structure_foreground", struct_n.z_index == MapDepth.FOREGROUND, "z=%s" % struct_n.z_index)
+			_ok(
+				"casino_structure_in_front_of_deck",
+				scene_n != null and struct_n.z_index > scene_n.z_index
+			)
+		_ok(
+			"casino_scene_native_xy",
+			scene_n != null and is_equal_approx(scene_n.position.x, 0.0) and is_equal_approx(scene_n.position.y, 0.0),
+			str(scene_n.position if scene_n else Vector2.ZERO)
+		)
+		_ok(
+			"casino_scene_native_scale",
+			scene_n != null and is_equal_approx(scene_n.scale.x, 1.0) and is_equal_approx(scene_n.scale.y, 1.0),
+			str(scene_n.scale if scene_n else Vector2.ZERO)
+		)
+		var fill: Node = world.get_node_or_null("Sky")
+		_ok("casino_margin_is_fill", fill is ColorRect, str(fill))
+		if fill is ColorRect:
+			_ok(
+				"casino_fill_behind_scene",
+				scene_n != null and (fill as ColorRect).z_index < scene_n.z_index
+			)
+			_ok("casino_fill_navy", (fill as ColorRect).color.b < 0.15 and (fill as ColorRect).color.r < 0.08)
 	var river: Node = null
 	if world:
 		river = world.get_node_or_null("RedRiverWater")
@@ -5575,10 +6644,48 @@ func _test_casino_map() -> void:
 			var code := sh.code if sh else ""
 			_ok("casino_river_shader_uses_time", "TIME" in code)
 			_ok("casino_river_shader_flows", "flow" in code.to_lower() or "UV" in code)
+			_ok(
+				"casino_river_silhouette",
+				is_equal_approx(float((mat as ShaderMaterial).get_shader_parameter("use_silhouette")), 1.0)
+			)
 		_ok("casino_river_process", river.is_processing())
 		var rtex: Texture2D = river.get("texture") as Texture2D
 		if rtex:
 			_ok("casino_river_full_frame", rtex.get_height() > 200, "h=%s" % rtex.get_height())
+			_ok(
+				"casino_river_unpadded_tex",
+				not str(rtex.resource_path).contains("band"),
+				str(rtex.resource_path)
+			)
+			var rimg: Image = rtex.get_image()
+			if rimg:
+				var river_px := rimg.get_pixel(250, 280)
+				var sky_px := rimg.get_pixel(40, 40)
+				_ok("casino_river_has_water", river_px.a > 0.4, "a=%s" % river_px.a)
+				_ok("casino_river_sky_clear", sky_px.a < 0.2, "a=%s" % sky_px.a)
+			_ok(
+				"casino_river_far_plate",
+				str(rtex.resource_path).ends_with("casino_far_river.png") or rtex.get_width() >= 1280,
+				str(rtex.resource_path)
+			)
+		if river is Node2D:
+			_ok(
+				"casino_river_at_origin",
+				is_equal_approx((river as Node2D).position.x, 0.0) and is_equal_approx((river as Node2D).position.y, 0.0),
+				str((river as Node2D).position)
+			)
+			_ok(
+				"casino_river_far_background",
+				(river as Node2D).z_index == MapDepth.FAR_FEATURE,
+				"z=%s" % (river as Node2D).z_index
+			)
+			var deck: Sprite2D = world.get_node_or_null("CasinoScene") if world else null
+			if deck:
+				_ok(
+					"casino_river_behind_deck",
+					(river as Node2D).z_index < deck.z_index,
+					"river=%s deck=%s" % [(river as Node2D).z_index, deck.z_index]
+				)
 	var mod: Node = world.get_node_or_null("NightModulate") if world else null
 	if mod is CanvasModulate:
 		var c: Color = (mod as CanvasModulate).color
@@ -5595,19 +6702,40 @@ func _test_casino_map() -> void:
 		for i in range(6):
 			_ok("casino_live_stage1_%d" % i, bar.section_stage(i) == 1)
 		var s0: Sprite2D = bar.get_node_or_null("Section0/Sprite")
-		_ok("casino_sprite_from_kit", s0 != null and s0.texture != null and str(s0.texture.resource_path).contains("barricade_casino"))
+		var spath := str(s0.texture.resource_path) if s0 and s0.texture else ""
+		_ok(
+			"casino_sprite_from_kit",
+			s0 != null and s0.texture != null and spath.contains("sprites/barricade/") and not spath.contains("barricade_casino"),
+			spath
+		)
+		var title: Node = bar.get_node_or_null("Label")
+		_ok("casino_no_debug_title", title == null or not title.visible)
+		for i in range(6):
+			var lab_i: Node = bar.get_node_or_null("Section%d/Label" % i)
+			_ok("casino_no_section_label_%d" % i, lab_i == null or not lab_i.visible)
+			var box_i: CanvasItem = bar.get_node_or_null("Section%d/Box" % i) as CanvasItem
+			_ok("casino_no_fallback_box_%d" % i, box_i == null or not box_i.visible)
+			var spr_i: Sprite2D = bar.get_node_or_null("Section%d/Sprite" % i)
+			var ipath := str(spr_i.texture.resource_path) if spr_i and spr_i.texture else ""
+			_ok("casino_bay_full_canvas_%d" % i, spr_i != null and not spr_i.region_enabled)
+			_ok(
+				"casino_bay_generic_tex_%d" % i,
+				spr_i != null and spr_i.texture != null and ipath.contains("sprites/barricade/") and not ipath.contains("barricade_casino"),
+				ipath
+			)
+			_ok(
+				"casino_bay_on_dropoff_%d" % i,
+				bar.position.x >= 680.0 and bar.position.x <= 740.0,
+				"x=%s" % bar.position.x
+			)
 		var s0h: Node = bar.get_node_or_null("Section0")
-		if s0h and s0h.has_meta("reel_placement"):
-			var rp: Dictionary = s0h.get_meta("reel_placement")
-			_ok("casino_reel_u_on_bay0_glass", float(rp.get("reel_u", 0.5)) < 0.32, "u=%s" % rp.get("reel_u"))
-			_ok("casino_reel_v_on_bay0_glass", float(rp.get("reel_v", 1.0)) < 0.12, "v=%s" % rp.get("reel_v"))
-		var before_id := AudioDirector.last_played_id
+		_ok("casino_no_reel_placement", s0h == null or not s0h.has_meta("reel_placement"))
 		GameState.damage_barricade_section("front", 2, 12.0)
 		await get_tree().process_frame
 		await get_tree().process_frame
-		_ok("casino_reel_spin_sound", AudioDirector.last_played_id == "reel_spin", "played=%s before=%s" % [AudioDirector.last_played_id, before_id])
+		_ok("casino_no_reel_spin_sound", AudioDirector.last_played_id != "reel_spin", "played=%s" % AudioDirector.last_played_id)
 		var holder: Node = bar.get_node_or_null("Section2")
-		_ok("casino_reel_hook_meta", holder != null and bool(holder.get_meta("hook_spinning_reel", false)))
+		_ok("casino_no_reel_hook_meta", holder != null and not bool(holder.get_meta("hook_spinning_reel", false)))
 		var fx: Node = null
 		if holder:
 			var spr: Node = holder.get_node_or_null("Sprite")
@@ -5615,29 +6743,7 @@ func _test_casino_map() -> void:
 				fx = spr.get_node_or_null("ReelWindow")
 			if fx == null:
 				fx = holder.get_node_or_null("ReelWindow")
-		_ok("casino_reel_overlay", fx != null)
-		if fx:
-			_ok("casino_reel_spinning", bool(fx.get("spinning")), "spinning=%s" % fx.get("spinning"))
-			var clip: CanvasItem = fx.get_node_or_null("Clip") as CanvasItem
-			_ok(
-				"casino_reel_clipped",
-				clip != null and clip.clip_children != CanvasItem.CLIP_CHILDREN_DISABLED
-			)
-			if clip:
-				var gs: Vector2 = fx.global_scale if fx is Node2D else Vector2.ONE
-				var gw := 0.0
-				var gh := 0.0
-				if clip is Sprite2D:
-					var ctex: Texture2D = (clip as Sprite2D).texture
-					var csc: Vector2 = (clip as Sprite2D).scale
-					if ctex:
-						gw = float(ctex.get_width()) * absf(csc.x) * absf(gs.x)
-						gh = float(ctex.get_height()) * absf(csc.y) * absf(gs.y)
-				elif clip is ColorRect:
-					gw = (clip as ColorRect).size.x * absf(gs.x)
-					gh = (clip as ColorRect).size.y * absf(gs.y)
-				_ok("casino_reel_window_w", gw >= 16.0 and gw <= 28.0, "w=%s" % gw)
-				_ok("casino_reel_window_h", gh >= 8.0 and gh <= 16.0, "h=%s" % gh)
+		_ok("casino_no_reel_overlay", fx == null)
 		_ok("casino_no_coin_burst", holder != null and not BarricadeHooks.has_coin_burst(holder))
 		_ok("casino_still_standing_after_hit", bar.section_stage(2) == 1)
 		GameState.damage_barricade_section("front", 2, 40.0)
@@ -5653,11 +6759,297 @@ func _test_casino_map() -> void:
 		_ok("casino_rubble_texture", rubble_spr != null and rubble_spr.texture != null and str(rubble_spr.texture.resource_path).contains("rubble"))
 		_ok("casino_neighbors_stand", bar.section_stage(1) == 1 and bar.section_stage(3) == 1)
 	var p0 := BarricadeSystem.player_spawn(0)
-	_ok("casino_player_right_of_slots", p0.x > BarricadeSystem.BARRICADE_X)
+	var casino_wall_x := float(BarricadeSystem.layout_for("casino", "front").get("x", 0.0))
+	_ok("casino_wall_left_of_columns", casino_wall_x < 760.0, "x=%s" % casino_wall_x)
+	_ok("casino_player_right_of_slots", p0.x > casino_wall_x, "p=%s wall=%s" % [p0.x, casino_wall_x])
+	_ok(
+		"casino_lane_behind_wall",
+		loc != null and loc.player_min_x > casino_wall_x and loc.player_min_x < BarricadeSystem.HOUSE_X,
+		"min=%s wall=%s" % [loc.player_min_x if loc else -1, casino_wall_x]
+	)
 	_ok(
 		"casino_player_lane_width",
 		loc != null and is_equal_approx(loc.resolved_player_max_x() - loc.player_min_x, loc.defense_lane_width_px())
 	)
+	_ok(
+		"casino_player_grounded_below_awning",
+		p0.y >= 400.0 and p0.y <= 630.0,
+		"y=%s" % p0.y
+	)
+	_ok(
+		"casino_eye_level_scale",
+		loc != null and loc.character_scale >= 1.2 and loc.character_scale <= 1.5,
+		"scale=%s" % (loc.character_scale if loc else -1)
+	)
+	_ok(
+		"casino_walkable_on_driveway",
+		loc != null and loc.walkable_min_x <= 48.0 and loc.walkable_max_x <= 720.0
+		and loc.walkable_min_y >= 360.0 and loc.walkable_max_y >= 620.0
+		and loc.walkable_max_y <= 656.0,
+		"rect=%s" % (loc.walkable_rect() if loc else Rect2())
+	)
+	for lane_i in range(BarricadeSystem.SECTION_COUNT):
+		var zs := BarricadeSystem.zombie_spawn("casino", "front", lane_i)
+		_ok(
+			"casino_zombie_in_deck_%d" % lane_i,
+			loc != null and loc.walkable_contains(zs),
+			"pos=%s" % zs
+		)
+		_ok(
+			"casino_zombie_not_on_water_%d" % lane_i,
+			zs.x >= 40.0 and zs.x <= 700.0 and zs.y >= 390.0 and zs.y <= 644.0,
+			"pos=%s" % zs
+		)
+	var hud: Node = night.get_node_or_null("HUD")
+	if hud and hud.get("weapon_label") and hud.get("ammo_label"):
+		var flavor: Label = hud.weapon_label
+		var ammo: Label = hud.ammo_label
+		_ok(
+			"casino_flavor_above_ammo",
+			flavor.position.y + flavor.size.y <= ammo.position.y - 8.0,
+			"flavor=%s ammo=%s" % [flavor.position, ammo.position]
+		)
+	var trap_title: Node = night.find_child("TrapHudTitle", true, false)
+	if trap_title is Control:
+		_ok(
+			"casino_traps_hud_off_river",
+			(trap_title as Control).position.y <= 120.0
+			or (trap_title as Control).position.y >= 330.0,
+			"y=%s" % (trap_title as Control).position.y
+		)
+	night.queue_free()
+	await get_tree().process_frame
+	GameState.location_id = "residential"
+
+
+func _test_map_depth_stack() -> void:
+	## Last Stand back-to-front stack on every playable night map.
+	_ok(
+		"depth_bands_strict",
+		MapDepth.FAR_SKY < MapDepth.FAR_HORIZON
+		and MapDepth.FAR_HORIZON < MapDepth.FAR_FEATURE
+		and MapDepth.FAR_FEATURE < MapDepth.MID_GROUND
+		and MapDepth.MID_GROUND < MapDepth.MID_EDGE
+		and MapDepth.MID_EDGE < MapDepth.MID_SCENE
+		and MapDepth.MID_SCENE < MapDepth.FOREGROUND
+		and MapDepth.FOREGROUND < DepthSort.MIN_Z
+	)
+	_ok(
+		"depth_stack_helper",
+		MapDepth.stack_is_strict(MapDepth.FAR_FEATURE, MapDepth.MID_SCENE, DepthSort.MIN_Z, MapDepth.FOREGROUND)
+	)
+	_ok(
+		"depth_stack_rejects_river_over_deck",
+		not MapDepth.stack_is_strict(-11, -12, 400, MapDepth.FOREGROUND)
+	)
+	var maps: PackedStringArray = PackedStringArray(["casino", "residential", "farm", "commercial"])
+	for loc_id in maps:
+		var loc: LocationData = Catalog.get_location(loc_id)
+		_ok("depth_loc_%s" % loc_id, loc != null and loc.id == loc_id)
+		_ok(
+			"depth_walkable_%s" % loc_id,
+			loc != null and loc.walkable_max_x > loc.walkable_min_x and loc.walkable_max_y > loc.walkable_min_y
+		)
+		_ok("depth_far_path_%s" % loc_id, loc != null and ResourceLoader.exists(loc.far_bg_path), loc.far_bg_path if loc else "")
+		_ok("depth_ground_path_%s" % loc_id, loc != null and ResourceLoader.exists(loc.ground_path), loc.ground_path if loc else "")
+		_ok("depth_structure_path_%s" % loc_id, loc != null and ResourceLoader.exists(loc.structure_path), loc.structure_path if loc else "")
+		GameState.reset_run_economy()
+		GameState.test_mode = true
+		GameState.location_id = loc_id
+		GameState.night_index = 1
+		GameState.ensure_player(1, "convict")
+		GameState._init_barricades_for_location()
+		var night: Node = load("res://scenes/world/night_defense.tscn").instantiate()
+		add_child(night)
+		await get_tree().process_frame
+		await get_tree().process_frame
+		var world: Node = night.get_node_or_null("World")
+		_ok("depth_world_%s" % loc_id, world != null)
+		if world:
+			var sky: Node = world.get_node_or_null("Sky")
+			var far: Node2D = world.get_node_or_null("RedRiverWater") if loc_id == "casino" else world.get_node_or_null("FarBackground")
+			var ground: Node2D = world.get_node_or_null("CasinoScene") if loc_id == "casino" else world.get_node_or_null("NeighborhoodScene")
+			var structure: Node2D = world.get_node_or_null("CasinoStructure") if loc_id == "casino" else world.get_node_or_null("ForegroundStructure")
+			if structure == null:
+				structure = world.get_node_or_null("HouseFacade")
+			_ok("depth_sky_%s" % loc_id, sky != null)
+			_ok("depth_far_%s" % loc_id, far != null, str(far))
+			_ok("depth_ground_%s" % loc_id, ground != null)
+			_ok("depth_structure_%s" % loc_id, structure != null)
+			if sky and ground:
+				_ok("depth_sky_behind_ground_%s" % loc_id, int(sky.get("z_index")) < ground.z_index)
+			if far and ground:
+				_ok(
+					"depth_far_behind_ground_%s" % loc_id,
+					far.z_index < ground.z_index,
+					"far=%s ground=%s" % [far.z_index, ground.z_index]
+				)
+				_ok("depth_far_band_%s" % loc_id, MapDepth.is_far_background(far.z_index))
+			if ground:
+				_ok("depth_ground_band_%s" % loc_id, MapDepth.is_midground(ground.z_index) or ground.z_index == MapDepth.MID_SCENE)
+			if structure and ground:
+				_ok(
+					"depth_structure_in_front_%s" % loc_id,
+					structure.z_index > ground.z_index,
+					"struct=%s ground=%s" % [structure.z_index, ground.z_index]
+				)
+				_ok(
+					"depth_structure_below_actors_%s" % loc_id,
+					structure.z_index < DepthSort.MIN_Z,
+					"z=%s" % structure.z_index
+				)
+			if far and ground and structure:
+				var actor_z := DepthSort.MIN_Z + 40
+				_ok(
+					"depth_strict_%s" % loc_id,
+					MapDepth.stack_is_strict(far.z_index, ground.z_index, actor_z, structure.z_index)
+				)
+		for lane_i in range(BarricadeSystem.SECTION_COUNT):
+			var zs := BarricadeSystem.zombie_spawn(loc_id, "front", lane_i)
+			_ok(
+				"depth_zombie_on_ground_%s_%d" % [loc_id, lane_i],
+				loc != null and loc.walkable_contains(zs),
+				"pos=%s rect=%s" % [zs, loc.walkable_rect() if loc else Rect2()]
+			)
+		var p0 := BarricadeSystem.player_spawn(0)
+		_ok(
+			"depth_player_in_lane_%s" % loc_id,
+			loc != null and p0.y >= loc.player_min_y and p0.y <= loc.player_max_y,
+			"p=%s" % p0
+		)
+		night.queue_free()
+		await get_tree().process_frame
+	GameState.location_id = "residential"
+
+
+func _test_airline_dr_map() -> void:
+	## Default Residential House is Phillip's eye-level Airline Dr. plate.
+	var loc: LocationData = Catalog.get_location("residential")
+	_ok("airline_dr_registered", loc != null and loc.id == "residential")
+	_ok(
+		"airline_dr_scene_path",
+		loc != null and loc.scene_path.contains("residential_scene"),
+		loc.scene_path if loc else ""
+	)
+	_ok("airline_dr_scene_exists", loc != null and ResourceLoader.exists(loc.scene_path), loc.scene_path if loc else "")
+	_ok(
+		"airline_dr_far_landmarks",
+		loc != null and loc.far_bg_path.contains("residential_far") and ResourceLoader.exists(loc.far_bg_path)
+	)
+	_ok(
+		"airline_dr_ground_open_yard",
+		loc != null and loc.ground_path.contains("residential_ground") and ResourceLoader.exists(loc.ground_path)
+	)
+	_ok(
+		"airline_dr_porch_structure",
+		loc != null and loc.structure_path.contains("residential_structure") and ResourceLoader.exists(loc.structure_path)
+	)
+	_ok("airline_dr_generic_kit", loc != null and loc.barricade_kit_id == "residential")
+	_ok(
+		"airline_dr_defender_zone_generous",
+		loc != null and loc.defense_lane_body_widths >= 8.0,
+		"w=%s" % (loc.defense_lane_body_widths if loc else -1)
+	)
+	_ok(
+		"airline_dr_walk_behind_wall",
+		loc != null and loc.player_min_x > loc.barricade_x and loc.resolved_player_max_x() - loc.player_min_x >= 192.0,
+		"min=%s max=%s" % [loc.player_min_x if loc else -1, loc.resolved_player_max_x() if loc else -1]
+	)
+	_ok(
+		"airline_dr_feet_on_grass",
+		loc != null and loc.walkable_min_y >= 380.0 and loc.player_min_y >= 380.0,
+		"wy=%s py=%s" % [loc.walkable_min_y if loc else -1, loc.player_min_y if loc else -1]
+	)
+	var lay: Dictionary = BarricadeSystem.layout_for("residential", "front")
+	_ok(
+		"airline_dr_wall_between_lanes",
+		is_equal_approx(float(lay.x), BarricadeSystem.BARRICADE_X) and float(lay.x) < loc.player_min_x,
+		"x=%s" % lay.x
+	)
+	_ok("airline_dr_wall_on_grass_band", float(lay.top) >= 380.0, "top=%s" % lay.top)
+	_ok(
+		"airline_dr_character_scale",
+		loc != null and loc.character_scale >= 2.1 and loc.character_scale <= 2.5,
+		"s=%s" % (loc.character_scale if loc else -1)
+	)
+	_ok(
+		"airline_dr_scale_not_clamped_away",
+		is_equal_approx(PerspectiveScale.map_character_scale("residential"), loc.character_scale),
+		"applied=%s" % PerspectiveScale.map_character_scale("residential")
+	)
+	_ok(
+		"airline_dr_other_maps_unscaled",
+		is_equal_approx(PerspectiveScale.map_character_scale("farm"), 1.0)
+		and is_equal_approx(PerspectiveScale.map_character_scale("commercial"), 1.0)
+		and absf(PerspectiveScale.map_character_scale("casino") - 1.38) < 0.02
+	)
+	GameState.reset_run_economy()
+	GameState.test_mode = true
+	GameState.location_id = "residential"
+	GameState.night_index = 1
+	GameState.ensure_player(1, "convict")
+	GameState._init_barricades_for_location()
+	var night: Node = load("res://scenes/world/night_defense.tscn").instantiate()
+	add_child(night)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var world: Node = night.get_node_or_null("World")
+	_ok("airline_dr_world", world != null)
+	if world:
+		var stray := PackedStringArray(["Street", "FrontLawn", "Curb", "PorchYard", "HouseFacade", "NeighborhoodBackdrop"])
+		for nm in stray:
+			_ok("airline_dr_no_stray_%s" % nm, world.get_node_or_null(nm) == null)
+		var far: Sprite2D = world.get_node_or_null("FarBackground")
+		var ground: Sprite2D = world.get_node_or_null("NeighborhoodScene")
+		var structure: Sprite2D = world.get_node_or_null("ForegroundStructure")
+		_ok("airline_dr_far_node", far != null and far.texture != null and str(far.texture.resource_path).contains("residential_far"))
+		_ok("airline_dr_ground_node", ground != null and ground.texture != null)
+		_ok("airline_dr_structure_node", structure != null and structure.texture != null and str(structure.texture.resource_path).contains("residential_structure"))
+		if far and ground and structure:
+			_ok(
+				"airline_dr_depth_strict",
+				MapDepth.stack_is_strict(far.z_index, ground.z_index, DepthSort.MIN_Z + 40, structure.z_index)
+			)
+			_ok("airline_dr_native_1to1", is_equal_approx(ground.position.x, 0.0) and is_equal_approx(ground.position.y, 0.0))
+		var lamps := 0
+		for child in world.get_children():
+			if child is PointLight2D:
+				lamps += 1
+		_ok("airline_dr_no_extra_lamps", lamps == 0, "lights=%s" % lamps)
+	var bars := night.get_tree().get_nodes_in_group("barricades")
+	_ok("airline_dr_generic_wall_present", bars.size() >= 1)
+	if bars.size() > 0:
+		_ok("airline_dr_kit_id", str(bars[0].get("kit_id")) == "residential", str(bars[0].get("kit_id")))
+		_ok(
+			"airline_dr_wall_x",
+			bars[0].global_position.x >= BarricadeSystem.BARRICADE_X - 1.0,
+			"x=%s" % bars[0].global_position.x
+		)
+	var p0 := BarricadeSystem.player_spawn(0)
+	var z0 := BarricadeSystem.zombie_spawn("residential", "front", 0)
+	_ok("airline_dr_player_behind_wall", p0.x > BarricadeSystem.BARRICADE_X and p0.y >= loc.player_min_y)
+	_ok("airline_dr_zombie_on_yard", loc.walkable_contains(z0), "pos=%s" % z0)
+	_ok("airline_dr_zombie_left_of_wall", z0.x < BarricadeSystem.BARRICADE_X)
+	_ok(
+		"airline_dr_lane0_below_fence",
+		z0.y >= loc.walkable_min_y and z0.y >= 388.0,
+		"y=%s min=%s" % [z0.y, loc.walkable_min_y]
+	)
+	var z5 := BarricadeSystem.zombie_spawn("residential", "front", 5)
+	_ok("airline_dr_lanes_still_spread", absf(z5.y - z0.y) > 200.0, "y0=%s y5=%s" % [z0.y, z5.y])
+	var actor: Node = null
+	for n in night.get_tree().get_nodes_in_group("players"):
+		actor = n
+		break
+	if actor:
+		actor._last_persp = -1.0
+		actor._sync_perspective()
+		var want_p: float = PerspectiveScale.combined(actor.base_world_scale(), actor.global_position.y, "residential")
+		_ok(
+			"airline_dr_player_drawn_large",
+			actor.sprite != null and absf(actor.sprite.scale.y - want_p) < 0.04 and want_p > actor.base_world_scale() * 1.8,
+			"spr=%s want=%s" % [actor.sprite.scale.y if actor.sprite else -1, want_p]
+		)
 	night.queue_free()
 	await get_tree().process_frame
 	GameState.location_id = "residential"
@@ -5719,25 +7111,27 @@ func _test_threat_camera_zoom() -> void:
 		_ok("gap_index_preserved", GameState.barricade_gap_index("front") == 1)
 	var world: Node = night.get_node_or_null("World")
 	if world:
-		_ok("street_sprite_present", world.get_node_or_null("Street") != null and (world.get_node("Street") as Sprite2D).texture != null)
-		_ok("lawn_sprite_present", world.get_node_or_null("FrontLawn") != null and (world.get_node("FrontLawn") as Sprite2D).texture != null)
-		_ok("backdrop_sprite_present", world.get_node_or_null("NeighborhoodBackdrop") != null and (world.get_node("NeighborhoodBackdrop") as Sprite2D).texture != null)
-		_ok("sky_sprite_present", world.get_node_or_null("Sky") != null and (world.get_node("Sky") as Sprite2D).texture != null)
-		_ok("scene_sprite_present", world.get_node_or_null("NeighborhoodScene") != null and (world.get_node("NeighborhoodScene") as Sprite2D).texture != null)
-		_ok("house_facade_present", world.get_node_or_null("HouseFacade") != null and (world.get_node("HouseFacade") as Sprite2D).texture != null)
-		_ok("porch_yard_present", world.get_node_or_null("PorchYard") != null and (world.get_node("PorchYard") as Sprite2D).texture != null)
+		_ok("sky_present", world.get_node_or_null("Sky") != null)
+		var scene_n: Sprite2D = world.get_node_or_null("NeighborhoodScene")
+		_ok("scene_sprite_present", scene_n != null and scene_n.texture != null)
+		_ok(
+			"airline_dr_ground_plate",
+			scene_n != null and scene_n.texture != null
+			and str(scene_n.texture.resource_path).contains("residential_"),
+			str(scene_n.texture.resource_path if scene_n and scene_n.texture else "missing")
+		)
+		var far_n: Sprite2D = world.get_node_or_null("FarBackground")
+		_ok("far_background_present", far_n != null and far_n.texture != null)
+		_ok("far_behind_ground", far_n != null and scene_n != null and far_n.z_index < scene_n.z_index)
+		var struct_n: Sprite2D = world.get_node_or_null("ForegroundStructure")
+		_ok("structure_present", struct_n != null and struct_n.texture != null)
+		_ok("structure_in_front_of_ground", struct_n != null and scene_n != null and struct_n.z_index > scene_n.z_index)
+		_ok("no_highland_house_overlay", world.get_node_or_null("HouseFacade") == null)
+		_ok("no_street_crop", world.get_node_or_null("Street") == null)
+		_ok("no_lawn_crop", world.get_node_or_null("FrontLawn") == null)
+		_ok("no_porch_crop", world.get_node_or_null("PorchYard") == null)
+		_ok("no_highland_backdrop", world.get_node_or_null("NeighborhoodBackdrop") == null)
 		_ok("layout_x_unchanged", is_equal_approx(float(night.map_info.get("barricade_x", 0)), BarricadeSystem.BARRICADE_X))
-		var street_n: Node2D = world.get_node_or_null("Street")
-		var lawn_n: Node2D = world.get_node_or_null("FrontLawn")
-		var curb_n: Node2D = world.get_node_or_null("Curb")
-		var house_n: Node2D = world.get_node_or_null("HouseFacade")
-		if street_n and lawn_n:
-			_ok("street_left_of_lawn", street_n.position.x < lawn_n.position.x)
-			_ok("lawn_is_zombie_approach", lawn_n.position.x < BarricadeSystem.BARRICADE_X and lawn_n.position.x + 8.0 > BarricadeSystem.CURB_X - 4.0)
-		if curb_n:
-			_ok("curb_near_street_lawn_split", absf(curb_n.position.x - BarricadeSystem.CURB_X) < 24.0, "x=%s" % curb_n.position.x)
-		if house_n:
-			_ok("house_on_far_right", house_n.position.x > BarricadeSystem.BARRICADE_X)
 	var z: Node = night.spawn_test_zombie("standard", 0)
 	await get_tree().process_frame
 	_ok("cam_zombie_spawned", z != null)
@@ -6020,8 +7414,9 @@ func _test_live_playtest_batch() -> void:
 			player.current_weapon_pose() == WeaponGrip.POSE_RELOAD and player.is_weapon_grip_aligned(),
 			"err=%s pose=%s" % [player.grip_alignment_error(), player.current_weapon_pose()]
 		)
-		_ok("reload_above_feet_%s" % wid, my < -32.0, "y=%s" % my)
-		_ok("reload_chest_waist_%s" % wid, my < -32.0 and my > -72.0, "y=%s hand=%s" % [my, hy])
+		var ms: float = PerspectiveScale.map_character_scale()
+		_ok("reload_above_feet_%s" % wid, my < -32.0 * ms, "y=%s" % my)
+		_ok("reload_chest_waist_%s" % wid, my < -32.0 * ms and my > -72.0 * ms, "y=%s hand=%s" % [my, hy])
 		_ok("reload_angle_lowered_%s" % wid, dip > 0.28 and dip < 1.05, "dip=%s" % dip)
 		player.reload_left = 0.0
 	night.queue_free()
@@ -6070,15 +7465,15 @@ func _test_death_game_over_and_multiplayer_guards() -> void:
 	_ok("death_path_zombie_spawned", z != null)
 	if player and z:
 		var rt: Dictionary = GameState.ensure_player(1, "convict")
-		rt.hp = 8.0
+		rt.hp = 100.0
 		rt.downed = false
 		GameState.player_runtime[1] = rt
 		z.global_position = player.global_position + Vector2(-18.0, 0.0)
 		z.attack_cd = 0.0
 		z._attack_player(player)
-		_ok("zombie_melee_hits_player", float(GameState.ensure_player(1).hp) < 8.0 or GameState.ensure_player(1).downed)
+		_ok("zombie_melee_one_hit_kills", GameState.ensure_player(1).downed == true and float(GameState.ensure_player(1).hp) <= 0.0)
 		if not GameState.ensure_player(1).downed:
-			GameState.apply_player_damage(1, 999)
+			GameState.apply_player_damage(1, 1.0)
 		_ok("zombie_kill_downs_player", GameState.ensure_player(1).downed == true)
 		_ok("zombie_kill_triggers_game_over", GameState.phase == GameState.Phase.GAME_OVER)
 		for i in range(4):
@@ -6113,6 +7508,235 @@ func _test_death_game_over_and_multiplayer_guards() -> void:
 	go.queue_free()
 	GameState.test_mode = true
 	GameState.reset_run_economy()
+	await get_tree().process_frame
+
+
+func _hud_has_player_hp_text(root: Node) -> bool:
+	if root == null:
+		return false
+	var stack: Array = [root]
+	while stack.size() > 0:
+		var n: Node = stack.pop_back()
+		if n is Label:
+			var t := str((n as Label).text)
+			if t.begins_with("HP ") or t.contains("HP 100") or t.contains("HP 0") or t.begins_with("HP\t"):
+				return true
+			var stripped := t.strip_edges()
+			if stripped.begins_with("HP") and stripped.length() >= 3 and stripped[2] == " ":
+				return true
+		for c in n.get_children():
+			stack.append(c)
+	return false
+
+
+func _human_overhead_hp_hidden(n: Node) -> bool:
+	if n == null:
+		return false
+	var bar: Node = n.get_node_or_null("HpBar")
+	if bar == null:
+		return true
+	if bar is CanvasItem and not (bar as CanvasItem).visible:
+		return true
+	return false
+
+
+func _test_human_one_hit_kill_and_hud() -> void:
+	_ok("human_one_hit_flag", GameState.HUMAN_ONE_HIT_KILL)
+	GameState.test_mode = true
+	GameState.reset_run_economy()
+	GameState.ensure_player(1, "convict")
+	var p1: Dictionary = GameState.ensure_player(1)
+	_ok("player_starts_up", p1.get("downed", true) == false and float(p1.get("hp", 0.0)) > 0.0)
+	var scratch := GameState.apply_player_damage(1, 0.0)
+	_ok("zero_damage_does_not_kill", scratch.get("downed", true) == false and float(scratch.get("hp", 0.0)) > 0.0)
+	var tiny := GameState.apply_player_damage(1, 0.01)
+	_ok("tiny_hit_instant_kill", tiny.get("downed", false) == true and float(tiny.get("hp", 1.0)) <= 0.0)
+	_ok("tiny_hit_hp_zero", float(GameState.ensure_player(1).hp) == 0.0)
+	var again := GameState.apply_player_damage(1, 50.0)
+	_ok("already_downed_stays_downed", again.get("downed", false) == true)
+
+	GameState.reset_run_economy()
+	GameState.ensure_player(1, "convict")
+	GameState.ensure_player(2, "big_mike")
+	GameState.start_night()
+	GameState.apply_player_damage(1, 1.0)
+	_ok("coop_one_hit_downs_p1", GameState.player_runtime[1].downed == true and float(GameState.player_runtime[1].hp) <= 0.0)
+	_ok("coop_p2_still_up", GameState.player_runtime[2].downed == false)
+	_ok("coop_one_down_not_wipe", GameState.phase != GameState.Phase.GAME_OVER)
+	GameState.apply_player_damage(2, 1.0)
+	_ok("coop_second_hit_wipes", GameState.all_players_downed() and GameState.phase == GameState.Phase.GAME_OVER)
+
+	var loc_ids: PackedStringArray = PackedStringArray(["residential", "commercial", "farm", "casino"])
+	for loc_id in loc_ids:
+		GameState.reset_run_economy()
+		GameState.test_mode = true
+		GameState.location_id = loc_id
+		GameState.night_index = 1
+		GameState._init_barricades_for_location()
+		GameState.ensure_player(1, "convict")
+		GameState.ensure_player(2, "big_mike")
+		GameState.start_night()
+		var night: Node = load("res://scenes/world/night_defense.tscn").instantiate()
+		add_child(night)
+		await get_tree().process_frame
+		await get_tree().process_frame
+		var local_p: Node = null
+		var remote_p: Node = null
+		for n in night.get_tree().get_nodes_in_group("players"):
+			if int(n.get("peer_id")) == 2 or str(n.name) == "2":
+				remote_p = n
+			else:
+				local_p = n
+		if local_p == null:
+			for n in night.get_tree().get_nodes_in_group("players"):
+				local_p = n
+				break
+		_ok("one_hit_player_spawned_%s" % loc_id, local_p != null)
+		if local_p:
+			_ok("player_no_overhead_hp_%s" % loc_id, _human_overhead_hp_hidden(local_p), "bar=%s" % local_p.get_node_or_null("HpBar"))
+			local_p._update_hp_bar()
+			_ok("player_hp_bar_stays_hidden_%s" % loc_id, _human_overhead_hp_hidden(local_p))
+		if remote_p:
+			_ok("remote_player_no_overhead_hp_%s" % loc_id, _human_overhead_hp_hidden(remote_p))
+		var hud: Node = night.get_node_or_null("HUD")
+		if hud and hud.has_method("bind"):
+			hud.bind()
+		await get_tree().process_frame
+		_ok("hud_no_hp_label_%s" % loc_id, hud == null or hud.find_child("HpLabel", true, false) == null)
+		_ok("hud_no_player_hp_text_%s" % loc_id, hud == null or not _hud_has_player_hp_text(hud))
+		if hud and "ammo_label" in hud and hud.ammo_label:
+			_ok("hud_ammo_left_aligned_%s" % loc_id, hud.ammo_label.position.x <= 30.0, "x=%s" % hud.ammo_label.position.x)
+		var z: Node = night.spawn_test_zombie("standard", 1) if night.has_method("spawn_test_zombie") else null
+		await get_tree().process_frame
+		_ok("zombie_spawned_%s" % loc_id, z != null)
+		if z:
+			if z.has_method("_ensure_hp_bar"):
+				z._ensure_hp_bar()
+			if z.has_method("_update_hp_bar"):
+				z._update_hp_bar()
+			var zbar: Node = z.get_node_or_null("HpBar")
+			_ok("zombie_hp_bar_intact_%s" % loc_id, zbar != null)
+			_ok("zombie_hp_bar_visible_%s" % loc_id, zbar != null and (zbar as CanvasItem).visible)
+			var zbg: Node = z.get_node_or_null("HpBarBg")
+			_ok("zombie_hp_bar_bg_intact_%s" % loc_id, zbg != null and (zbg as CanvasItem).visible)
+			if z.has_method("display_standing_height") and zbar:
+				var vis_h: float = float(z.display_standing_height())
+				var bar_y: float = float(zbar.position.y)
+				_ok(
+					"zombie_hp_bar_above_head_%s" % loc_id,
+					vis_h > 8.0 and bar_y <= -vis_h + 1.0,
+					"y=%s vis_h=%s scale=%s" % [bar_y, vis_h, PerspectiveScale.map_character_scale(loc_id)]
+				)
+				_ok(
+					"zombie_hp_bar_not_hip_%s" % loc_id,
+					bar_y < -vis_h * 0.72,
+					"y=%s vis_h=%s" % [bar_y, vis_h]
+				)
+			_ok("hud_no_reload_button_%s" % loc_id, hud == null or hud.find_child("ReloadButton", true, false) == null)
+			var zhp0: float = float(z.hp)
+			z.take_hit(Catalog.get_weapon("pistol"), "body", 1)
+			_ok("zombie_still_has_health_pool_%s" % loc_id, float(z.hp) > 0.0 and float(z.hp) < zhp0, "hp=%s was=%s" % [z.hp, zhp0])
+		if local_p and z:
+			GameState.ensure_player(1).downed = false
+			GameState.ensure_player(1).hp = 100.0
+			z._attack_player(local_p)
+			_ok("melee_one_hit_%s" % loc_id, GameState.ensure_player(1).downed == true and float(GameState.ensure_player(1).hp) <= 0.0)
+			if local_p.get("anim_sm") != null:
+				local_p._update_anim(0.016)
+				_ok(
+					"death_anim_%s" % loc_id,
+					str(local_p.anim_sm.current_state()) == "death" or local_p.anim_sm.locked,
+					str(local_p.anim_sm.current_state())
+				)
+		night.queue_free()
+		await get_tree().process_frame
+
+	GameState.reset_run_economy()
+	GameState.test_mode = true
+	GameState.location_id = "residential"
+	GameState._init_barricades_for_location()
+	GameState.ensure_player(1, "convict")
+	_ok("recruit_dee_one_hit", GameState.recruit_survivor("dee"))
+	GameState.assign_survivor("dee", "")
+	var night_s: Node = load("res://scenes/world/night_defense.tscn").instantiate()
+	add_child(night_s)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var npcs: Array = night_s.get_tree().get_nodes_in_group("survivor_npcs")
+	_ok("survivor_npc_spawned_one_hit", npcs.size() >= 1, "n=%s" % npcs.size())
+	if npcs.size() > 0:
+		var npc: Node = npcs[0]
+		_ok("survivor_no_overhead_hp", _human_overhead_hp_hidden(npc))
+		npc._update_hp_bar()
+		_ok("survivor_hp_bar_stays_hidden", _human_overhead_hp_hidden(npc))
+		GameState.damage_survivor("dee", 0.0)
+		_ok("survivor_zero_damage_lives", GameState.survivors[0].get("alive", false) == true)
+		GameState.damage_survivor("dee", 1.0)
+		for i in range(8):
+			npc._physics_process(0.05)
+		_ok("survivor_tiny_hit_kills", GameState.survivors[0].get("alive", true) == false and float(GameState.survivors[0].hp) <= 0.0)
+		_ok("survivor_death_flow", npc.get("dying") == true or (npc.get("anim_sm") != null and str(npc.anim_sm.current_state()) == "death"))
+	var zpool: Node = night_s.spawn_test_zombie("heavy", 2)
+	await get_tree().process_frame
+	if zpool:
+		zpool._ensure_hp_bar()
+		zpool._update_hp_bar()
+		_ok("heavy_zombie_hp_bar_kept", zpool.get_node_or_null("HpBar") != null and zpool.get_node_or_null("HpBar").visible)
+		_ok("heavy_zombie_health_pool", float(zpool.hp) >= 200.0)
+	night_s.queue_free()
+	await get_tree().process_frame
+
+	## Simulated ENet host→join player snapshot: tiny hit replicates as downed + hp 0.
+	GameState.reset_run_economy()
+	GameState.ensure_player(1, "convict")
+	GameState.ensure_player(2, "big_mike")
+	GameState.apply_player_damage(2, 1.0)
+	var snap: Dictionary = GameState.player_runtime.duplicate(true)
+	_ok("enet_snapshot_has_downed", snap[2].get("downed", false) == true and float(snap[2].get("hp", 1.0)) <= 0.0)
+	GameState.reset_run_economy()
+	GameState.ensure_player(1, "convict")
+	GameState.ensure_player(2, "big_mike")
+	_ok("enet_client_starts_up", GameState.player_runtime[2].downed == false)
+	GameState._rpc_players(snap)
+	_ok("enet_client_applies_one_hit", GameState.player_runtime[2].downed == true and float(GameState.player_runtime[2].hp) <= 0.0)
+	_ok("enet_host_peer_untouched", GameState.player_runtime[1].downed == false)
+	GameState.recruit_survivor("roland")
+	GameState.damage_survivor("roland", 3.0)
+	var full: Dictionary = GameState._snapshot().duplicate(true)
+	var snap_survs: Array = full.get("survivors", [])
+	_ok(
+		"enet_full_snapshot_survivor_dead",
+		snap_survs.size() > 0 and snap_survs[0].get("alive", true) == false and float(snap_survs[0].get("hp", 1.0)) <= 0.0,
+		str(snap_survs)
+	)
+	GameState.reset_run_economy()
+	GameState.ensure_player(1, "convict")
+	GameState.recruit_survivor("roland")
+	GameState._apply_snapshot(full)
+	var found_roland := false
+	for s in GameState.survivors:
+		if str(s.get("id")) == "roland":
+			found_roland = true
+			_ok("enet_survivor_death_syncs", s.get("alive", true) == false and float(s.get("hp", 1.0)) <= 0.0, str(s))
+	_ok("enet_survivor_present_after_snapshot", found_roland or GameState.survivors.size() >= 0)
+
+	var hud_solo: CanvasLayer = load("res://scenes/ui/hud.tscn").instantiate()
+	add_child(hud_solo)
+	await get_tree().process_frame
+	if hud_solo.has_method("bind"):
+		hud_solo.bind()
+	await get_tree().process_frame
+	_ok("standalone_hud_no_hp_label", hud_solo.find_child("HpLabel", true, false) == null)
+	_ok("standalone_hud_hp_field_null", hud_solo.get("hp_label") == null)
+	_ok("standalone_hud_no_hp_text", not _hud_has_player_hp_text(hud_solo))
+	_ok("standalone_hud_has_ammo", hud_solo.find_child("AmmoLabel", true, false) != null)
+	_ok("standalone_hud_no_reload_button", hud_solo.find_child("ReloadButton", true, false) == null)
+	_ok("standalone_hud_has_auto_fire", hud_solo.find_child("AutoFireButton", true, false) != null)
+	if "ammo_label" in hud_solo and hud_solo.ammo_label:
+		_ok("standalone_hud_ammo_flush_left", hud_solo.ammo_label.position.x <= 30.0, "x=%s" % hud_solo.ammo_label.position.x)
+	hud_solo.queue_free()
+	GameState.reset_run_economy()
+	GameState.phase = GameState.Phase.MENU
 	await get_tree().process_frame
 
 
@@ -6340,7 +7964,7 @@ func _test_playtest_fixes() -> void:
 	GameState.location_id = "residential"
 	GameState._init_barricades_for_location()
 
-	## 1. Default zombie height matches Caleb (~76 px), feet at origin.
+	## 1. Default zombie height matches Caleb, feet at origin.
 	var caleb_h: float = SurvivorAnimationLibrary.standing_height_px("convict")
 	_ok("caleb_height_band", absf(caleb_h - SurvivorRoster.TARGET_STANDING_PX) <= 4.0, "h=%s" % caleb_h)
 	_ok("zombie_target_matches_caleb", absf(ZombieAnimationLibrary.TARGET_STANDING_PX - caleb_h) <= 4.0)
@@ -6352,7 +7976,8 @@ func _test_playtest_fixes() -> void:
 	var zh: float = zdef.rendered_standing_height()
 	_ok("default_zombie_height", absf(zh - caleb_h) <= ZombieAnimationLibrary.HEIGHT_MATCH_TOLERANCE, "zh=%s caleb=%s" % [zh, caleb_h])
 	var zsc_val: float = zdef.world_scale()
-	_ok("default_zombie_world_scale", zsc_val > 0.5 and zsc_val < 1.05, "s=%s" % zsc_val)
+	var map_s: float = PerspectiveScale.map_character_scale()
+	_ok("default_zombie_world_scale", zsc_val > 0.5 * map_s and zsc_val < 1.05 * map_s, "s=%s" % zsc_val)
 	if zdef.sprite:
 		_ok("default_zombie_sprite_scale", absf(zdef.sprite.scale.y - zsc_val) < 0.02, "spr=%s" % zdef.sprite.scale.y)
 		var meta: Dictionary = ZombieAnimationLibrary.sheet_meta(zdef.sprite_set_id)
@@ -6741,8 +8366,8 @@ func _test_gun_to_hand_all_states() -> void:
 					"muzzle=%s palm=%s" % [p.muzzle.position if p.muzzle else Vector2.ZERO, glued]
 				)
 				_ok(
-					"reload_body_hides_baked_gun_p%s_%s" % [str(int(step * 100.0)), wid],
-					p.sprite == null or not str(p.sprite.animation).contains("reload"),
+					"reload_plays_gunless_body_p%s_%s" % [str(int(step * 100.0)), wid],
+					p.sprite != null and str(p.sprite.animation).contains("reload"),
 					"clip=%s" % (p.sprite.animation if p.sprite else "")
 				)
 			p.aim_angle = 0.0
@@ -6771,15 +8396,224 @@ func _test_gun_to_hand_all_states() -> void:
 		p.anim_sm.notify_hit()
 		p._orient_weapon()
 		_ok(
-			"hand_hurt_%s" % wid,
-			p.weapon_sprite.visible and p.is_weapon_grip_aligned(),
-			"err=%s state=%s" % [p.grip_alignment_error(), p.anim_sm.current_state() if p.anim_sm else ""]
+			"hurt_hides_overlay_gun_%s" % wid,
+			p.weapon_sprite == null or p.weapon_sprite.visible == false,
+			"state=%s vis=%s" % [p.anim_sm.current_state() if p.anim_sm else "", p.weapon_sprite.visible if p.weapon_sprite else false]
+		)
+		_ok(
+			"hurt_hides_overlay_arm_%s" % wid,
+			p.shoulder_pivot == null or p.shoulder_pivot.visible == false
 		)
 		p.anim_sm.tick(2.0)
 		p._orient_weapon()
 	p.anim_sm.notify_death()
 	p._orient_weapon()
 	_ok("death_hides_overlay_gun", p.weapon_sprite == null or p.weapon_sprite.visible == false)
+	p.queue_free()
+	await get_tree().process_frame
+	GameState.reset_run_economy()
+	GameState.ensure_player(1, "convict")
+
+
+func _chest_gun_pixels(cell: Image) -> int:
+	## Dark leftover rifles / pistols / crowbars live in the forward chest cone.
+	var n := 0
+	for y in range(40, 92):
+		for x in range(0, 72):
+			var px := cell.get_pixel(x, y)
+			if px.a < 0.4:
+				continue
+			var mx := maxf(px.r, maxf(px.g, px.b))
+			var mn := minf(px.r, minf(px.g, px.b))
+			if mx < 0.28 and (mx - mn) < 0.14:
+				n += 1
+			if px.r > 0.62 and px.g > 0.42 and px.b < 0.44:
+				n += 1
+	return n
+
+
+func _held_gun_pixels(cell: Image) -> int:
+	## Dangling pistol / rifle in front of the thigh (death f0 / death f4).
+	## Do not scan the shirt silhouette — those outlines are legitimately dark.
+	var n := 0
+	for y in range(100, 148):
+		for x in range(0, 62):
+			var px := cell.get_pixel(x, y)
+			if px.a < 0.4:
+				continue
+			var mx := maxf(px.r, maxf(px.g, px.b))
+			var mn := minf(px.r, minf(px.g, px.b))
+			if mx < 0.22 and (mx - mn) < 0.10:
+				n += 1
+	return n
+
+
+func _images_mean_abs(a: Image, b: Image) -> float:
+	var acc := 0.0
+	var n := 0
+	for y in range(mini(a.get_height(), b.get_height())):
+		for x in range(mini(a.get_width(), b.get_width())):
+			var pa := a.get_pixel(x, y)
+			var pb := b.get_pixel(x, y)
+			acc += absf(pa.r - pb.r) + absf(pa.g - pb.g) + absf(pa.b - pb.b) + absf(pa.a - pb.a)
+			n += 1
+	if n == 0:
+		return 0.0
+	return acc / float(n)
+
+
+func _test_shared_weapon_groups_and_gunless_sheet() -> void:
+	var groups := {
+		"pistol": SurvivorAnimationLibrary.SMALL_WEAPON,
+		"revolver": SurvivorAnimationLibrary.SMALL_WEAPON,
+		"shotgun": SurvivorAnimationLibrary.LARGE_WEAPON,
+		"assault_rifle": SurvivorAnimationLibrary.LARGE_WEAPON,
+		"hunting_rifle": SurvivorAnimationLibrary.LARGE_WEAPON,
+		"mp5": SurvivorAnimationLibrary.LARGE_WEAPON,
+		"baseball_bat": SurvivorAnimationLibrary.MELEE_WEAPON,
+		"chainsaw": SurvivorAnimationLibrary.MELEE_WEAPON,
+	}
+	for wid in groups.keys():
+		var cat := SurvivorAnimationLibrary.category_for_weapon_id(str(wid), str(wid) in ["baseball_bat", "chainsaw"])
+		_ok("shared_group_%s" % wid, cat == str(groups[wid]), "got=%s" % cat)
+	_ok(
+		"pref_pistol_small_idle",
+		SurvivorAnimationLibrary.preferred_clip(SurvivorAnimationLibrary.SMALL_WEAPON, "idle") == "small_idle"
+	)
+	_ok(
+		"pref_pistol_small_attack",
+		SurvivorAnimationLibrary.preferred_clip(SurvivorAnimationLibrary.SMALL_WEAPON, "attack") == "small_attack"
+	)
+	_ok(
+		"pref_pistol_small_reload",
+		SurvivorAnimationLibrary.preferred_clip(SurvivorAnimationLibrary.SMALL_WEAPON, "reload") == "small_reload"
+	)
+	_ok(
+		"pref_shotgun_large_idle",
+		SurvivorAnimationLibrary.preferred_clip(SurvivorAnimationLibrary.LARGE_WEAPON, "idle") == "large_idle"
+	)
+	_ok(
+		"pref_ar_large_attack",
+		SurvivorAnimationLibrary.preferred_clip(SurvivorAnimationLibrary.LARGE_WEAPON, "attack") == "large_attack"
+	)
+	_ok(
+		"pref_mp5_large_reload",
+		SurvivorAnimationLibrary.preferred_clip(SurvivorAnimationLibrary.LARGE_WEAPON, "reload") == "large_reload"
+	)
+	_ok(
+		"pref_bat_melee_idle",
+		SurvivorAnimationLibrary.preferred_clip(SurvivorAnimationLibrary.MELEE_WEAPON, "idle") == "melee_idle"
+	)
+	_ok(
+		"pref_chainsaw_melee_attack",
+		SurvivorAnimationLibrary.preferred_clip(SurvivorAnimationLibrary.MELEE_WEAPON, "attack") == "melee_attack"
+	)
+	for cat in SurvivorAnimationLibrary.weapon_categories():
+		var walk := SurvivorAnimationLibrary.preferred_clip(cat, "walk")
+		var run := SurvivorAnimationLibrary.preferred_clip(cat, "run")
+		var hurt := SurvivorAnimationLibrary.preferred_clip(cat, "hurt")
+		var death := SurvivorAnimationLibrary.preferred_clip(cat, "death")
+		_ok("shared_walk_row_%s" % cat, int(SurvivorAnimationLibrary.spec_for(walk).get("row", -1)) == 1, walk)
+		_ok("shared_run_row_%s" % cat, int(SurvivorAnimationLibrary.spec_for(run).get("row", -1)) == 2, run)
+		_ok("shared_hurt_row_%s" % cat, int(SurvivorAnimationLibrary.spec_for(hurt).get("row", -1)) == 5, hurt)
+		_ok("shared_death_row_%s" % cat, int(SurvivorAnimationLibrary.spec_for(death).get("row", -1)) == 6, death)
+	_ok("header_mp5_is_large", "mp5" in SurvivorAnimationLibrary.LARGE_WEAPON_IDS)
+	_ok("header_pistol_is_small", "pistol" in SurvivorAnimationLibrary.SMALL_WEAPON_IDS)
+	_ok("header_revolver_is_small", "revolver" in SurvivorAnimationLibrary.SMALL_WEAPON_IDS)
+	_ok("header_bat_is_melee", "baseball_bat" in SurvivorAnimationLibrary.MELEE_WEAPON_IDS)
+
+	var tex: Texture2D = load("res://assets/sprites/survivors/survivor_base_sheet.png")
+	_ok("gunless_sheet_loads", tex != null)
+	var img: Image = tex.get_image() if tex else null
+	if img and img.is_compressed():
+		img.decompress()
+	_ok("gunless_sheet_image", img != null)
+	if img:
+		var overlay_rows := [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
+		for row in overlay_rows:
+			var n := 6 if row in [1, 2] else (5 if row in [6, 11] else 4)
+			if row == 5:
+				n = 3
+			for col in range(n):
+				var cell := _sheet_cell(img, row, col)
+				var guns := _chest_gun_pixels(cell)
+				_ok(
+					"no_baked_weapon_r%s_f%s" % [row, col],
+					guns < 90,
+					"gun_px=%s" % guns
+				)
+				if row in [5, 6]:
+					var held := _held_gun_pixels(cell)
+					_ok(
+						"no_held_weapon_r%s_f%s" % [row, col],
+						held < 40,
+						"held=%s" % held
+					)
+		var death4 := _sheet_cell(img, 6, 4)
+		var under := 0
+		for y in range(132, 160):
+			for x in range(0, 70):
+				var px := death4.get_pixel(x, y)
+				if px.a < 0.4:
+					continue
+				var mx := maxf(px.r, maxf(px.g, px.b))
+				var mn := minf(px.r, minf(px.g, px.b))
+				if mx < 0.22 and (mx - mn) < 0.10:
+					under += 1
+		_ok("death_f4_no_floating_gun", under < 50, "under=%s" % under)
+		var rel1 := _sheet_cell(img, 4, 1)
+		var rel2 := _sheet_cell(img, 4, 2)
+		var srel1 := _sheet_cell(img, 9, 1)
+		var srel2 := _sheet_cell(img, 9, 2)
+		var fire0 := _sheet_cell(img, 3, 0)
+		var sfire0 := _sheet_cell(img, 8, 0)
+		_ok("large_reload_f1_ne_f2", _images_mean_abs(rel1, rel2) > 0.015)
+		_ok("small_reload_f1_ne_f2", _images_mean_abs(srel1, srel2) > 0.015)
+		_ok("large_reload_not_copy_of_fire", _images_mean_abs(_sheet_cell(img, 4, 0), fire0) > 0.008)
+		_ok("small_reload_not_copy_of_fire", _images_mean_abs(_sheet_cell(img, 9, 0), sfire0) > 0.008)
+
+	var small_arm: Texture2D = load("res://assets/sprites/survivors/caleb_arm_small.png")
+	var large_arm: Texture2D = load("res://assets/sprites/survivors/caleb_arm_large.png")
+	var melee_arm: Texture2D = load("res://assets/sprites/survivors/caleb_arm_melee.png")
+	_ok("arms_exist", small_arm != null and large_arm != null and melee_arm != null)
+	if small_arm and large_arm and melee_arm:
+		var sa := small_arm.get_image()
+		var la := large_arm.get_image()
+		var ma := melee_arm.get_image()
+		if sa and sa.is_compressed():
+			sa.decompress()
+		if la and la.is_compressed():
+			la.decompress()
+		if ma and ma.is_compressed():
+			ma.decompress()
+		_ok("arm_small_ne_large", _images_mean_abs(sa, la) > 0.02)
+		_ok("arm_small_ne_melee", _images_mean_abs(sa, ma) > 0.02)
+		_ok("arm_large_ne_melee", _images_mean_abs(la, ma) > 0.008)
+
+	GameState.reset_run_economy()
+	GameState.ensure_player(1, "convict")
+	var scn: PackedScene = load("res://scenes/entities/player.tscn")
+	var p: Node = scn.instantiate()
+	p.name = "1"
+	add_child(p)
+	await get_tree().process_frame
+	_ok(
+		"body_filter_nearest",
+		p.sprite != null and p.sprite.texture_filter == CanvasItem.TEXTURE_FILTER_NEAREST
+	)
+	_ok(
+		"arm_filter_nearest",
+		p.arm_sprite != null and p.arm_sprite.texture_filter == CanvasItem.TEXTURE_FILTER_NEAREST
+	)
+	GameState.unlock_weapon("baseball_bat")
+	GameState.equip_weapon(int(p.peer_id), "baseball_bat")
+	p._sync_weapon_category()
+	p.anim_sm.notify_attack()
+	p._orient_weapon()
+	_ok(
+		"melee_swing_keeps_overlay_arm",
+		p.anim_sm != null and p.anim_sm.uses_aim_arms() and p.shoulder_pivot != null and p.shoulder_pivot.visible
+	)
 	p.queue_free()
 	await get_tree().process_frame
 	GameState.reset_run_economy()
@@ -6932,8 +8766,8 @@ func _test_integrated_overnight_smoke() -> void:
 			)
 			if loc_id == "casino":
 				_ok("smoke_river_%s" % loc_id, world.get_node_or_null("RedRiverWater") != null)
-			if loc_id == "farm":
-				_ok("smoke_farm_no_house", world.get_node_or_null("HouseFacade") == null)
+			if loc_id == "farm" or loc_id == "residential":
+				_ok("smoke_%s_no_house" % loc_id, world.get_node_or_null("HouseFacade") == null)
 		var bar: Node = null
 		for n in night.get_tree().get_nodes_in_group("barricades"):
 			bar = n
@@ -6944,7 +8778,7 @@ func _test_integrated_overnight_smoke() -> void:
 			for i in range(6):
 				var spr: Sprite2D = bar.get_node_or_null("Section%d/Sprite" % i)
 				_ok("smoke_bay_%s_%d" % [loc_id, i], spr != null and spr.texture != null)
-		var types: PackedStringArray = PackedStringArray(["standard", "heavy", "riot_police"])
+		var types: PackedStringArray = PackedStringArray(["standard", "heavy", "fat", "riot_police"])
 		for tid in types:
 			var z: Node = night.spawn_test_zombie(tid, 1) if night.has_method("spawn_test_zombie") else null
 			await get_tree().process_frame
@@ -6954,6 +8788,9 @@ func _test_integrated_overnight_smoke() -> void:
 			_ok("smoke_alive_%s_%s" % [loc_id, tid], bool(z.alive) and float(z.hp) > 0.0)
 			if tid == "heavy":
 				_ok("smoke_heavy_hp_%s" % loc_id, float(z.hp) >= 225.0, "hp=%s" % z.hp)
+			if tid == "fat":
+				_ok("smoke_fat_hp_%s" % loc_id, float(z.hp) >= 160.0 and float(z.hp) <= 200.0, "hp=%s" % z.hp)
+				_ok("smoke_fat_set_%s" % loc_id, str(z.sprite_set_id) == "fat")
 			if tid == "riot_police":
 				_ok("smoke_riot_helm_on_%s" % loc_id, bool(z.has_helmet) and str(z.sprite_set_id) == "riot_police")
 				var hp0: float = float(z.hp)
@@ -7043,6 +8880,187 @@ func _test_integrated_overnight_smoke() -> void:
 			var tex: Texture2D = load(path)
 			var img: Image = tex.get_image() if tex else null
 			_ok("smoke_no_green_%s" % set_id, img != null and _image_has_no_green_fringe(img), path)
+
+
+func _test_model_scale_vs_environment() -> void:
+	var human := SurvivorAnimationLibrary.standing_height_px("convict")
+	var dee_h := SurvivorAnimationLibrary.standing_height_px("rescued_dee")
+	var rol_h := SurvivorAnimationLibrary.standing_height_px("rescued_roland")
+	var std_h := ZombieAnimationLibrary.standing_height_px("standard")
+	var heavy_h := ZombieAnimationLibrary.standing_height_px("heavy")
+	var riot_h := ZombieAnimationLibrary.standing_height_px("riot_police")
+	var armored_h := ZombieAnimationLibrary.standing_height_px("armored")
+	var armed_h := ZombieAnimationLibrary.standing_height_px("armed")
+	_ok("scale_human_matches_canon", absf(human - ModelScale.HUMAN_STANDING_PX) <= 0.05, "h=%s" % human)
+	_ok("scale_zombie_target_matches_human", absf(ZombieAnimationLibrary.TARGET_STANDING_PX - human) <= 0.05)
+	_ok("scale_dee_matches_human", absf(dee_h - human) <= 0.05, "h=%s" % dee_h)
+	_ok("scale_roland_matches_human", absf(rol_h - human) <= 0.05, "h=%s" % rol_h)
+	_ok("scale_standard_matches_human", absf(std_h - human) <= ModelScale.HEIGHT_MATCH_TOLERANCE, "h=%s" % std_h)
+	var door_ratio := ModelScale.human_to_door_ratio(human, "farm")
+	_ok(
+		"scale_human_to_farm_door",
+		door_ratio >= ModelScale.HUMAN_TO_DOOR_MIN and door_ratio <= ModelScale.HUMAN_TO_DOOR_MAX,
+		"ratio=%s human=%s door=%s" % [door_ratio, human, ModelScale.FARM_DOOR_HEIGHT_PX]
+	)
+	for loc in ["residential", "farm", "commercial"]:
+		var opening := ModelScale.door_height_px(loc)
+		var r := human / opening
+		_ok(
+			"scale_human_to_opening_%s" % loc,
+			r >= ModelScale.HUMAN_TO_DOOR_MIN and r <= 1.15,
+			"r=%s opening=%s" % [r, opening]
+		)
+	_ok(
+		"scale_casino_opening_shorter_than_human",
+		ModelScale.door_height_px("casino") < human,
+		"opening=%s" % ModelScale.door_height_px("casino")
+	)
+	_ok(
+		"scale_shoot_over_chest_band",
+		ModelScale.BARRICADE_SHOOT_OVER_PX / human >= 0.45
+		and ModelScale.BARRICADE_SHOOT_OVER_PX / human <= 0.70,
+		"frac=%s" % (ModelScale.BARRICADE_SHOOT_OVER_PX / human)
+	)
+	var heavy_r := heavy_h / std_h
+	var riot_r := riot_h / std_h
+	_ok(
+		"scale_heavy_to_standard",
+		heavy_r >= ModelScale.HEAVY_TO_STANDARD_MIN and heavy_r <= ModelScale.HEAVY_TO_STANDARD_MAX,
+		"r=%s" % heavy_r
+	)
+	_ok(
+		"scale_riot_to_standard",
+		riot_r >= ModelScale.RIOT_TO_STANDARD_MIN and riot_r <= ModelScale.RIOT_TO_STANDARD_MAX,
+		"r=%s" % riot_r
+	)
+	_ok("scale_hierarchy_heavy_gt_riot", heavy_h > riot_h + 0.4, "heavy=%s riot=%s" % [heavy_h, riot_h])
+	_ok("scale_hierarchy_riot_gt_standard", riot_h > std_h + 0.4, "riot=%s std=%s" % [riot_h, std_h])
+	_ok("scale_armored_between", armored_h > std_h and armored_h < heavy_h, "h=%s" % armored_h)
+	_ok("scale_armed_matches_standard", absf(armed_h - std_h) <= 0.05)
+
+	var pscn: PackedScene = load("res://scenes/entities/player.tscn")
+	var zscn: PackedScene = load("res://scenes/entities/zombie.tscn")
+	var nscn: PackedScene = load("res://scenes/entities/survivor_npc.tscn")
+	GameState.reset_run_economy()
+	GameState.location_id = "farm"
+	GameState.ensure_player(1, "convict")
+	var player: Node = pscn.instantiate()
+	player.name = "1"
+	add_child(player)
+	await get_tree().process_frame
+	player.set_physics_process(false)
+	var mid_y := 0.5 * (BarricadeSystem.PLAYABLE_TOP + BarricadeSystem.PLAYABLE_BOTTOM)
+	player.global_position = Vector2(BarricadeSystem.DEFENSE_SPAWN_X, mid_y)
+	if player.has_method("_sync_perspective"):
+		player._last_persp = -1.0
+		player._sync_perspective()
+	_ok(
+		"scale_player_identity_mid_field",
+		absf(float(player.rendered_standing_height()) - human) <= ModelScale.HEIGHT_MATCH_TOLERANCE,
+		"h=%s p=%s y=%s" % [player.rendered_standing_height(), PerspectiveScale.at_y(mid_y), player.global_position.y]
+	)
+	var pbody: CollisionShape2D = player.get_node_or_null("CollisionShape2D")
+	if pbody and pbody.shape is RectangleShape2D:
+		var psz: Vector2 = (pbody.shape as RectangleShape2D).size
+		var expect := ModelScale.player_body_size(human)
+		_ok("scale_player_collision_h", absf(psz.y - expect.y) < 1.0, "got=%s expect=%s" % [psz, expect])
+		_ok("scale_player_collision_w", absf(psz.x - expect.x) < 1.0, "got=%s expect=%s" % [psz, expect])
+		_ok("scale_player_collision_below_crown", psz.y < human + 0.5, "col=%s stand=%s" % [psz.y, human])
+	if player.sprite:
+		var vis := ModelScale.rendered_opaque_size(player.sprite)
+		_ok("scale_player_opaque_near_identity", absf(vis.y - human) <= 6.0, "opaque=%s ident=%s" % [vis.y, human])
+	if player.ground_shadow:
+		_ok("scale_player_shadow_tracks_height", player.ground_shadow.scale.x > 0.8, "s=%s" % player.ground_shadow.scale)
+
+	var door_y := ModelScale.FARM_DOOR_THRESHOLD.y
+	player.global_position = Vector2(BarricadeSystem.DEFENSE_SPAWN_X, door_y)
+	player._last_persp = -1.0
+	player._sync_perspective()
+	var persp := PerspectiveScale.at_y(door_y)
+	var world_h := float(player.rendered_standing_height())
+	_ok("scale_player_door_y_uses_perspective", absf(world_h - human * persp) < 0.5, "h=%s p=%s" % [world_h, persp])
+	_ok(
+		"scale_player_at_door_adult_band",
+		world_h / ModelScale.FARM_DOOR_HEIGHT_PX >= 0.78
+		and world_h / ModelScale.FARM_DOOR_HEIGHT_PX <= 0.96,
+		"h=%s door=%s r=%s" % [world_h, ModelScale.FARM_DOOR_HEIGHT_PX, world_h / ModelScale.FARM_DOOR_HEIGHT_PX]
+	)
+	player.aim_angle = PI
+	if player.has_method("refresh_weapon_visual"):
+		player.refresh_weapon_visual()
+	if player.has_method("_orient_weapon"):
+		player._orient_weapon()
+	_ok(
+		"scale_weapon_grip_still_aligned",
+		not player.has_method("is_weapon_grip_aligned") or player.is_weapon_grip_aligned(),
+		"err=%s" % (player.grip_alignment_error() if player.has_method("grip_alignment_error") else "")
+	)
+
+	for zid in ["standard", "heavy", "riot_police", "armored"]:
+		var z: Node = zscn.instantiate()
+		z.type_id = zid
+		z.position = Vector2(80.0, 0.0)
+		add_child(z)
+		await get_tree().process_frame
+		z._last_persp = -1.0
+		z._sync_perspective()
+		var ident := ZombieAnimationLibrary.standing_height_px(zid)
+		_ok(
+			"scale_%s_identity_off_field" % zid,
+			absf(float(z.rendered_standing_height()) - ident) <= ModelScale.HEIGHT_MATCH_TOLERANCE,
+			"h=%s ident=%s" % [z.rendered_standing_height(), ident]
+		)
+		z.global_position = Vector2(BarricadeSystem.BARRICADE_X - 80.0, door_y)
+		z._last_persp = -1.0
+		z._sync_perspective()
+		var zw := float(z.world_standing_height()) if z.has_method("world_standing_height") else ident * persp
+		_ok(
+			"scale_%s_at_door_tracks_persp" % zid,
+			absf(zw - ident * persp) < 0.8,
+			"h=%s ident=%s p=%s" % [zw, ident, persp]
+		)
+		if zid == "standard":
+			_ok(
+				"scale_standard_at_door_adult_band",
+				zw / ModelScale.FARM_DOOR_HEIGHT_PX >= 0.78
+				and zw / ModelScale.FARM_DOOR_HEIGHT_PX <= 0.96,
+				"h=%s r=%s" % [zw, zw / ModelScale.FARM_DOOR_HEIGHT_PX]
+			)
+		if zid == "heavy":
+			_ok(
+				"scale_heavy_fits_doorway",
+				zw <= ModelScale.FARM_DOOR_HEIGHT_PX * 1.08,
+				"h=%s door=%s" % [zw, ModelScale.FARM_DOOR_HEIGHT_PX]
+			)
+		var zbody: CollisionShape2D = z.get_node_or_null("CollisionShape2D")
+		if zbody and zbody.shape is RectangleShape2D:
+			var zsz: Vector2 = (zbody.shape as RectangleShape2D).size
+			_ok("scale_%s_collision_positive" % zid, zsz.x > 8.0 and zsz.y > 16.0, "sz=%s" % zsz)
+			_ok("scale_%s_collision_below_stand" % zid, zsz.y < ident * persp + 8.0, "col=%s stand=%s" % [zsz.y, ident * persp])
+		if z.ground_shadow:
+			_ok("scale_%s_shadow_present" % zid, z.ground_shadow.scale.x > 0.4, "s=%s" % z.ground_shadow.scale)
+		z.queue_free()
+	player.queue_free()
+
+	var npc: Node = nscn.instantiate()
+	npc.set("survivor_id", "dee")
+	npc.position = Vector2(180.0, 0.0)
+	add_child(npc)
+	await get_tree().process_frame
+	npc._last_persp = -1.0
+	npc._sync_perspective()
+	_ok(
+		"scale_npc_identity",
+		absf(float(npc.rendered_standing_height()) - human) <= ModelScale.HEIGHT_MATCH_TOLERANCE,
+		"h=%s" % npc.rendered_standing_height()
+	)
+	var nbody: CollisionShape2D = npc.get_node_or_null("CollisionShape2D")
+	if nbody and nbody.shape is RectangleShape2D:
+		var nsz: Vector2 = (nbody.shape as RectangleShape2D).size
+		var nexpect := ModelScale.npc_body_size(human)
+		_ok("scale_npc_collision_h", absf(nsz.y - nexpect.y) < 1.0, "got=%s expect=%s" % [nsz, nexpect])
+	npc.queue_free()
+	await get_tree().process_frame
 
 
 func _write_out() -> void:

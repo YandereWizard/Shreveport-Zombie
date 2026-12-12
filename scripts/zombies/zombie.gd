@@ -116,7 +116,7 @@ func _active_sprite_set() -> String:
 
 ## Re-bind catalog data / sprites after MultiplayerSpawner instantiates the
 ## default zombie.tscn (type_id = "standard") on a join peer. Spawn RPC and
-## _sync_z both call this so heavy / riot_police / armored identities survive.
+## _sync_z both call this so heavy / fat / riot_police / armored identities survive.
 func apply_replicated_type(p_type_id: String, reset_vitals: bool = false) -> void:
 	if p_type_id == "":
 		return
@@ -219,10 +219,10 @@ var _last_persp: float = -1.0
 
 
 func _sync_perspective() -> void:
-	var p := PerspectiveScale.at_y(global_position.y)
-	if absf(p - _last_persp) < 0.006:
+	var sc := world_scale()
+	if absf(sc - _last_persp) < 0.006:
 		return
-	_last_persp = p
+	_last_persp = sc
 	_apply_archetype_visual()
 
 
@@ -255,7 +255,8 @@ func _physics_process(delta: float) -> void:
 	groan_cd -= delta
 	if groan_cd <= 0.0:
 		groan_cd = randf_range(data.groan_interval_min, data.groan_interval_max)
-		AudioDirector.play("groan" if randf() > 0.25 else "scream")
+		var groan_id := "groan_fat" if type_id == "fat" else "groan"
+		AudioDirector.play(groan_id if randf() > 0.25 else "scream")
 	if Net.has_peer(self) and not Net.is_server(self):
 		_update_anim(delta)
 		return
@@ -298,6 +299,7 @@ func _physics_process(delta: float) -> void:
 				velocity = Vector2(step, 0.0)
 			global_position.y = move_toward(global_position.y, ty, step * delta)
 			move_and_slide()
+			clamp_to_walkable()
 			if action == "approach" and (_blocked_by_barricade() or BarricadeSystem.in_melee_range(global_position.x, bx)):
 				last_plan["action"] = "attack"
 				var lay_now: Dictionary = BarricadeSystem.layout_for(loc_id, target_barricade)
@@ -313,6 +315,7 @@ func _physics_process(delta: float) -> void:
 			velocity = Vector2.ZERO
 			global_position.y = move_toward(global_position.y, ty, 90.0 * delta)
 			move_and_slide()
+			clamp_to_walkable()
 			_face_barricade()
 			_attack_barricade()
 		"pursue":
@@ -323,11 +326,15 @@ func _physics_process(delta: float) -> void:
 					move_and_slide()
 				else:
 					velocity = Vector2.ZERO
-					_attack_player(player)
+					if _auto_attack_humans_allowed():
+						_attack_player(player)
 			else:
 				velocity = Vector2.ZERO
-			_maybe_attack_survivor()
-	_maybe_melee_survivor()
+			if _auto_attack_humans_allowed():
+				_maybe_attack_survivor()
+	clamp_to_walkable()
+	if _auto_attack_humans_allowed():
+		_maybe_melee_survivor()
 	_update_anim(delta)
 	if Net.is_server(self):
 		_broadcast_sync()
@@ -504,6 +511,13 @@ func _nearest_player() -> Node2D:
 	return best
 
 
+func _auto_attack_humans_allowed() -> bool:
+	## Headless smoke keeps the night running; one-hit-kill humans would wipe
+	## the session if AI swings during fixture setup. Explicit `_attack_player`
+	## / `damage_survivor` calls from tests still go through.
+	return not GameState.test_mode
+
+
 func _attack_player(p: Node2D) -> void:
 	if dying or not alive or is_falling():
 		return
@@ -597,6 +611,21 @@ func _shape_contains(area: Area2D, local: Vector2) -> bool:
 	return r.has_point(local)
 
 
+func clamp_to_walkable() -> void:
+	if not is_inside_tree():
+		return
+	## Isolated unit-test instances sit under the test runner, not the night
+	## Zombies folder — don't yank them onto the playfield.
+	var host := get_parent()
+	if host == null or str(host.name) != "Zombies":
+		return
+	var loc: LocationData = Catalog.get_location(GameState.location_id) if Catalog and GameState else null
+	if loc:
+		global_position = loc.clamp_movement(global_position)
+	else:
+		global_position = BarricadeSystem.clamp_walkable(global_position)
+
+
 func base_world_scale() -> float:
 	return ZombieAnimationLibrary.world_scale_for(type_id)
 
@@ -614,6 +643,15 @@ func head_hitbox_scale() -> float:
 
 func rendered_standing_height() -> float:
 	return ZombieAnimationLibrary.standing_height_px(type_id)
+
+
+func world_standing_height() -> float:
+	return rendered_standing_height() * PerspectiveScale.at_y(global_position.y)
+
+
+func display_standing_height() -> float:
+	## On-screen height including map-scoped character_scale (Residential 2.28).
+	return world_standing_height() * PerspectiveScale.map_character_scale()
 
 
 func _scaled_rect(r: Rect2) -> Rect2:
@@ -652,27 +690,27 @@ func apply_knockback(dir: Vector2, force: float) -> void:
 	global_position += d * clampf(force * 0.14, 6.0, 22.0)
 
 
-func take_hit(weapon: WeaponData, zone: String, _from_peer: int = 1, hit_dir: Vector2 = Vector2.ZERO) -> void:
+func take_hit(weapon: WeaponData, zone: String, _from_peer: int = 1, hit_dir: Vector2 = Vector2.ZERO, distance: float = 0.0) -> void:
 	if not alive or dying:
 		return
 	if hit_dir.length_squared() > 0.0001:
 		last_hit_dir = hit_dir.normalized()
 	if Net.has_peer(self) and not Net.is_server(self):
-		rpc_id(1, "server_hit", weapon.id, zone, last_hit_dir.x, last_hit_dir.y)
+		rpc_id(1, "server_hit", weapon.id, zone, last_hit_dir.x, last_hit_dir.y, distance)
 		return
-	_apply_weapon_hit(weapon, zone)
+	_apply_weapon_hit(weapon, zone, distance)
 
 
 @rpc("any_peer", "call_remote", "reliable")
-func server_hit(weapon_id: String, zone: String, dir_x: float = 0.0, dir_y: float = 0.0) -> void:
+func server_hit(weapon_id: String, zone: String, dir_x: float = 0.0, dir_y: float = 0.0, distance: float = 0.0) -> void:
 	if not Net.is_server(self):
 		return
 	if absf(dir_x) + absf(dir_y) > 0.001:
 		last_hit_dir = Vector2(dir_x, dir_y).normalized()
-	_apply_weapon_hit(Catalog.get_weapon(weapon_id), zone)
+	_apply_weapon_hit(Catalog.get_weapon(weapon_id), zone, distance)
 
 
-func _apply_weapon_hit(weapon: WeaponData, zone: String) -> void:
+func _apply_weapon_hit(weapon: WeaponData, zone: String, distance: float = 0.0) -> void:
 	var state := {
 		"hp": hp,
 		"helmet_hp": helmet_hp,
@@ -680,7 +718,7 @@ func _apply_weapon_hit(weapon: WeaponData, zone: String) -> void:
 		"has_helmet": has_helmet,
 		"body_armor": data.body_armor if data else false,
 	}
-	var res := CombatResolver.apply_hit(state, weapon, zone)
+	var res := CombatResolver.apply_hit(state, weapon, zone, distance)
 	hp = float(res.hp)
 	helmet_hp = float(res.helmet_hp)
 	has_helmet = bool(res.get("has_helmet", helmet_hp > 0.0))
@@ -822,10 +860,12 @@ func _refresh_ground_shadow() -> void:
 	var crawl := is_crawling() or is_falling()
 	ground_shadow.visible = true
 	ground_shadow.position = Vector2(0.0, 2.0)
-	var s := 1.15 if crawl else 0.95
-	if dying:
-		s = 1.4
-	ground_shadow.scale = Vector2(s, 0.5 * s)
+	var extra := 1.4 if dying else (1.15 if crawl else 1.0)
+	if type_id == "heavy" or type_id == "fat":
+		extra *= 1.18
+	ground_shadow.scale = ModelScale.shadow_scale(
+		world_standing_height() * PerspectiveScale.map_character_scale(), extra
+	)
 	ground_shadow.modulate = Color(0.05, 0.04, 0.03, 0.4 if not dying else 0.22)
 
 
@@ -961,17 +1001,22 @@ func _update_hp_bar() -> void:
 		return
 	var mx := data.max_hp if data else 90.0
 	var pct := clampf(hp / maxf(mx, 1.0), 0.0, 1.0)
-	var width := 28.0 if type_id != "heavy" else 40.0
-	var y := -rendered_standing_height() - 10.0
+	var map_s := PerspectiveScale.map_character_scale()
+	var vis_h := display_standing_height()
+	var width := (40.0 if type_id == "heavy" or type_id == "fat" else 28.0) * map_s
+	var bar_h := 4.0 * clampf(map_s, 1.0, 2.4)
+	## Sit the bar a few pixels above the crown, not at hip height when the
+	## map multiplies actors (Airline Dr. character_scale = 2.28).
+	var y := -vis_h - 8.0 * map_s
 	hp_bar_bg.position = Vector2(-width * 0.5, y)
-	hp_bar_bg.size = Vector2(width, 4.0)
+	hp_bar_bg.size = Vector2(width, bar_h)
 	hp_bar_bg.color = Color(0.08, 0.06, 0.06, 0.85)
 	hp_bar_bg.z_index = 20
 	hp_bar.position = Vector2(-width * 0.5, y)
-	hp_bar.size = Vector2(width * pct, 4.0)
+	hp_bar.size = Vector2(width * pct, bar_h)
 	hp_bar.z_index = 21
 	if pct > 0.55:
-		hp_bar.color = Color(0.62, 0.18, 0.14, 1.0) if type_id == "heavy" else Color(0.42, 0.16, 0.12, 1.0)
+		hp_bar.color = Color(0.62, 0.18, 0.14, 1.0) if type_id == "heavy" or type_id == "fat" else Color(0.42, 0.16, 0.12, 1.0)
 	elif pct > 0.28:
 		hp_bar.color = Color(0.72, 0.42, 0.12, 1.0)
 	else:
@@ -1187,7 +1232,7 @@ func _apply_posture_hitboxes() -> void:
 	var facing := -1.0 if (anim_sm and anim_sm.facing_left) else 1.0
 	var s := world_scale()
 	var hs := head_hitbox_scale()
-	var tank := type_id == "heavy"
+	var tank := type_id == "heavy" or type_id == "fat"
 	var phys := get_node_or_null("CollisionShape2D") as CollisionShape2D
 	if is_crawling() or is_falling():
 		_set_rect(head, Vector2(18.0 * facing, -12.0) * s, Vector2(16, 14) * hs)

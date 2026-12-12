@@ -15,6 +15,27 @@ func _ready() -> void:
 	_build_defaults()
 	_try_load_tres()
 	_load_barricade_kits()
+	for loc in locations.values():
+		if loc is LocationData:
+			_ensure_map_depth(loc)
+
+
+func _ensure_map_depth(loc: LocationData) -> void:
+	if loc == null:
+		return
+	## .tres files written before the Last Stand fields existed still load
+	## with empty paths / default walkable rects. Fill the stack whenever
+	## any required plate or bound is missing.
+	var missing_paths := loc.far_bg_path == "" or loc.ground_path == "" or loc.structure_path == ""
+	var missing_walk := loc.walkable_max_x <= loc.walkable_min_x or loc.walkable_max_y <= loc.walkable_min_y
+	var casino_stale := loc.id == "casino" and (loc.walkable_min_y < 350.0 or loc.player_min_x > 800.0)
+	var residential_stale := loc.id == "residential" and (
+		loc.walkable_min_y < 380.0
+		or loc.character_scale < 2.0
+		or not str(loc.far_bg_path).contains("residential_")
+	)
+	if missing_paths or missing_walk or casino_stale or residential_stale:
+		_apply_map_depth_defaults(loc)
 
 
 func get_weapon(id: String) -> WeaponData:
@@ -144,29 +165,48 @@ func _build_defaults() -> void:
 	weapons["chainsaw"].knockback = 28.0
 	weapons["pistol"].recoil_degrees = 2.8
 	weapons["pistol"].projectile_speed = 900.0
+	weapons["pistol"].falloff_start = 280.0
+	weapons["pistol"].min_damage_factor = 0.48
 	weapons["revolver"].recoil_degrees = 6.4
 	weapons["revolver"].projectile_speed = 820.0
+	weapons["revolver"].falloff_start = 480.0
+	weapons["revolver"].min_damage_factor = 0.82
 	weapons["hunting_rifle"].recoil_degrees = 6.2
 	weapons["hunting_rifle"].instant_headshot = true
 	weapons["hunting_rifle"].projectile_speed = 2400.0
+	weapons["hunting_rifle"].falloff_start = 1100.0
+	weapons["hunting_rifle"].min_damage_factor = 0.92
 	weapons["shotgun"].recoil_degrees = 7.4
 	weapons["shotgun"].projectile_speed = 620.0
+	weapons["shotgun"].falloff_start = 220.0
+	weapons["shotgun"].min_damage_factor = 0.32
 	weapons["mp5"].recoil_degrees = 1.15
 	weapons["mp5"].automatic = true
 	weapons["mp5"].projectile_speed = 1050.0
+	weapons["mp5"].falloff_start = 240.0
+	weapons["mp5"].min_damage_factor = 0.42
 	weapons["assault_rifle"].recoil_degrees = 1.55
 	weapons["assault_rifle"].automatic = true
 	weapons["assault_rifle"].projectile_speed = 1100.0
+	weapons["assault_rifle"].falloff_start = 520.0
+	weapons["assault_rifle"].min_damage_factor = 0.80
 	weapons["baseball_bat"].recoil_degrees = 0.0
 	weapons["baseball_bat"].projectile_speed = 0.0
+	weapons["baseball_bat"].min_damage_factor = 1.0
 	weapons["chainsaw"].recoil_degrees = 0.0
 	weapons["chainsaw"].projectile_speed = 0.0
+	weapons["chainsaw"].min_damage_factor = 1.0
 
 	zombies["standard"] = _zom("standard", "Standard Zombie", 40.0, 90.0, false, 0.0, false, 8.0, 1.2, 12.0, 20.0, Color(0.2, 0.24, 0.16), Color(0.7, 0.12, 0.08))
 	zombies["armored"] = _zom("armored", "Armored Zombie", 34.0, 130.0, true, 46.0, false, 10.0, 1.3, 14.0, 24.0, Color(0.18, 0.2, 0.22), Color(0.55, 0.1, 0.08))
 	zombies["armed"] = _zom("armed", "Armed Zombie", 38.0, 100.0, false, 0.0, true, 9.0, 1.1, 16.0, 34.0, Color(0.24, 0.2, 0.14), Color(0.75, 0.18, 0.08))
 	## ~2.78× standard body HP. Head hitbox / headshot multiplier / overkill stay identical.
 	zombies["heavy"] = _zom("heavy", "Heavy Zombie", 28.0, 250.0, false, 0.0, false, 10.0, 1.35, 14.0, 24.0, Color(0.18, 0.16, 0.14), Color(0.58, 0.10, 0.08))
+	## Airline Dr. prototype far-left walker: tank-top heavyset. 2× standard HP, slower groan.
+	var fat: ZombieData = _zom("fat", "Fat Zombie", 30.0, 180.0, false, 0.0, false, 10.0, 1.4, 14.0, 24.0, Color(0.16, 0.12, 0.10), Color(0.58, 0.10, 0.08))
+	fat.groan_interval_min = 3.0
+	fat.groan_interval_max = 6.2
+	zombies["fat"] = fat
 	var riot: ZombieData = _zom("riot_police", "Armored Riot Police Zombie", 32.0, 120.0, true, 1.0, false, 11.0, 1.35, 16.0, 26.0, Color(0.14, 0.16, 0.20), Color(0.58, 0.10, 0.08))
 	riot.body_armor = true
 	riot.helmet_absorb = 1.0
@@ -175,10 +215,10 @@ func _build_defaults() -> void:
 	characters["convict"] = _chr("convict", "The Convict", "Recently released", "Did his time. The pager still thinks someone is coming to pick him up. They aren't.", Color(0.42, 0.28, 0.18), Color(0.72, 0.42, 0.16), 26, 62)
 	characters["big_mike"] = _chr("big_mike", "Big Mike", "Neighborhood tough", "Loud enough that the dead might actually listen. This is his street.", Color(0.28, 0.22, 0.2), Color(0.55, 0.18, 0.14), 34, 70)
 
-	locations["residential"] = _loc("residential", "Residential House", "One primary approach off a quiet Highland block. Six breakable barricade segments, right-side porch defense.", PackedStringArray(["front"]), 6, 656, 1044, 1176, 1256, 88, 640, 40, 5.5, "residential")
+	locations["residential"] = _loc("residential", "Residential House", "Airline Dr. Highland porch. Zombies cross the open grassy yard below the chain-link; hold the generous right-side porch behind the illustrated wall.", PackedStringArray(["front"]), 6, 656, 1036, 1240, 1256, 388, 648, 40, 8.5, "residential", "res://assets/sprites/world/residential_scene.png", "AIRLINE DR. — SHREVEPORT  •  hold the porch wall")
 	locations["commercial"] = _loc("commercial", "Small Commercial Property", "A boarded storefront on Line Ave. Front lot (upper) and alley (lower) — two vertical 6-segment walls.", PackedStringArray(["front", "alley"]), 6, 656, 1044, 1256, 1256, 88, 640, 40, 8.8, "residential")
 	locations["farm"] = _loc("farm", "Rural Farm", "Caddo Parish pasture at dusk. One hay-and-tire wall, six breakable bays, porch defense behind the farmhouse.", PackedStringArray(["front"]), 6, 656, 1044, 1188, 1256, 88, 640, 40, 6.0, "farm", "res://assets/sprites/world/farm_scene.png", "CADDO PARISH FARM  •  hold the hay-and-tire wall")
-	locations["casino"] = _loc("casino", "Riverfront Casino", "Shreveport riverfront terrace. Bright neon and brass, Red River behind the lamps, six breakable slot-machine bays.", PackedStringArray(["front"]), 6, 656, 1044, 1192.8, 1256, 88, 640, 40, 6.2, "casino", "res://assets/sprites/world/casino_scene_padded.png", "RIVERFRONT CASINO — SHREVEPORT  •  hold the slot-machine wall")
+	locations["casino"] = _loc("casino", "Riverfront Casino", "Shreveport riverfront valet. Eye-level Last Stand driveway, Red River and the skyline behind the railing, six breakable barricade bays at the porte-cochère.", PackedStringArray(["front"]), 6, 656, 744, 892.8, 1256, 400, 630, 40, 6.2, "casino", "res://assets/sprites/world/casino_scene.png", "RIVERFRONT CASINO — SHREVEPORT  •  hold the valet drop-off")
 
 	buildings["convenience"] = _bldg("convenience", "Caddo Corner Mart", "Coolers are warm. The lot is worse.", 2, 0.16, {
 		"food": 3.0, "ammo_pistol": 2.2, "ammo_revolver": 0.6, "meds": 1.2, "materials": 0.8, "misc": 1.4, "weapon": 0.35
@@ -313,20 +353,20 @@ func _build_defaults() -> void:
 
 	nights[1] = _night(1, "Night 1 — First Watch", "They found the street. Not many. Enough.", 3.2, 1.0, [
 		{"delay": 1.5, "spawns": [{"type": "standard", "count": 2, "interval": 1.3, "lane": 0}, {"type": "standard", "count": 2, "interval": 1.4, "lane": 2}]},
-		{"delay": 9.0, "spawns": [{"type": "standard", "count": 3, "interval": 1.1, "lane": 1}, {"type": "standard", "count": 3, "interval": 1.15, "lane": 3}]},
-		{"delay": 18.0, "spawns": [{"type": "standard", "count": 2, "interval": 0.9, "lane": 0}, {"type": "standard", "count": 3, "interval": 0.95, "lane": 2}]},
+		{"delay": 9.0, "spawns": [{"type": "standard", "count": 3, "interval": 1.1, "lane": 1}, {"type": "standard", "count": 2, "interval": 1.15, "lane": 3}, {"type": "fat", "count": 1, "interval": 1.6, "lane": 2}]},
+		{"delay": 18.0, "spawns": [{"type": "standard", "count": 2, "interval": 0.9, "lane": 0}, {"type": "standard", "count": 3, "interval": 0.95, "lane": 2}, {"type": "fat", "count": 1, "interval": 1.4, "lane": 1}]},
 	])
 	nights[2] = _night(2, "Night 2 — Helmets & Hardware", "Someone in a riot lid. Someone still holding a gun like it matters. Something heavier is coming up the yard.", 2.6, 1.35, [
 		{"delay": 1.0, "spawns": [{"type": "standard", "count": 3, "interval": 1.0, "lane": 0}, {"type": "standard", "count": 2, "interval": 1.05, "lane": 2}]},
-		{"delay": 8.0, "spawns": [{"type": "armored", "count": 1, "interval": 1.6, "lane": 1}, {"type": "armored", "count": 1, "interval": 1.7, "lane": 3}, {"type": "heavy", "count": 1, "interval": 1.8, "lane": 2}, {"type": "standard", "count": 2, "interval": 0.9, "lane": 0}, {"type": "standard", "count": 2, "interval": 0.95, "lane": 2}]},
+		{"delay": 8.0, "spawns": [{"type": "armored", "count": 1, "interval": 1.6, "lane": 1}, {"type": "armored", "count": 1, "interval": 1.7, "lane": 3}, {"type": "heavy", "count": 1, "interval": 1.8, "lane": 2}, {"type": "fat", "count": 1, "interval": 1.7, "lane": 0}, {"type": "standard", "count": 2, "interval": 0.9, "lane": 0}, {"type": "standard", "count": 2, "interval": 0.95, "lane": 2}]},
 		{"delay": 16.0, "spawns": [{"type": "armed", "count": 1, "interval": 0.2, "lane": 1}, {"type": "standard", "count": 3, "interval": 0.8, "lane": 0}, {"type": "standard", "count": 3, "interval": 0.85, "lane": 3}]},
-		{"delay": 26.0, "spawns": [{"type": "armored", "count": 1, "interval": 1.2, "lane": 0}, {"type": "armored", "count": 1, "interval": 1.3, "lane": 2}, {"type": "heavy", "count": 1, "interval": 1.4, "lane": 1}, {"type": "standard", "count": 3, "interval": 0.75, "lane": 1}, {"type": "standard", "count": 2, "interval": 0.8, "lane": 3}]},
+		{"delay": 26.0, "spawns": [{"type": "armored", "count": 1, "interval": 1.2, "lane": 0}, {"type": "armored", "count": 1, "interval": 1.3, "lane": 2}, {"type": "heavy", "count": 1, "interval": 1.4, "lane": 1}, {"type": "fat", "count": 1, "interval": 1.35, "lane": 3}, {"type": "standard", "count": 3, "interval": 0.75, "lane": 1}, {"type": "standard", "count": 2, "interval": 0.8, "lane": 3}]},
 	])
 	nights[3] = _night(3, "Night 3 — The Porch Goes", "If the furniture holds, you get a morning. If it doesn't, you get a yard full of teeth. Riot lids on the street.", 2.0, 1.8, [
 		{"delay": 0.8, "spawns": [{"type": "standard", "count": 3, "interval": 0.7, "lane": 0}, {"type": "standard", "count": 3, "interval": 0.72, "lane": 2}]},
-		{"delay": 7.0, "spawns": [{"type": "armored", "count": 2, "interval": 1.0, "lane": 1}, {"type": "armored", "count": 1, "interval": 1.05, "lane": 3}, {"type": "armed", "count": 1, "interval": 0.2, "lane": 0}, {"type": "heavy", "count": 1, "interval": 1.25, "lane": 2}, {"type": "riot_police", "count": 1, "interval": 1.4, "lane": 2}]},
+		{"delay": 7.0, "spawns": [{"type": "armored", "count": 2, "interval": 1.0, "lane": 1}, {"type": "armored", "count": 1, "interval": 1.05, "lane": 3}, {"type": "armed", "count": 1, "interval": 0.2, "lane": 0}, {"type": "heavy", "count": 1, "interval": 1.25, "lane": 2}, {"type": "fat", "count": 1, "interval": 1.3, "lane": 0}, {"type": "riot_police", "count": 1, "interval": 1.4, "lane": 2}]},
 		{"delay": 14.0, "spawns": [{"type": "standard", "count": 4, "interval": 0.55, "lane": 0}, {"type": "standard", "count": 4, "interval": 0.58, "lane": 2}, {"type": "armored", "count": 1, "interval": 1.1, "lane": 1}, {"type": "armored", "count": 1, "interval": 1.15, "lane": 3}, {"type": "riot_police", "count": 1, "interval": 1.25, "lane": 0}]},
-		{"delay": 22.0, "spawns": [{"type": "armed", "count": 1, "interval": 1.4, "lane": 0}, {"type": "armed", "count": 1, "interval": 1.5, "lane": 2}, {"type": "standard", "count": 4, "interval": 0.5, "lane": 1}, {"type": "standard", "count": 3, "interval": 0.52, "lane": 3}, {"type": "armored", "count": 2, "interval": 0.9, "lane": 0}, {"type": "armored", "count": 1, "interval": 0.95, "lane": 2}, {"type": "heavy", "count": 2, "interval": 1.1, "lane": 3}, {"type": "riot_police", "count": 2, "interval": 1.1, "lane": 1}]},
+		{"delay": 22.0, "spawns": [{"type": "armed", "count": 1, "interval": 1.4, "lane": 0}, {"type": "armed", "count": 1, "interval": 1.5, "lane": 2}, {"type": "standard", "count": 4, "interval": 0.5, "lane": 1}, {"type": "standard", "count": 3, "interval": 0.52, "lane": 3}, {"type": "armored", "count": 2, "interval": 0.9, "lane": 0}, {"type": "armored", "count": 1, "interval": 0.95, "lane": 2}, {"type": "heavy", "count": 2, "interval": 1.1, "lane": 3}, {"type": "fat", "count": 1, "interval": 1.15, "lane": 2}, {"type": "riot_police", "count": 2, "interval": 1.1, "lane": 1}]},
 	])
 
 	radio_lines = [
@@ -389,7 +429,7 @@ func _chr(id, name, title, bio, body, accent, w, h) -> CharacterData:
 	return c
 
 
-func _loc(id, name, desc, bids, lanes, gy, pmin, pmax, bmax, pminy := 88.0, pmaxy := 640.0, bmin := 40.0, lane_bodies := 5.5, kit_id := "residential", scene := "", label := "") -> LocationData:
+func _loc(id, name, desc, bids, lanes, gy, pmin, pmax, bmax, pminy := 88.0, pmaxy := 640.0, bmin := 40.0, lane_bodies := 8.5, kit_id := "residential", scene := "", label := "") -> LocationData:
 	var l := LocationData.new()
 	l.id = id
 	l.display_name = name
@@ -403,14 +443,80 @@ func _loc(id, name, desc, bids, lanes, gy, pmin, pmax, bmax, pminy := 88.0, pmax
 	l.player_max_y = pmaxy
 	l.breach_min_x = bmin
 	l.breach_max_x = bmax
-	l.barricade_x = BarricadeSystem.BARRICADE_X
+	l.barricade_x = BarricadeSystem.layout_for(id, "front").get("x", BarricadeSystem.BARRICADE_X) if id != "" else BarricadeSystem.BARRICADE_X
 	l.defense_lane_body_widths = lane_bodies
 	l.barricade_kit_id = kit_id if str(kit_id) != "" else "residential"
 	l.scene_path = scene
 	l.map_label = label
+	_apply_map_depth_defaults(l)
 	if lane_bodies > 0.01:
 		l.player_max_x = l.player_min_x + l.defense_lane_width_px()
 	return l
+
+
+func _apply_map_depth_defaults(l: LocationData) -> void:
+	## Last Stand walkable lane + layer plates. Per-map .tres can override.
+	match l.id:
+		"casino":
+			l.walkable_min_x = 40.0
+			l.walkable_max_x = 696.0
+			l.walkable_min_y = 392.0
+			l.walkable_max_y = 640.0
+			l.zombie_spawn_x = 52.0
+			l.character_scale = 1.38
+			l.player_min_x = 744.0
+			l.player_min_y = 400.0
+			l.player_max_y = 630.0
+			l.player_max_x = l.player_min_x + l.defense_lane_width_px()
+			l.barricade_x = 708.0
+			l.far_bg_path = "res://assets/sprites/world/casino_far_river.png"
+			l.ground_path = "res://assets/sprites/world/casino_promenade.png"
+			l.structure_path = "res://assets/sprites/world/casino_structure.png"
+		"farm":
+			l.walkable_min_x = 48.0
+			l.walkable_max_x = 980.0
+			l.walkable_min_y = 168.0
+			l.walkable_max_y = 640.0
+			l.zombie_spawn_x = 64.0
+			l.character_scale = 1.0
+			l.far_bg_path = "res://assets/sprites/world/farm_far.png"
+			l.ground_path = "res://assets/sprites/world/farm_ground.png"
+			l.structure_path = "res://assets/sprites/world/farm_structure.png"
+		"commercial":
+			l.walkable_min_x = 48.0
+			l.walkable_max_x = 980.0
+			l.walkable_min_y = 156.0
+			l.walkable_max_y = 640.0
+			l.zombie_spawn_x = 56.0
+			l.character_scale = 1.0
+			l.far_bg_path = "res://assets/sprites/world/neighborhood_far.png"
+			l.ground_path = "res://assets/sprites/world/neighborhood_ground.png"
+			l.structure_path = "res://assets/sprites/world/neighborhood_structure.png"
+		"residential":
+			## Open grassy yard below the chain-link. Defenders get the full
+			## porch plus the grass immediately behind the wall — not a strip.
+			## walkable_min_y stays strictly below the fence rail (~368).
+			l.walkable_min_x = 48.0
+			l.walkable_max_x = 980.0
+			l.walkable_min_y = 388.0
+			l.walkable_max_y = 656.0
+			l.zombie_spawn_x = 56.0
+			l.character_scale = 2.28
+			l.player_min_y = 388.0
+			l.player_max_y = 648.0
+			l.far_bg_path = "res://assets/sprites/world/residential_far.png"
+			l.ground_path = "res://assets/sprites/world/residential_ground.png"
+			l.structure_path = "res://assets/sprites/world/residential_structure.png"
+		_:
+			l.walkable_min_x = 48.0
+			l.walkable_max_x = 980.0
+			l.walkable_min_y = 156.0
+			l.walkable_max_y = 640.0
+			l.zombie_spawn_x = 56.0
+			l.character_scale = 1.0
+			l.far_bg_path = "res://assets/sprites/world/neighborhood_far.png"
+			l.ground_path = "res://assets/sprites/world/neighborhood_ground.png"
+			l.structure_path = "res://assets/sprites/world/neighborhood_structure.png"
 
 
 func _bldg(id, name, flavor, danger, surv, loot, pool, pos, extra: Dictionary = {}) -> BuildingData:

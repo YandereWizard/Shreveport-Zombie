@@ -146,7 +146,7 @@ def capture_screenshots() -> None:
         "--path",
         str(ROOT),
         "--quit-after",
-        "20000",
+        "180000",
         "--",
         "--capture-screenshots",
         "--out",
@@ -178,6 +178,10 @@ def capture_screenshots() -> None:
     except Exception as e:
         print("casino preview error", e)
     # Always write atmospheric fallback/key art so PR has images
+    try:
+        run([sys.executable, str(ROOT / "tools" / "label_agent2_contact_sheets.py")], cwd=ROOT, timeout=20)
+    except Exception as e:
+        print("agent2 contact label error", e)
     try:
         run([sys.executable, str(ROOT / "tools" / "render_animation_audit.py")], cwd=ROOT, timeout=20)
     except Exception as e:
@@ -247,10 +251,13 @@ def main() -> int:
     run([sys.executable, str(ROOT / "tools" / "gen_audio.py")], check=False)
     run([sys.executable, str(ROOT / "tools" / "gen_art.py")], check=False)
     run([sys.executable, str(ROOT / "tools" / "gen_night_art.py")], check=False)
+    run([sys.executable, str(ROOT / "tools" / "gen_residential_art.py")], check=False)
     run([sys.executable, str(ROOT / "tools" / "extend_skinny_zombie_crawl.py")], check=False)
     run([sys.executable, str(ROOT / "tools" / "extend_skinny_zombie_headshot_death.py")], check=False)
     run([sys.executable, str(ROOT / "tools" / "build_heavy_zombie_sheet.py")], check=False)
     run([sys.executable, str(ROOT / "tools" / "render_heavy_zombie_preview.py")], check=False)
+    run([sys.executable, str(ROOT / "tools" / "build_fat_zombie_sheet.py")], check=False)
+    run([sys.executable, str(ROOT / "tools" / "render_fat_zombie_preview.py")], check=False)
     run([sys.executable, str(ROOT / "tools" / "build_riot_police_sheet.py")], check=False)
     run([sys.executable, str(ROOT / "tools" / "build_rescued_survivor_sheets.py")], check=False)
     run([sys.executable, str(ROOT / "tools" / "render_crawl_proof.py")], check=False)

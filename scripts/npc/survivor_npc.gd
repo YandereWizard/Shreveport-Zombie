@@ -29,7 +29,7 @@ var _weapon_visual_id: String = ""
 @onready var sprite: AnimatedSprite2D = $Sprite
 @onready var muzzle: Marker2D = $Muzzle
 @onready var weapon_sprite: Sprite2D = $Muzzle/WeaponSprite
-@onready var hp_bar: ColorRect = $HpBar
+@onready var hp_bar: ColorRect = get_node_or_null("HpBar")
 @onready var name_label: Label = $NameLabel
 
 
@@ -40,6 +40,7 @@ func _enter_tree() -> void:
 
 func _ready() -> void:
 	add_to_group("survivor_npcs")
+	_strip_overhead_hp_bar()
 	collision_layer = CombatResolver.PHYSICS_LAYER_SURVIVOR
 	collision_mask = 0
 	motion_mode = MOTION_MODE_FLOATING
@@ -130,8 +131,6 @@ func _setup_animation() -> void:
 
 
 var _last_persp: float = -1.0
-const BODY_SIZE := Vector2(20, 58)
-const BODY_OFF := Vector2(0, -29)
 
 
 func base_world_scale() -> float:
@@ -142,28 +141,35 @@ func world_scale() -> float:
 	return PerspectiveScale.combined(base_world_scale(), global_position.y)
 
 
+func identity_standing_height() -> float:
+	return SurvivorAnimationLibrary.standing_height_px(profile_id)
+
+
+func rendered_standing_height() -> float:
+	return identity_standing_height() * PerspectiveScale.at_y(global_position.y)
+
+
 func _sync_perspective() -> void:
-	var p := PerspectiveScale.at_y(global_position.y)
-	if absf(p - _last_persp) < 0.006:
+	var sc := world_scale()
+	if absf(sc - _last_persp) < 0.006:
 		return
-	_last_persp = p
-	var sc := base_world_scale() * p
+	_last_persp = sc
+	var map_p := sc / maxf(base_world_scale(), 0.001)
 	if sprite:
 		sprite.scale = Vector2(sc, sc)
+	var stand := identity_standing_height()
 	var body := get_node_or_null("CollisionShape2D") as CollisionShape2D
 	if body:
 		var rect := RectangleShape2D.new()
-		rect.size = BODY_SIZE * p
+		rect.size = ModelScale.npc_body_size(stand) * map_p
 		body.shape = rect
-		body.position = BODY_OFF * p
+		body.position = ModelScale.npc_body_offset(stand) * map_p
 	if name_label:
 		name_label.z_index = 8
-		name_label.offset_top = -86.0 * p
-		name_label.offset_bottom = -66.0 * p
+		name_label.offset_top = -(stand + 10.0) * map_p
+		name_label.offset_bottom = -(stand - 10.0) * map_p
 	if hp_bar:
-		hp_bar.z_index = 8
-		hp_bar.offset_top = -70.0 * p
-		hp_bar.offset_bottom = -66.0 * p
+		hp_bar.visible = false
 
 
 func _physics_process(delta: float) -> void:
@@ -323,23 +329,39 @@ func _start_reload(w: WeaponData) -> void:
 		shots_in_mag = mag_size
 		return
 	reload_left = maxf(w.reload_seconds, 0.4)
+	AudioDirector.play_reload(w.id)
 	if anim_sm:
 		anim_sm.notify_reload()
 
 
 func _hitscan(origin: Vector2, dir: Vector2, w: WeaponData) -> bool:
+	var travel := ShootingFeel.tracer_travel(w)
+	var dest := origin + dir * travel
 	var space := get_world_2d().direct_space_state
 	if space == null:
-		if _apply_direct_hit(w, dir):
-			return true
-		return false
-	var hit := CombatResolver.firearm_intersect(space, origin, origin + dir * w.max_range, [self])
+		var connected := _apply_direct_hit(w, dir)
+		if connected:
+			var z := _nearest_zombie()
+			var to := z.global_position if z else dest
+			_spawn_tracer(origin, to, ShootingFeel.tracer_color_for_shot(w), true)
+		else:
+			_spawn_tracer(origin, dest, ShootingFeel.tracer_color_for_shot(w, travel), false)
+		return connected
+	var hit := CombatResolver.firearm_intersect(space, origin, dest, [self])
 	if hit.is_empty():
-		return _apply_direct_hit(w, dir)
+		var connected := _apply_direct_hit(w, dir)
+		if connected:
+			var z := _nearest_zombie()
+			var to := z.global_position if z else dest
+			_spawn_tracer(origin, to, ShootingFeel.tracer_color_for_shot(w), true)
+		else:
+			_spawn_tracer(origin, dest, ShootingFeel.tracer_color_for_shot(w, travel), false)
+		return connected
 	var zombie := CombatResolver.zombie_from_collider(hit.collider)
+	_spawn_tracer(origin, hit.position, ShootingFeel.tracer_color_for_shot(w), true)
 	if zombie and zombie.has_method("take_hit"):
 		var zone := CombatResolver.zone_from_hit(hit.collider, hit.position)
-		zombie.take_hit(w, zone, 0, dir)
+		zombie.take_hit(w, zone, 0, dir, origin.distance_to(hit.position))
 		return true
 	return false
 
@@ -376,7 +398,7 @@ func _apply_direct_hit(w: WeaponData, dir: Vector2) -> bool:
 	if global_position.distance_to(z.global_position) > reach + 40.0:
 		return false
 	if z.has_method("take_hit"):
-		z.take_hit(w, "body", 0, dir)
+		z.take_hit(w, "body", 0, dir, global_position.distance_to(z.global_position))
 		return true
 	return false
 
@@ -481,13 +503,17 @@ func _orient_weapon() -> void:
 			weapon_sprite.visible = false
 
 
+func _strip_overhead_hp_bar() -> void:
+	var n := get_node_or_null("HpBar")
+	if n:
+		n.visible = false
+		n.queue_free()
+	hp_bar = null
+
+
 func _update_hp_bar() -> void:
-	var rec := _record()
-	var hp := float(rec.get("hp", 0.0))
-	var mx := maxf(float(rec.get("max_hp", 50.0)), 1.0)
 	if hp_bar:
-		hp_bar.size.x = 28.0 * hp / mx
-		hp_bar.color = Color(0.55, 0.12, 0.1) if hp < mx * 0.35 else Color(0.4, 0.55, 0.7)
+		hp_bar.visible = false
 
 
 func _die(delta: float) -> void:
@@ -551,6 +577,10 @@ func _sync_pose(
 		global_position = pos
 
 
+func _spawn_tracer(from: Vector2, to: Vector2, color: Color, hit: bool) -> Line2D:
+	return ShootingFeel.spawn_tracer(self, from, to, color, hit)
+
+
 @rpc("unreliable", "any_peer", "call_remote")
 func _rpc_shot_fx(origin: Vector2, angle: float, weapon_id: String) -> void:
 	if _is_authority():
@@ -560,14 +590,5 @@ func _rpc_shot_fx(origin: Vector2, angle: float, weapon_id: String) -> void:
 		anim_sm.set_weapon_category(SurvivorAnimationLibrary.category_for_weapon(w))
 		anim_sm.notify_attack()
 	AudioDirector.play_weapon(weapon_id)
-	if w and not w.is_melee:
-		var line := Line2D.new()
-		line.width = 1.6
-		line.default_color = w.tracer_color
-		line.add_point(origin)
-		line.add_point(origin + Vector2.from_angle(angle) * minf(w.max_range, 360.0))
-		line.z_index = 40
-		if is_inside_tree():
-			get_tree().current_scene.add_child(line)
-			var t := get_tree().create_timer(0.05)
-			t.timeout.connect(line.queue_free)
+	if w and not w.is_melee and not Net.is_server(self):
+		ShootingFeel.spawn_predicted_tracers(self, origin, angle, w)

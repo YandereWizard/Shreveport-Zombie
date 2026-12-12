@@ -19,3 +19,6 @@ max_range = 780.0
 ammo_key = "ammo_pistol"
 recoil_degrees = 2.8
 projectile_speed = 900.0
+falloff_start = 280.0
+min_damage_factor = 0.48
+tracer_color = Color(1, 0.82, 0.4, 0.95)

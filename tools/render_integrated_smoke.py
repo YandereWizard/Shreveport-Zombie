@@ -58,9 +58,9 @@ def render_maps() -> Path:
         print("keep existing", dest, dest.stat().st_size)
         return dest
     panels = [
-        (WORLD / "neighborhood_scene.png", "RESIDENTIAL HOUSE  •  6-bay illustrated wall"),
+        (WORLD / "residential_scene.png", "RESIDENTIAL HOUSE  •  Airline Dr. porch wall"),
         (WORLD / "farm_scene.png", "RURAL LOUISIANA FARM  •  hay-and-tire wall"),
-        (WORLD / "casino_scene.png", "RIVERFRONT CASINO  •  slot-machine wall"),
+        (WORLD / "casino_scene.png", "RIVERFRONT CASINO  •  valet driveway"),
     ]
     tiles: list[Image.Image] = []
     for path, title in panels:
@@ -92,6 +92,7 @@ def render_combat() -> Path:
     sets = [
         ("skinny", "STANDARD", "walk_right", 2),
         ("heavy", "HEAVY 250 HP", "walk_right", 2),
+        ("fat", "FAT 180 HP", "walk_right", 2),
         ("riot_police", "RIOT HELMET ON", "idle", 0),
         ("riot_police_bare", "RIOT HELMET OFF", "idle", 1),
         ("riot_police_bare", "HEADSHOT >=16", "headshot_death", 1),
@@ -107,6 +108,9 @@ def render_combat() -> Path:
         elif set_id == "heavy":
             meta_p = ZDIR / "heavy_zombie_sheet.json"
             sheet_p = ZDIR / "heavy_zombie_sheet.png"
+        elif set_id == "fat":
+            meta_p = ZDIR / "fat_zombie_sheet.json"
+            sheet_p = ZDIR / "fat_zombie_sheet.png"
         elif set_id == "riot_police":
             meta_p = ZDIR / "riot_police_sheet.json"
             sheet_p = ZDIR / "riot_police_sheet.png"
@@ -152,7 +156,7 @@ def render_combat() -> Path:
     d = ImageDraw.Draw(out)
     d.text(
         (16, y0 + 10),
-        "Integrated combat  —  standard / heavy / riot helmet on-off / overkill / head-sized helmet",
+        "Integrated combat  —  standard / heavy / fat / riot helmet on-off / overkill / head-sized helmet",
         font=_font(18),
         fill=(255, 214, 120, 255),
     )

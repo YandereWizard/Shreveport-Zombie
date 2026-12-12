@@ -10,8 +10,8 @@ OUT = Path("/opt/cursor/artifacts/trap_grid_proof.png")
 PLACED = Path("/opt/cursor/artifacts/trap_grid_placed.png")
 W, H = 1280, 720
 ROWS, COLS = 5, 4
-ORIGIN = (96, 84)
-CELL_W, CELL_H = 148, 110
+ORIGIN = (96, 388)
+CELL_W, CELL_H = 148, 52
 BARRICADE_X = 1008
 
 

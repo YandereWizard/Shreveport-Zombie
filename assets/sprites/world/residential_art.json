@@ -1,0 +1,16 @@
+{
+  "scene": [
+    1280,
+    720
+  ],
+  "source": "tools/refs/airline_dr_plate.png",
+  "layers": [
+    "residential_far",
+    "residential_ground",
+    "residential_structure"
+  ],
+  "far_h": 368,
+  "struct_x": 1064,
+  "depth": "last_stand_eye_level",
+  "notes": "Actor-free Airline Dr. plate. Landmarks behind gameplay; open grass yard."
+}

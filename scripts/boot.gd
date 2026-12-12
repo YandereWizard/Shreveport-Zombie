@@ -29,6 +29,30 @@ func _ready() -> void:
 		add_child(t)
 		await t.run(args)
 		return
+	if "--capture-casino-shot" in args:
+		var t = load("res://tests/capture_screenshots.gd").new()
+		t.name = "ShotCapture"
+		add_child(t)
+		await t.capture_casino_gameplay(args)
+		return
+	if "--capture-integrated-maps" in args:
+		var t = load("res://tests/capture_screenshots.gd").new()
+		t.name = "ShotCapture"
+		add_child(t)
+		await t.capture_integrated_pr_maps(args)
+		return
+	if "--capture-depth-shots" in args:
+		var t = load("res://tests/capture_screenshots.gd").new()
+		t.name = "ShotCapture"
+		add_child(t)
+		await t.capture_depth_shots(args)
+		return
+	if "--capture-scale-sheet" in args:
+		var t = load("res://tests/capture_scale_sheet.gd").new()
+		t.name = "ScaleSheet"
+		add_child(t)
+		await t.run(args)
+		return
 	get_tree().change_scene_to_file.call_deferred("res://scenes/ui/main_menu.tscn")
 
 
@@ -44,7 +68,7 @@ func _ensure_default_inputs() -> void:
 		sh.keycode = KEY_SHIFT
 		sh.physical_keycode = KEY_SHIFT
 		InputMap.action_add_event("sprint", sh)
-	_act("reload", [KEY_R])
+	_erase_action("reload")
 	_act("weapon_next", [KEY_E])
 	_act("weapon_prev", [KEY_Q])
 	_act("pause", [KEY_ESCAPE])
@@ -63,6 +87,11 @@ func _ensure_default_inputs() -> void:
 	_act("trap_wire", [KEY_V])
 	_act("trap_mine", [KEY_M])
 	_act("trap_cancel", [KEY_X])
+
+
+func _erase_action(name: String) -> void:
+	if InputMap.has_action(name):
+		InputMap.erase_action(name)
 
 
 func _act(name: String, keys: Array) -> void:

@@ -23,7 +23,7 @@ Solo: Host Game, Ready, Start Night without a second player.
 | Sprint | Shift |
 | Aim | Mouse |
 | Fire | Left click or J |
-| Reload | R |
+| Reload | Automatic (empty mag, or a short pause with a partial mag) |
 | Weapons | 1 pistol, 2 hunting rifle, 3 revolver, 4 shotgun, 5 MP5, 6 baseball bat, 7 chainsaw; Q/E cycle |
 | Radio | T |
 | Pause (local UI only) | Esc |
@@ -56,7 +56,7 @@ scenes/     UI, night defense, entities
 scripts/    Autoloads, combat, world, UI (one system per script)
 data/       Configurable .tres for weapons, zombies, buildings, locations; barricade kits in data/barricade_kits/
 art/        Original generated environment / character sheets
-audio/sfx/  Procedural WAV (tools/gen_audio.py)
+audio/sfx/  Recorded CC0/PD weapon WAV (docs/AUDIO_CREDITS.md); other SFX via tools/gen_audio.py
 tools/      Asset generators + headless test runner
 tests/      Unit + two-process ENet session
 docs/       Design notes (barricade_system.md)

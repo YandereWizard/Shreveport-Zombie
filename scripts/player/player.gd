@@ -7,6 +7,9 @@ var facing: float = -1.0
 var aim_angle: float = PI
 var fire_cooldown: float = 0.0
 var reload_left: float = 0.0
+## Seconds without firing before a partial mag auto-tops itself off.
+const IDLE_RELOAD_SECONDS := 1.75
+var idle_reload_timer: float = 0.0
 var muzzle_flash: float = 0.0
 var walk_frame: float = 0.0
 var last_sync: float = 0.0
@@ -20,6 +23,8 @@ var has_remote_pose: bool = false
 var auto_fire: bool = false
 var auto_fire_target: Node2D = null
 var shots_fired: int = 0
+## Line2D tracers spawned by the most recent ranged shot (hitscan, predicted FX, or remote FX).
+var last_shot_tracers: Array = []
 ## When finite, aim uses this world point instead of the OS mouse (unit tests).
 var test_aim_point: Vector2 = Vector2.INF
 var anim_sm: SurvivorAnimStateMachine
@@ -50,7 +55,7 @@ var ground_shadow: Sprite2D
 @onready var weapon_sprite: Sprite2D = $Muzzle/WeaponSprite
 @onready var flash: Sprite2D = $Muzzle/WeaponSprite/Flash
 @onready var name_label: Label = $NameLabel
-@onready var hp_bar: ColorRect = $HpBar
+@onready var hp_bar: ColorRect = get_node_or_null("HpBar")
 var _weapon_visual_id: String = ""
 var _weapon_tucked: bool = false
 var last_melee_hits: int = 0
@@ -76,6 +81,7 @@ func _ready() -> void:
 	floor_snap_length = 0.0
 	motion_mode = MOTION_MODE_FLOATING
 	add_to_group("players")
+	_strip_overhead_hp_bar()
 	_ensure_weapon_nodes()
 	_ensure_arm_nodes()
 	_ensure_ankle_monitor()
@@ -116,6 +122,13 @@ func toggle_auto_fire() -> bool:
 
 func request_reload() -> bool:
 	return _start_reload()
+
+
+func abort_reload() -> void:
+	reload_left = 0.0
+	idle_reload_timer = 0.0
+	if anim_sm:
+		anim_sm.set_reloading(false)
 
 
 func is_reloading() -> bool:
@@ -242,19 +255,13 @@ func _unhandled_input(event: InputEvent) -> void:
 		if _hud_blocks_shot():
 			return
 		fire_buffer = ShootingFeel.FIRE_BUFFER
-		get_viewport().set_input_as_handled()
-	if event.is_action_pressed("reload") or _is_reload_key(event):
-		if _hud_blocks_shot() and not (event is InputEventKey):
-			return
-		request_reload()
+		idle_reload_timer = 0.0
 		get_viewport().set_input_as_handled()
 	if event is InputEventMouseMotion:
 		_aim_from_mouse()
 
 
 var _last_persp: float = -1.0
-const BODY_SIZE := Vector2(24, 62)
-const BODY_OFF := Vector2(0, -31)
 
 
 func base_world_scale() -> float:
@@ -265,28 +272,35 @@ func world_scale() -> float:
 	return PerspectiveScale.combined(base_world_scale(), global_position.y)
 
 
+func identity_standing_height() -> float:
+	return SurvivorAnimationLibrary.standing_height_px(SurvivorRoster.resolve_id(character_id))
+
+
+func rendered_standing_height() -> float:
+	return identity_standing_height() * PerspectiveScale.at_y(global_position.y)
+
+
 func _sync_perspective() -> void:
-	var p := PerspectiveScale.at_y(global_position.y)
-	if absf(p - _last_persp) < 0.006:
+	var sc := world_scale()
+	if absf(sc - _last_persp) < 0.006:
 		return
-	_last_persp = p
-	var sc := base_world_scale() * p
+	_last_persp = sc
+	var map_p := sc / maxf(base_world_scale(), 0.001)
 	if sprite:
 		sprite.scale = Vector2(sc, sc)
+	var stand := identity_standing_height()
 	var body := get_node_or_null("CollisionShape2D") as CollisionShape2D
 	if body:
 		var rect := RectangleShape2D.new()
-		rect.size = BODY_SIZE * p
+		rect.size = ModelScale.player_body_size(stand) * map_p
 		body.shape = rect
-		body.position = BODY_OFF * p
+		body.position = ModelScale.player_body_offset(stand) * map_p
 	if name_label:
 		name_label.z_index = 8
-		name_label.offset_top = -86.0 * p
-		name_label.offset_bottom = -66.0 * p
+		name_label.offset_top = -(stand + 10.0) * map_p
+		name_label.offset_bottom = -(stand - 10.0) * map_p
 	if hp_bar:
-		hp_bar.z_index = 8
-		hp_bar.offset_top = -74.0 * p
-		hp_bar.offset_bottom = -70.0 * p
+		hp_bar.visible = false
 
 
 func _process(delta: float) -> void:
@@ -362,12 +376,14 @@ func _physics_process(delta: float) -> void:
 	global_position.y = clampf(global_position.y, min_y, max_y)
 	_apply_muzzle()
 	fire_cooldown = maxf(0.0, fire_cooldown - delta)
-	if reload_left > 0.0:
+	rt = GameState.ensure_player(peer_id, character_id)
+	var w: WeaponData = Catalog.get_weapon(str(rt.get("weapon", "pistol")))
+	if w != null and w.is_melee and reload_left > 0.0:
+		abort_reload()
+	elif reload_left > 0.0:
 		reload_left -= delta
 		if reload_left <= 0.0:
 			_finish_reload()
-	rt = GameState.ensure_player(peer_id, character_id)
-	var w: WeaponData = Catalog.get_weapon(str(rt.get("weapon", "pistol")))
 	var automatic := ShootingFeel.is_automatic(w)
 	var hud_block := _hud_blocks_shot()
 	var just_pressed := (not hud_block) and Input.is_action_just_pressed("fire")
@@ -386,9 +402,9 @@ func _physics_process(delta: float) -> void:
 	if ShootingFeel.wants_shot(fire_buffer, fire_cooldown, reload_left > 0.0, false):
 		if _try_shoot():
 			fire_buffer = 0.0
+	var firing_now := just_pressed or holding or auto_hold or fire_buffer > 0.0
+	_tick_idle_reload(delta, firing_now)
 	_maybe_auto_reload()
-	if Input.is_action_just_pressed("reload"):
-		_start_reload()
 	if Input.is_action_just_pressed("weapon_next"):
 		cycle_weapon(1)
 	if Input.is_action_just_pressed("weapon_prev"):
@@ -421,6 +437,8 @@ func _aim_from_mouse() -> void:
 func _try_shoot() -> bool:
 	if not is_inside_tree():
 		return false
+	if reload_left > 0.0:
+		return false
 	if muzzle:
 		var aim_from := melee_origin_global() if is_melee_equipped() else muzzle.global_position
 		aim_angle = ShootingFeel.mouse_aim(aim_from, _cursor_world_pos())
@@ -442,6 +460,7 @@ func _try_shoot() -> bool:
 		recoil_kick = ShootingFeel.kick_pixels(w)
 		aim_angle = ShootingFeel.apply_recoil(aim_angle, ShootingFeel.recoil_degrees(w), facing)
 	shots_fired += 1
+	idle_reload_timer = 0.0
 	if flash:
 		if w.is_melee:
 			flash.visible = false
@@ -471,19 +490,47 @@ func _try_shoot() -> bool:
 	return true
 
 
-func _maybe_auto_reload() -> void:
-	if reload_left > 0.0:
+func _tick_idle_reload(delta: float, firing: bool) -> void:
+	if reload_left > 0.0 or is_melee_equipped():
+		idle_reload_timer = 0.0
 		return
+	if firing:
+		idle_reload_timer = 0.0
+		return
+	idle_reload_timer += delta
+
+
+func can_auto_reload() -> bool:
 	var rt := GameState.ensure_player(peer_id)
 	var w: WeaponData = Catalog.get_weapon(str(rt.get("weapon", "pistol")))
 	if w == null or w.is_melee:
+		return false
+	if int(rt.get("mag", 0)) >= w.mag_size:
+		return false
+	if GameState.INFINITE_RESERVE:
+		return true
+	return GameState.ammo_for(w.id) > 0
+
+
+func _maybe_auto_reload() -> void:
+	if reload_left > 0.0:
 		return
-	if int(rt.get("mag", 0)) > 0:
+	if is_melee_equipped():
+		idle_reload_timer = 0.0
 		return
-	_start_reload()
+	if not can_auto_reload():
+		return
+	var rt := GameState.ensure_player(peer_id)
+	var mag := int(rt.get("mag", 0))
+	if mag <= 0:
+		_start_reload()
+		return
+	if idle_reload_timer >= IDLE_RELOAD_SECONDS:
+		_start_reload()
 
 
 func _finish_reload() -> void:
+	idle_reload_timer = 0.0
 	GameState.try_reload(peer_id)
 	if Net.has_peer(self) and not Net.is_server(self):
 		rpc_id(1, "server_reload")
@@ -498,18 +545,23 @@ func _start_reload() -> bool:
 		return false
 	if int(rt.get("mag", 0)) >= w.mag_size:
 		return false
+	if not GameState.INFINITE_RESERVE and GameState.ammo_for(w.id) <= 0:
+		return false
 	reload_left = w.reload_seconds
-	AudioDirector.play("reload")
+	idle_reload_timer = 0.0
+	AudioDirector.play_reload(w.id)
 	if anim_sm:
 		anim_sm.notify_reload()
 	return true
 
 
-func _is_reload_key(event: InputEvent) -> bool:
-	if not (event is InputEventKey) or not event.pressed or event.echo:
-		return false
-	var k: InputEventKey = event
-	return k.physical_keycode == KEY_R or k.keycode == KEY_R
+func _play_reload_sfx(weapon_id: String) -> void:
+	## Prefer play_reload(weapon_id) so PR #44's per-weapon recordings fire
+	## automatically. Fall back to the generic reload stream on current main.
+	if AudioDirector.has_method("play_reload"):
+		AudioDirector.play_reload(weapon_id)
+	else:
+		AudioDirector.play("reload")
 
 
 func _hud_blocks_shot() -> bool:
@@ -585,8 +637,18 @@ func would_melee_hit(zombie: Node) -> bool:
 	var dir := Vector2.from_angle(aim_angle)
 	var reach := CombatResolver.melee_range_of(w)
 	var arc := CombatResolver.melee_arc_degrees(w)
+	## Residential actors are ~2.2× tall; keep the swing cone covering
+	## chest/legs when the muzzle sits higher on the scaled rig.
+	if PerspectiveScale.map_character_scale() > 1.5:
+		arc = maxf(arc, 140.0)
 	for pt in _melee_target_points(zombie):
 		if CombatResolver.in_melee_arc(origin, dir, pt, reach, arc):
+			return true
+	## Scaled Airline Dr. rigs lift the muzzle; a neighbor at the same
+	## foot-Y should still count as in bat/chainsaw reach.
+	if zombie is Node2D:
+		var zp: Vector2 = (zombie as Node2D).global_position
+		if absf(zp.x - global_position.x) <= reach + 24.0 and absf(zp.y - global_position.y) <= 160.0:
 			return true
 	return false
 
@@ -595,9 +657,14 @@ func _melee_target_points(zombie: Node) -> Array:
 	var pts: Array = [_target_aim_point(zombie)]
 	if zombie is Node2D:
 		var feet: Vector2 = (zombie as Node2D).global_position
-		pts.append(feet + Vector2(0.0, -46.0))
-		pts.append(feet + Vector2(0.0, -34.0))
-		pts.append(feet + Vector2(0.0, -16.0))
+		var zs := PerspectiveScale.map_character_scale()
+		if zombie.has_method("world_scale"):
+			zs = float(zombie.world_scale())
+		pts.append(feet + Vector2(0.0, -82.0 * zs))
+		pts.append(feet + Vector2(0.0, -58.0 * zs))
+		pts.append(feet + Vector2(0.0, -46.0 * zs))
+		pts.append(feet + Vector2(0.0, -34.0 * zs))
+		pts.append(feet + Vector2(0.0, -16.0 * zs))
 		for zone_name in ["Body", "Head", "Leg"]:
 			var area := zombie.get_node_or_null(zone_name)
 			if area is Node2D:
@@ -647,6 +714,7 @@ func select_loadout_slot(slot: int) -> bool:
 	var ids := Catalog.hotkey_weapon_ids()
 	if slot < 1 or slot > ids.size():
 		return false
+	abort_reload()
 	var ok := GameState.equip_weapon(peer_id, str(ids[slot - 1]))
 	if ok:
 		refresh_weapon_visual()
@@ -657,6 +725,7 @@ func cycle_weapon(dir: int) -> String:
 	var owned: Array = GameState.unlocked_weapons
 	if owned.is_empty():
 		return equipped_weapon_id()
+	abort_reload()
 	var rt := GameState.ensure_player(peer_id)
 	var idx := owned.find(rt.weapon)
 	idx = (idx + dir + owned.size()) % owned.size()
@@ -672,6 +741,9 @@ func _cycle_weapon(dir: int) -> void:
 func refresh_weapon_visual() -> void:
 	_ensure_weapon_nodes()
 	var wid := equipped_weapon_id()
+	var w := Catalog.get_weapon(wid)
+	if w != null and w.is_melee and reload_left > 0.0:
+		abort_reload()
 	_weapon_visual_id = wid
 	if not is_continuous_melee_equipped():
 		set_holding_attack(false)
@@ -729,7 +801,6 @@ func _orient_weapon() -> void:
 	var pose := current_weapon_pose()
 	var pose_angle := WeaponGrip.weapon_angle(pose, aim_angle, left, progress, _reload_frame_index())
 	_apply_aim_arms()
-	_suppress_baked_reload_body()
 	if muzzle:
 		muzzle.rotation = pose_angle
 		## Seat the overlay *grip pixel* on the palm in every pose (aim, fire,
@@ -744,8 +815,11 @@ func _orient_weapon() -> void:
 			buzz_phase += 0.55
 			weapon_sprite.position = Vector2(sin(buzz_phase * 9.0) * 0.6, cos(buzz_phase * 13.0) * 0.4)
 		weapon_sprite.z_index = 5 if melee else 4
-		if anim_sm and anim_sm.locked:
+		## Hurt / death hide the overlay sleeve — the gun must go with it.
+		if anim_sm and (anim_sm.locked or not anim_sm.uses_aim_arms()):
 			weapon_sprite.visible = false
+		else:
+			weapon_sprite.visible = true
 	if flash:
 		flash.position = tip - grip
 		flash.centered = true
@@ -786,6 +860,7 @@ func server_reload() -> void:
 
 
 func _resolve_shots(angle: float, w: WeaponData) -> void:
+	last_shot_tracers.clear()
 	if w.is_melee:
 		_melee(melee_origin_global(), Vector2.from_angle(angle), w)
 		return
@@ -798,24 +873,24 @@ func _resolve_shots(angle: float, w: WeaponData) -> void:
 
 
 func _local_shot_fx(origin: Vector2, angle: float, w: WeaponData) -> void:
-	if w.is_melee:
-		return
-	var dir := Vector2.from_angle(angle)
-	_spawn_tracer(origin, origin + dir * minf(w.max_range, 420.0), w.tracer_color, false)
+	_spawn_predicted_tracers(origin, angle, w)
 
 
 func _hitscan(origin: Vector2, dir: Vector2, w: WeaponData) -> void:
+	var travel := ShootingFeel.tracer_travel(w)
+	var dest := origin + dir * travel
 	var space := get_world_2d().direct_space_state
-	var hit := CombatResolver.firearm_intersect(space, origin, origin + dir * w.max_range, [self])
+	var hit := CombatResolver.firearm_intersect(space, origin, dest, [self])
 	if hit.is_empty():
-		_spawn_tracer(origin, origin + dir * minf(w.max_range, 420.0), w.tracer_color, false)
+		_spawn_tracer(origin, dest, ShootingFeel.tracer_color_for_shot(w, travel), false)
 		return
 	var collider = hit.collider
 	var zone := CombatResolver.zone_from_hit(collider, hit.position)
-	_spawn_tracer(origin, hit.position, w.tracer_color, true)
+	var dist: float = origin.distance_to(hit.position)
+	_spawn_tracer(origin, hit.position, ShootingFeel.tracer_color_for_shot(w, dist), true)
 	var zombie := CombatResolver.zombie_from_collider(collider)
 	if zombie and zombie.has_method("take_hit"):
-		zombie.take_hit(w, zone, peer_id, dir)
+		zombie.take_hit(w, zone, peer_id, dir, dist)
 
 
 func _melee(origin: Vector2, dir: Vector2, w: WeaponData) -> void:
@@ -823,6 +898,8 @@ func _melee(origin: Vector2, dir: Vector2, w: WeaponData) -> void:
 	last_melee_killed = 0
 	var reach := CombatResolver.melee_range_of(w)
 	var arc := CombatResolver.melee_arc_degrees(w)
+	if PerspectiveScale.map_character_scale() > 1.5:
+		arc = maxf(arc, 140.0)
 	if not is_inside_tree():
 		return
 	for n in get_tree().get_nodes_in_group("zombies"):
@@ -886,16 +963,19 @@ func _spawn_buzz_gore(at: Vector2, dir: Vector2) -> void:
 	t2.timeout.connect(spark.queue_free)
 
 
-func _spawn_tracer(from: Vector2, to: Vector2, color: Color, _hit: bool) -> void:
-	var line := Line2D.new()
-	line.width = 2.1 if _hit else 1.6
-	line.default_color = color
-	line.add_point(from)
-	line.add_point(to)
-	line.z_index = 40
-	get_tree().current_scene.add_child(line)
-	var t := get_tree().create_timer(ShootingFeel.TRACER_LIFE)
-	t.timeout.connect(line.queue_free)
+func _spawn_predicted_tracers(origin: Vector2, angle: float, w: WeaponData) -> void:
+	last_shot_tracers.clear()
+	if w == null or w.is_melee:
+		return
+	for line in ShootingFeel.spawn_predicted_tracers(self, origin, angle, w):
+		last_shot_tracers.append(line)
+
+
+func _spawn_tracer(from: Vector2, to: Vector2, color: Color, _hit: bool) -> Line2D:
+	var line := ShootingFeel.spawn_tracer(self, from, to, color, _hit)
+	if line:
+		last_shot_tracers.append(line)
+	return line
 
 
 @rpc("unreliable", "any_peer", "call_remote")
@@ -903,7 +983,7 @@ func _rpc_shot_fx(origin: Vector2, angle: float, weapon_id: String) -> void:
 	if not is_inside_tree() or _is_local_authority():
 		return
 	var w: WeaponData = Catalog.get_weapon(weapon_id)
-	var color := w.tracer_color if w else Color(1.0, 0.82, 0.35, 0.85)
+	var color := ShootingFeel.tracer_color_for_shot(w)
 	aim_angle = angle
 	if w and w.is_melee:
 		muzzle_flash = 0.0
@@ -920,11 +1000,10 @@ func _rpc_shot_fx(origin: Vector2, angle: float, weapon_id: String) -> void:
 			flash.modulate = color
 			if w:
 				flash.scale = Vector2(w.muzzle_size, w.muzzle_size * 0.55)
-	if w and not w.is_melee:
-		var reach := minf(w.max_range, 420.0)
-		if "projectile_speed" in w:
-			reach = minf(w.max_range, maxf(360.0, float(w.projectile_speed) * 0.22))
-		_spawn_tracer(origin, origin + Vector2.from_angle(angle) * reach, color, false)
+	## Host already drew accurate hitscan tracers in `_resolve_shots`. Remotes
+	## (and unit tests calling this RPC directly) still need a tracer per pellet.
+	if w and not w.is_melee and not Net.is_server(self):
+		_spawn_predicted_tracers(origin, angle, w)
 	if w:
 		if w.is_continuous_melee():
 			set_holding_attack(true)
@@ -980,7 +1059,7 @@ func _setup_animation() -> void:
 	var profile_id := SurvivorRoster.resolve_id(character_id)
 	if sprite:
 		sprite.sprite_frames = SpriteFactory.survivor_sprite_frames(profile_id)
-		sprite.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+		sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 		sprite.centered = true
 		var sc := world_scale()
 		sprite.scale = Vector2(sc, sc)
@@ -1064,7 +1143,7 @@ func _ensure_arm_nodes() -> void:
 		arm_sprite = Sprite2D.new()
 		arm_sprite.name = "Arm"
 		arm_sprite.centered = true
-		arm_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+		arm_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 		shoulder_pivot.add_child(arm_sprite)
 
 
@@ -1108,8 +1187,10 @@ func _refresh_ground_shadow() -> void:
 	var downed := anim_sm != null and anim_sm.locked
 	ground_shadow.visible = true
 	ground_shadow.position = Vector2(0.0, 2.0)
-	var s := 1.0 if not downed else 1.35
-	ground_shadow.scale = Vector2(s, 0.55 * s)
+	var extra := 1.35 if downed else 1.0
+	ground_shadow.scale = ModelScale.shadow_scale(
+		rendered_standing_height() * PerspectiveScale.map_character_scale(), extra
+	)
 	ground_shadow.modulate = Color(0.05, 0.04, 0.03, 0.45 if not downed else 0.28)
 
 
@@ -1197,25 +1278,6 @@ func _refresh_ankle_visual() -> void:
 		ankle_glow.scale = Vector2(1.6, 1.6) if blink_on else Vector2(1.0, 1.0)
 
 
-func _suppress_baked_reload_body() -> void:
-	## Overlay sleeve + gun own the reload pose. The sheet reload clip still
-	## paints a baked rifle and muzzle flash on a locked-out horizontal arm,
-	## which reads as a detached gun. Keep the body on idle/walk instead.
-	if sprite == null or anim_sm == null or sprite.sprite_frames == null:
-		return
-	if not anim_sm.uses_aim_arms():
-		return
-	if current_weapon_pose() != WeaponGrip.POSE_RELOAD and not anim_sm.reloading:
-		return
-	var idle := SurvivorAnimationLibrary.resolve_clip(
-		anim_sm.weapon_category, SurvivorAnimationLibrary.IDLE, sprite.sprite_frames
-	)
-	if idle == "" or not sprite.sprite_frames.has_animation(idle):
-		return
-	if str(sprite.animation) != idle:
-		sprite.play(idle)
-
-
 func _apply_aim_arms() -> void:
 	_ensure_arm_nodes()
 	if shoulder_pivot == null or arm_sprite == null:
@@ -1229,7 +1291,7 @@ func _apply_aim_arms() -> void:
 	if tex:
 		arm_sprite.texture = tex
 	arm_sprite.offset = SurvivorAnimationLibrary.arm_sprite_offset()
-	arm_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	arm_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	var s := _arm_scale()
 	shoulder_pivot.position = _shoulder_local()
 	var pose := current_weapon_pose()
@@ -1258,11 +1320,18 @@ func _refresh_sprite() -> void:
 	_update_anim(0.0)
 
 
+func _strip_overhead_hp_bar() -> void:
+	var n := get_node_or_null("HpBar")
+	if n:
+		n.visible = false
+		n.queue_free()
+	hp_bar = null
+
+
 func _update_hp_bar() -> void:
+	if hp_bar:
+		hp_bar.visible = false
 	var p: Dictionary = GameState.player_runtime.get(peer_id, {})
-	var hp: float = float(p.get("hp", 100.0))
-	hp_bar.size.x = 32.0 * hp / 100.0
-	hp_bar.color = Color(0.55, 0.12, 0.1) if hp < 35.0 else Color(0.28, 0.55, 0.22)
 	if p.get("downed", false) and (anim_sm == null or not anim_sm.locked):
 		modulate = Color(0.5, 0.5, 0.55, 0.7)
 	else:

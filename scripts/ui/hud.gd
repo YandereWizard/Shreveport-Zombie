@@ -12,7 +12,8 @@ var radio_body: Label
 var dialogue_label: Label
 var weapon_label: Label
 var auto_fire_button: Button
-var reload_button: Button
+var mag_bar_bg: ColorRect
+var mag_bar: ColorRect
 var pistol_button: Button
 var rifle_button: Button
 var bat_button: Button
@@ -36,12 +37,19 @@ func bind() -> void:
 	root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(root)
-	hp_label = ThemeUtil.label(root, "HP 100", Vector2(24, 640), 18, Color(0.75, 0.85, 0.6))
-	hp_label.name = "HpLabel"
-	ammo_label = ThemeUtil.label(root, "Pistol  12 | 36", Vector2(180, 640), 18, ThemeUtil.AMBER)
+	## One-hit-kill humans: no HP readout. Ammo is flush left (PR #47) and
+	## AUTO-FIRE sits on the right with no RELOAD button (PR #46).
+	hp_label = null
+	ammo_label = ThemeUtil.label(root, "Pistol  12 | 36", Vector2(24, 656), 18, ThemeUtil.AMBER)
 	ammo_label.name = "AmmoLabel"
-	weapon_label = ThemeUtil.label(root, "", Vector2(180, 618), 13, ThemeUtil.DIM)
-	bar_label = ThemeUtil.label(root, "Barricade 100%", Vector2(500, 640), 18, ThemeUtil.TEXT)
+	## Flavor sits well above the ammo readout so it never collides with
+	## "Pistol 12 | ∞" on any map.
+	weapon_label = ThemeUtil.label(root, "", Vector2(24, 572), 13, ThemeUtil.DIM)
+	weapon_label.name = "WeaponFlavorLabel"
+	weapon_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	weapon_label.custom_minimum_size = Vector2(320, 48)
+	weapon_label.size = Vector2(320, 48)
+	bar_label = ThemeUtil.label(root, "Barricade 100%", Vector2(500, 656), 18, ThemeUtil.TEXT)
 	bar_label.name = "BarricadeLabel"
 	night_label = ThemeUtil.label(root, "Night 1  •  Highland", Vector2(24, 16), 16, ThemeUtil.AMBER)
 	night_label.name = "NightLabel"
@@ -64,13 +72,23 @@ func bind() -> void:
 	mp5_button = _equip_btn(root, "5  MP5", "EquipMp5Button", Vector2(400, 688), "mp5")
 	bat_button = _equip_btn(root, "6  BAT", "EquipBatButton", Vector2(494, 688), "baseball_bat")
 	chainsaw_button = _equip_btn(root, "7  SAW", "EquipChainsawButton", Vector2(588, 688), "chainsaw")
-	reload_button = ThemeUtil.button(root, "RELOAD", Vector2(820, 616), Vector2(148, 52))
-	reload_button.name = "ReloadButton"
-	reload_button.focus_mode = Control.FOCUS_NONE
-	reload_button.mouse_filter = Control.MOUSE_FILTER_STOP
-	reload_button.add_theme_font_size_override("font_size", 18)
-	reload_button.pressed.connect(_on_reload_pressed)
-	auto_fire_button = ThemeUtil.button(root, AUTO_FIRE_OFF_TEXT, Vector2(980, 616), Vector2(276, 52))
+	mag_bar_bg = ColorRect.new()
+	mag_bar_bg.name = "MagBarBg"
+	mag_bar_bg.position = Vector2(24, 662)
+	mag_bar_bg.size = Vector2(220, 6)
+	mag_bar_bg.color = Color(0.12, 0.1, 0.08, 0.85)
+	mag_bar_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(mag_bar_bg)
+	mag_bar = ColorRect.new()
+	mag_bar.name = "MagBar"
+	mag_bar.position = Vector2(24, 662)
+	mag_bar.size = Vector2(220, 6)
+	mag_bar.color = ThemeUtil.AMBER
+	mag_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(mag_bar)
+	## AUTO-FIRE sits where the old RELOAD + AUTO-FIRE pair lived so the
+	## bottom-right HUD has no empty hole after the manual reload button.
+	auto_fire_button = ThemeUtil.button(root, AUTO_FIRE_OFF_TEXT, Vector2(820, 616), Vector2(276, 52))
 	auto_fire_button.name = "AutoFireButton"
 	auto_fire_button.focus_mode = Control.FOCUS_NONE
 	auto_fire_button.mouse_filter = Control.MOUSE_FILTER_STOP
@@ -82,14 +100,14 @@ func bind() -> void:
 func _process(_d: float) -> void:
 	var id := Net.local_id()
 	var rt: Dictionary = GameState.player_runtime.get(id, GameState.ensure_player(id))
-	hp_label.text = "HP %d%s" % [int(rt.get("hp", 100)), "  DOWN" if rt.get("downed", false) else ""]
+	if hp_label:
+		hp_label.visible = false
+		hp_label.text = ""
 	var w: WeaponData = Catalog.get_weapon(str(rt.get("weapon", "pistol")))
 	if w:
 		ammo_label.text = ammo_readout(w, rt)
 		weapon_label.text = w.description
-		if reload_button:
-			reload_button.visible = not w.is_melee
-			reload_button.disabled = w.is_melee
+		_refresh_mag_bar(w, rt)
 	_refresh_auto_fire_button()
 	var survived := int(GameState.current_survival_seconds)
 	night_label.text = "Night %d  •  %s  •  zombies %d  •  %02d:%02d  •  XP %d" % [
@@ -129,8 +147,12 @@ func ammo_readout(w: WeaponData, rt: Dictionary) -> String:
 		return "%s  Melee | ∞" % w.display_name
 	var mag: int = int(rt.get("mag", 0))
 	var extra := ""
-	if _local_player() and _local_player().has_method("is_reloading") and _local_player().is_reloading():
-		extra = "  RELOAD"
+	var p := _local_player()
+	if p and p.has_method("is_reloading") and p.is_reloading():
+		var pct := 0
+		if p.has_method("reload_progress"):
+			pct = int(round(float(p.reload_progress()) * 100.0))
+		extra = "  RELOAD %d%%" % pct
 	if GameState.INFINITE_RESERVE:
 		return "%s  %d | ∞%s" % [w.display_name, mag, extra]
 	return "%s  %d | %d%s" % [w.display_name, mag, GameState.ammo_for(w.id), extra]
@@ -171,22 +193,33 @@ func _on_auto_fire_pressed() -> void:
 
 
 func equip_weapon_id(weapon_id: String) -> bool:
-	var ok := GameState.equip_weapon(Net.local_id(), weapon_id)
 	var p := _local_player()
+	if p and p.has_method("abort_reload"):
+		p.abort_reload()
+	var ok := GameState.equip_weapon(Net.local_id(), weapon_id)
 	if p and p.has_method("refresh_weapon_visual"):
 		p.refresh_weapon_visual()
 	return ok
 
 
-func request_reload() -> bool:
+func _refresh_mag_bar(w: WeaponData, rt: Dictionary) -> void:
+	if mag_bar == null or mag_bar_bg == null:
+		return
+	if w == null or w.is_melee or w.mag_size <= 0:
+		mag_bar.visible = false
+		mag_bar_bg.visible = false
+		return
+	mag_bar.visible = true
+	mag_bar_bg.visible = true
+	var fill := 1.0
 	var p := _local_player()
-	if p and p.has_method("request_reload"):
-		return bool(p.request_reload())
-	return false
-
-
-func _on_reload_pressed() -> void:
-	request_reload()
+	if p and p.has_method("is_reloading") and p.is_reloading() and p.has_method("reload_progress"):
+		fill = clampf(float(p.reload_progress()), 0.0, 1.0)
+		mag_bar.color = Color(0.92, 0.62, 0.22, 1)
+	else:
+		fill = clampf(float(rt.get("mag", 0)) / float(w.mag_size), 0.0, 1.0)
+		mag_bar.color = ThemeUtil.AMBER if fill > 0.35 else ThemeUtil.DANGER
+	mag_bar.size.x = mag_bar_bg.size.x * fill
 
 
 func _local_player() -> Node:

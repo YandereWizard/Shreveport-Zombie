@@ -20,3 +20,6 @@ recoil_degrees = 6.2
 instant_headshot = true
 projectile_speed = 2400.0
 muzzle_size = 1.7
+falloff_start = 1100.0
+min_damage_factor = 0.92
+tracer_color = Color(0.95, 0.9, 0.55, 0.95)

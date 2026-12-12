@@ -1,5 +1,9 @@
 extends Control
 
+## Daytime paper map (Highland / Line Ave). Not a night combat plate —
+## Last Stand depth stacking lives on night_defense maps. HUD here is
+## Control chrome, never world sprites.
+
 const ZOOM_MIN := 0.85
 const ZOOM_MAX := 2.2
 const ZOOM_DEFAULT := 1.0

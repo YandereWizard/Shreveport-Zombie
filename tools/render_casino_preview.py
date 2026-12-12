@@ -25,19 +25,19 @@ def _font(size: int):
 def _place_wall(scene: Image.Image, kit: dict, stages: list[int]) -> Image.Image:
     play = scene.convert("RGBA").copy()
     sprite_dir = ROOT / str(kit.get("sprite_dir", "assets/sprites/barricade_casino"))
-    span = 656.0 - 72.0
     segs = kit.get("segments") or []
     n = max(1, int(kit.get("segment_count", len(segs) or 6)))
     sample = sprite_dir / "section_0_stage_1.png"
     if not sample.exists():
         return play
     spr0 = Image.open(sample).convert("RGBA")
+    span = 42.0 * 6.0
     s = span / max(1, spr0.height)
     tw, th = max(8, int(spr0.width * s)), max(8, int(spr0.height * s))
     fu = float(kit.get("front_u", 0.22))
-    front_x = 1008.0 - 52.0 * 0.5
+    front_x = 708.0 - 52.0 * 0.5
     x = int(front_x - fu * tw)
-    y = 72
+    y = 392
     for i, stage in enumerate(stages):
         name = f"section_{i}_rubble.png" if stage <= 0 else f"section_{i}_stage_{stage}.png"
         p = sprite_dir / name
@@ -70,13 +70,13 @@ def _silhouette(img: Image.Image, x: float, y: float, scale: float, color: tuple
 def _actors(img: Image.Image) -> None:
     # Far (top) → near (bottom). PerspectiveScale FAR 0.76 … NEAR 1.24.
     zs = [
-        (160, 110, 0.78, (92, 122, 70, 230), False),
-        (260, 190, 0.88, (86, 110, 64, 230), False),
-        (390, 270, 0.98, (80, 104, 58, 230), False),
-        (520, 360, 1.08, (74, 96, 52, 230), False),
-        (180, 520, 1.18, (70, 90, 48, 230), False),
-        (340, 580, 1.22, (66, 84, 44, 230), False),
-        (1088, 360, 1.06, (196, 150, 92, 240), True),
+        (90, 420, 0.96, (92, 122, 70, 230), False),
+        (170, 460, 1.02, (86, 110, 64, 230), False),
+        (260, 500, 1.08, (80, 104, 58, 230), False),
+        (360, 540, 1.14, (74, 96, 52, 230), False),
+        (130, 580, 1.18, (70, 90, 48, 230), False),
+        (220, 620, 1.22, (66, 84, 44, 230), False),
+        (790, 520, 1.16, (196, 150, 92, 240), True),
     ]
     for x, y, s, c, surv in zs:
         _silhouette(img, x, y, s, c, survivor=surv)
@@ -97,7 +97,7 @@ def main() -> None:
         scene = scene.resize((1280, 720), Image.LANCZOS)
     left = _place_wall(scene, kit, [1, 1, 1, 1, 1, 1])
     _actors(left)
-    _caption(left, "RIVERFRONT CASINO  —  intact slot wall, Red River")
+    _caption(left, "RIVERFRONT CASINO  —  valet drop-off, Red River")
     right = _place_wall(scene, kit, [1, 2, 3, 0, 2, 1])
     _actors(right)
     _caption(right, "SLOT STAGES  —  100% / 60% / 30% / 0% rubble")

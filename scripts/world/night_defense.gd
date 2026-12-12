@@ -61,7 +61,7 @@ func _setup_inputs() -> void:
 	_ensure_key("move_down", [KEY_S, KEY_DOWN])
 	_ensure_key("sprint", [KEY_SHIFT])
 	_ensure_key("fire", [KEY_J, MOUSE_BUTTON_LEFT], true)
-	_ensure_key("reload", [KEY_R])
+	_erase_action("reload")
 	_ensure_key("weapon_next", [KEY_E, KEY_PERIOD])
 	_ensure_key("weapon_prev", [KEY_Q, KEY_COMMA])
 	_ensure_key("pause", [KEY_ESCAPE])
@@ -106,6 +106,11 @@ func _setup_trap_grid() -> void:
 	var grid: Node2D = load("res://scripts/world/trap_grid.gd").new()
 	grid.name = "TrapGrid"
 	add_child(grid)
+
+
+func _erase_action(name: String) -> void:
+	if InputMap.has_action(name):
+		InputMap.erase_action(name)
 
 
 func _ensure_key(action: String, codes: Array, mouse: bool = false) -> void:
@@ -288,7 +293,7 @@ func _ensure_sunrise_nodes() -> void:
 		sun.name = "Sun"
 		sun.centered = true
 		sun.texture = _sun_texture()
-		sun.z_index = -19
+		sun.z_index = MapDepth.FAR_HORIZON
 		sun.position = Vector2(BarricadeSystem.BARRICADE_X - 80.0, BarricadeSystem.PLAYABLE_TOP + 140.0)
 		sun.modulate = Color(1.0, 0.72, 0.28, 1.0)
 		world.add_child(sun)
@@ -298,7 +303,7 @@ func _ensure_sunrise_nodes() -> void:
 		glow.size = Vector2(BarricadeSystem.PLAYFIELD_WIDTH + 480.0, 220.0)
 		glow.position = Vector2(-240.0, BarricadeSystem.PLAYABLE_TOP - 40.0)
 		glow.color = Color(0.95, 0.45, 0.22, 0.0)
-		glow.z_index = -19
+		glow.z_index = MapDepth.FAR_HORIZON
 		world.add_child(glow)
 
 

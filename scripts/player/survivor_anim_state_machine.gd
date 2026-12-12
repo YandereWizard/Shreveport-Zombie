@@ -138,8 +138,7 @@ func uses_aim_arms() -> bool:
 		return false
 	if one_shot == SurvivorAnimationLibrary.HIT:
 		return false
-	if one_shot == SurvivorAnimationLibrary.ATTACK and weapon_category == SurvivorAnimationLibrary.MELEE_WEAPON:
-		return false
+	## Melee swing uses the overlay sleeve + bat/chainsaw, same as firearms.
 	if holding_attack and weapon_category == SurvivorAnimationLibrary.MELEE_WEAPON:
 		return true
 	return SurvivorAnimationLibrary.uses_aim_arms(state)

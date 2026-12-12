@@ -7,6 +7,10 @@ extends RefCounted
 ## sync does not send scale — both peers derive it from Y.
 const FAR := 0.76
 const NEAR := 1.24
+## Map-scoped actor scale. Residential House needs ~2.2× so survivors
+## read at 75–85% of the porch door; other maps stay near 1.0–1.22.
+const MAP_SCALE_MIN := 0.7
+const MAP_SCALE_MAX := 2.8
 
 
 static func t_at_y(y: float) -> float:
@@ -25,5 +29,18 @@ static func at_y(y: float) -> float:
 	return lerpf(FAR, NEAR, t_at_y(y))
 
 
-static func combined(base_scale: float, y: float) -> float:
-	return base_scale * at_y(y)
+static func combined(base_scale: float, y: float, location_id: String = "") -> float:
+	return base_scale * at_y(y) * map_character_scale(location_id)
+
+
+static func map_character_scale(location_id: String = "") -> float:
+	## Shared rig scale only — never touches animation PNG sheets.
+	var loc_id := location_id
+	if loc_id == "" and GameState:
+		loc_id = str(GameState.location_id)
+	if Catalog == null or loc_id == "":
+		return 1.0
+	var loc: LocationData = Catalog.get_location(loc_id)
+	if loc == null:
+		return 1.0
+	return clampf(float(loc.character_scale), MAP_SCALE_MIN, MAP_SCALE_MAX)

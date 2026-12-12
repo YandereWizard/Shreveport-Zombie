@@ -2,7 +2,7 @@
 
 importer="wav"
 type="AudioStreamWAV"
-uid="uid://2kpge07tt6tv"
+uid="uid://c0cblwri8pl02"
 path="res://.godot/imported/bat_swing.wav-a1c77b153d7408b5b2e98fc1bc8b205c.sample"
 
 [deps]
@@ -21,4 +21,4 @@ edit/normalize=false
 edit/loop_mode=0
 edit/loop_begin=0
 edit/loop_end=-1
-compress/mode=2
+compress/mode=0

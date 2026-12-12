@@ -1,5 +1,10 @@
 #!/usr/bin/env python3
-"""Procedural horror / weapon WAV generator for Shreveport Zombie Survival."""
+"""Procedural horror WAV generator for Shreveport Zombie Survival.
+
+Weapon fire/reload/bat/chainsaw files are recorded CC0/PD assets. This script
+leaves them alone when they already exist (see tools/master_weapon_audio.py and
+docs/AUDIO_CREDITS.md).
+"""
 from __future__ import annotations
 
 import math
@@ -62,18 +67,23 @@ def gun(seed: int, ms: int, rumble: float, crack: float) -> list[float]:
     return [v / peak * 0.85 for v in out]
 
 
-def groan(seed: int, ms: int = 700) -> list[float]:
+def groan(seed: int, ms: int = 700, base_hz: float = 70.0) -> list[float]:
     rng = random.Random(seed)
     n = int(SR * ms / 1000)
     s = lowpass(noise(n, 1.0, rng), 0.08)
     out = []
     for i, v in enumerate(s):
         t = i / SR
-        wobble = 70 + 18 * math.sin(2 * math.pi * 2.2 * t)
+        wobble = base_hz + 18 * math.sin(2 * math.pi * 2.2 * t)
         tone = math.sin(2 * math.pi * wobble * t) * 0.5
         e = env(i, n, 0.12)
         out.append((v * 0.55 + tone) * e * 0.7)
     return out
+
+
+def groan_fat(seed: int = 12) -> list[float]:
+    """Lower, slower rumble for the fat / heavyset walker."""
+    return groan(seed, ms=920, base_hz=46.0)
 
 
 def scream(seed: int) -> list[float]:
@@ -237,6 +247,26 @@ def ambience() -> list[float]:
     return out
 
 
+# Recorded CC0/PD weapon assets — never overwrite with the synth fallback.
+RECORDED_SFX = {
+    "gun_pistol",
+    "gun_revolver",
+    "gun_rifle",
+    "gun_shotgun",
+    "gun_ar",
+    "gun_mp5",
+    "chainsaw_buzz",
+    "bat_swing",
+    "reload",
+    "reload_pistol",
+    "reload_revolver",
+    "reload_shotgun",
+    "reload_rifle",
+    "reload_ar",
+    "reload_mp5",
+}
+
+
 def main() -> None:
     os.makedirs(OUT, exist_ok=True)
     pairs = {
@@ -250,6 +280,7 @@ def main() -> None:
         "bat_swing": bat(),
         "reload": reload(),
         "groan": groan(6),
+        "groan_fat": groan_fat(),
         "scream": scream(7),
         "bang": bang(),
         "pager": pager(),
@@ -264,6 +295,9 @@ def main() -> None:
     }
     for name, samples in pairs.items():
         path = os.path.join(OUT, f"{name}.wav")
+        if name in RECORDED_SFX and os.path.isfile(path):
+            print("keep recorded", path)
+            continue
         write_wav(path, samples)
         print("wrote", path)
 

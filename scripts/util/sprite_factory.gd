@@ -57,17 +57,22 @@ static func zombie_texture(kind: String, frame: int = 0) -> Texture2D:
 		body = Color(0.24, 0.2, 0.14)
 	elif kind == "heavy":
 		body = Color(0.28, 0.16, 0.14)
+	elif kind == "fat":
+		body = Color(0.78, 0.74, 0.68)
 	var skin := Color(0.32, 0.38, 0.28)
 	if kind == "heavy":
 		skin = Color(0.42, 0.34, 0.28)
+	elif kind == "fat":
+		skin = Color(0.28, 0.18, 0.12)
 	var lean := (frame % 4) - 1
 	var cx := w / 2 + lean
-	var bw := 22 if kind == "heavy" else 16
+	var bw := 22 if kind == "heavy" or kind == "fat" else 16
 	_rect(img, cx - bw / 2, 26, bw, 32, body)
 	_rect(img, cx - 14, 30, 8, 6, skin.darkened(0.2))
 	_rect(img, cx + 6, 32, 12, 5, skin.darkened(0.25))
-	_rect(img, cx - 7, 54, 6, 24, body.darkened(0.2))
-	_rect(img, cx + 2, 56, 6, 22, body.darkened(0.3))
+	var pants := Color(0.18, 0.18, 0.22) if kind == "fat" else body.darkened(0.2)
+	_rect(img, cx - 7, 54, 6, 24, pants)
+	_rect(img, cx + 2, 56, 6, 22, pants.darkened(0.15))
 	_rect(img, cx - 6, 12, 13, 16, skin)
 	if kind == "armored" or kind == "riot_police":
 		_rect(img, cx - 8, 10, 16, 10, Color(0.12, 0.13, 0.14))
@@ -101,7 +106,7 @@ static var _weapon_cache: Dictionary = {}
 static var _fx_cache: Dictionary = {}
 
 ## Grip is the hand attach point in texture pixels. Barrel tip is the muzzle.
-## `on_screen_length` is the drawn width in world pixels next to Caleb (~76 px tall).
+## `on_screen_length` is the drawn width in world pixels next to Caleb.
 const PISTOL_ON_SCREEN_MIN := 16.0
 const PISTOL_ON_SCREEN_MAX := 22.0
 const RIFLE_ON_SCREEN_MIN := 36.0

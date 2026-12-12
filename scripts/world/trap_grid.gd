@@ -93,21 +93,28 @@ func _build_hud() -> void:
 	root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hud_layer.add_child(root)
-	var title := ThemeUtil.label(root, "TRAPS  (street grid)", Vector2(24, 86), 13, ThemeUtil.AMBER)
+	## Sit below night/dialogue HUD and typical map signage. Casino's
+	## eye-level plate puts the river on y≈250–320, so the panel drops
+	## onto the dark oak/moss instead of the water band.
+	var hud_x := 16.0
+	var hud_y := 268.0
+	if GameState and str(GameState.location_id) == "casino":
+		hud_y = 72.0
+	var title := ThemeUtil.label(root, "TRAPS  (street grid)", Vector2(hud_x, hud_y), 13, ThemeUtil.AMBER)
 	title.name = "TrapHudTitle"
-	bear_btn = ThemeUtil.button(root, _btn_text(TrapSystem.BEAR_TRAP), Vector2(24, 108), Vector2(150, 34))
+	bear_btn = ThemeUtil.button(root, _btn_text(TrapSystem.BEAR_TRAP), Vector2(hud_x, hud_y + 22.0), Vector2(150, 34))
 	bear_btn.name = "SelectBearTrapButton"
 	bear_btn.focus_mode = Control.FOCUS_NONE
 	bear_btn.pressed.connect(func(): GameState.select_trap(TrapSystem.BEAR_TRAP))
-	wire_btn = ThemeUtil.button(root, _btn_text(TrapSystem.BARBED_WIRE), Vector2(180, 108), Vector2(168, 34))
+	wire_btn = ThemeUtil.button(root, _btn_text(TrapSystem.BARBED_WIRE), Vector2(hud_x + 156.0, hud_y + 22.0), Vector2(168, 34))
 	wire_btn.name = "SelectBarbedWireButton"
 	wire_btn.focus_mode = Control.FOCUS_NONE
 	wire_btn.pressed.connect(func(): GameState.select_trap(TrapSystem.BARBED_WIRE))
-	mine_btn = ThemeUtil.button(root, _btn_text(TrapSystem.LANDMINE), Vector2(354, 108), Vector2(150, 34))
+	mine_btn = ThemeUtil.button(root, _btn_text(TrapSystem.LANDMINE), Vector2(hud_x + 330.0, hud_y + 22.0), Vector2(150, 34))
 	mine_btn.name = "SelectLandmineButton"
 	mine_btn.focus_mode = Control.FOCUS_NONE
 	mine_btn.pressed.connect(func(): GameState.select_trap(TrapSystem.LANDMINE))
-	hint_label = ThemeUtil.label(root, "B / V / M select  •  click a street cell to place", Vector2(24, 144), 12, ThemeUtil.DIM)
+	hint_label = ThemeUtil.label(root, "B / V / M select  •  click a street cell to place", Vector2(hud_x, hud_y + 58.0), 12, ThemeUtil.DIM)
 	hint_label.name = "TrapHintLabel"
 	_refresh_hud()
 

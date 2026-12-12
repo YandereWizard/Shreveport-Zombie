@@ -71,8 +71,15 @@ func layout_on(spr: Sprite2D, placement: Dictionary) -> void:
 	_ensure_nodes()
 	if spr == null or spr.texture == null:
 		return
-	var tw := float(spr.texture.get_width())
-	var th := float(spr.texture.get_height())
+	var full_w := float(spr.texture.get_width())
+	var full_h := float(spr.texture.get_height())
+	if full_w < 1.0 or full_h < 1.0:
+		return
+	var region := Rect2(0, 0, full_w, full_h)
+	if spr.region_enabled:
+		region = spr.region_rect
+	var tw := region.size.x
+	var th := region.size.y
 	if tw < 1.0 or th < 1.0:
 		return
 	var sx := absf(spr.scale.x)
@@ -95,6 +102,11 @@ func layout_on(spr: Sprite2D, placement: Dictionary) -> void:
 			_strip.position = Vector2.ZERO
 	var u := float(placement.get("reel_u", 0.48))
 	var v := float(placement.get("reel_v", 0.33))
+	## Kit UVs are authored on the full-canvas plate. Region-cropped bays
+	## remap into the visible machine so the glass stays ~22×12.
+	if spr.region_enabled:
+		u = (u * full_w - region.position.x) / tw
+		v = (v * full_h - region.position.y) / th
 	position = Vector2((u - 0.5) * tw, (v - 0.5) * th)
 
 
