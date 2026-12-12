@@ -1,0 +1,23 @@
+[gd_resource type="Resource" script_class="LocationData" format=3]
+
+[ext_resource type="Script" path="res://scripts/data/location_data.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+id = "farm"
+display_name = "Rural Farm"
+description = "Caddo Parish pasture at dusk. One hay-and-tire wall, six breakable bays, porch defense behind the farmhouse."
+barricade_ids = PackedStringArray("front")
+lane_count = 6
+ground_y = 656.0
+player_min_x = 1044.0
+player_max_x = 1188.0
+player_min_y = 88.0
+player_max_y = 640.0
+breach_min_x = 40.0
+breach_max_x = 1256.0
+barricade_x = 1008.0
+defense_lane_body_widths = 6.0
+barricade_kit_id = "farm"
+scene_path = "res://assets/sprites/world/farm_scene.png"
+map_label = "CADDO PARISH FARM  •  hold the hay-and-tire wall"

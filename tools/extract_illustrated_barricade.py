@@ -114,25 +114,34 @@ def crop_to(im: Image.Image, box: tuple[int, int, int, int]) -> Image.Image:
     return im.crop((x0, y0, x1, y1))
 
 
-def dusk_modulate(im: Image.Image) -> Image.Image:
-    """Match the dusky Shreveport neighborhood plate."""
+def _kit_rgb(kit: dict | None, key: str, default: list[float]) -> np.ndarray:
+    raw = (kit or {}).get(key, default)
+    vals = [float(v) for v in list(raw)[:3]]
+    while len(vals) < 3:
+        vals.append(default[len(vals)])
+    return np.array(vals, dtype=np.float32)
+
+
+def dusk_modulate(im: Image.Image, kit: dict | None = None) -> Image.Image:
+    """Match the dusky map plate. Kits may override the RGB scale."""
     px = np.array(im, dtype=np.float32)
     a = px[:, :, 3:4]
     rgb = px[:, :, :3]
-    rgb *= np.array([0.82, 0.78, 0.72], dtype=np.float32)
+    rgb *= _kit_rgb(kit, "dusk_rgb", [0.82, 0.78, 0.72])
     rgb = (rgb - 128.0) * 1.06 + 118.0
     px[:, :, :3] = np.clip(rgb, 0, 255)
     px[:, :, 3:4] = a
     return Image.fromarray(px.astype(np.uint8), "RGBA")
 
 
-def add_contact_shadow(im: Image.Image) -> Image.Image:
+def add_contact_shadow(im: Image.Image, kit: dict | None = None) -> Image.Image:
     """Soft grounded shadow along the zombie-facing (left) foot of the wall."""
     w, h = im.size
     pad_l, pad_b = 18, 14
     canvas = Image.new("RGBA", (w + pad_l, h + pad_b), (0, 0, 0, 0))
     sh = Image.new("RGBA", canvas.size, (0, 0, 0, 0))
     d = ImageDraw.Draw(sh)
+    sr, sg, sb = [int(v) for v in _kit_rgb(kit, "shadow_rgb", [6.0, 4.0, 3.0])]
     arr = np.array(im)
     alpha = arr[:, :, 3]
     for y in range(h):
@@ -144,12 +153,12 @@ def add_contact_shadow(im: Image.Image) -> Image.Image:
         foot = 10 if y > h * 0.82 else 6
         d.ellipse(
             [x_left - 7, y + 2, x_left + 10, y + foot],
-            fill=(6, 4, 3, 78 if y > h * 0.75 else 52),
+            fill=(sr, sg, sb, 78 if y > h * 0.75 else 52),
         )
         if y > h * 0.88 and x_right - 8 > x_left - 4:
             d.ellipse(
                 [x_left - 4, y + 4, x_right - 8, y + pad_b - 1],
-                fill=(6, 4, 3, 70),
+                fill=(sr, sg, sb, 70),
             )
     sh = sh.filter(ImageFilter.GaussianBlur(3.2))
     canvas.alpha_composite(sh, (0, 0))
@@ -300,24 +309,40 @@ def _open_stage(path: Path, fallback: Path) -> Image.Image:
     return Image.open(p)
 
 
-def finish_wall(im: Image.Image, x_boost: float) -> Image.Image:
-    im = dusk_modulate(im)
+def finish_wall(im: Image.Image, x_boost: float, kit: dict | None = None) -> Image.Image:
+    im = dusk_modulate(im, kit)
     if x_boost != 1.0:
         nw = max(8, int(im.width * x_boost))
         im = im.resize((nw, im.height), Image.LANCZOS)
-    im = add_contact_shadow(im)
+    im = add_contact_shadow(im, kit)
     return _force_no_green(im)
 
 
-def bake_kit(kit: dict | None = None) -> dict:
-    LINE_DIR.mkdir(parents=True, exist_ok=True)
-    SLICE_DIR.mkdir(parents=True, exist_ok=True)
+def _kit_path(kit: dict | None, key: str, default: Path) -> Path:
+    rel = str((kit or {}).get(key, "") or "")
+    if not rel:
+        return default
+    return ROOT / rel
 
-    src_intact = SRC_INTACT if SRC_INTACT.exists() else SRC_ALIAS
+
+def bake_kit(kit: dict | None = None) -> dict:
+    kit = kit or {}
+    line_dir = _kit_path(kit, "line_dir", LINE_DIR)
+    slice_dir = _kit_path(kit, "sprite_dir", SLICE_DIR)
+    line_dir.mkdir(parents=True, exist_ok=True)
+    slice_dir.mkdir(parents=True, exist_ok=True)
+
+    src_intact = _kit_path(kit, "source", SRC_INTACT if SRC_INTACT.exists() else SRC_ALIAS)
+    src_damaged = _kit_path(kit, "source_damaged", SRC_DAMAGED)
+    src_collapsing = _kit_path(kit, "source_collapsing", SRC_COLLAPSING)
+    src_rubble = _kit_path(kit, "source_rubble", SRC_RUBBLE)
+    if not src_intact.exists():
+        src_intact = SRC_ALIAS if SRC_ALIAS.exists() else src_intact
+
     intact_raw = chroma_key_despill(_open_stage(src_intact, SRC_ALIAS), crop=False)
-    damaged_raw = chroma_key_despill(_open_stage(SRC_DAMAGED, src_intact), crop=False)
-    collapsing_raw = chroma_key_despill(_open_stage(SRC_COLLAPSING, src_intact), crop=False)
-    rubble_raw = chroma_key_despill(_open_stage(SRC_RUBBLE, src_intact), crop=True)
+    damaged_raw = chroma_key_despill(_open_stage(src_damaged, src_intact), crop=False)
+    collapsing_raw = chroma_key_despill(_open_stage(src_collapsing, src_intact), crop=False)
+    rubble_raw = chroma_key_despill(_open_stage(src_rubble, src_intact), crop=True)
 
     boxes = []
     for im in (intact_raw, damaged_raw, collapsing_raw):
@@ -333,27 +358,32 @@ def bake_kit(kit: dict | None = None) -> dict:
 
     med = median_row_width(intact)
     natural_thick = med * (PLAYABLE_H / max(1, intact.height))
+    target_thick = float(kit.get("target_thickness", 82.0))
     x_boost = 1.0
     if natural_thick < 75.0:
-        x_boost = min(1.45, 82.0 / max(1.0, natural_thick))
+        x_boost = min(1.45, target_thick / max(1.0, natural_thick))
+    elif natural_thick > 95.0:
+        x_boost = max(0.55, target_thick / max(1.0, natural_thick))
 
-    intact = finish_wall(intact, x_boost)
-    damaged = finish_wall(damaged, x_boost)
-    collapsing = finish_wall(collapsing, x_boost)
-    rubble = _force_no_green(dusk_modulate(rubble_raw))
+    intact = finish_wall(intact, x_boost, kit)
+    damaged = finish_wall(damaged, x_boost, kit)
+    collapsing = finish_wall(collapsing, x_boost, kit)
+    rubble = _force_no_green(dusk_modulate(rubble_raw, kit))
 
     names = {
-        1: ("intact", intact),
-        2: ("damaged", damaged),
-        3: ("collapsing", collapsing),
-        0: ("rubble", rubble),
+        1: ("intact", intact, kit.get("intact", str(line_dir.relative_to(ROOT) / "default_barricade_intact.png"))),
+        2: ("damaged", damaged, kit.get("damaged", str(line_dir.relative_to(ROOT) / "default_barricade_damaged.png"))),
+        3: ("collapsing", collapsing, kit.get("collapsing", str(line_dir.relative_to(ROOT) / "default_barricade_collapsing.png"))),
+        0: ("rubble", rubble, kit.get("rubble", str(line_dir.relative_to(ROOT) / "default_barricade_rubble.png"))),
     }
-    for _stage, (label, img) in names.items():
-        path = LINE_DIR / f"default_barricade_{label}.png"
+    for _stage, (label, img, rel) in names.items():
+        path = ROOT / str(rel)
+        path.parent.mkdir(parents=True, exist_ok=True)
         img.save(path)
         print("wrote", path, img.size)
 
-    overlap_src = int(round(OVERLAP_GAME * intact.height / PLAYABLE_H))
+    overlap_game = float(kit.get("visual_overlap", OVERLAP_GAME))
+    overlap_src = int(round(overlap_game * intact.height / PLAYABLE_H))
     seams = compute_seams(intact.width, intact.height, overlap_src, kit)
     intact_slices = slice_sections(intact, overlap_src, kit, seams)
     damaged_slices = slice_sections(damaged, overlap_src, kit, seams)
@@ -377,15 +407,16 @@ def bake_kit(kit: dict | None = None) -> dict:
         )
         for stage, sl in pairs:
             dest = (
-                SLICE_DIR / f"section_{i}_rubble.png"
+                slice_dir / f"section_{i}_rubble.png"
                 if stage <= 0
-                else SLICE_DIR / f"section_{i}_stage_{stage}.png"
+                else slice_dir / f"section_{i}_stage_{stage}.png"
             )
             sl.save(dest)
             print("wrote", dest, sl.size)
 
     thick = median_row_width(intact) * (PLAYABLE_H / intact.height)
     info = {
+        "id": str(kit.get("id", "residential")),
         "width": intact.width,
         "height": intact.height,
         "game_width": intact.width * (PLAYABLE_H / intact.height),
@@ -393,6 +424,8 @@ def bake_kit(kit: dict | None = None) -> dict:
         "front_u": front_u(intact),
         "overlap_src": overlap_src,
         "drawn_stages": True,
+        "line_dir": str(line_dir.relative_to(ROOT)),
+        "sprite_dir": str(slice_dir.relative_to(ROOT)),
     }
     print("bake info", json.dumps(info, indent=2))
     return info
@@ -404,16 +437,15 @@ def green_fringe_count(im: Image.Image) -> int:
     return int(((a > 20) & (g > np.maximum(r, b) + 8)).sum())
 
 
-if __name__ == "__main__":
-    info = bake_kit()
-    intact = Image.open(LINE_DIR / "default_barricade_intact.png")
-    damaged = Image.open(LINE_DIR / "default_barricade_damaged.png")
-    collapsing = Image.open(LINE_DIR / "default_barricade_collapsing.png")
-    rubble = Image.open(LINE_DIR / "default_barricade_rubble.png")
-    print("green fringe intact", green_fringe_count(intact))
-    print("green fringe damaged", green_fringe_count(damaged))
-    print("green fringe collapsing", green_fringe_count(collapsing))
-    print("green fringe rubble", green_fringe_count(rubble))
+def _report_stages(intact_path: Path, damaged_path: Path, collapsing_path: Path, rubble_path: Path) -> None:
+    intact = Image.open(intact_path)
+    damaged = Image.open(damaged_path)
+    collapsing = Image.open(collapsing_path)
+    rubble = Image.open(rubble_path)
+    print("green fringe intact", green_fringe_count(intact), intact_path.name)
+    print("green fringe damaged", green_fringe_count(damaged), damaged_path.name)
+    print("green fringe collapsing", green_fringe_count(collapsing), collapsing_path.name)
+    print("green fringe rubble", green_fringe_count(rubble), rubble_path.name)
     a1 = np.array(intact)
     a2 = np.array(damaged)
     a3 = np.array(collapsing)
@@ -421,3 +453,22 @@ if __name__ == "__main__":
     d12 = int(np.mean(np.abs(a1.astype(int) - a2.astype(int))))
     d13 = int(np.mean(np.abs(a1.astype(int) - a3.astype(int))))
     print("mean abs diff intact-damaged", d12, "intact-collapsing", d13)
+
+
+if __name__ == "__main__":
+    kit_dir = ROOT / "data" / "barricade_kits"
+    kits = []
+    if kit_dir.exists():
+        for p in sorted(kit_dir.glob("*.json")):
+            kits.append(json.loads(p.read_text()))
+    if not kits:
+        kits = [None]
+    for kit in kits:
+        info = bake_kit(kit)
+        line = ROOT / str(info.get("line_dir", "assets/barricades"))
+        prefix = "default_barricade"
+        intact_rel = str((kit or {}).get("intact", str(line.relative_to(ROOT) / f"{prefix}_intact.png")))
+        damaged_rel = str((kit or {}).get("damaged", str(line.relative_to(ROOT) / f"{prefix}_damaged.png")))
+        collapsing_rel = str((kit or {}).get("collapsing", str(line.relative_to(ROOT) / f"{prefix}_collapsing.png")))
+        rubble_rel = str((kit or {}).get("rubble", str(line.relative_to(ROOT) / f"{prefix}_rubble.png")))
+        _report_stages(ROOT / intact_rel, ROOT / damaged_rel, ROOT / collapsing_rel, ROOT / rubble_rel)

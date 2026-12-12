@@ -1,0 +1,51 @@
+{
+  "id": "farm",
+  "display_name": "Rural Louisiana hay-and-tire wall",
+  "theme": "last_stand_illustrated",
+  "visual_mode": "illustrated",
+  "notes": "Six organic hay-bale / tractor-tire / split-rail bays. Four hand-illustrated damage stages (100/60/30/0). Plugs into the shared Barricade node — no map-specific hacks.",
+  "source": "tools/refs/farm_barricade_intact_chroma.jpg",
+  "source_damaged": "tools/refs/farm_barricade_damaged_chroma.jpg",
+  "source_collapsing": "tools/refs/farm_barricade_collapsing_chroma.jpg",
+  "source_rubble": "tools/refs/farm_barricade_rubble_chroma.jpg",
+  "line_dir": "assets/barricades",
+  "intact": "assets/barricades/farm_barricade_intact.png",
+  "damaged": "assets/barricades/farm_barricade_damaged.png",
+  "collapsing": "assets/barricades/farm_barricade_collapsing.png",
+  "rubble": "assets/barricades/farm_barricade_rubble.png",
+  "sprite_dir": "assets/sprites/barricade_farm",
+  "slant_deg": 7.0,
+  "front_u": 0.228,
+  "canvas_w": 391,
+  "canvas_h": 1221,
+  "visual_width": 84,
+  "visual_overlap": 18,
+  "middle_prop_height": 54,
+  "end_prop_height": 62,
+  "shoot_over_height": 54,
+  "target_thickness": 82.0,
+  "dusk_rgb": [0.88, 0.84, 0.74],
+  "shadow_rgb": [10, 8, 4],
+  "segment_count": 6,
+  "stagger_x": [0, 0, 0, 0, 0, 0],
+  "hooks": {
+    "spinning_reel": "Casino kit: attach a spinning-reel animation to this prop node."
+  },
+  "props": {},
+  "segments": [
+    {"id": "post_north", "y0": 0.00, "y1": 0.14, "slot": "anchor_north"},
+    {"id": "hay_upper", "y0": 0.14, "y1": 0.30, "slot": "shoot_over"},
+    {"id": "hay_upper_mid", "y0": 0.30, "y1": 0.46, "slot": "shoot_over"},
+    {"id": "hay_mid", "y0": 0.46, "y1": 0.62, "slot": "shoot_over"},
+    {"id": "hay_lower", "y0": 0.62, "y1": 0.80, "slot": "shoot_over"},
+    {"id": "crate_south", "y0": 0.80, "y1": 1.00, "slot": "anchor_south"}
+  ],
+  "sections": [
+    [{"slot": "anchor_north", "h": 62}],
+    [{"slot": "shoot_over", "h": 54}],
+    [{"slot": "shoot_over", "h": 54}],
+    [{"slot": "shoot_over", "h": 54}],
+    [{"slot": "shoot_over", "h": 54}],
+    [{"slot": "anchor_south", "h": 62}]
+  ]
+}

@@ -19,6 +19,7 @@ func run(args: PackedStringArray) -> void:
 	GameState.location_id = "residential"
 	GameState.night_index = 1
 	await _shot_default_map_preview("default_map_last_stand_preview.png")
+	await _shot_map_preview("farm", "farm_map_preview.png")
 	await _shot_scene("res://scenes/world/night_defense.tscn", "03_night_defense.png")
 	await _shot_trap_grid()
 	await _shot_zombie_gore()
@@ -786,10 +787,16 @@ func _center_crop(src: Image, w: int, h: int) -> Image:
 	return out
 
 
+func _shot_map_preview(location_id: String, filename: String) -> void:
+	var saved := GameState.location_id
+	GameState.location_id = location_id
+	await _shot_default_map_preview(filename)
+	GameState.location_id = saved
+
+
 func _shot_default_map_preview(filename: String) -> void:
 	GameState.reset_run_economy()
 	GameState.test_mode = true
-	GameState.location_id = "residential"
 	GameState.night_index = 1
 	GameState.ensure_player(1, "convict")
 	var night: Node = load("res://scenes/world/night_defense.tscn").instantiate()

@@ -9,6 +9,7 @@ const STREET_PATH := "res://assets/sprites/world/street.png"
 const LAWN_PATH := "res://assets/sprites/world/front_lawn.png"
 const CURB_PATH := "res://assets/sprites/world/curb.png"
 const SCENE_PATH := "res://assets/sprites/world/neighborhood_scene.png"
+const FARM_SCENE_PATH := "res://assets/sprites/world/farm_scene.png"
 const HOUSE_PATH := "res://assets/sprites/world/house_facade.png"
 const PORCH_PATH := "res://assets/sprites/world/porch_yard.png"
 
@@ -16,8 +17,17 @@ const PORCH_PATH := "res://assets/sprites/world/porch_yard.png"
 static func world_texture_paths() -> PackedStringArray:
 	return PackedStringArray([
 		SKY_PATH, BACKDROP_PATH, STREET_PATH, LAWN_PATH, CURB_PATH,
-		SCENE_PATH, HOUSE_PATH, PORCH_PATH,
+		SCENE_PATH, FARM_SCENE_PATH, HOUSE_PATH, PORCH_PATH,
 	])
+
+
+static func scene_path_for(location_id: String) -> String:
+	var loc: LocationData = Catalog.get_location(location_id) if Catalog else null
+	if loc and str(loc.scene_path) != "" and ResourceLoader.exists(loc.scene_path):
+		return loc.scene_path
+	if location_id == "farm":
+		return FARM_SCENE_PATH
+	return SCENE_PATH
 
 
 static func build(parent: Node2D, location_id: String) -> Dictionary:
@@ -35,7 +45,7 @@ static func build(parent: Node2D, location_id: String) -> Dictionary:
 		"posts": [],
 	}
 	_sky(parent, location_id)
-	_scene(parent)
+	_scene(parent, location_id)
 	_field(parent, location_id)
 	_house_sprite(parent, location_id)
 	_bounds(parent)
@@ -55,7 +65,12 @@ static func build(parent: Node2D, location_id: String) -> Dictionary:
 	else:
 		info.posts = [{"id": "front", "pos": Vector2(BarricadeSystem.DEFENSE_MIN_X + 40.0, BarricadeSystem.section_center_y(1)), "facing": -1.0}]
 		_add_barricade(parent, "front", location_id)
-		_label(parent, Vector2(24, 18), "HIGHLAND — SHREVEPORT  •  hold the illustrated wall")
+		var caption := "HIGHLAND — SHREVEPORT  •  hold the illustrated wall"
+		if loc and str(loc.map_label) != "":
+			caption = loc.map_label
+		elif location_id == "farm":
+			caption = "CADDO PARISH FARM  •  hold the hay-and-tire wall"
+		_label(parent, Vector2(24, 18), caption)
 	info.spawn_points = []
 	for i in range(BarricadeSystem.SECTION_COUNT):
 		var bid: String = str(bids[posmod(i, bids.size())])
@@ -110,20 +125,25 @@ static func _sky(parent: Node2D, location_id: String) -> void:
 	backdrop.modulate = Color(1, 1, 1, 1)
 	var mod := CanvasModulate.new()
 	## Scene plate is already a dusk painting — keep a light cool wash only.
-	mod.color = Color(0.94, 0.92, 0.97, 1) if location_id == "residential" else Color(0.90, 0.88, 0.94, 1)
+	if location_id == "residential":
+		mod.color = Color(0.94, 0.92, 0.97, 1)
+	elif location_id == "farm":
+		mod.color = Color(0.93, 0.90, 0.86, 1)
+	else:
+		mod.color = Color(0.90, 0.88, 0.94, 1)
 	mod.name = "NightModulate"
 	_tag(mod)
 	parent.add_child(mod)
 
 
-static func _scene(parent: Node2D) -> void:
+static func _scene(parent: Node2D, location_id: String = "residential") -> void:
 	var size := Vector2(
 		BarricadeSystem.PLAYFIELD_WIDTH + ART_MARGIN * 2.0,
 		BarricadeSystem.PLAYFIELD_HEIGHT + ART_MARGIN_Y * 2.0
 	)
 	var scene := _place_sprite(
 		parent,
-		SCENE_PATH,
+		scene_path_for(location_id),
 		Vector2(-ART_MARGIN, -ART_MARGIN_Y),
 		size,
 		-12,

@@ -20,6 +20,10 @@ extends Resource
 ## Illustrated barricade kit id (see data/barricade_kits/). Maps swap sprite
 ## sets; they do not fork Barricade / BarricadeSystem.
 @export var barricade_kit_id: String = "residential"
+## Full-plate dusk scene (padded). Empty uses the Highland neighborhood plate.
+@export var scene_path: String = ""
+## Optional night-defense caption. Empty uses the Highland default.
+@export var map_label: String = ""
 
 const BODY_WIDTH_PX := 24.0
 

@@ -21,6 +21,7 @@ SHADOW = (8, 6, 5, 100)
 
 W, H = 176, 190  # one section: interlocking props fill lane + overlap
 REF_SCENE = ROOT / "tools" / "refs" / "last_stand_neighborhood.png"
+REF_FARM = ROOT / "tools" / "refs" / "rural_louisiana_farm.png"
 KIT_DIR = ROOT / "data" / "barricade_kits"
 PROP_DIR = ROOT / "tools" / "refs" / "props"
 PAD_X, PAD_Y = 240, 120
@@ -578,6 +579,16 @@ def load_playfield_scene() -> Image.Image:
     return fit_playfield(procedural_scene())
 
 
+def load_farm_scene() -> Image.Image:
+    """Rural Louisiana dusk plate — already framed for the 1280x720 playfield."""
+    if REF_FARM.exists():
+        im = Image.open(REF_FARM).convert("RGBA")
+        if im.size != (SCENE_W, SCENE_H):
+            im = im.resize((SCENE_W, SCENE_H), Image.LANCZOS)
+        return im
+    return load_playfield_scene()
+
+
 def fit_playfield(src: Image.Image) -> Image.Image:
     """Crop extra sky so the asphalt/lawn covers the playable 72–656 band."""
     w, h = SCENE_W, SCENE_H
@@ -656,10 +667,10 @@ def contact_sheet() -> Image.Image:
     return img
 
 
-def layout_preview(scene: Image.Image) -> Image.Image:
+def layout_preview(scene: Image.Image, kit: dict | None = None) -> Image.Image:
     """1280x720 plate with the illustrated Last Stand wall."""
     play = scene.copy()
-    kit = CURRENT_KIT or {}
+    kit = kit if kit is not None else (CURRENT_KIT or {})
     intact_rel = str(kit.get("intact", "assets/barricades/default_barricade_intact.png"))
     intact_path = ROOT / intact_rel
     if intact_path.exists():
@@ -711,6 +722,84 @@ def emit_kit_sprites(kit: dict) -> Path:
     return out
 
 
+def _paste_wall_slices(play: Image.Image, kit: dict, stages: list[int]) -> Image.Image:
+    """Composite six full-canvas bay slices at BARRICADE_X using per-bay stages."""
+    sprite_dir = ROOT / str(kit.get("sprite_dir", "assets/sprites/barricade"))
+    segs = kit.get("segments") or [{}] * 6
+    n = max(1, int(kit.get("segment_count", len(segs) or 6)))
+    sample = sprite_dir / "section_0_stage_1.png"
+    if not sample.exists():
+        return layout_preview(play, kit)
+    spr0 = Image.open(sample).convert("RGBA")
+    span = 656.0 - 72.0
+    s = span / max(1, spr0.height)
+    tw, th = max(8, int(spr0.width * s)), max(8, int(spr0.height * s))
+    fu = float(kit.get("front_u", 0.20))
+    front_x = 1008.0 - 52.0 * 0.5
+    x = int(front_x - fu * tw)
+    y = 72
+    for i in range(n):
+        stage = stages[i] if i < len(stages) else 1
+        name = f"section_{i}_rubble.png" if stage <= 0 else f"section_{i}_stage_{stage}.png"
+        path = sprite_dir / name
+        if not path.exists():
+            continue
+        sl = Image.open(path).convert("RGBA").resize((tw, th), Image.LANCZOS)
+        play.alpha_composite(sl, (x, y))
+    return play
+
+
+def _stamp_actor(play: Image.Image, sheet_path: Path, cell: tuple[int, int], col: int, row: int, dest: tuple[int, int], scale: float) -> None:
+    if not sheet_path.exists():
+        return
+    sheet = Image.open(sheet_path).convert("RGBA")
+    cw, ch = cell
+    box = (col * cw, row * ch, col * cw + cw, row * ch + ch)
+    if box[2] > sheet.width or box[3] > sheet.height:
+        return
+    fr = sheet.crop(box)
+    # trim mostly-empty padding so the figure sits on dest as a foot point
+    tw = max(8, int(cw * scale))
+    th = max(8, int(ch * scale))
+    fr = fr.resize((tw, th), Image.LANCZOS)
+    x, y = dest
+    play.alpha_composite(fr, (int(x - tw * 0.5), int(y - th * 0.88)))
+
+
+def farm_two_panel_preview(kit: dict) -> Image.Image:
+    """Left: intact 6-bay wall. Right: mixed 100 / 60 / 30 / 0 rubble stages."""
+    scene = load_farm_scene().convert("RGBA")
+    left = _paste_wall_slices(scene.copy(), kit, [1, 1, 1, 1, 1, 1])
+    right = _paste_wall_slices(scene.copy(), kit, [1, 2, 3, 0, 2, 1])
+    zsheet = ROOT / "assets" / "sprites" / "zombies" / "skinny_zombie_sheet.png"
+    ssheet = ROOT / "assets" / "sprites" / "survivors" / "survivor_base_sheet.png"
+    # Varied Y-depth: smaller north, larger south. Sheet cells ~160.
+    spots = [
+        (110, 90, 0.42),
+        (210, 140, 0.50),
+        (340, 210, 0.62),
+        (520, 300, 0.78),
+        (160, 620, 1.05),
+        (300, 600, 1.02),
+        (460, 630, 1.08),
+    ]
+    for panel in (left, right):
+        for i, (x, y, sc) in enumerate(spots):
+            _stamp_actor(panel, zsheet, (146, 128), i % 6, 0, (x, y), sc)
+        _stamp_actor(panel, ssheet, (160, 160), 0, 0, (1108, 220), 0.72)
+        _stamp_actor(panel, ssheet, (160, 160), 1, 0, (1124, 520), 1.05)
+    d = ImageDraw.Draw(left)
+    d.text((24, 16), "INTACT  —  100% drawn wall, six organic bays", fill=(242, 220, 140, 255))
+    d = ImageDraw.Draw(right)
+    d.text((24, 16), "DRAWN STAGES  —  100% / 60% / 30% / 0% rubble", fill=(242, 220, 140, 255))
+    combo = Image.new("RGBA", (scene.width * 2, scene.height), (0, 0, 0, 255))
+    combo.paste(left, (0, 0))
+    combo.paste(right, (scene.width, 0))
+    bar = Image.new("RGBA", (2, scene.height), (235, 209, 140, 255))
+    combo.paste(bar, (scene.width - 1, 0))
+    return combo
+
+
 def main() -> None:
     WORLD_DIR.mkdir(parents=True, exist_ok=True)
     kits = load_kit_files()
@@ -718,7 +807,8 @@ def main() -> None:
         raise SystemExit("no barricade kits in data/barricade_kits")
     for kit in kits:
         emit_kit_sprites(kit)
-    set_kit(next(k for k in kits if k.get("id") == "residential") if any(k.get("id") == "residential" for k in kits) else kits[0])
+    by_id = {str(k.get("id")): k for k in kits}
+    set_kit(by_id.get("residential") or kits[0])
     scene = load_playfield_scene()
     save(_extend_edges(scene, PAD_X, PAD_Y), WORLD_DIR / "neighborhood_scene.png")
     save(sky_img(scene), WORLD_DIR / "sky_dusk.png")
@@ -729,6 +819,19 @@ def main() -> None:
     save(porch_img(scene), WORLD_DIR / "porch_yard.png")
     save(house_facade(scene), WORLD_DIR / "house_facade.png")
     save(layout_preview(scene), WORLD_DIR / "layout_preview.png")
+    if REF_FARM.exists():
+        farm_scene = load_farm_scene()
+        save(_extend_edges(farm_scene, PAD_X, PAD_Y), WORLD_DIR / "farm_scene.png")
+        save(layout_preview(farm_scene, by_id.get("farm")), WORLD_DIR / "farm_layout_preview.png")
+        if "farm" in by_id:
+            preview = farm_two_panel_preview(by_id["farm"])
+            save(preview, WORLD_DIR / "farm_map_preview.png")
+            artifacts = Path("/opt/cursor/artifacts")
+            try:
+                artifacts.mkdir(parents=True, exist_ok=True)
+                save(preview, artifacts / "farm_map_preview.png")
+            except OSError as e:
+                print("farm preview artifact skipped", e)
 
 
 if __name__ == "__main__":
