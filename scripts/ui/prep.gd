@@ -85,7 +85,7 @@ func _refresh() -> void:
 	for s in GameState.survivors:
 		var row := HBoxContainer.new()
 		var lab := Label.new()
-		lab.text = "%s  HP %d  post:%s" % [s.get("name"), int(s.get("hp", 0)), s.get("post", "unassigned")]
+		lab.text = "%s  post:%s" % [s.get("name"), s.get("post", "unassigned")]
 		lab.custom_minimum_size = Vector2(280, 28)
 		row.add_child(lab)
 		var loc: LocationData = Catalog.get_location(GameState.location_id)

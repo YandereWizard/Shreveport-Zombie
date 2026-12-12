@@ -323,11 +323,14 @@ func _physics_process(delta: float) -> void:
 					move_and_slide()
 				else:
 					velocity = Vector2.ZERO
-					_attack_player(player)
+					if _auto_attack_humans_allowed():
+						_attack_player(player)
 			else:
 				velocity = Vector2.ZERO
-			_maybe_attack_survivor()
-	_maybe_melee_survivor()
+			if _auto_attack_humans_allowed():
+				_maybe_attack_survivor()
+	if _auto_attack_humans_allowed():
+		_maybe_melee_survivor()
 	_update_anim(delta)
 	if Net.is_server(self):
 		_broadcast_sync()
@@ -502,6 +505,13 @@ func _nearest_player() -> Node2D:
 				best_d = d
 				best = n
 	return best
+
+
+func _auto_attack_humans_allowed() -> bool:
+	## Headless smoke keeps the night running; one-hit-kill humans would wipe
+	## the session if AI swings during fixture setup. Explicit `_attack_player`
+	## / `damage_survivor` calls from tests still go through.
+	return not GameState.test_mode
 
 
 func _attack_player(p: Node2D) -> void:

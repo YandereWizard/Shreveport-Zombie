@@ -36,11 +36,11 @@ func bind() -> void:
 	root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(root)
-	hp_label = ThemeUtil.label(root, "HP 100", Vector2(24, 640), 18, Color(0.75, 0.85, 0.6))
-	hp_label.name = "HpLabel"
-	ammo_label = ThemeUtil.label(root, "Pistol  12 | 36", Vector2(180, 640), 18, ThemeUtil.AMBER)
+	## Players are one-hit-kill: no on-screen HP readout. Ammo sits at the left edge.
+	hp_label = null
+	ammo_label = ThemeUtil.label(root, "Pistol  12 | 36", Vector2(24, 640), 18, ThemeUtil.AMBER)
 	ammo_label.name = "AmmoLabel"
-	weapon_label = ThemeUtil.label(root, "", Vector2(180, 618), 13, ThemeUtil.DIM)
+	weapon_label = ThemeUtil.label(root, "", Vector2(24, 618), 13, ThemeUtil.DIM)
 	bar_label = ThemeUtil.label(root, "Barricade 100%", Vector2(500, 640), 18, ThemeUtil.TEXT)
 	bar_label.name = "BarricadeLabel"
 	night_label = ThemeUtil.label(root, "Night 1  •  Highland", Vector2(24, 16), 16, ThemeUtil.AMBER)
@@ -82,7 +82,9 @@ func bind() -> void:
 func _process(_d: float) -> void:
 	var id := Net.local_id()
 	var rt: Dictionary = GameState.player_runtime.get(id, GameState.ensure_player(id))
-	hp_label.text = "HP %d%s" % [int(rt.get("hp", 100)), "  DOWN" if rt.get("downed", false) else ""]
+	if hp_label:
+		hp_label.visible = false
+		hp_label.text = ""
 	var w: WeaponData = Catalog.get_weapon(str(rt.get("weapon", "pistol")))
 	if w:
 		ammo_label.text = ammo_readout(w, rt)
