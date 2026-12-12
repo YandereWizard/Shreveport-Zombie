@@ -35,6 +35,7 @@ func run(args: PackedStringArray) -> void:
 	await _test_skinny_zombie_anims()
 	await _test_zombie_gore_and_dismember()
 	await _test_leg_shot_knockdown_and_crawl()
+	await _test_night_survived_sunrise_gate()
 	await _test_survivor_anims()
 	await _test_rescued_survivors()
 	await _test_caleb_fire_reload_aim_and_splatter()
@@ -2305,8 +2306,9 @@ func _test_zombie_gore_and_dismember() -> void:
 
 
 func _test_leg_shot_knockdown_and_crawl() -> void:
-	_ok("crawl_speed_slower_than_walk", ZombiePacing.crawl_speed(40.0) < ZombiePacing.move_speed(40.0, false))
-	_ok("crawl_mult_band", ZombiePacing.CRAWL_SPEED_MULT > 0.0 and ZombiePacing.CRAWL_SPEED_MULT < ZombiePacing.WALK_SPEED_MULT)
+	_ok("crawl_speed_band", ZombiePacing.crawl_speed(40.0) >= 24.0 and ZombiePacing.crawl_speed(40.0) <= 32.0, "spd=%s" % ZombiePacing.crawl_speed(40.0))
+	_ok("crawl_slower_than_run", ZombiePacing.crawl_speed(40.0) < ZombiePacing.move_speed(40.0, true))
+	_ok("crawl_mult_band", ZombiePacing.CRAWL_SPEED_MULT > 0.0 and ZombiePacing.CRAWL_SPEED_MULT < ZombiePacing.RUN_SPEED_MULT)
 	_ok("lib_defines_crawl_death", "crawl_death" in ZombieAnimationLibrary.animation_names())
 	_ok("lib_death_clips_distinct", ZombieAnimationLibrary.is_death_clip("death") and ZombieAnimationLibrary.is_death_clip("crawl_death"))
 	var meta: Dictionary = ZombieAnimationLibrary.sheet_meta("skinny")
@@ -2316,6 +2318,10 @@ func _test_leg_shot_knockdown_and_crawl() -> void:
 	_ok("sheet_crawl_death_not_death_row", int(packed.get("crawl_death", {}).get("row", -1)) != int(packed.get("death", {}).get("row", -1)))
 	var tex: Texture2D = load("res://assets/sprites/zombies/skinny_zombie_sheet.png")
 	_ok("crawl_sheet_taller", tex != null and tex.get_height() >= 21 * 128)
+	var skinny_frames: SpriteFrames = ZombieAnimationLibrary.sprite_frames_for("skinny")
+	var death_mid: Image = _clip_frame_image(skinny_frames, "death", 3)
+	var fall_mid: Image = _clip_frame_image(skinny_frames, "fall_down", 3)
+	_ok("fall_down_not_death_reuse", _aligned_silhouette_xor(death_mid, fall_mid) >= 80, "xor=%s" % _aligned_silhouette_xor(death_mid, fall_mid))
 
 	GameState.reset_run_economy()
 	GameState.test_mode = true
@@ -2382,7 +2388,28 @@ func _test_leg_shot_knockdown_and_crawl() -> void:
 	_ok("one_leg_on_crawl_sprite", z.shows_one_leg(), "anim=%s" % (z.anim_sm.current_animation() if z.anim_sm else ""))
 	_ok("crawler_not_running", z.is_running == false)
 	var crawl_speed: float = z.current_move_speed()
-	_ok("crawler_slower_than_walk", crawl_speed < walk_speed - 1.0, "crawl=%s walk=%s" % [crawl_speed, walk_speed])
+	_ok("crawler_slower_than_run", crawl_speed < walk_speed * 2.2 and crawl_speed < (z.data.move_speed if z.data else 40.0) - 1.0, "crawl=%s walk=%s" % [crawl_speed, walk_speed])
+	_ok("crawler_speed_band", crawl_speed >= 22.0 and crawl_speed <= 34.0, "crawl=%s" % crawl_speed)
+	_ok("crawl_frames_articulate_left", _crawl_clip_has_real_motion("crawl_left"))
+	_ok("crawl_frames_articulate_right", _crawl_clip_has_real_motion("crawl_right"))
+	var x0: float = z.global_position.x
+	for i in range(50):
+		await get_tree().physics_frame
+	_ok("crawler_advances", z.global_position.x > x0 + 6.0, "x0=%s x=%s spd=%s" % [x0, z.global_position.x, crawl_speed])
+	var gib_tex: Texture2D = SpriteFactory.zombie_leg_texture("standard")
+	_ok("leg_gib_single_foot", SpriteFactory.leg_texture_is_single_foot(gib_tex))
+	_ok("leg_gib_matches_variant", gib_tex != null)
+	var skinny_tex: Texture2D = SpriteFactory.zombie_leg_texture("skinny")
+	_ok("leg_gib_skinny_single_foot", SpriteFactory.leg_texture_is_single_foot(skinny_tex))
+	var wounded: SpriteFrames = ZombieWounds.frames_for("skinny", 0, false, true, false)
+	for clip in ["fall_down", "crawl_left", "crawl_right", "crawl_attack_left", "crawl_attack_right", "crawl_death"]:
+		_ok("one_leg_baked_%s" % clip, _wounded_clip_keeps_one_leg(wounded, str(clip)), "clip=%s" % clip)
+	var death_img: Image = _clip_frame_image(wounded, "crawl_death", 5)
+	_ok(
+		"crawl_death_keeps_head",
+		death_img != null and ZombieWounds.head_opaque_count(death_img, true, false) >= 18,
+		"head_px=%s" % (ZombieWounds.head_opaque_count(death_img, true, false) if death_img else -1)
+	)
 	_ok("crawler_head_is_low", str(z.hit_zone_at(z.to_global(Vector2(0, -84)))) != "head")
 	_ok(
 		"crawler_head_near_ground",
@@ -2444,6 +2471,160 @@ func _test_leg_shot_knockdown_and_crawl() -> void:
 	night.queue_free()
 	await get_tree().process_frame
 
+
+func _clip_frame_image(frames: SpriteFrames, anim: String, idx: int) -> Image:
+	if frames == null or not frames.has_animation(anim):
+		return null
+	if frames.get_frame_count(anim) <= idx:
+		return null
+	return ZombieWounds._texture_image(frames.get_frame_texture(anim, idx))
+
+
+func _silhouette_xor(a: Image, b: Image) -> int:
+	if a == null or b == null:
+		return 0
+	var w := mini(a.get_width(), b.get_width())
+	var h := mini(a.get_height(), b.get_height())
+	var n := 0
+	for y in range(h):
+		for x in range(w):
+			var oa := a.get_pixel(x, y).a > 0.18
+			var ob := b.get_pixel(x, y).a > 0.18
+			if oa != ob:
+				n += 1
+	return n
+
+
+func _aligned_silhouette_xor(a: Image, b: Image) -> int:
+	if a == null or b == null:
+		return 0
+	var ca := _opaque_centroid(a)
+	var cb := _opaque_centroid(b)
+	var dx := int(round(ca.x - cb.x))
+	var dy := int(round(ca.y - cb.y))
+	var w := mini(a.get_width(), b.get_width())
+	var h := mini(a.get_height(), b.get_height())
+	var n := 0
+	for y in range(h):
+		for x in range(w):
+			var oa := a.get_pixel(x, y).a > 0.18
+			var sx := x - dx
+			var sy := y - dy
+			var ob := false
+			if sx >= 0 and sy >= 0 and sx < b.get_width() and sy < b.get_height():
+				ob = b.get_pixel(sx, sy).a > 0.18
+			if oa != ob:
+				n += 1
+	return n
+
+
+func _opaque_centroid(img: Image) -> Vector2:
+	var sx := 0.0
+	var sy := 0.0
+	var n := 0
+	for y in range(img.get_height()):
+		for x in range(img.get_width()):
+			if img.get_pixel(x, y).a > 0.18:
+				sx += float(x)
+				sy += float(y)
+				n += 1
+	if n <= 0:
+		return Vector2.ZERO
+	return Vector2(sx / float(n), sy / float(n))
+
+
+func _crawl_clip_has_real_motion(anim: String) -> bool:
+	var frames: SpriteFrames = ZombieAnimationLibrary.sprite_frames_for("skinny")
+	if frames == null or frames.get_frame_count(anim) < 6:
+		return false
+	var imgs: Array = []
+	for i in range(6):
+		imgs.append(_clip_frame_image(frames, anim, i))
+	var min_aligned := 999999
+	for i in range(5):
+		var x := _aligned_silhouette_xor(imgs[i], imgs[i + 1])
+		if x < min_aligned:
+			min_aligned = x
+	return min_aligned >= 40
+
+
+func _wounded_clip_keeps_one_leg(frames: SpriteFrames, anim: String) -> bool:
+	if frames == null or not frames.has_animation(anim) or frames.get_frame_count(anim) <= 0:
+		return false
+	var n := frames.get_frame_count(anim)
+	var idx := int(n / 2)
+	var img := _clip_frame_image(frames, anim, idx)
+	if img == null:
+		return false
+	var spr := AnimatedSprite2D.new()
+	spr.sprite_frames = frames
+	spr.animation = anim
+	spr.frame = idx
+	var ok := ZombieWounds.sprite_shows_one_leg(spr)
+	spr.queue_free()
+	return ok
+
+
+func _test_night_survived_sunrise_gate() -> void:
+	GameState.test_mode = true
+	GameState.reset_run_economy()
+	GameState.location_id = "residential"
+	GameState.night_index = 1
+	GameState.ensure_player(1, "convict")
+	GameState.start_night()
+	_ok("gate_starts_on_night", GameState.phase == GameState.Phase.NIGHT)
+	var night: Node = load("res://scenes/world/night_defense.tscn").instantiate()
+	add_child(night)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	GameState.begin_night_survived()
+	await get_tree().process_frame
+	_ok("gate_pending", GameState.night_survived_pending)
+	_ok("gate_phase_still_night", GameState.phase == GameState.Phase.NIGHT)
+	_ok("gate_overlay_visible", night.has_method("is_night_survived_visible") and night.is_night_survived_visible())
+	_ok("gate_sunrise_playing", night.has_method("is_sunrise_playing") and night.is_sunrise_playing())
+	_ok("gate_sun_node", night.get_node_or_null("World/Sun") != null)
+	_ok("gate_dawn_glow", night.get_node_or_null("World/DawnGlow") != null)
+	var banner: Label = night.find_child("Banner", true, false)
+	_ok("gate_banner_text", banner != null and str(banner.text).to_upper().contains("NIGHT SURVIVED"), str(banner.text if banner else "missing"))
+	var num: Label = night.find_child("NightNumber", true, false)
+	_ok("gate_night_number", num != null and str(num.text).contains("1"), str(num.text if num else "missing"))
+	var btn: Button = night.get_continue_button() if night.has_method("get_continue_button") else night.find_child("ContinueButton", true, false)
+	_ok("gate_continue_button", btn != null and str(btn.text).to_upper().contains("CONTINUE"))
+	for i in range(20):
+		await get_tree().process_frame
+	_ok("gate_no_auto_advance", GameState.phase == GameState.Phase.NIGHT and GameState.night_survived_pending)
+	_ok("gate_overlay_stays", night.is_night_survived_visible())
+	if btn:
+		btn.pressed.emit()
+	else:
+		night.confirm_night_survived_ui()
+	await get_tree().process_frame
+	_ok("gate_continue_advances", GameState.phase == GameState.Phase.SCAVENGE and GameState.last_night_result == "advance", "phase=%s res=%s" % [GameState.phase, GameState.last_night_result])
+	_ok("gate_pending_cleared", GameState.night_survived_pending == false)
+	night.queue_free()
+	await get_tree().process_frame
+	## Keyboard confirm path.
+	GameState.reset_run_economy()
+	GameState.ensure_player(1, "convict")
+	GameState.night_index = 1
+	GameState.start_night()
+	var night2: Node = load("res://scenes/world/night_defense.tscn").instantiate()
+	add_child(night2)
+	await get_tree().process_frame
+	GameState.begin_night_survived()
+	await get_tree().process_frame
+	_ok("gate_keyboard_overlay", night2.is_night_survived_visible())
+	var ev := InputEventKey.new()
+	ev.pressed = true
+	ev.keycode = KEY_ENTER
+	ev.physical_keycode = KEY_ENTER
+	night2._unhandled_input(ev)
+	await get_tree().process_frame
+	_ok("gate_keyboard_continue", GameState.phase == GameState.Phase.SCAVENGE, "phase=%s" % GameState.phase)
+	night2.queue_free()
+	await get_tree().process_frame
+	GameState.reset_run_economy()
 
 
 func _test_survivor_anims() -> void:

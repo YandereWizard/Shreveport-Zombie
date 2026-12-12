@@ -380,21 +380,117 @@ static func _crop_zombie_limb_region(type_id: String, limb: String) -> Image:
 	var cell_h := int(meta.get("cell_height", 128))
 	var baseline := int(meta.get("baseline", cell_h - 8))
 	var packed: Dictionary = meta.get("animations", {})
-	## Arms crop from idle (intact limb on that variant's sheet). Legs crop
-	## from the same idle cell so gibs share the source palette/art.
-	var idle: Dictionary = packed.get("idle", packed.get("walk_left", {}))
-	var row := int(idle.get("row", 2))
-	var col := int(idle.get("col", 0))
-	var region: Rect2i
+	var cropped: Image
 	if limb == "arm":
-		## Forearm + hand of the idle cell, feet-baseline space.
-		region = Rect2i(col * cell_w + int(cell_w * 0.5) + 2, row * cell_h + 46, 24, 46)
+		var idle: Dictionary = packed.get("idle", packed.get("walk_left", {}))
+		var row := int(idle.get("row", 2))
+		var col := int(idle.get("col", 0))
+		var region := Rect2i(col * cell_w + int(cell_w * 0.5) + 2, row * cell_h + 46, 24, 46)
+		region = region.intersection(Rect2i(0, 0, src.get_width(), src.get_height()))
+		if region.size.x < 8 or region.size.y < 8:
+			return null
+		cropped = src.get_region(region)
 	else:
-		region = Rect2i(col * cell_w + int(cell_w * 0.5) - 13, row * cell_h + baseline - 24, 26, 24)
+		cropped = _crop_single_walk_leg(src, packed, cell_w, cell_h, baseline)
+		if cropped == null:
+			return null
+	var vis: Dictionary = ZombieAnimationLibrary.visual_for_type(type_id)
+	var tint: Color = vis.get("tint", Color.WHITE)
+	if tint != Color.WHITE:
+		_tint_image(cropped, tint)
+	return cropped
+
+
+static func _crop_single_walk_leg(src: Image, packed: Dictionary, cell_w: int, cell_h: int, baseline: int) -> Image:
+	## Walk-stride cells split the shoes. Crop the planted +X boot/shin of
+	## walk_right frame 1 (or walk_left fallback) and mask out any leftover
+	## pixels of the second leg so the gib is strictly one foot.
+	var walk: Dictionary = packed.get("walk_right", packed.get("walk_left", packed.get("idle", {})))
+	var row := int(walk.get("row", 1))
+	var col0 := int(walk.get("col", 0))
+	var stride_col := col0 + 1
+	var ox := stride_col * cell_w
+	var oy := row * cell_h
+	## Empirically the planted shoe of skinny walk_right f1 sits near x 69–86
+	## of the 146px cell, y baseline-24. A 14×24 box holds one shin+boot.
+	var region := Rect2i(ox + int(cell_w * 0.5) - 4, oy + baseline - 24, 14, 24)
 	region = region.intersection(Rect2i(0, 0, src.get_width(), src.get_height()))
 	if region.size.x < 8 or region.size.y < 8:
 		return null
-	return src.get_region(region)
+	var cropped := src.get_region(region)
+	_mask_to_largest_blob(cropped)
+	if _opaque_pixel_count(cropped) < 12:
+		return null
+	return cropped
+
+
+static func _opaque_pixel_count(img: Image) -> int:
+	if img == null:
+		return 0
+	var n := 0
+	for y in range(img.get_height()):
+		for x in range(img.get_width()):
+			if img.get_pixel(x, y).a >= 0.18:
+				n += 1
+	return n
+
+
+static func _mask_to_largest_blob(img: Image) -> void:
+	## 4-connected keep-largest so a second shoe that clipped the crop is dropped.
+	if img == null:
+		return
+	var w := img.get_width()
+	var h := img.get_height()
+	var seen := PackedByteArray()
+	seen.resize(w * h)
+	var best: Array[Vector2i] = []
+	for y in range(h):
+		for x in range(w):
+			if seen[y * w + x] != 0:
+				continue
+			if img.get_pixel(x, y).a < 0.18:
+				seen[y * w + x] = 1
+				continue
+			var stack: Array[Vector2i] = [Vector2i(x, y)]
+			var blob: Array[Vector2i] = []
+			seen[y * w + x] = 1
+			while not stack.is_empty():
+				var p: Vector2i = stack.pop_back()
+				blob.append(p)
+				for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+					var n: Vector2i = p + d
+					if n.x < 0 or n.y < 0 or n.x >= w or n.y >= h:
+						continue
+					if seen[n.y * w + n.x] != 0:
+						continue
+					seen[n.y * w + n.x] = 1
+					if img.get_pixel(n.x, n.y).a >= 0.18:
+						stack.append(n)
+			if blob.size() > best.size():
+				best = blob
+	if best.is_empty():
+		return
+	var keep := {}
+	for p2 in best:
+		keep[p2] = true
+	for y2 in range(h):
+		for x2 in range(w):
+			if not keep.has(Vector2i(x2, y2)):
+				var px := img.get_pixel(x2, y2)
+				if px.a >= 0.05:
+					img.set_pixel(x2, y2, Color(px.r, px.g, px.b, 0.0))
+
+
+static func leg_texture_is_single_foot(tex: Texture2D) -> bool:
+	if tex == null:
+		return false
+	var img: Image = tex.get_image()
+	if img == null:
+		return false
+	var h := img.get_height()
+	var w := img.get_width()
+	var ground := Rect2i(0, maxi(0, h - 8), w, mini(8, h))
+	return ZombieWounds._opaque_x_clusters(img, ground) <= 1 and _opaque_pixel_count(img) >= 12
 
 
 static func _procedural_arm_for_type(type_id: String) -> Image:

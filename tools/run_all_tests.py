@@ -61,7 +61,7 @@ def unit_tests() -> dict:
         godot_base()
         + [
             "--quit-after",
-            "4000",
+            "15000",
             "--",
             "--run-tests",
             "--result",
@@ -87,7 +87,7 @@ def mp_tests() -> dict:
             p.unlink()
     host_cmd = godot_base() + [
         "--quit-after",
-        "4000",
+        "15000",
         "--",
         "--mp-test",
         "host",
@@ -98,7 +98,7 @@ def mp_tests() -> dict:
     ]
     join_cmd = godot_base() + [
         "--quit-after",
-        "4000",
+        "15000",
         "--",
         "--mp-test",
         "join",

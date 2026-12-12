@@ -12,7 +12,9 @@ const WALK_SPEED_MULT := 0.42
 ## Fraction of `data.move_speed` once running (or as a late-night sprinter).
 const RUN_SPEED_MULT := 1.0
 ## Fraction of `data.move_speed` while permanently crawling after a leg knockdown.
-const CRAWL_SPEED_MULT := 0.20
+## ~28 px/s at the standard 40 px base — slower than a full run, faster than
+## the old 8 px/s shuffle so crawlers still close on the barricade.
+const CRAWL_SPEED_MULT := 0.70
 ## Chance a zombie spawns already running, after the night-time gate.
 const SPRINTER_CHANCE := 0.05
 ## Sprinters are disabled until this fraction of the night has elapsed.
