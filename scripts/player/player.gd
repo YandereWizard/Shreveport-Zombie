@@ -227,6 +227,7 @@ func _unhandled_input(event: InputEvent) -> void:
 func _process(delta: float) -> void:
 	if not is_inside_tree():
 		return
+	DepthSort.apply(self)
 	_tick_ankle_monitor(delta)
 	if _is_local_authority():
 		_aim_from_mouse()

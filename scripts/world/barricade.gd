@@ -46,6 +46,7 @@ func _ensure_sections() -> void:
 		var holder := Node2D.new()
 		holder.name = name_i
 		holder.position = Vector2(0, BarricadeSystem.section_local_y(i, line_top, section_h))
+		DepthSort.apply(holder)
 		var box := ColorRect.new()
 		box.name = "Box"
 		box.size = Vector2(BarricadeSystem.SECTION_WIDTH, section_h - 4.0)
@@ -148,7 +149,7 @@ func _apply_section_sprite(spr: Sprite2D, index: int, stage: int) -> void:
 	var th := float(tex.get_height())
 	if tw < 1.0 or th < 1.0:
 		return
-	var target_w := BarricadeSystem.SECTION_WIDTH + 10.0
+	var target_w := BarricadeSystem.BARRICADE_VISUAL_WIDTH
 	var target_h := section_h - 2.0
 	spr.scale = Vector2(target_w / tw, target_h / th)
 	spr.modulate = Color(1, 1, 1, 1)

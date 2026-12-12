@@ -132,6 +132,7 @@ func _setup_animation() -> void:
 func _physics_process(delta: float) -> void:
 	if not is_inside_tree():
 		return
+	DepthSort.apply(self)
 	var rec := _record()
 	if rec.is_empty() or not rec.get("alive", true):
 		_die(delta)

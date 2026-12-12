@@ -14,10 +14,14 @@ const PLAYABLE_TOP := 72.0
 const PLAYABLE_BOTTOM := 656.0
 const SECTION_HEIGHT := 146.0
 const BARRICADE_X := 1008.0
+const CURB_X := 360.0
+const HOUSE_X := 1108.0
 const DEFENSE_MIN_X := 1044.0
 const DEFENSE_MAX_X := 1256.0
 const DEFENSE_SPAWN_X := 1124.0
 const ZOMBIE_SPAWN_X := 56.0
+## Furniture pile is drawn wider than the collision box so couches/dressers read.
+const BARRICADE_VISUAL_WIDTH := 96.0
 ## Zombie CharacterBody2D body is 22px wide (half 11). Combined with SECTION_WIDTH/2
 ## the solid box face sits ~37px left of BARRICADE_X. Melee range must be at
 ## least that far out, or move_and_slide pins them in "approach" forever.
@@ -30,7 +34,7 @@ const GAP_PASS_X := 14.0
 const SWITCH_EVERY_PX := 130.0
 const WEAVE_AMP := 22.0
 const CAMERA_CENTER := Vector2(PLAYFIELD_WIDTH * 0.5, PLAYFIELD_HEIGHT * 0.5)
-## Visual damage stages for box-and-chair section sprites (hp / max_hp).
+## Visual damage stages for household-furniture section sprites (hp / max_hp).
 ## 1 = intact (>66%), 2 = damaged (>33%..66%], 3 = collapsing (>0%..33%], 0 = rubble/gap.
 const STAGE_HIGH := 0.66
 const STAGE_MID := 0.33

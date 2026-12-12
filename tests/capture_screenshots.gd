@@ -18,6 +18,7 @@ func run(args: PackedStringArray) -> void:
 	GameState.reset_run_economy()
 	GameState.location_id = "residential"
 	GameState.night_index = 1
+	await _shot_default_map_preview("default_map_last_stand_preview.png")
 	await _shot_scene("res://scenes/world/night_defense.tscn", "03_night_defense.png")
 	await _shot_trap_grid()
 	await _shot_zombie_gore()
@@ -783,6 +784,78 @@ func _center_crop(src: Image, w: int, h: int) -> Image:
 	out.fill(Color(0, 0, 0, 1))
 	out.blit_rect(src, Rect2i(x, y, cw, ch), Vector2i.ZERO)
 	return out
+
+
+func _shot_default_map_preview(filename: String) -> void:
+	GameState.reset_run_economy()
+	GameState.test_mode = true
+	GameState.location_id = "residential"
+	GameState.night_index = 1
+	GameState.ensure_player(1, "convict")
+	var night: Node = load("res://scenes/world/night_defense.tscn").instantiate()
+	add_child(night)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var hud: Node = night.get_node_or_null("HUD")
+	if hud:
+		hud.visible = false
+	var pause: Node = night.get_node_or_null("PauseMenu")
+	if pause:
+		pause.visible = false
+	var grid: Node = night.get_node_or_null("TrapGrid")
+	if grid:
+		grid.visible = false
+		var trap_hud: Node = grid.get_node_or_null("TrapHud")
+		if trap_hud:
+			trap_hud.visible = false
+	for n in night.get_tree().get_nodes_in_group("map_built"):
+		if n is Label:
+			n.visible = false
+	for bar in night.get_tree().get_nodes_in_group("barricades"):
+		var title: Node = bar.get_node_or_null("Label")
+		if title:
+			title.visible = false
+		for i in range(4):
+			var sl: Node = bar.get_node_or_null("Section%d/Label" % i)
+			if sl:
+				sl.visible = false
+	var player: Node = null
+	for n in night.get_tree().get_nodes_in_group("players"):
+		player = n
+		break
+	if player:
+		player.global_position = Vector2(BarricadeSystem.DEFENSE_SPAWN_X, BarricadeSystem.section_center_y(1))
+		player.aim_angle = PI
+		player.facing = -1.0
+		if player.has_method("_update_anim"):
+			player._update_anim(0.0)
+		DepthSort.apply(player)
+	if night.has_method("spawn_test_zombie"):
+		var z_street: Node = night.spawn_test_zombie("standard", 0)
+		if z_street:
+			z_street.global_position = Vector2(120.0, BarricadeSystem.section_center_y(0))
+			z_street.velocity = Vector2.ZERO
+			if z_street.has_method("_update_anim"):
+				z_street._update_anim(0.016)
+			DepthSort.apply(z_street)
+		var z_lawn: Node = night.spawn_test_zombie("standard", 2)
+		if z_lawn:
+			z_lawn.global_position = Vector2(620.0, BarricadeSystem.section_center_y(2))
+			z_lawn.velocity = Vector2.ZERO
+			if z_lawn.has_method("_update_anim"):
+				z_lawn._update_anim(0.016)
+			DepthSort.apply(z_lawn)
+	var cam: Camera2D = night.get_node_or_null("Camera2D")
+	if cam:
+		cam.position = BarricadeSystem.CAMERA_CENTER
+		cam.zoom = Vector2(1.0, 1.0)
+		cam.enabled = true
+		cam.make_current()
+	await get_tree().process_frame
+	await get_tree().create_timer(0.18).timeout
+	await _save_shot(filename)
+	night.queue_free()
+	await get_tree().process_frame
 
 
 func _shot_scene(path: String, filename: String, select_id: String = "") -> void:

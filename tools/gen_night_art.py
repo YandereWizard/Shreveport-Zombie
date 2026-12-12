@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Last Stand–style night-defense art: 3-stage box/chair barricades + Shreveport street/lawn/backdrop."""
+"""Last Stand–style night-defense art: household furniture barricades + Shreveport street/lawn/house plate."""
 from __future__ import annotations
 
 import math
@@ -28,8 +28,22 @@ FABRIC_DK = (64, 28, 26, 255)
 CHAIR_WOOD = (138, 92, 54, 255)
 SPLINT = (176, 138, 86, 255)
 SHADOW = (8, 6, 5, 110)
+COUCH_BURG = (112, 48, 44, 255)
+COUCH_BURG_DK = (78, 32, 30, 255)
+COUCH_OLIVE = (72, 78, 52, 255)
+COUCH_OLIVE_DK = (50, 56, 36, 255)
+COUCH_BEIGE = (148, 124, 92, 255)
+STUFFING = (214, 202, 176, 255)
+DRESSER = (92, 62, 40, 255)
+DRESSER_LT = (118, 82, 52, 255)
+TABLE = (132, 90, 52, 255)
+LEG_WOOD = (86, 58, 34, 255)
+KNOB = (196, 168, 92, 255)
 
-W, H = 104, 292  # 2× a 52×146 lane section
+W, H = 140, 292  # wide enough for couches/dressers; scaled in-game
+REF_SCENE = ROOT / "tools" / "refs" / "last_stand_neighborhood.png"
+PAD_X, PAD_Y = 240, 120
+SCENE_W, SCENE_H = 1280, 720
 
 
 def save(img: Image.Image, path: Path) -> None:
@@ -268,95 +282,211 @@ def splinters(dst: Image.Image, rng: random.Random, n: int, y0: int, y1: int) ->
             put(px, int(x + i * math.cos(ang)), int(y + i * math.sin(ang)), SPLINT, w, h)
 
 
+def couch(w: int, h: int, seed: int, smashed: int = 0, color=COUCH_BURG, dark=COUCH_BURG_DK) -> Image.Image:
+    """Side-on living-room couch; rotate in compose to overturn it as a wall."""
+    img = blank(w, h)
+    px = img.load()
+    rng = rng_for(seed, 21, smashed)
+    grain_rect(px, 3, 8, w - 4, h - 10, color, rng, w, h, "h")
+    fill_rect(px, 3, 8, w - 4, 12, dark, w, h)
+    # backrest
+    grain_rect(px, 3, 2, w - 4, 16, dark, rng, w, h, "h")
+    fill_rect(px, 4, 4, w - 5, 7, color, w, h)
+    # armrests
+    grain_rect(px, 2, 6, 10, h - 14, dark, rng, w, h, "v")
+    grain_rect(px, w - 11, 6, w - 3, h - 14, dark, rng, w, h, "v")
+    # seat cushions
+    cw = max(10, (w - 18) // 2)
+    grain_rect(px, 11, 14, 11 + cw - 2, 26, color, rng, w, h, "h")
+    grain_rect(px, 12 + cw, 14, w - 12, 26, color, rng, w, h, "h")
+    fill_rect(px, 11 + cw, 14, 12 + cw, 26, dark, w, h)
+    # skirt
+    fill_rect(px, 4, h - 14, w - 5, h - 11, dark, w, h)
+    # wooden legs
+    for lx in (8, w // 2 - 2, w - 14):
+        fill_rect(px, lx, h - 11, lx + 4, h - 3, LEG_WOOD, w, h)
+    if smashed >= 1:
+        for _ in range(5 + smashed * 4):
+            x = rng.randint(6, max(7, w - 8))
+            y = rng.randint(6, max(7, h - 12))
+            clear_rect(px, x, y, x + rng.randint(2, 6), y + rng.randint(1, 4), w, h)
+            if rng.random() < 0.55:
+                fill_rect(px, x, y, x + 3, y + 2, STUFFING, w, h)
+    if smashed >= 2:
+        clear_rect(px, w // 2, 4, w - 4, 18, w, h)
+        fill_rect(px, 6, h - 16, 22, h - 6, STUFFING, w, h)
+        fill_rect(px, 8, h - 8, 12, h - 2, LEG_WOOD, w, h)
+    return outline(img)
+
+
+def dresser(w: int, h: int, seed: int, smashed: int = 0) -> Image.Image:
+    img = blank(w, h)
+    px = img.load()
+    rng = rng_for(seed, 22, smashed)
+    grain_rect(px, 2, 2, w - 3, h - 4, DRESSER, rng, w, h, "v")
+    fill_rect(px, 3, 3, 6, h - 5, DRESSER_LT, w, h)
+    fill_rect(px, 2, 2, w - 3, 6, WOOD_DK, w, h)
+    drawers = max(3, min(5, h // 16))
+    gap = (h - 14) // drawers
+    for i in range(drawers):
+        y0 = 8 + i * gap
+        y1 = y0 + gap - 4
+        fill_rect(px, 7, y0, w - 8, y1, WOOD_DK, w, h)
+        grain_rect(px, 8, y0 + 1, w - 9, y1 - 1, DRESSER_LT, rng, w, h, "h")
+        put(px, w // 2, y0 + (y1 - y0) // 2, KNOB, w, h)
+        put(px, w // 2 + 1, y0 + (y1 - y0) // 2, METAL_LT, w, h)
+        if smashed >= 1 and i == drawers - 1:
+            # hanging drawer
+            fill_rect(px, w - 6, y0 + 4, w - 1, y1 + 8, DRESSER_LT, w, h)
+            grain_rect(px, w - 5, y0 + 5, w - 2, y1 + 6, WOOD_LT, rng, w, h, "h")
+    if smashed >= 1:
+        for _ in range(4 + smashed * 3):
+            x = rng.randint(4, max(5, w - 6))
+            y = rng.randint(8, max(9, h - 8))
+            clear_rect(px, x, y, x + rng.randint(1, 3), y + rng.randint(1, 4), w, h)
+    if smashed >= 2:
+        clear_rect(px, 4, 8, w // 2, 8 + gap, w, h)
+        fill_rect(px, 6, h - 10, w - 10, h - 4, SPLINT, w, h)
+    return outline(img)
+
+
+def table_side(w: int, h: int, seed: int, smashed: int = 0) -> Image.Image:
+    """Dining table turned on its side so the top becomes a vertical panel."""
+    img = blank(w, h)
+    px = img.load()
+    rng = rng_for(seed, 23, smashed)
+    top_w = max(14, int(w * 0.55))
+    grain_rect(px, 2, 3, 2 + top_w, h - 4, TABLE, rng, w, h, "v")
+    fill_rect(px, 2, 3, 5, h - 4, WOOD_LT, w, h)
+    fill_rect(px, 2 + top_w - 3, 3, 2 + top_w, h - 4, WOOD_DK, w, h)
+    # apron
+    fill_rect(px, 2 + top_w, 6, 2 + top_w + 3, h - 8, WOOD_DK, w, h)
+    # four legs sticking toward the defender side
+    ys = (8, 8 + (h - 20) // 3, 8 + 2 * (h - 20) // 3, h - 14)
+    for yi, ly in enumerate(ys):
+        x1 = w - 3 if smashed < 2 or yi < 2 else 2 + top_w + 8
+        grain_rect(px, 2 + top_w + 2, ly, x1, ly + 4, LEG_WOOD, rng, w, h, "h")
+    if smashed >= 1:
+        splinters(img, rng, 6, 8, h - 8)
+        clear_rect(px, 6, h // 2, 10, h - 10, w, h)
+    return outline(img)
+
+
+def make_prop(kind: str, index: int, x: int, y: int, cw: int, ch: int, smashed: int) -> Image.Image:
+    seed = index * 17 + x + y
+    if kind == "couch_b":
+        return couch(cw, ch, seed, smashed, COUCH_BURG, COUCH_BURG_DK)
+    if kind == "couch_o":
+        return couch(cw, ch, seed, smashed, COUCH_OLIVE, COUCH_OLIVE_DK)
+    if kind == "couch_g":
+        return couch(cw, ch, seed, smashed, COUCH_BEIGE, WOOD_DK)
+    if kind == "dresser":
+        return dresser(cw, ch, seed, smashed)
+    if kind == "table":
+        return table_side(cw, ch, seed, smashed)
+    if kind == "card":
+        return cardboard(cw, ch, seed, smashed)
+    if kind == "crate":
+        return crate(cw, ch, seed, smashed)
+    if kind == "wood":
+        return wood_chair(seed, smashed)
+    return folding_chair(seed, smashed)
+
+
 def compose_section(index: int, stage: int) -> Image.Image:
-    """stage 1 intact, 2 damaged, 3 collapsing, 0 rubble/gap."""
+    """Household furniture wall. stage 1 intact, 2 damaged, 3 collapsing, 0 rubble/gap."""
     img = blank()
     rng = rng_for(index, stage, 9)
     smashed = 0 if stage <= 1 else (1 if stage == 2 else 2)
-    tilt = 0.0 if stage <= 1 else (10.0 if stage == 2 else 22.0)
-    # arrangements per lane so the wall reads as mixed furniture
+    tilt = 0.0 if stage <= 1 else (12.0 if stage == 2 else 24.0)
+    # kind, x, y, w, h, angle  — stacked to fill the vertical lane
     layouts = [
-        # 0: crate stack, folding chair wedged, cardboard cap
+        # 0: overturned burgundy couch, dresser, chairs, moving boxes
         [
-            ("crate", 16, 188, 72, 96, -1),
-            ("wood", 6, 128, 0, 0, 4),
-            ("crate", 40, 112, 56, 70, 2),
-            ("fold", 4, 68, 0, 0, 8),
-            ("card", 38, 48, 58, 62, -3),
-            ("crate", 18, 8, 64, 46, 1),
+            ("couch_b", 8, 208, 118, 58, 88),
+            ("couch_b", 22, 168, 100, 48, 92),
+            ("dresser", 18, 92, 70, 90, -2),
+            ("wood", 4, 118, 0, 0, 8),
+            ("card", 84, 108, 50, 48, 6),
+            ("table", 6, 18, 44, 80, 4),
+            ("card", 52, 4, 72, 50, -3),
+            ("fold", 100, 36, 0, 0, -12),
         ],
-        # 1: kitchen chair upright through the pile
+        # 1: olive couch + dining table on its side + boxes
         [
-            ("crate", 10, 196, 80, 88, 1),
-            ("fold", 58, 150, 0, 0, -10),
-            ("wood", 8, 108, 0, 0, -2),
-            ("card", 46, 96, 50, 54, 3),
-            ("crate", 14, 42, 60, 64, -2),
-            ("card", 50, 8, 48, 40, 4),
+            ("couch_o", 4, 214, 122, 56, -86),
+            ("table", 10, 96, 48, 100, 3),
+            ("wood", 58, 118, 0, 0, -6),
+            ("card", 86, 96, 48, 52, 8),
+            ("dresser", 22, 18, 64, 84, 2),
+            ("card", 86, 22, 48, 44, -4),
+            ("card", 8, 4, 56, 40, 5),
         ],
-        # 2: folding chair + mixed boxes
+        # 2: beige couch, dresser, stacked chairs and boxes
         [
-            ("crate", 22, 192, 68, 90, 0),
-            ("fold", 8, 140, 0, 0, 5),
-            ("card", 48, 128, 50, 58, -4),
-            ("crate", 12, 72, 58, 62, 3),
-            ("wood", 56, 70, 0, 0, 14),
-            ("card", 20, 12, 62, 56, -2),
+            ("couch_g", 6, 210, 120, 54, 92),
+            ("wood", 2, 148, 0, 0, 10),
+            ("wood", 40, 140, 0, 0, -8),
+            ("dresser", 14, 56, 72, 90, -3),
+            ("card", 82, 64, 52, 52, 5),
+            ("card", 16, 4, 78, 54, -2),
+            ("fold", 100, 8, 0, 0, 14),
+            ("table", 96, 150, 40, 64, -8),
         ],
-        # 3: heavy crates, chair on the side
+        # 3: two dressers, table, chairs, cardboard cap
         [
-            ("crate", 8, 186, 84, 98, 0),
-            ("wood", 4, 124, 0, 0, 6),
-            ("crate", 36, 108, 62, 74, -3),
-            ("fold", 60, 96, 0, 0, -12),
-            ("card", 10, 52, 54, 52, 2),
-            ("crate", 42, 8, 56, 48, 2),
+            ("dresser", 10, 196, 78, 90, 1),
+            ("table", 82, 168, 46, 96, -6),
+            ("couch_b", 6, 112, 112, 52, -90),
+            ("wood", 2, 64, 0, 0, 12),
+            ("card", 44, 56, 58, 52, 4),
+            ("card", 14, 4, 72, 52, -3),
+            ("fold", 96, 12, 0, 0, -10),
+            ("dresser", 88, 64, 46, 60, 6),
         ],
     ]
     items = layouts[index % 4]
     if stage == 0:
-        # flat rubble / open gap — debris along edges so the lane reads hollow
-        shadow_blob(img, 52, 270, 40, 10)
-        for _ in range(14):
-            x = rng.randint(6, 90)
-            y = rng.randint(240, 284)
-            piece = crate(rng.randint(10, 22), rng.randint(6, 14), rng.randint(0, 99), 2)
-            paste(img, piece, (x, y), rng.uniform(-40, 40))
-        for _ in range(5):
-            ch = wood_chair(rng.randint(0, 9), 2) if rng.random() < 0.5 else folding_chair(rng.randint(0, 9), 2)
+        shadow_blob(img, 70, 276, 46, 10)
+        for _ in range(10):
+            piece = cardboard(rng.randint(12, 24), rng.randint(8, 16), rng.randint(0, 99), 2)
+            paste(img, piece, (rng.randint(6, 110), rng.randint(242, 278)), rng.uniform(-40, 40))
+        for _ in range(4):
+            ch = wood_chair(rng.randint(0, 9), 2)
             ch = ch.resize((max(12, ch.width // 2), max(10, ch.height // 3)), Image.NEAREST)
-            paste(img, ch, (rng.randint(8, 70), rng.randint(248, 276)), rng.uniform(-50, 50))
-        splinters(img, rng, 18, 230, 286)
-        # keep a clear vertical gap through the middle
+            paste(img, ch, (rng.randint(8, 100), rng.randint(248, 276)), rng.uniform(-50, 50))
+        for _ in range(3):
+            bit = couch(rng.randint(22, 36), rng.randint(10, 16), rng.randint(0, 9), 2)
+            paste(img, bit, (rng.randint(8, 90), rng.randint(250, 276)), rng.uniform(-30, 30))
+        splinters(img, rng, 20, 230, 286)
         px = img.load()
-        for y in range(20, 240):
-            for x in range(28, 76):
+        for y in range(18, 242):
+            for x in range(40, 100):
                 r, g, b, a = px[x, y]
                 if a:
-                    px[x, y] = (r, g, b, min(a, 30))
+                    px[x, y] = (r, g, b, min(a, 28))
         return outline(img)
 
-    shadow_blob(img, 52, 278, 36, 9)
-    drop = 0 if stage == 1 else (10 if stage == 2 else 28)
+    shadow_blob(img, 70, 280, 42, 9)
+    drop = 0 if stage == 1 else (12 if stage == 2 else 30)
     for kind, x, y, cw, ch, ang0 in items:
         ang = ang0 + (tilt * (1 if (x + y) % 2 == 0 else -1))
         yy = y + drop
-        if kind == "crate":
-            prop = crate(cw, ch, index * 11 + x, smashed)
-        elif kind == "card":
-            prop = cardboard(cw, ch, index * 13 + y, smashed)
-        elif kind == "wood":
-            prop = wood_chair(index * 7 + x, smashed)
-        else:
-            prop = folding_chair(index * 5 + y, smashed)
+        prop = make_prop(kind, index, x, y, max(8, cw), max(8, ch), smashed)
         paste(img, prop, (x, yy), ang)
     if stage >= 2:
-        splinters(img, rng, 10 + stage * 6, 40, 280)
+        splinters(img, rng, 12 + stage * 6, 36, 280)
+        stuffing = blank()
+        d = ImageDraw.Draw(stuffing)
+        for _ in range(6):
+            sx = rng.randint(16, 110)
+            sy = rng.randint(40, 260)
+            d.ellipse([sx, sy, sx + rng.randint(4, 10), sy + rng.randint(3, 7)], fill=STUFFING)
+        img.alpha_composite(stuffing)
     if stage == 3:
-        # extra collapsed mass near the bottom
-        for _ in range(4):
-            piece = crate(rng.randint(14, 28), rng.randint(10, 18), rng.randint(0, 40), 2)
-            paste(img, piece, (rng.randint(8, 70), rng.randint(220, 265)), rng.uniform(-35, 35))
+        for _ in range(3):
+            piece = dresser(rng.randint(18, 30), rng.randint(12, 20), rng.randint(0, 40), 2)
+            paste(img, piece, (rng.randint(10, 90), rng.randint(220, 262)), rng.uniform(-30, 30))
     shade_bottom(img, 22 if stage == 1 else 30)
     return img
 
@@ -367,187 +497,190 @@ def hash_n(x: int, y: int, seed: int = 0) -> float:
     return (n & 0xFFFFFF) / 16777215.0
 
 
-def sky_img(w=1920, h=1080) -> Image.Image:
-    img = Image.new("RGBA", (w, h), (18, 16, 22, 255))
+def _extend_edges(src: Image.Image, pad_x: int, pad_y: int) -> Image.Image:
+    """Pad a 1280x720 plate so the 0.86 threat-camera zoom still has art."""
+    w, h = src.size
+    ow, oh = w + pad_x * 2, h + pad_y * 2
+    out = Image.new("RGBA", (ow, oh), (16, 18, 24, 255))
+    px_s = src.load()
+    px_o = out.load()
+    # Sky fill on the top pad; dusk ground on the bottom; no stretched edge stripes.
+    for y in range(pad_y):
+        t = y / max(1, pad_y)
+        col = (
+            int(14 + t * 6),
+            int(16 + t * 6),
+            int(22 + t * 8),
+            255,
+        )
+        for x in range(ow):
+            n = int((hash_n(x, y, 3) - 0.5) * 6)
+            px_o[x, y] = (max(0, col[0] + n), max(0, col[1] + n), max(0, col[2] + n), 255)
+    # Bottom / side pads use noisy solid fills so cloned edge pixels cannot
+    # turn into long streaks when the threat camera zooms out.
+    for y in range(pad_y + h, oh):
+        for x in range(ow):
+            n = int((hash_n(x, y, 8) - 0.5) * 8)
+            if x < pad_x + 360:
+                px_o[x, y] = (max(0, 28 + n), max(0, 28 + n), max(0, 32 + n), 255)
+            else:
+                px_o[x, y] = (max(0, 36 + n), max(0, 42 + n // 2), max(0, 28 + n), 255)
+    for y in range(pad_y, pad_y + h):
+        for x in range(pad_x):
+            n = int((hash_n(x, y, 9) - 0.5) * 6)
+            px_o[x, y] = (max(0, 24 + n), max(0, 24 + n), max(0, 28 + n), 255)
+        for x in range(pad_x + w, ow):
+            n = int((hash_n(x, y, 10) - 0.5) * 6)
+            px_o[x, y] = (max(0, 40 + n), max(0, 36 + n), max(0, 28 + n), 255)
+    out.paste(src, (pad_x, pad_y))
+    return out
+
+
+def procedural_scene(w=SCENE_W, h=SCENE_H) -> Image.Image:
+    """Fallback Last Stand plate: street | curb | lawn | open yard | house."""
+    img = Image.new("RGBA", (w, h), (18, 20, 26, 255))
     px = img.load()
+    d = ImageDraw.Draw(img)
+    rng = rng_for(90)
+    curb_x = 360
+    house_x = 1108
     for y in range(h):
-        t = y / (h - 1)
-        # muted overcast dusk — desaturated so gameplay pops
-        r = int(22 + t * 28)
-        g = int(20 + t * 18)
-        b = int(30 + t * 10)
+        t = y / max(1, h - 1)
+        r = int(18 + t * 16)
+        g = int(20 + t * 10)
+        b = int(28 + t * 6)
         for x in range(w):
-            n = int((hash_n(x, y, 3) - 0.5) * 8)
+            n = int((hash_n(x, y, 3) - 0.5) * 6)
             px[x, y] = (max(0, r + n), max(0, g + n), max(0, b + n), 255)
-    d = ImageDraw.Draw(img)
-    # distant tree silhouettes along the horizon of the upper strip
-    horizon = 70
-    for i, x in enumerate(range(-20, w, 70)):
-        rng = rng_for(i, 40)
-        hh = rng.randint(28, 70)
-        d.ellipse([x, horizon - hh, x + rng.randint(40, 90), horizon + 8], fill=(10, 12, 11, 255))
-        d.rectangle([x + 22, horizon - 8, x + 28, horizon + 4], fill=(12, 11, 10, 255))
-    return img
-
-
-def neighborhood_backdrop(w=1920, h=260) -> Image.Image:
-    img = blank(w, h)
-    d = ImageDraw.Draw(img)
-    rng = rng_for(80)
-    # sagging power lines
-    for y0 in (36, 48):
-        pts = [(x, y0 + int(math.sin(x / 180.0) * 7) + 18) for x in range(0, w, 8)]
-        d.line(pts, fill=(28, 24, 20, 220), width=2)
-    houses = [
-        (40, 70, 210, 200, True),
-        (270, 90, 160, 180, True),
-        (470, 60, 240, 210, False),
-        (760, 80, 190, 190, True),
-        (990, 70, 220, 200, True),
-        (1260, 85, 170, 185, True),
-        (1480, 55, 230, 215, True),
-        (1740, 90, 150, 170, False),
-    ]
-    for i, (x, y, ww, hh, boarded) in enumerate(houses):
-        siding = (88 - i * 3, 70 - i, 54, 255)
-        d.rectangle([x, y, x + ww, h - 8], fill=siding)
-        # peeling patches
-        for _ in range(6):
-            px0 = x + rng.randint(6, max(7, ww - 20))
-            py0 = y + rng.randint(10, max(11, hh - 20))
-            d.rectangle([px0, py0, px0 + rng.randint(8, 22), py0 + rng.randint(6, 14)], fill=(70, 56, 42, 255))
-        # roof
-        d.polygon([(x - 10, y), (x + ww // 2, y - 28), (x + ww + 10, y)], fill=(32, 28, 26, 255))
-        d.polygon([(x - 6, y + 2), (x + ww // 2, y - 18), (x + ww + 6, y + 2)], fill=(44, 36, 32, 255))
-        # windows
-        for wi in range(2):
-            wx = x + 18 + wi * max(36, ww // 3)
-            wy = y + 28
-            d.rectangle([wx, wy, wx + 18, wy + 22], fill=(18, 16, 14, 255) if boarded else (48, 38, 22, 255))
-            if boarded:
-                d.rectangle([wx, wy + 8, wx + 18, wy + 12], fill=(96, 70, 42, 255))
-                d.rectangle([wx + 7, wy, wx + 11, wy + 22], fill=(86, 62, 38, 255))
+    # pines along the horizon
+    for i, x in enumerate(range(-30, w, 48)):
+        hh = 40 + int(hash_n(i, 4) * 50)
+        d.ellipse([x, 36 - hh // 2, x + 70, 92], fill=(10, 12, 12, 255))
+        d.rectangle([x + 28, 70, x + 34, 100], fill=(14, 12, 10, 255))
+    # distant houses across the street
+    for i, x in enumerate((40, 220, 430, 640, 850)):
+        hw, hh = 150 - i * 4, 70 + (i % 3) * 8
+        hy = 78
+        d.rectangle([x, hy, x + hw, hy + hh], fill=(58 - i, 50, 44, 255))
+        d.polygon([(x - 8, hy), (x + hw // 2, hy - 18), (x + hw + 8, hy)], fill=(28, 24, 22, 255))
+        d.rectangle([x + 18, hy + 22, x + 34, hy + 40], fill=(16, 14, 12, 255))
+        d.rectangle([x + 18, hy + 28, x + 34, hy + 32], fill=(90, 70, 42, 255))
+    d.line([(20, 96), (house_x - 40, 96)], fill=(40, 42, 38, 180), width=2)
+    # street
+    for y in range(110, h):
+        for x in range(0, curb_x - 8):
+            n = int((hash_n(x, y, 11) - 0.5) * 14)
+            blood = hash_n(x // 6, y // 6, 19)
+            if blood > 0.82:
+                px[x, y] = (90 + n // 3, 22, 20, 255)
             else:
-                d.rectangle([wx + 4, wy + 6, wx + 8, wy + 10], fill=(180, 140, 70, 90))
-        # chain-link in front of yards
-        fx = x - 4
-        d.rectangle([fx, h - 40, x + ww + 4, h - 38], fill=(70, 74, 68, 200))
-        for px in range(fx, x + ww + 4, 10):
-            d.line([(px, h - 52), (px, h - 12)], fill=(62, 66, 60, 180), width=1)
-    # wooden utility poles
-    for i, x in enumerate((90, 420, 780, 1120, 1500, 1840)):
-        d.rectangle([x, 8, x + 7, h - 6], fill=(48, 38, 28, 255))
-        d.rectangle([x - 16, 22, x + 24, 27], fill=(40, 32, 24, 255))
-        d.ellipse([x - 2, 14, x + 10, 24], fill=(30, 24, 18, 255))
-    # weeds along the strip base
-    for x in range(0, w, 9):
-        ht = 6 + int(hash_n(x, 2, 9) * 14)
-        d.line([(x, h - 6), (x + int((hash_n(x, 3) - 0.5) * 6), h - 6 - ht)], fill=(36, 48, 28, 220), width=1)
-    return outline(img)
-
-
-def street_img(w=1200, h=760) -> Image.Image:
-    img = Image.new("RGBA", (w, h), (34, 32, 30, 255))
-    px = img.load()
-    for y in range(h):
-        for x in range(w):
-            n = int((hash_n(x, y, 11) - 0.5) * 16)
-            crack = 1 if (hash_n(x // 3, y, 12) > 0.97) else 0
-            r = 34 + n - crack * 10
-            g = 32 + n - crack * 8
-            b = 30 + n // 2 - crack * 6
-            px[x, y] = (max(12, r), max(12, g), max(12, b), 255)
-    d = ImageDraw.Draw(img)
-    # faded lane markings — dashed yellow center, worn white edge
-    cx = w // 2
-    for y in range(20, h - 20, 48):
-        d.rectangle([cx - 5, y, cx + 5, y + 26], fill=(148, 126, 48, 180))
-        d.rectangle([cx - 3, y + 2, cx + 3, y + 24], fill=(168, 144, 64, 140))
-    d.rectangle([18, 12, 24, h - 12], fill=(150, 148, 140, 90))
-    d.rectangle([w - 28, 12, w - 22, h - 12], fill=(150, 148, 140, 70))
-    # oil stains
-    for i, (ox, oy, rw, rh) in enumerate(((180, 120, 70, 28), (640, 340, 90, 36), (400, 560, 60, 22), (900, 200, 80, 30))):
-        d.ellipse([ox, oy, ox + rw, oy + rh], fill=(18, 16, 14, 90))
-        d.ellipse([ox + 10, oy + 6, ox + rw - 8, oy + rh - 4], fill=(12, 11, 10, 70))
-    # storm drain near barricade-side (right edge of street)
-    d.rectangle([w - 70, h // 2 - 28, w - 18, h // 2 + 28], fill=(28, 26, 24, 255))
-    for gy in range(h // 2 - 22, h // 2 + 24, 7):
-        d.rectangle([w - 66, gy, w - 22, gy + 3], fill=(16, 16, 16, 255))
-    # litter
-    rng = rng_for(21)
-    for _ in range(40):
-        x, y = rng.randint(30, w - 40), rng.randint(20, h - 20)
-        col = rng.choice([(70, 58, 40, 180), (40, 48, 38, 160), (90, 70, 50, 150), (30, 30, 32, 200)])
-        d.rectangle([x, y, x + rng.randint(3, 10), y + rng.randint(2, 5)], fill=col)
-    # cracks
-    for i in range(8):
-        x, y = rng.randint(40, w - 80), rng.randint(30, h - 40)
-        pts = [(x, y)]
-        for _ in range(6):
-            x += rng.randint(-8, 18)
-            y += rng.randint(8, 28)
-            pts.append((x, y))
-        d.line(pts, fill=(18, 16, 14, 180), width=1)
-    return img
-
-
-def lawn_img(w=560, h=760) -> Image.Image:
-    img = Image.new("RGBA", (w, h), (46, 58, 34, 255))
-    px = img.load()
-    for y in range(h):
-        for x in range(w):
-            n = int((hash_n(x, y, 17) - 0.5) * 18)
-            dirt = hash_n(x // 8, y // 8, 18)
-            if dirt > 0.78:
-                col = (74 + n // 2, 56 + n // 3, 36, 255)
-            elif dirt < 0.16:
-                col = (40 + n // 2, 52 + n // 2, 28, 255)
+                px[x, y] = (max(12, 36 + n), max(12, 36 + n), max(14, 40 + n // 2), 255)
+    # curb
+    for y in range(108, h):
+        for x in range(curb_x - 10, curb_x + 8):
+            n = int((hash_n(x, y, 5) - 0.5) * 10)
+            px[x, y] = (168 + n, 162 + n, 150 + n, 255)
+    # lawn to house
+    for y in range(112, h):
+        for x in range(curb_x + 8, house_x):
+            n = int((hash_n(x, y, 17) - 0.5) * 16)
+            dirt = hash_n(x // 10, y // 10, 18)
+            blood = hash_n(x // 7, y // 7, 21)
+            if blood > 0.88:
+                col = (92 + n // 2, 24, 18, 255)
+            elif dirt > 0.72:
+                col = (64 + n // 2, 52, 34, 255)
             else:
-                col = (46 + n, 60 + n // 2, 34, 255)
+                col = (40 + n, 52 + n // 2, 32, 255)
             px[x, y] = col
-    d = ImageDraw.Draw(img)
-    # Visible defense strip is the left ~half of this texture at standard zoom.
-    # Place walkway/porch/mailbox there so they read on the player side.
-    walk_x0, walk_x1 = 188, 248
-    porch_x0, porch_x1 = 258, 330
-    d.rectangle([walk_x0, 28, walk_x1, h - 28], fill=(108, 104, 96, 255))
-    for y in range(40, h - 40, 36):
-        d.rectangle([walk_x0 + 2, y, walk_x1 - 2, y + 2], fill=(92, 88, 80, 255))
-    d.ellipse([walk_x0 - 22, 160, walk_x0 + 10, 210], fill=(80, 62, 40, 200))
-    d.ellipse([walk_x0 - 18, 400, walk_x0 + 14, 450], fill=(76, 58, 38, 180))
-    rng = rng_for(31)
-    for _ in range(80):
-        x, y = rng.randint(8, walk_x0 - 8), rng.randint(12, h - 12)
-        d.line([(x, y), (x + rng.randint(-3, 3), y - rng.randint(4, 12))], fill=(34, 48, 26, 220), width=1)
-    d.rectangle([porch_x0, 8, porch_x1, h - 8], fill=(92, 78, 62, 255))
-    d.rectangle([porch_x0 + 4, 12, porch_x1 - 6, h - 12], fill=(110, 92, 70, 255))
-    for y in range(20, h - 20, 48):
-        d.rectangle([porch_x0 + 6, y, porch_x1 - 8, y + 3], fill=(70, 56, 40, 255))
-    d.rectangle([walk_x1 + 4, 86, walk_x1 + 10, 146], fill=(50, 48, 46, 255))
-    d.rectangle([walk_x1 - 8, 84, walk_x1 + 16, 104], fill=(70, 72, 78, 255))
-    d.rectangle([walk_x1 - 6, 88, walk_x1 + 14, 94], fill=(40, 42, 44, 255))
-    d.rectangle([walk_x1 + 16, 90, walk_x1 + 20, 98], fill=(120, 40, 32, 255))
-    d.ellipse([120, 280, 158, 328], fill=(32, 46, 28, 230))
-    d.ellipse([130, 520, 162, 560], fill=(30, 44, 26, 220))
+    # packed dirt yard in front of the house
+    for y in range(120, h):
+        for x in range(house_x - 70, house_x + 10):
+            n = int((hash_n(x, y, 27) - 0.5) * 12)
+            px[x, y] = (58 + n, 48 + n // 2, 34, 255)
+    # boarded house facade
+    d.rectangle([house_x, 40, w - 4, h - 8], fill=(92, 82, 70, 255))
+    for x in range(house_x, w - 4, 7):
+        d.line([(x, 44), (x, h - 10)], fill=(78, 68, 56, 180), width=1)
+    d.polygon([(house_x - 12, 48), (house_x + (w - house_x) // 2, 8), (w + 6, 48)], fill=(36, 30, 26, 255))
+    d.rectangle([house_x + 28, 90, house_x + 88, 150], fill=(28, 22, 16, 255))
+    d.line([(house_x + 30, 92), (house_x + 86, 148)], fill=(70, 54, 36, 255), width=6)
+    d.line([(house_x + 86, 92), (house_x + 30, 148)], fill=(62, 48, 32, 255), width=6)
+    d.rectangle([house_x + 18, 200, house_x + 70, 320], fill=(48, 38, 28, 255))
+    d.rectangle([house_x + 8, 188, w - 10, 198], fill=(70, 58, 42, 255))
     return img
 
 
-def curb_img(w=28, h=760) -> Image.Image:
-    img = Image.new("RGBA", (w, h), (118, 112, 102, 255))
+def load_playfield_scene() -> Image.Image:
+    if REF_SCENE.exists():
+        im = Image.open(REF_SCENE).convert("RGBA")
+        if im.size != (SCENE_W, SCENE_H):
+            im = im.resize((SCENE_W, SCENE_H), Image.LANCZOS)
+        return fit_playfield(im)
+    return fit_playfield(procedural_scene())
+
+
+def fit_playfield(src: Image.Image) -> Image.Image:
+    """Crop extra sky so the asphalt/lawn covers the playable 72–656 band."""
+    w, h = SCENE_W, SCENE_H
+    src = src.resize((w, h), Image.LANCZOS) if src.size != (w, h) else src
+    # Source ground-line is ~y=200. Drop ~110px of sky so it lands near PLAYABLE_TOP.
+    return src.crop((0, 110, w, h)).resize((w, h), Image.LANCZOS)
+
+
+def crop_rgba(src: Image.Image, box) -> Image.Image:
+    return src.crop(box).convert("RGBA")
+
+
+def sky_img(scene: Image.Image, w=1920, h=1080) -> Image.Image:
+    top = crop_rgba(scene, (0, 0, scene.width, min(160, scene.height)))
+    img = Image.new("RGBA", (w, h), (16, 18, 24, 255))
+    scaled = top.resize((w, min(h, 220)), Image.LANCZOS)
+    img.paste(scaled, (0, 0))
+    # fill the rest with the bottom row of the sky strip
     px = img.load()
-    for y in range(h):
+    row_y = min(scaled.height - 1, 80)
+    for y in range(scaled.height, h):
+        t = (y - scaled.height) / max(1, h - scaled.height)
         for x in range(w):
-            n = int((hash_n(x, y, 5) - 0.5) * 12)
-            if x < 4:
-                px[x, y] = (70 + n, 66 + n, 60, 255)
-            elif x > w - 5:
-                px[x, y] = (90 + n, 86 + n, 78, 255)
-            else:
-                px[x, y] = (118 + n, 112 + n, 102, 255)
-    d = ImageDraw.Draw(img)
-    for y in range(16, h, 64):
-        d.line([(2, y), (w - 3, y)], fill=(80, 76, 70, 180), width=1)
-    return outline(img)
+            r, g, b, a = px[x, row_y]
+            px[x, y] = (
+                max(0, int(r * (1 - t * 0.15))),
+                max(0, int(g * (1 - t * 0.12))),
+                max(0, int(b * (1 - t * 0.05))),
+                255,
+            )
+    return img
+
+
+def neighborhood_backdrop(scene: Image.Image, w=1920, h=260) -> Image.Image:
+    strip = crop_rgba(scene, (0, 0, scene.width, min(200, scene.height)))
+    return strip.resize((w, h), Image.LANCZOS)
+
+
+def street_img(scene: Image.Image, w=800, h=760) -> Image.Image:
+    box = (0, 70, 360, SCENE_H)
+    return crop_rgba(scene, box).resize((w, h), Image.LANCZOS)
+
+
+def lawn_img(scene: Image.Image, w=700, h=760) -> Image.Image:
+    box = (360, 70, 1008, SCENE_H)
+    return crop_rgba(scene, box).resize((w, h), Image.LANCZOS)
+
+
+def curb_img(scene: Image.Image, w=28, h=760) -> Image.Image:
+    box = (348, 70, 376, SCENE_H)
+    return crop_rgba(scene, box).resize((w, h), Image.LANCZOS)
+
+
+def porch_img(scene: Image.Image, w=400, h=760) -> Image.Image:
+    box = (1008, 70, min(SCENE_W, 1280), SCENE_H)
+    return crop_rgba(scene, box).resize((w, h), Image.LANCZOS)
+
+
+def house_facade(scene: Image.Image, w=280, h=700) -> Image.Image:
+    box = (1088, 0, SCENE_W, SCENE_H)
+    return crop_rgba(scene, box).resize((w, h), Image.LANCZOS)
 
 
 def contact_sheet() -> Image.Image:
@@ -564,6 +697,22 @@ def contact_sheet() -> Image.Image:
     return img
 
 
+def layout_preview(scene: Image.Image) -> Image.Image:
+    """1280x720 plate with intact furniture stacked on the right-side wall."""
+    play = scene.copy()
+    span = 656.0 - 72.0
+    sh = span / 4.0
+    for i in range(4):
+        spr = compose_section(i, 1)
+        tw, th = 96, max(8, int(sh - 2))
+        spr = spr.resize((tw, th), Image.NEAREST)
+        cy = 72.0 + sh * (0.5 + i)
+        x = 1008 - tw // 2
+        y = int(cy - th / 2)
+        play.alpha_composite(spr, (x, y))
+    return play
+
+
 def main() -> None:
     BAR_DIR.mkdir(parents=True, exist_ok=True)
     WORLD_DIR.mkdir(parents=True, exist_ok=True)
@@ -572,11 +721,16 @@ def main() -> None:
             save(compose_section(i, stage), BAR_DIR / f"section_{i}_stage_{stage}.png")
         save(compose_section(i, 0), BAR_DIR / f"section_{i}_rubble.png")
     save(contact_sheet(), BAR_DIR / "preview.png")
-    save(sky_img(), WORLD_DIR / "sky_dusk.png")
-    save(neighborhood_backdrop(), WORLD_DIR / "neighborhood_backdrop.png")
-    save(street_img(), WORLD_DIR / "street.png")
-    save(lawn_img(), WORLD_DIR / "front_lawn.png")
-    save(curb_img(), WORLD_DIR / "curb.png")
+    scene = load_playfield_scene()
+    save(_extend_edges(scene, PAD_X, PAD_Y), WORLD_DIR / "neighborhood_scene.png")
+    save(sky_img(scene), WORLD_DIR / "sky_dusk.png")
+    save(neighborhood_backdrop(scene), WORLD_DIR / "neighborhood_backdrop.png")
+    save(street_img(scene), WORLD_DIR / "street.png")
+    save(lawn_img(scene), WORLD_DIR / "front_lawn.png")
+    save(curb_img(scene), WORLD_DIR / "curb.png")
+    save(porch_img(scene), WORLD_DIR / "porch_yard.png")
+    save(house_facade(scene), WORLD_DIR / "house_facade.png")
+    save(layout_preview(scene), WORLD_DIR / "layout_preview.png")
 
 
 if __name__ == "__main__":
