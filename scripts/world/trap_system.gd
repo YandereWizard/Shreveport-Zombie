@@ -30,7 +30,7 @@ const MINE_DAMAGE := 80.0
 const MINE_SPLASH := 42.0
 const MINE_RADIUS := 78.0
 ## Drawn size vs the 64×40 source. 2.35 filled a whole cell; ~0.92 sits
-## next to a 76px survivor without swallowing the 148×110 tile.
+## next to identity standing without swallowing the 148×110 tile.
 const DISPLAY_SCALE := 0.92
 const TEX_SIZE := Vector2(64, 40)
 const BEAR_TRIGGER_RADIUS := 28.0

@@ -130,8 +130,6 @@ func _setup_animation() -> void:
 
 
 var _last_persp: float = -1.0
-const BODY_SIZE := Vector2(20, 58)
-const BODY_OFF := Vector2(0, -29)
 
 
 func base_world_scale() -> float:
@@ -142,6 +140,14 @@ func world_scale() -> float:
 	return PerspectiveScale.combined(base_world_scale(), global_position.y)
 
 
+func identity_standing_height() -> float:
+	return SurvivorAnimationLibrary.standing_height_px(profile_id)
+
+
+func rendered_standing_height() -> float:
+	return identity_standing_height() * PerspectiveScale.at_y(global_position.y)
+
+
 func _sync_perspective() -> void:
 	var p := PerspectiveScale.at_y(global_position.y)
 	if absf(p - _last_persp) < 0.006:
@@ -150,20 +156,21 @@ func _sync_perspective() -> void:
 	var sc := base_world_scale() * p
 	if sprite:
 		sprite.scale = Vector2(sc, sc)
+	var stand := identity_standing_height()
 	var body := get_node_or_null("CollisionShape2D") as CollisionShape2D
 	if body:
 		var rect := RectangleShape2D.new()
-		rect.size = BODY_SIZE * p
+		rect.size = ModelScale.npc_body_size(stand) * p
 		body.shape = rect
-		body.position = BODY_OFF * p
+		body.position = ModelScale.npc_body_offset(stand) * p
 	if name_label:
 		name_label.z_index = 8
-		name_label.offset_top = -86.0 * p
-		name_label.offset_bottom = -66.0 * p
+		name_label.offset_top = -(stand + 10.0) * p
+		name_label.offset_bottom = -(stand - 10.0) * p
 	if hp_bar:
 		hp_bar.z_index = 8
-		hp_bar.offset_top = -70.0 * p
-		hp_bar.offset_bottom = -66.0 * p
+		hp_bar.offset_top = -(stand + 2.0) * p
+		hp_bar.offset_bottom = -(stand - 2.0) * p
 
 
 func _physics_process(delta: float) -> void:

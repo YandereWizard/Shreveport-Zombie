@@ -23,9 +23,9 @@ const DEFENSE_MIN_X := 1044.0
 const DEFENSE_MAX_X := DEFENSE_MIN_X + DEFENSE_LANE_BODY_WIDTHS * BODY_WIDTH_PX
 const DEFENSE_SPAWN_X := DEFENSE_MIN_X + DEFENSE_LANE_BODY_WIDTHS * BODY_WIDTH_PX * 0.5
 const ZOMBIE_SPAWN_X := 56.0
-## Illustrated wall thickness in X (75–95 px band vs the 76px survivor).
+## Illustrated wall thickness in X (75–95 px band vs identity standing).
 const BARRICADE_VISUAL_WIDTH := 86.0
-## Shoot-over ridge height (waist-to-chest vs the 76px survivor).
+## Shoot-over ridge height (waist-to-chest vs identity standing).
 const BARRICADE_MIDDLE_PROP_HEIGHT := 54.0
 ## Taller crate anchors at the north/south ends.
 const BARRICADE_END_PROP_HEIGHT := 62.0

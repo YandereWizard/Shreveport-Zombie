@@ -61,6 +61,7 @@ func run(args: PackedStringArray) -> void:
 	await _test_gun_to_hand_all_states()
 	await _test_player_zombie_animation_polish()
 	await _test_integrated_overnight_smoke()
+	await _test_model_scale_vs_environment()
 	_write_out()
 	print("UNIT TESTS  passed=%d  failed=%d" % [passed, failed])
 	get_tree().quit(0 if failed == 0 else 1)
@@ -3858,7 +3859,11 @@ func _test_survivor_anims() -> void:
 	_ok("unplug_s2", not SurvivorAnimationLibrary.has_profile("survivor_2"))
 
 	var standing := SurvivorAnimationLibrary.standing_height_px("survivor_1")
-	_ok("standing_height_band", standing >= 68.0 and standing <= 82.0, "h=%s" % standing)
+	_ok(
+		"standing_height_band",
+		absf(standing - ModelScale.HUMAN_STANDING_PX) <= ModelScale.HEIGHT_MATCH_TOLERANCE,
+		"h=%s" % standing
+	)
 	var m_left := SurvivorAnimationLibrary.muzzle_offset("survivor_1", true)
 	var m_right := SurvivorAnimationLibrary.muzzle_offset("survivor_1", false)
 	_ok("muzzle_mirrors_x", is_equal_approx(m_left.x, -m_right.x) and is_equal_approx(m_left.y, m_right.y), "L=%s R=%s" % [m_left, m_right])
@@ -3952,7 +3957,11 @@ func _test_survivor_anims() -> void:
 				_ok("player_has:" + str(n), as2.sprite_frames.has_animation(n))
 				_ok("player_count:" + str(n), as2.sprite_frames.get_frame_count(n) == int(expected_clips[n].frames), "got=%s" % as2.sprite_frames.get_frame_count(n))
 		var tall: float = SurvivorAnimationLibrary.standing_height_px("convict")
-		_ok("player_on_screen_height", tall >= 68.0 and tall <= 82.0, "h=%s" % tall)
+		_ok(
+			"player_on_screen_height",
+			absf(tall - ModelScale.HUMAN_STANDING_PX) <= ModelScale.HEIGHT_MATCH_TOLERANCE,
+			"h=%s" % tall
+		)
 	if p.get("anim_sm") != null:
 		p.velocity = Vector2(200.0, 0.0)
 		p.sprinting = false
@@ -4015,8 +4024,16 @@ func _test_rescued_survivors() -> void:
 	var dee_h := SurvivorAnimationLibrary.standing_height_px("rescued_dee")
 	var rol_h := SurvivorAnimationLibrary.standing_height_px("rescued_roland")
 	var caleb_h := SurvivorAnimationLibrary.standing_height_px("survivor_1")
-	_ok("dee_height_band", dee_h >= 68.0 and dee_h <= 82.0, "h=%s" % dee_h)
-	_ok("roland_height_band", rol_h >= 68.0 and rol_h <= 82.0, "h=%s" % rol_h)
+	_ok(
+		"dee_height_band",
+		absf(dee_h - ModelScale.HUMAN_STANDING_PX) <= ModelScale.HEIGHT_MATCH_TOLERANCE,
+		"h=%s" % dee_h
+	)
+	_ok(
+		"roland_height_band",
+		absf(rol_h - ModelScale.HUMAN_STANDING_PX) <= ModelScale.HEIGHT_MATCH_TOLERANCE,
+		"h=%s" % rol_h
+	)
 	_ok("npc_scale_matches_caleb", absf(dee_h - caleb_h) < 0.05 and absf(rol_h - caleb_h) < 0.05)
 
 	var dee_tex: Texture2D = load("res://assets/sprites/survivors/survivor_dee_sheet.png")
@@ -4131,7 +4148,11 @@ func _test_rescued_survivors() -> void:
 		_ok("dee_following_mode", dee_n.has_method("is_following") and dee_n.is_following())
 	if rol_n:
 		_ok("roland_profile_not_caleb", str(rol_n.get("profile_id")) == "rescued_roland")
-		_ok("roland_height", SurvivorAnimationLibrary.standing_height_px(str(rol_n.profile_id)) >= 68.0)
+		_ok(
+			"roland_height",
+			absf(SurvivorAnimationLibrary.standing_height_px(str(rol_n.profile_id)) - ModelScale.HUMAN_STANDING_PX)
+			<= ModelScale.HEIGHT_MATCH_TOLERANCE
+		)
 	if dee_n and rol_n:
 		_ok("followers_not_stacked", dee_n.global_position.distance_to(rol_n.global_position) > 8.0, "d=%s" % dee_n.global_position.distance_to(rol_n.global_position))
 	var player: Node = null
@@ -6340,7 +6361,7 @@ func _test_playtest_fixes() -> void:
 	GameState.location_id = "residential"
 	GameState._init_barricades_for_location()
 
-	## 1. Default zombie height matches Caleb (~76 px), feet at origin.
+	## 1. Default zombie height matches Caleb, feet at origin.
 	var caleb_h: float = SurvivorAnimationLibrary.standing_height_px("convict")
 	_ok("caleb_height_band", absf(caleb_h - SurvivorRoster.TARGET_STANDING_PX) <= 4.0, "h=%s" % caleb_h)
 	_ok("zombie_target_matches_caleb", absf(ZombieAnimationLibrary.TARGET_STANDING_PX - caleb_h) <= 4.0)
@@ -7043,6 +7064,186 @@ func _test_integrated_overnight_smoke() -> void:
 			var tex: Texture2D = load(path)
 			var img: Image = tex.get_image() if tex else null
 			_ok("smoke_no_green_%s" % set_id, img != null and _image_has_no_green_fringe(img), path)
+
+
+func _test_model_scale_vs_environment() -> void:
+	var human := SurvivorAnimationLibrary.standing_height_px("convict")
+	var dee_h := SurvivorAnimationLibrary.standing_height_px("rescued_dee")
+	var rol_h := SurvivorAnimationLibrary.standing_height_px("rescued_roland")
+	var std_h := ZombieAnimationLibrary.standing_height_px("standard")
+	var heavy_h := ZombieAnimationLibrary.standing_height_px("heavy")
+	var riot_h := ZombieAnimationLibrary.standing_height_px("riot_police")
+	var armored_h := ZombieAnimationLibrary.standing_height_px("armored")
+	var armed_h := ZombieAnimationLibrary.standing_height_px("armed")
+	_ok("scale_human_matches_canon", absf(human - ModelScale.HUMAN_STANDING_PX) <= 0.05, "h=%s" % human)
+	_ok("scale_zombie_target_matches_human", absf(ZombieAnimationLibrary.TARGET_STANDING_PX - human) <= 0.05)
+	_ok("scale_dee_matches_human", absf(dee_h - human) <= 0.05, "h=%s" % dee_h)
+	_ok("scale_roland_matches_human", absf(rol_h - human) <= 0.05, "h=%s" % rol_h)
+	_ok("scale_standard_matches_human", absf(std_h - human) <= ModelScale.HEIGHT_MATCH_TOLERANCE, "h=%s" % std_h)
+	var door_ratio := ModelScale.human_to_door_ratio(human, "farm")
+	_ok(
+		"scale_human_to_farm_door",
+		door_ratio >= ModelScale.HUMAN_TO_DOOR_MIN and door_ratio <= ModelScale.HUMAN_TO_DOOR_MAX,
+		"ratio=%s human=%s door=%s" % [door_ratio, human, ModelScale.FARM_DOOR_HEIGHT_PX]
+	)
+	for loc in ["residential", "farm", "commercial"]:
+		var opening := ModelScale.door_height_px(loc)
+		var r := human / opening
+		_ok(
+			"scale_human_to_opening_%s" % loc,
+			r >= ModelScale.HUMAN_TO_DOOR_MIN and r <= 1.15,
+			"r=%s opening=%s" % [r, opening]
+		)
+	_ok(
+		"scale_casino_opening_shorter_than_human",
+		ModelScale.door_height_px("casino") < human,
+		"opening=%s" % ModelScale.door_height_px("casino")
+	)
+	_ok(
+		"scale_shoot_over_chest_band",
+		ModelScale.BARRICADE_SHOOT_OVER_PX / human >= 0.45
+		and ModelScale.BARRICADE_SHOOT_OVER_PX / human <= 0.70,
+		"frac=%s" % (ModelScale.BARRICADE_SHOOT_OVER_PX / human)
+	)
+	var heavy_r := heavy_h / std_h
+	var riot_r := riot_h / std_h
+	_ok(
+		"scale_heavy_to_standard",
+		heavy_r >= ModelScale.HEAVY_TO_STANDARD_MIN and heavy_r <= ModelScale.HEAVY_TO_STANDARD_MAX,
+		"r=%s" % heavy_r
+	)
+	_ok(
+		"scale_riot_to_standard",
+		riot_r >= ModelScale.RIOT_TO_STANDARD_MIN and riot_r <= ModelScale.RIOT_TO_STANDARD_MAX,
+		"r=%s" % riot_r
+	)
+	_ok("scale_hierarchy_heavy_gt_riot", heavy_h > riot_h + 0.4, "heavy=%s riot=%s" % [heavy_h, riot_h])
+	_ok("scale_hierarchy_riot_gt_standard", riot_h > std_h + 0.4, "riot=%s std=%s" % [riot_h, std_h])
+	_ok("scale_armored_between", armored_h > std_h and armored_h < heavy_h, "h=%s" % armored_h)
+	_ok("scale_armed_matches_standard", absf(armed_h - std_h) <= 0.05)
+
+	var pscn: PackedScene = load("res://scenes/entities/player.tscn")
+	var zscn: PackedScene = load("res://scenes/entities/zombie.tscn")
+	var nscn: PackedScene = load("res://scenes/entities/survivor_npc.tscn")
+	GameState.reset_run_economy()
+	GameState.ensure_player(1, "convict")
+	var player: Node = pscn.instantiate()
+	player.name = "1"
+	add_child(player)
+	await get_tree().process_frame
+	player.set_physics_process(false)
+	var mid_y := 0.5 * (BarricadeSystem.PLAYABLE_TOP + BarricadeSystem.PLAYABLE_BOTTOM)
+	player.global_position = Vector2(BarricadeSystem.DEFENSE_SPAWN_X, mid_y)
+	if player.has_method("_sync_perspective"):
+		player._last_persp = -1.0
+		player._sync_perspective()
+	_ok(
+		"scale_player_identity_mid_field",
+		absf(float(player.rendered_standing_height()) - human) <= ModelScale.HEIGHT_MATCH_TOLERANCE,
+		"h=%s p=%s y=%s" % [player.rendered_standing_height(), PerspectiveScale.at_y(mid_y), player.global_position.y]
+	)
+	var pbody: CollisionShape2D = player.get_node_or_null("CollisionShape2D")
+	if pbody and pbody.shape is RectangleShape2D:
+		var psz: Vector2 = (pbody.shape as RectangleShape2D).size
+		var expect := ModelScale.player_body_size(human)
+		_ok("scale_player_collision_h", absf(psz.y - expect.y) < 1.0, "got=%s expect=%s" % [psz, expect])
+		_ok("scale_player_collision_w", absf(psz.x - expect.x) < 1.0, "got=%s expect=%s" % [psz, expect])
+		_ok("scale_player_collision_below_crown", psz.y < human + 0.5, "col=%s stand=%s" % [psz.y, human])
+	if player.sprite:
+		var vis := ModelScale.rendered_opaque_size(player.sprite)
+		_ok("scale_player_opaque_near_identity", absf(vis.y - human) <= 6.0, "opaque=%s ident=%s" % [vis.y, human])
+	if player.ground_shadow:
+		_ok("scale_player_shadow_tracks_height", player.ground_shadow.scale.x > 0.8, "s=%s" % player.ground_shadow.scale)
+
+	var door_y := ModelScale.FARM_DOOR_THRESHOLD.y
+	player.global_position = Vector2(BarricadeSystem.DEFENSE_SPAWN_X, door_y)
+	player._last_persp = -1.0
+	player._sync_perspective()
+	var persp := PerspectiveScale.at_y(door_y)
+	var world_h := float(player.rendered_standing_height())
+	_ok("scale_player_door_y_uses_perspective", absf(world_h - human * persp) < 0.5, "h=%s p=%s" % [world_h, persp])
+	_ok(
+		"scale_player_at_door_adult_band",
+		world_h / ModelScale.FARM_DOOR_HEIGHT_PX >= 0.78
+		and world_h / ModelScale.FARM_DOOR_HEIGHT_PX <= 0.96,
+		"h=%s door=%s r=%s" % [world_h, ModelScale.FARM_DOOR_HEIGHT_PX, world_h / ModelScale.FARM_DOOR_HEIGHT_PX]
+	)
+	player.aim_angle = PI
+	if player.has_method("refresh_weapon_visual"):
+		player.refresh_weapon_visual()
+	if player.has_method("_orient_weapon"):
+		player._orient_weapon()
+	_ok(
+		"scale_weapon_grip_still_aligned",
+		not player.has_method("is_weapon_grip_aligned") or player.is_weapon_grip_aligned(),
+		"err=%s" % (player.grip_alignment_error() if player.has_method("grip_alignment_error") else "")
+	)
+
+	for zid in ["standard", "heavy", "riot_police", "armored"]:
+		var z: Node = zscn.instantiate()
+		z.type_id = zid
+		z.position = Vector2(80.0, 0.0)
+		add_child(z)
+		await get_tree().process_frame
+		z._last_persp = -1.0
+		z._sync_perspective()
+		var ident := ZombieAnimationLibrary.standing_height_px(zid)
+		_ok(
+			"scale_%s_identity_off_field" % zid,
+			absf(float(z.rendered_standing_height()) - ident) <= ModelScale.HEIGHT_MATCH_TOLERANCE,
+			"h=%s ident=%s" % [z.rendered_standing_height(), ident]
+		)
+		z.global_position = Vector2(BarricadeSystem.BARRICADE_X - 80.0, door_y)
+		z._last_persp = -1.0
+		z._sync_perspective()
+		var zw := float(z.world_standing_height()) if z.has_method("world_standing_height") else ident * persp
+		_ok(
+			"scale_%s_at_door_tracks_persp" % zid,
+			absf(zw - ident * persp) < 0.8,
+			"h=%s ident=%s p=%s" % [zw, ident, persp]
+		)
+		if zid == "standard":
+			_ok(
+				"scale_standard_at_door_adult_band",
+				zw / ModelScale.FARM_DOOR_HEIGHT_PX >= 0.78
+				and zw / ModelScale.FARM_DOOR_HEIGHT_PX <= 0.96,
+				"h=%s r=%s" % [zw, zw / ModelScale.FARM_DOOR_HEIGHT_PX]
+			)
+		if zid == "heavy":
+			_ok(
+				"scale_heavy_fits_doorway",
+				zw <= ModelScale.FARM_DOOR_HEIGHT_PX * 1.08,
+				"h=%s door=%s" % [zw, ModelScale.FARM_DOOR_HEIGHT_PX]
+			)
+		var zbody: CollisionShape2D = z.get_node_or_null("CollisionShape2D")
+		if zbody and zbody.shape is RectangleShape2D:
+			var zsz: Vector2 = (zbody.shape as RectangleShape2D).size
+			_ok("scale_%s_collision_positive" % zid, zsz.x > 8.0 and zsz.y > 16.0, "sz=%s" % zsz)
+			_ok("scale_%s_collision_below_stand" % zid, zsz.y < ident * persp + 8.0, "col=%s stand=%s" % [zsz.y, ident * persp])
+		if z.ground_shadow:
+			_ok("scale_%s_shadow_present" % zid, z.ground_shadow.scale.x > 0.4, "s=%s" % z.ground_shadow.scale)
+		z.queue_free()
+	player.queue_free()
+
+	var npc: Node = nscn.instantiate()
+	npc.set("survivor_id", "dee")
+	npc.position = Vector2(180.0, 0.0)
+	add_child(npc)
+	await get_tree().process_frame
+	npc._last_persp = -1.0
+	npc._sync_perspective()
+	_ok(
+		"scale_npc_identity",
+		absf(float(npc.rendered_standing_height()) - human) <= ModelScale.HEIGHT_MATCH_TOLERANCE,
+		"h=%s" % npc.rendered_standing_height()
+	)
+	var nbody: CollisionShape2D = npc.get_node_or_null("CollisionShape2D")
+	if nbody and nbody.shape is RectangleShape2D:
+		var nsz: Vector2 = (nbody.shape as RectangleShape2D).size
+		var nexpect := ModelScale.npc_body_size(human)
+		_ok("scale_npc_collision_h", absf(nsz.y - nexpect.y) < 1.0, "got=%s expect=%s" % [nsz, nexpect])
+	npc.queue_free()
+	await get_tree().process_frame
 
 
 func _write_out() -> void:
