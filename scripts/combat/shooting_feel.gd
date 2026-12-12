@@ -7,7 +7,14 @@ const FIRE_BUFFER := 0.14
 const AIM_TRACK := 48.0
 const RECOIL_RECOVER := 22.0
 const MUZZLE_FLASH := 0.055
-const TRACER_LIFE := 0.05
+const TRACER_LIFE := 0.10
+const TRACER_LIFE_TEST := 0.45
+const TRACER_GROUP := "weapon_tracers"
+const TRACER_Z := 40
+const TRACER_WIDTH_HIT := 2.8
+const TRACER_WIDTH_MISS := 2.5
+const TRACER_MIN_LENGTH := 14.0
+const TRACER_MIN_ALPHA := 0.94
 const KICK_RECOVER := 28.0
 const AUTO_RPM := 400.0
 
@@ -98,3 +105,110 @@ static func mouse_aim(from: Vector2, mouse: Vector2) -> float:
 	if mouse.is_equal_approx(from):
 		return 0.0
 	return (mouse - from).angle()
+
+
+static func tracer_travel(weapon: WeaponData) -> float:
+	if weapon == null:
+		return 900.0
+	return maxf(float(weapon.max_range), 1.0)
+
+
+static func visible_tracer_color(color: Color) -> Color:
+	var c := color
+	if c.r + c.g + c.b < 0.45:
+		c = Color(1.0, 0.82, 0.35, 1.0)
+	c.a = maxf(c.a, TRACER_MIN_ALPHA)
+	return c
+
+
+## Tracers never encode damage falloff — same brightness at every range.
+static func tracer_color_for_shot(weapon: WeaponData, _distance: float = 0.0) -> Color:
+	var raw := Color(1.0, 0.82, 0.35, 1.0)
+	if weapon:
+		raw = weapon.tracer_color
+	return visible_tracer_color(raw)
+
+
+static func tracer_endpoints(from: Vector2, to: Vector2) -> PackedVector2Array:
+	var delta := to - from
+	if delta.length() < TRACER_MIN_LENGTH:
+		var dir := delta.normalized() if delta.length_squared() > 0.0001 else Vector2.RIGHT
+		to = from + dir * TRACER_MIN_LENGTH
+	return PackedVector2Array([from, to])
+
+
+static func pellet_shot_angles(weapon: WeaponData, angle: float) -> PackedFloat32Array:
+	var n := 1 if weapon == null else maxi(int(weapon.pellet_count), 1)
+	var spread := 0.0 if weapon == null else deg_to_rad(float(weapon.spread_degrees))
+	var out := PackedFloat32Array()
+	for i in n:
+		var off := 0.0
+		if n > 1 and spread > 0.0:
+			off = spread * (randf() * 2.0 - 1.0)
+		elif spread > 0.0:
+			off = spread * (randf() * 2.0 - 1.0)
+		out.append(angle + off)
+	return out
+
+
+static func make_tracer_line(from: Vector2, to: Vector2, color: Color, hit: bool) -> Line2D:
+	var pts := tracer_endpoints(from, to)
+	var line := Line2D.new()
+	line.name = "WeaponTracer"
+	line.width = TRACER_WIDTH_HIT if hit else TRACER_WIDTH_MISS
+	line.default_color = visible_tracer_color(color)
+	line.z_index = TRACER_Z
+	line.antialiased = true
+	line.begin_cap_mode = Line2D.LINE_CAP_ROUND
+	line.end_cap_mode = Line2D.LINE_CAP_ROUND
+	line.joint_mode = Line2D.LINE_JOINT_ROUND
+	line.top_level = true
+	line.global_position = Vector2.ZERO
+	line.add_point(pts[0])
+	line.add_point(pts[1])
+	line.add_to_group(TRACER_GROUP)
+	var glow := Line2D.new()
+	glow.name = "TracerGlow"
+	glow.width = line.width * 2.3
+	glow.default_color = Color(line.default_color.r, line.default_color.g, line.default_color.b, 0.32)
+	glow.z_index = -1
+	glow.antialiased = true
+	glow.begin_cap_mode = Line2D.LINE_CAP_ROUND
+	glow.end_cap_mode = Line2D.LINE_CAP_ROUND
+	glow.add_point(pts[0])
+	glow.add_point(pts[1])
+	line.add_child(glow)
+	return line
+
+
+static func spawn_tracer(host: Node, from: Vector2, to: Vector2, color: Color, hit: bool) -> Line2D:
+	var line := make_tracer_line(from, to, color, hit)
+	if host == null or not host.is_inside_tree():
+		return line
+	var tree := host.get_tree()
+	var parent: Node = host
+	if tree:
+		if tree.current_scene:
+			parent = tree.current_scene
+		elif tree.root:
+			parent = tree.root
+	parent.add_child(line)
+	var life := TRACER_LIFE_TEST if GameState.test_mode else TRACER_LIFE
+	if tree:
+		var t := tree.create_timer(life)
+		t.timeout.connect(line.queue_free)
+	return line
+
+
+static func spawn_predicted_tracers(host: Node, origin: Vector2, angle: float, weapon: WeaponData) -> Array:
+	var spawned: Array = []
+	if weapon == null or weapon.is_melee:
+		return spawned
+	var color := tracer_color_for_shot(weapon)
+	var travel := tracer_travel(weapon)
+	for pellet_angle in pellet_shot_angles(weapon, angle):
+		var dir := Vector2.from_angle(pellet_angle)
+		var line := spawn_tracer(host, origin, origin + dir * travel, color, false)
+		if line:
+			spawned.append(line)
+	return spawned

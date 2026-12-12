@@ -18,13 +18,17 @@ extends Resource
 @export var knockback: float = 0.0
 @export var max_range: float = 900.0
 @export var ammo_key: String = "ammo_pistol"
-@export var tracer_color: Color = Color(1.0, 0.82, 0.35, 0.85)
+@export var tracer_color: Color = Color(1.0, 0.82, 0.35, 0.95)
 @export var muzzle_size: float = 1.0
 @export var swing_seconds: float = 0.55
 @export var automatic: bool = false
 @export var recoil_degrees: float = 0.0
 @export var instant_headshot: bool = false
 @export var projectile_speed: float = 900.0
+## Distance (px) where damage-over-distance begins. Negative = derive from weapon class.
+@export var falloff_start: float = -1.0
+## Damage multiplier at max_range. Negative = derive from weapon class. 1.0 = no falloff.
+@export var min_damage_factor: float = -1.0
 
 
 func is_continuous_melee() -> bool:

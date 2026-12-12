@@ -24,3 +24,5 @@ recoil_degrees = 0.0
 projectile_speed = 0.0
 muzzle_size = 0.15
 automatic = false
+min_damage_factor = 1.0
+falloff_start = 0.0
