@@ -5,10 +5,16 @@
 [resource]
 script = ExtResource("1")
 id = "houses"
-display_name = "Highland Shotgun Houses"
-flavor = "Neighbors who didn't make it."
+display_name = "Highland Duplexes"
+flavor = "Neighbors who didn't make it. Kitchens, closets, a kid's bat in the hall."
+building_type = "Residences"
+loot_hint = "Pantries, closets, a hallway bat"
 danger_rating = 1
+hour_cost = 2
 survivor_chance = 0.22
+gun_chance = 0.18
+supplies_min = 8
+supplies_max = 16
 loot_weights = {
 "food": 2.2,
 "ammo_pistol": 1.1,
@@ -18,4 +24,4 @@ loot_weights = {
 "weapon": 0.45
 }
 weapon_pool = PackedStringArray("baseball_bat", "hunting_rifle")
-map_position = Vector2(620, 180)
+map_position = Vector2(600, 210)

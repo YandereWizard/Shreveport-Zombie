@@ -151,6 +151,9 @@ func _run_host() -> void:
 	await _wait(0.2)
 	_mark("search_loot", loot.size() > 0)
 	_mark("loot_synced_host", GameState.last_loot.has("building"))
+	_mark("daylight_spent_host", GameState.daylight_hours < GameState.DAYLIGHT_HOURS_MAX, "hours=%s" % GameState.daylight_hours)
+	_mark("building_searched_host", GameState.is_building_searched("houses"))
+	_mark("supplies_gained_host", GameState.supplies > 0, "supplies=%s" % GameState.supplies)
 	GameState.ensure_player(1, "convict")
 	var other := _other_id()
 	GameState.ensure_player(other, "big_mike")
@@ -244,6 +247,8 @@ func _run_join() -> void:
 	while GameState.last_loot.is_empty() and Time.get_ticks_msec() - t0 < 8000:
 		await get_tree().process_frame
 	_mark("loot_synced_client", GameState.last_loot.size() > 0 or GameState.search_budget < 90)
+	_mark("daylight_synced_client", GameState.daylight_hours < GameState.DAYLIGHT_HOURS_MAX or GameState.is_building_searched("houses"))
+	_mark("supplies_synced_client", GameState.supplies > 0 or GameState.last_loot.has("supplies"))
 	t0 = Time.get_ticks_msec()
 	while GameState.last_night_result == "" and Time.get_ticks_msec() - t0 < 8000:
 		await get_tree().process_frame

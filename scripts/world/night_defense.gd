@@ -137,6 +137,8 @@ func _on_phase(name: String) -> void:
 	match name:
 		"prep":
 			get_tree().change_scene_to_file("res://scenes/ui/prep.tscn")
+		"scavenge":
+			get_tree().change_scene_to_file("res://scenes/ui/scavenge_map.tscn")
 		"location_select":
 			get_tree().change_scene_to_file("res://scenes/ui/location_select.tscn")
 		"game_over":
