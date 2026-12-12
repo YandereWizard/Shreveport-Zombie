@@ -229,6 +229,36 @@ func _run_host() -> void:
 			_mark("zombie_damage", z.hp < hp0)
 			z.take_hit(Catalog.get_weapon("hunting_rifle"), "head", 1, Vector2(-1.0, 0.0))
 			_mark("host_headshot_splatter", z.get_node_or_null("HeadshotSplatter") != null)
+			_mark(
+				"host_headshot_death_clip",
+				z.anim_sm != null and str(z.anim_sm.current_animation()) == "headshot_death",
+				"anim=%s" % (z.anim_sm.current_animation() if z.anim_sm else "")
+			)
+			_mark("host_headshot_headless", bool(z.last_headshot_kill) and z.is_sprite_headless())
+			_mark("host_headshot_high_overkill", bool(z.last_headshot_obliterate))
+		var partial_z: Node = night.spawn_test_zombie("standard", 1)
+		await _wait(0.2)
+		_mark("host_partial_spawn", partial_z != null)
+		if partial_z:
+			partial_z.hp = 40.0
+			partial_z.helmet_hp = 0.0
+			var remaining: float = partial_z.hp
+			var pistol: WeaponData = Catalog.get_weapon("pistol")
+			var dmg: float = CombatResolver.headshot_damage_amount(pistol)
+			var overkill: float = CombatResolver.overkill_amount(dmg, remaining)
+			_mark(
+				"host_partial_overkill_below_threshold",
+				overkill < CombatResolver.HEADSHOT_HIGH_OVERKILL_THRESHOLD,
+				"overkill=%s dmg=%s remaining=%s" % [overkill, dmg, remaining]
+			)
+			partial_z.take_hit(pistol, "head", 1, Vector2(-1.0, 0.0))
+			_mark(
+				"host_partial_headshot_clip",
+				partial_z.anim_sm != null and str(partial_z.anim_sm.current_animation()) == "headshot_death_partial",
+				"anim=%s" % (partial_z.anim_sm.current_animation() if partial_z.anim_sm else "")
+			)
+			_mark("host_partial_not_obliterate", bool(partial_z.last_headshot_kill) and not bool(partial_z.last_headshot_obliterate))
+			_mark("host_partial_keeps_head_chunk", not partial_z.is_sprite_headless())
 		var crawler: Node = night.spawn_test_zombie("standard", 2)
 		await _wait(0.35)
 		_mark("host_crawler_spawned", crawler != null)
@@ -550,16 +580,33 @@ func _run_join() -> void:
 		_mark("client_vertical_move", absf(me.global_position.y - (y0 - 40.0)) < 1.0)
 	await _wait(1.2)
 	var saw_splat := false
+	var saw_headshot_death := false
+	var saw_headless_corpse := false
+	var saw_partial_death := false
+	var saw_partial_chunk := false
 	var splat_t0 := Time.get_ticks_msec()
-	while Time.get_ticks_msec() - splat_t0 < 2500:
+	while Time.get_ticks_msec() - splat_t0 < 4000:
 		for n in get_tree().get_nodes_in_group("zombies"):
 			if n.get_node_or_null("HeadshotSplatter") != null:
 				saw_splat = true
-				break
-		if saw_splat:
+			var clip := ""
+			if n.get("anim_sm") != null:
+				clip = str(n.anim_sm.current_animation())
+			if clip == "headshot_death":
+				saw_headshot_death = true
+			if clip == "headshot_death_partial":
+				saw_partial_death = true
+			if bool(n.get("last_headshot_kill")) or (n.has_method("is_sprite_headless") and bool(n.is_sprite_headless())):
+				saw_headless_corpse = true
+			if bool(n.get("last_headshot_kill")) and n.has_method("is_sprite_headless") and not bool(n.is_sprite_headless()) and not bool(n.get("last_headshot_obliterate")):
+				saw_partial_chunk = true
+		if saw_splat and saw_headshot_death and saw_partial_death:
 			break
 		await get_tree().process_frame
 	_mark("client_headshot_splatter", saw_splat)
+	_mark("client_sees_headshot_death", saw_headshot_death or saw_headless_corpse)
+	_mark("client_sees_headless_corpse", saw_headless_corpse)
+	_mark("client_sees_partial_headshot_death", saw_partial_death or saw_partial_chunk)
 	var saw_crawler := false
 	var saw_crawl_death := false
 	var crawl_t0 := Time.get_ticks_msec()

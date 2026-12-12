@@ -35,6 +35,7 @@ func run(args: PackedStringArray) -> void:
 	await _test_skinny_zombie_anims()
 	await _test_zombie_gore_and_dismember()
 	await _test_leg_shot_knockdown_and_crawl()
+	await _test_headshot_death_sequence()
 	await _test_night_survived_sunrise_gate()
 	await _test_survivor_anims()
 	await _test_rescued_survivors()
@@ -274,6 +275,38 @@ func _test_weapons_and_combat() -> void:
 	var rifle_head := CombatResolver.apply_hit(full_hp, rifle, "head")
 	_ok("rifle_headshot_oneshot_full_hp", bool(rifle_head.killed) and bool(rifle_head.instant_kill) and float(full_hp.hp) <= 0.0, str(rifle_head))
 	_ok("rifle_headshot_feedback_flag", bool(rifle_head.headshot))
+	var rifle_overkill: float = CombatResolver.overkill_amount(float(rifle_head.damage), 90.0)
+	_ok(
+		"rifle_headshot_high_overkill",
+		rifle_overkill >= CombatResolver.HEADSHOT_HIGH_OVERKILL_THRESHOLD and bool(rifle_head.get("high_overkill", false)),
+		"overkill=%s dmg=%s thresh=%s" % [rifle_overkill, rifle_head.damage, CombatResolver.HEADSHOT_HIGH_OVERKILL_THRESHOLD]
+	)
+	var pistol_hs_dmg: float = CombatResolver.headshot_damage_amount(pistol)
+	var pistol_low_hp := {"hp": 40.0, "helmet_hp": 0.0, "helmet_absorb": 0.85}
+	var pistol_low := CombatResolver.apply_hit(pistol_low_hp, pistol, "head")
+	var pistol_low_overkill: float = CombatResolver.overkill_amount(float(pistol_low.damage), 40.0)
+	_ok("pistol_low_overkill_kills", bool(pistol_low.killed) and bool(pistol_low.headshot), str(pistol_low))
+	_ok(
+		"pistol_low_overkill_below_threshold",
+		pistol_low_overkill < CombatResolver.HEADSHOT_HIGH_OVERKILL_THRESHOLD and not bool(pistol_low.get("high_overkill", false)),
+		"overkill=%s dmg=%s remaining=40" % [pistol_low_overkill, pistol_low.damage]
+	)
+	var pistol_high_hp := {"hp": 10.0, "helmet_hp": 0.0, "helmet_absorb": 0.85}
+	var pistol_high := CombatResolver.apply_hit(pistol_high_hp, pistol, "head")
+	var pistol_high_overkill: float = CombatResolver.overkill_amount(float(pistol_high.damage), 10.0)
+	_ok(
+		"pistol_high_overkill_above_threshold",
+		pistol_high_overkill >= CombatResolver.HEADSHOT_HIGH_OVERKILL_THRESHOLD and bool(pistol_high.get("high_overkill", false)),
+		"overkill=%s dmg=%s remaining=10" % [pistol_high_overkill, pistol_high.damage]
+	)
+	_ok("overkill_helper_matches_damage_minus_hp", absf(pistol_low_overkill - (pistol_hs_dmg - 40.0)) < 0.05)
+	var revolver: WeaponData = Catalog.get_weapon("revolver")
+	var rev_hs := CombatResolver.apply_hit({"hp": 90.0, "helmet_hp": 0.0, "helmet_absorb": 0.85}, revolver, "head")
+	_ok(
+		"revolver_headshot_high_overkill",
+		bool(rev_hs.killed) and bool(rev_hs.get("high_overkill", false)),
+		"overkill=%s dmg=%s" % [rev_hs.get("overkill", 0.0), rev_hs.damage]
+	)
 	var tank := {"hp": 200.0, "helmet_hp": 0.0, "helmet_absorb": 0.85}
 	var rifle_body := CombatResolver.apply_hit(tank, rifle, "body")
 	_ok(
@@ -1969,7 +2002,7 @@ func _test_skinny_zombie_anims() -> void:
 		"attack_one_arm_left", "attack_one_arm_right",
 		"hit_recoil", "hit_body_left", "hit_body_right",
 		"hit_head_left", "hit_head_right",
-		"death", "fall",
+		"death", "fall", "headshot_death", "headshot_death_partial",
 		"leg_stun", "fall_down",
 		"crawl_left", "crawl_right",
 		"crawl_attack_left", "crawl_attack_right",
@@ -1983,7 +2016,7 @@ func _test_skinny_zombie_anims() -> void:
 		"attack_one_arm_left": 4, "attack_one_arm_right": 4,
 		"hit_recoil": 4, "hit_body_left": 4, "hit_body_right": 4,
 		"hit_head_left": 4, "hit_head_right": 4,
-		"death": 6, "fall": 6,
+		"death": 6, "fall": 6, "headshot_death": 6, "headshot_death_partial": 6,
 		"leg_stun": 4, "fall_down": 6,
 		"crawl_left": 6, "crawl_right": 6,
 		"crawl_attack_left": 4, "crawl_attack_right": 4,
@@ -2087,6 +2120,18 @@ func _test_skinny_zombie_anims() -> void:
 	_ok("sm_death_locked", sm.current_animation() == "death")
 	sm.tick(2.0)
 	_ok("sm_death_finished", sm.death_done)
+	var hsm := ZombieAnimStateMachine.new()
+	hsm.notify_death(true, true)
+	_ok("sm_headshot_death", hsm.current_animation() == "headshot_death")
+	_ok("sm_headshot_death_not_generic", hsm.current_animation() != "death")
+	hsm.tick(2.0)
+	_ok("sm_headshot_death_finished", hsm.death_done)
+	var psm := ZombieAnimStateMachine.new()
+	psm.notify_death(true, false)
+	_ok("sm_headshot_death_partial", psm.current_animation() == "headshot_death_partial")
+	_ok("sm_partial_not_full_headless", psm.current_animation() != "headshot_death")
+	psm.tick(2.0)
+	_ok("sm_headshot_partial_finished", psm.death_done)
 
 	var ksm := ZombieAnimStateMachine.new()
 	ksm.set_facing_x(1.0)
@@ -2310,7 +2355,7 @@ func _test_leg_shot_knockdown_and_crawl() -> void:
 	_ok("crawl_slower_than_run", ZombiePacing.crawl_speed(40.0) < ZombiePacing.move_speed(40.0, true))
 	_ok("crawl_mult_band", ZombiePacing.CRAWL_SPEED_MULT > 0.0 and ZombiePacing.CRAWL_SPEED_MULT < ZombiePacing.RUN_SPEED_MULT)
 	_ok("lib_defines_crawl_death", "crawl_death" in ZombieAnimationLibrary.animation_names())
-	_ok("lib_death_clips_distinct", ZombieAnimationLibrary.is_death_clip("death") and ZombieAnimationLibrary.is_death_clip("crawl_death"))
+	_ok("lib_death_clips_distinct", ZombieAnimationLibrary.is_death_clip("death") and ZombieAnimationLibrary.is_death_clip("crawl_death") and ZombieAnimationLibrary.is_death_clip("headshot_death") and ZombieAnimationLibrary.is_death_clip("headshot_death_partial"))
 	var meta: Dictionary = ZombieAnimationLibrary.sheet_meta("skinny")
 	var packed: Dictionary = meta.get("animations", {})
 	_ok("sheet_standing_rows_unmoved", int(packed.get("walk_left", {}).get("row", -1)) == 0 and int(packed.get("death", {}).get("row", -1)) == 13)
@@ -2318,6 +2363,10 @@ func _test_leg_shot_knockdown_and_crawl() -> void:
 	_ok("sheet_crawl_death_not_death_row", int(packed.get("crawl_death", {}).get("row", -1)) != int(packed.get("death", {}).get("row", -1)))
 	var tex: Texture2D = load("res://assets/sprites/zombies/skinny_zombie_sheet.png")
 	_ok("crawl_sheet_taller", tex != null and tex.get_height() >= 21 * 128)
+	_ok("headshot_sheet_taller", tex != null and tex.get_height() >= 23 * 128)
+	_ok("sheet_headshot_death_row", int(packed.get("headshot_death", {}).get("row", -1)) == 21)
+	_ok("sheet_headshot_partial_row", int(packed.get("headshot_death_partial", {}).get("row", -1)) == 22)
+	_ok("sheet_headshot_not_death_row", int(packed.get("headshot_death", {}).get("row", -1)) != int(packed.get("death", {}).get("row", -1)))
 	var skinny_frames: SpriteFrames = ZombieAnimationLibrary.sprite_frames_for("skinny")
 	var death_mid: Image = _clip_frame_image(skinny_frames, "death", 3)
 	var fall_mid: Image = _clip_frame_image(skinny_frames, "fall_down", 3)
@@ -2465,11 +2514,22 @@ func _test_leg_shot_knockdown_and_crawl() -> void:
 	head_z.take_hit(rifle, "head", 1)
 	_ok("rifle_headshot_still_oneshot", head_z.hp <= 0.0 and head_z.alive == false)
 	_ok("rifle_headshot_still_standing_death", head_z.anim_sm == null or str(head_z.anim_sm.current_animation()) != "crawl_death")
+	_ok("rifle_headshot_uses_headshot_clip", head_z.anim_sm == null or str(head_z.anim_sm.current_animation()) == "headshot_death", "anim=%s" % (head_z.anim_sm.current_animation() if head_z.anim_sm else ""))
 	_ok("rifle_headshot_headless_sprite", head_z.last_headshot_kill and head_z.is_sprite_headless())
 	_ok("rifle_headshot_no_overlay", head_z.overlay_gore_hidden())
 
 	night.queue_free()
 	await get_tree().process_frame
+
+
+func _opaque_ymax(img: Image) -> int:
+	if img == null:
+		return 0
+	for y in range(img.get_height() - 1, -1, -1):
+		for x in range(img.get_width()):
+			if img.get_pixel(x, y).a > 0.18:
+				return y
+	return 0
 
 
 func _clip_frame_image(frames: SpriteFrames, anim: String, idx: int) -> Image:
@@ -2563,6 +2623,198 @@ func _wounded_clip_keeps_one_leg(frames: SpriteFrames, anim: String) -> bool:
 	var ok := ZombieWounds.sprite_shows_one_leg(spr)
 	spr.queue_free()
 	return ok
+
+
+func _headshot_clip_has_real_motion(anim: String) -> bool:
+	var frames: SpriteFrames = ZombieAnimationLibrary.sprite_frames_for("skinny")
+	if frames == null or frames.get_frame_count(anim) < 6:
+		return false
+	var imgs: Array = []
+	for i in range(6):
+		imgs.append(_clip_frame_image(frames, anim, i))
+	var min_aligned := 999999
+	for i in range(5):
+		var x := _aligned_silhouette_xor(imgs[i], imgs[i + 1])
+		if x < min_aligned:
+			min_aligned = x
+	return min_aligned >= 40
+
+
+func _test_headshot_death_sequence() -> void:
+	_ok("lib_defines_headshot_death", "headshot_death" in ZombieAnimationLibrary.animation_names())
+	_ok("lib_defines_headshot_partial", "headshot_death_partial" in ZombieAnimationLibrary.animation_names())
+	_ok("lib_headshot_is_death_clip", ZombieAnimationLibrary.is_death_clip("headshot_death"))
+	_ok("lib_partial_is_death_clip", ZombieAnimationLibrary.is_death_clip("headshot_death_partial"))
+	_ok("lib_headshot_not_generic_death", not (ZombieAnimationLibrary.spec_for("headshot_death").is_empty()))
+	_ok("lib_headshot_clip_helper_full", ZombieAnimationLibrary.headshot_death_clip(true) == "headshot_death")
+	_ok("lib_headshot_clip_helper_partial", ZombieAnimationLibrary.headshot_death_clip(false) == "headshot_death_partial")
+
+	var sf: SpriteFrames = ZombieAnimationLibrary.sprite_frames_for("skinny")
+	_ok("headshot_clip_has_six_frames", sf != null and sf.has_animation("headshot_death") and sf.get_frame_count("headshot_death") == 6)
+	_ok("partial_clip_has_six_frames", sf != null and sf.has_animation("headshot_death_partial") and sf.get_frame_count("headshot_death_partial") == 6)
+	var all_headless := true
+	var max_head_px := 0
+	for i in range(6):
+		var img: Image = _clip_frame_image(sf, "headshot_death", i)
+		var n: int = ZombieWounds.head_opaque_count(img, false)
+		max_head_px = maxi(max_head_px, n)
+		if n >= 18:
+			all_headless = false
+	_ok("headshot_every_frame_headless", all_headless, "max_head_px=%s" % max_head_px)
+	_ok("headshot_frames_articulate", _headshot_clip_has_real_motion("headshot_death"))
+	var lie: Image = _clip_frame_image(sf, "headshot_death", 5)
+	var lie_ymax := _opaque_ymax(lie)
+	_ok("headshot_lie_on_ground_line", lie_ymax >= 119 and lie_ymax <= 123, "ymax=%s" % lie_ymax)
+
+	var partial_has_head := false
+	var partial_standing_head := 0
+	for i in range(3):
+		var pimg: Image = _clip_frame_image(sf, "headshot_death_partial", i)
+		var pn: int = ZombieWounds.head_opaque_count(pimg, false)
+		partial_standing_head = maxi(partial_standing_head, pn)
+		if pn >= 18:
+			partial_has_head = true
+	_ok("partial_standing_frames_keep_head_chunk", partial_has_head, "max_head_px=%s" % partial_standing_head)
+	_ok("partial_frames_articulate", _headshot_clip_has_real_motion("headshot_death_partial"))
+	var plie: Image = _clip_frame_image(sf, "headshot_death_partial", 5)
+	var plie_ymax := _opaque_ymax(plie)
+	_ok("partial_lie_on_ground_line", plie_ymax >= 119 and plie_ymax <= 123, "ymax=%s" % plie_ymax)
+
+	var baked: SpriteFrames = ZombieWounds.frames_for("skinny", 0, false, false, true)
+	var bake_ok := true
+	for i in range(6):
+		var src_img: Image = _clip_frame_image(sf, "headshot_death", i)
+		var baked_img: Image = _clip_frame_image(baked, "headshot_death", i)
+		if _silhouette_xor(src_img, baked_img) > 12:
+			bake_ok = false
+		if ZombieWounds.head_opaque_count(baked_img, false) >= 18:
+			bake_ok = false
+	_ok("headshot_wounds_do_not_double_erase", bake_ok)
+	var partial_bake_ok := true
+	for i in range(3):
+		var psrc: Image = _clip_frame_image(sf, "headshot_death_partial", i)
+		var pbaked: Image = _clip_frame_image(baked, "headshot_death_partial", i)
+		if _silhouette_xor(psrc, pbaked) > 12:
+			partial_bake_ok = false
+		if ZombieWounds.head_opaque_count(pbaked, false) < 18:
+			partial_bake_ok = false
+	_ok("partial_wounds_keep_authored_chunk", partial_bake_ok)
+	_ok("authored_headless_clip_flag", ZombieWounds.is_authored_headless_clip("headshot_death") and not ZombieWounds.is_authored_headless_clip("death"))
+	_ok("authored_partial_clip_flag", ZombieWounds.is_authored_head_wound_clip("headshot_death_partial") and not ZombieWounds.is_authored_head_wound_clip("headshot_death"))
+
+	GameState.reset_run_economy()
+	GameState.test_mode = true
+	GameState.location_id = "residential"
+	GameState.night_index = 1
+	GameState._init_barricades_for_location()
+	var night: Node = load("res://scenes/world/night_defense.tscn").instantiate()
+	add_child(night)
+	await get_tree().process_frame
+	await get_tree().process_frame
+
+	var body_z: Node = night.spawn_test_zombie("standard", 1)
+	await get_tree().process_frame
+	body_z.hp = 1.0
+	body_z.take_hit(Catalog.get_weapon("pistol"), "body", 1)
+	await get_tree().process_frame
+	var body_clip := str(body_z.anim_sm.current_animation()) if body_z.anim_sm else ""
+	_ok("body_kill_plays_death", body_clip == "death" or body_clip == "fall", "anim=%s" % body_clip)
+	_ok("body_kill_keeps_head", not body_z.last_headshot_kill and not body_z.is_sprite_headless())
+	_ok("body_kill_short_linger", is_equal_approx(body_z.CORPSE_LINGER, 0.45) or body_z.CORPSE_LINGER < 1.0)
+
+	var pistol: WeaponData = Catalog.get_weapon("pistol")
+	var low_z: Node = night.spawn_test_zombie("standard", 0)
+	await get_tree().process_frame
+	low_z.hp = 40.0
+	low_z.helmet_hp = 0.0
+	var low_remaining: float = low_z.hp
+	var low_dmg: float = CombatResolver.headshot_damage_amount(pistol)
+	var low_overkill: float = CombatResolver.overkill_amount(low_dmg, low_remaining)
+	_ok(
+		"low_overkill_math_below_threshold",
+		low_overkill < CombatResolver.HEADSHOT_HIGH_OVERKILL_THRESHOLD,
+		"overkill=%s dmg=%s remaining=%s" % [low_overkill, low_dmg, low_remaining]
+	)
+	low_z.take_hit(pistol, "head", 1)
+	await get_tree().process_frame
+	_ok("low_overkill_plays_partial", low_z.anim_sm != null and str(low_z.anim_sm.current_animation()) == "headshot_death_partial", "anim=%s" % (low_z.anim_sm.current_animation() if low_z.anim_sm else ""))
+	_ok("low_overkill_flag_false", low_z.last_headshot_kill and not bool(low_z.last_headshot_obliterate))
+	_ok("low_overkill_keeps_head_chunk", not low_z.is_sprite_headless())
+	var low_spr: Node = low_z.get_node_or_null("Sprite")
+	if low_spr is AnimatedSprite2D:
+		_ok("low_overkill_sprite_clip", str((low_spr as AnimatedSprite2D).animation) == "headshot_death_partial", "sprite=%s" % (low_spr as AnimatedSprite2D).animation)
+
+	var hi_pistol_z: Node = night.spawn_test_zombie("standard", 1)
+	await get_tree().process_frame
+	hi_pistol_z.hp = 10.0
+	hi_pistol_z.helmet_hp = 0.0
+	var hi_remaining: float = hi_pistol_z.hp
+	var hi_overkill: float = CombatResolver.overkill_amount(low_dmg, hi_remaining)
+	_ok(
+		"high_overkill_pistol_math",
+		hi_overkill >= CombatResolver.HEADSHOT_HIGH_OVERKILL_THRESHOLD,
+		"overkill=%s dmg=%s remaining=%s" % [hi_overkill, low_dmg, hi_remaining]
+	)
+	hi_pistol_z.take_hit(pistol, "head", 1)
+	await get_tree().process_frame
+	_ok("high_overkill_pistol_plays_full", hi_pistol_z.anim_sm != null and str(hi_pistol_z.anim_sm.current_animation()) == "headshot_death", "anim=%s" % (hi_pistol_z.anim_sm.current_animation() if hi_pistol_z.anim_sm else ""))
+	_ok("high_overkill_pistol_flag", hi_pistol_z.last_headshot_kill and bool(hi_pistol_z.last_headshot_obliterate))
+	_ok("high_overkill_pistol_headless", hi_pistol_z.is_sprite_headless())
+
+	var rifle: WeaponData = Catalog.get_weapon("hunting_rifle")
+	var head_z: Node = night.spawn_test_zombie("standard", 2)
+	await get_tree().process_frame
+	head_z.hp = 90.0
+	head_z.helmet_hp = 0.0
+	head_z.take_hit(rifle, "head", 1)
+	await get_tree().process_frame
+	_ok("headshot_kill_plays_headshot_death", head_z.anim_sm != null and str(head_z.anim_sm.current_animation()) == "headshot_death", "anim=%s" % (head_z.anim_sm.current_animation() if head_z.anim_sm else ""))
+	_ok("headshot_kill_not_generic_death", head_z.anim_sm == null or str(head_z.anim_sm.current_animation()) != "death")
+	_ok("headshot_kill_headless", head_z.last_headshot_kill and head_z.is_sprite_headless())
+	_ok("rifle_headshot_obliterate_flag", bool(head_z.last_headshot_obliterate))
+	_ok("headshot_corpse_linger_about_2s", absf(float(head_z.HEADSHOT_CORPSE_LINGER) - 2.0) < 0.15, "linger=%s" % head_z.HEADSHOT_CORPSE_LINGER)
+	var spr: Node = head_z.get_node_or_null("Sprite")
+	if spr is AnimatedSprite2D:
+		_ok("headshot_sprite_clip", str((spr as AnimatedSprite2D).animation) == "headshot_death", "sprite=%s" % (spr as AnimatedSprite2D).animation)
+
+	var anim_dur: float = ZombieAnimationLibrary.one_shot_duration("headshot_death")
+	var remain: float = anim_dur + 0.12
+	while remain > 0.0 and is_instance_valid(head_z) and (head_z.anim_sm == null or not head_z.anim_sm.death_done):
+		var step: float = minf(0.04, remain)
+		head_z._tick_death(step)
+		remain -= step
+	if is_instance_valid(head_z) and float(head_z.get("_corpse_linger")) < 0.0:
+		head_z._tick_death(0.016)
+	_ok("headshot_anim_completes", head_z.anim_sm != null and head_z.anim_sm.death_done)
+	_ok("headshot_corpse_still_present", is_instance_valid(head_z) and head_z.is_inside_tree())
+	_ok(
+		"headshot_linger_armed",
+		float(head_z.get("_corpse_linger")) >= 1.85 and float(head_z.get("_corpse_linger")) <= 2.15,
+		"linger=%s" % head_z.get("_corpse_linger")
+	)
+	head_z._tick_death(1.50)
+	_ok("headshot_holds_after_1_5s", is_instance_valid(head_z) and head_z.is_inside_tree())
+	head_z._tick_death(1.00)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_ok("headshot_cleanup_after_2s_hold", not is_instance_valid(head_z) or not head_z.is_inside_tree())
+
+	var crawl_head: Node = night.spawn_test_zombie("standard", 3)
+	await get_tree().process_frame
+	crawl_head.hp = 90.0
+	crawl_head.take_hit(Catalog.get_weapon("pistol"), "leg", 1)
+	for i in range(90):
+		await get_tree().physics_frame
+		if crawl_head.is_crawling():
+			break
+	_ok("headshot_test_crawler_ready", crawl_head.is_crawling())
+	crawl_head.take_hit(rifle, "head", 1)
+	await get_tree().process_frame
+	_ok("crawl_headshot_still_crawl_death", crawl_head.anim_sm == null or str(crawl_head.anim_sm.current_animation()) == "crawl_death")
+	_ok("crawl_headshot_still_headless", crawl_head.last_headshot_kill and crawl_head.is_sprite_headless())
+
+	night.queue_free()
+	await get_tree().process_frame
 
 
 func _test_night_survived_sunrise_gate() -> void:

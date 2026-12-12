@@ -20,7 +20,7 @@ var dying: bool = false
 var _death_started: bool = false
 var _corpse_linger: float = -1.0
 const CORPSE_LINGER := 0.45
-const HEADSHOT_CORPSE_LINGER := 2.2
+const HEADSHOT_CORPSE_LINGER := 2.0
 @export var starts_running: bool = false
 @export var is_sprinter: bool = false
 var is_running: bool = false
@@ -40,6 +40,7 @@ const LEG_LOCAL_RECT := Rect2(-14, -42, 28, 42)
 var last_hit_zone: String = ""
 var last_hit_was_headshot: bool = false
 var last_headshot_kill: bool = false
+var last_headshot_obliterate: bool = false
 var last_hit_dir: Vector2 = Vector2(-1.0, 0.0)
 var stomach_gore_level: int = 0
 var torso_firearm_hits: int = 0
@@ -562,11 +563,12 @@ func _apply_weapon_hit(weapon: WeaponData, zone: String) -> void:
 	last_hit_zone = zone
 	last_hit_was_headshot = bool(res.get("headshot", false))
 	last_headshot_kill = zone == "head" and hp <= 0.0 and (bool(res.get("headshot", false)) or bool(res.get("instant_kill", false)))
+	last_headshot_obliterate = last_headshot_kill and bool(res.get("high_overkill", false))
 	AudioDirector.play("hit_head" if zone == "head" else "hit_body")
 	if last_headshot_kill:
 		_spawn_headshot_feedback()
 		if Net.is_server(self):
-			rpc("_net_headshot_fx", last_hit_dir.x, last_hit_dir.y)
+			rpc("_net_headshot_fx", last_hit_dir.x, last_hit_dir.y, last_headshot_obliterate)
 	if res.get("helmet_broke", false):
 		AudioDirector.play("helmet_break")
 		_apply_archetype_visual()
@@ -607,7 +609,7 @@ func _die() -> void:
 	log_event_death()
 	_begin_death()
 	if Net.is_server(self):
-		rpc("_net_death")
+		rpc("_net_death", last_headshot_kill, last_headshot_obliterate)
 		_broadcast_sync()
 
 
@@ -642,7 +644,7 @@ func _begin_death() -> void:
 	set_physics_process(true)
 	_refresh_wounded_sprite()
 	if anim_sm:
-		anim_sm.notify_death()
+		anim_sm.notify_death(last_headshot_kill, last_headshot_obliterate)
 	else:
 		_corpse_linger = HEADSHOT_CORPSE_LINGER if last_headshot_kill else CORPSE_LINGER
 
@@ -748,7 +750,8 @@ func _broadcast_sync() -> void:
 		trap_slow_mult,
 		trap_slow_timer,
 		leg_severed,
-		last_headshot_kill
+		last_headshot_kill,
+		last_headshot_obliterate
 	)
 
 
@@ -1005,9 +1008,18 @@ func _sync_z(
 	p_slow: float = 1.0,
 	p_slow_timer: float = 0.0,
 	p_leg_severed: bool = false,
-	p_headless: bool = false
+	p_headless: bool = false,
+	p_high_overkill: bool = false
 ) -> void:
-	if not is_inside_tree() or dying or _death_started:
+	if not is_inside_tree():
+		return
+	if p_headless:
+		last_headshot_kill = true
+		last_hit_was_headshot = true
+		last_headshot_obliterate = p_high_overkill
+	if dying or _death_started:
+		if p_headless and anim_sm:
+			_retarget_headshot_death(p_high_overkill)
 		return
 	global_position = pos
 	hp = p_hp
@@ -1026,9 +1038,6 @@ func _sync_z(
 		_apply_arm_severed(severed_side, global_position + ZombieGore.SHOULDER_LOCAL, Vector2.ZERO, 0.0, false)
 	if p_leg_severed:
 		leg_severed = true
-	if p_headless:
-		last_headshot_kill = true
-		last_hit_was_headshot = true
 	if not p_alive:
 		alive = false
 		_begin_death()
@@ -1061,8 +1070,16 @@ func _net_sever_arm(side: String, ox: float, oy: float, ix: float, iy: float, sp
 
 
 @rpc("authority", "call_remote", "reliable")
-func _net_death() -> void:
-	if not is_inside_tree() or _death_started:
+func _net_death(p_headshot: bool = false, p_high_overkill: bool = false) -> void:
+	if not is_inside_tree():
+		return
+	if p_headshot:
+		last_headshot_kill = true
+		last_hit_was_headshot = true
+		last_headshot_obliterate = p_high_overkill
+	if _death_started:
+		if p_headshot and anim_sm:
+			_retarget_headshot_death(p_high_overkill)
 		return
 	alive = false
 	_begin_death()
@@ -1089,14 +1106,31 @@ func _net_knockdown() -> void:
 
 
 @rpc("authority", "call_remote", "reliable")
-func _net_headshot_fx(dir_x: float = -1.0, dir_y: float = 0.0) -> void:
+func _net_headshot_fx(dir_x: float = -1.0, dir_y: float = 0.0, p_high_overkill: bool = false) -> void:
 	if not is_inside_tree():
 		return
 	last_hit_was_headshot = true
 	last_headshot_kill = true
+	last_headshot_obliterate = p_high_overkill
 	if absf(dir_x) + absf(dir_y) > 0.001:
 		last_hit_dir = Vector2(dir_x, dir_y).normalized()
+	if (_death_started or dying) and anim_sm:
+		_retarget_headshot_death(p_high_overkill)
 	_spawn_headshot_feedback()
+
+
+func _retarget_headshot_death(high_overkill: bool) -> void:
+	if anim_sm == null:
+		return
+	var cur := str(anim_sm.current_animation())
+	if cur == "crawl_death":
+		return
+	var want := ZombieAnimationLibrary.headshot_death_clip(high_overkill)
+	if cur == want:
+		return
+	last_headshot_obliterate = high_overkill
+	anim_sm.notify_death(true, high_overkill)
+	_refresh_wounded_sprite()
 
 
 func _spawn_headshot_feedback() -> void:

@@ -30,6 +30,19 @@ const MELEE_RAY_MASK := PHYSICS_LAYER_ZOMBIE + PHYSICS_LAYER_HEAD + PHYSICS_LAYE
 const DEFAULT_MELEE_ARC_DEGREES := 80.0
 const DEFAULT_MELEE_KNOCKBACK := 96.0
 
+## Lethal headshot overkill = `damage - remaining_hp_before_hit`.
+## Branch the standing death clip on this value, not on remaining HP %.
+##
+## Tuned to catalog headshot numbers (damage * headshot_multiplier):
+##   pistol         18 * 2.4  =  43.2  vs remaining 40 → overkill  3.2  (partial)
+##   mp5            12 * 1.9  =  22.8  barely-lethal                    (partial)
+##   shotgun pellet 14 * 1.65 =  23.1  barely-lethal                    (partial)
+##   revolver       50 * 2.15 = 107.5  vs remaining 90 → overkill 17.5  (full)
+##   hunting_rifle  68 * 3.6  = 244.8  vs remaining 90 → overkill 154.8 (full)
+## Instant-kill weapons report theoretical headshot damage (not remaining HP)
+## so a rifle always exceeds the threshold.
+const HEADSHOT_HIGH_OVERKILL_THRESHOLD := 16.0
+
 
 static func is_instant_headshot_weapon(weapon: WeaponData) -> bool:
 	if weapon == null:
@@ -39,7 +52,22 @@ static func is_instant_headshot_weapon(weapon: WeaponData) -> bool:
 	return weapon.id == "hunting_rifle"
 
 
+static func headshot_damage_amount(weapon: WeaponData) -> float:
+	if weapon == null:
+		return 0.0
+	return weapon.damage * weapon.headshot_multiplier
+
+
+static func overkill_amount(damage: float, remaining_hp: float) -> float:
+	return maxf(0.0, damage - remaining_hp)
+
+
+static func is_high_overkill_headshot(damage: float, remaining_hp: float) -> bool:
+	return overkill_amount(damage, remaining_hp) >= HEADSHOT_HIGH_OVERKILL_THRESHOLD
+
+
 static func apply_hit(zombie: Dictionary, weapon: WeaponData, zone: String) -> Dictionary:
+	var remaining_hp: float = float(zombie.get("hp", 0.0))
 	var result := {
 		"damage": 0.0,
 		"zone": zone,
@@ -47,7 +75,9 @@ static func apply_hit(zombie: Dictionary, weapon: WeaponData, zone: String) -> D
 		"killed": false,
 		"headshot": false,
 		"instant_kill": false,
-		"hp": float(zombie.get("hp", 0.0)),
+		"overkill": 0.0,
+		"high_overkill": false,
+		"hp": remaining_hp,
 		"helmet_hp": float(zombie.get("helmet_hp", 0.0)),
 	}
 	if weapon == null:
@@ -68,7 +98,9 @@ static func apply_hit(zombie: Dictionary, weapon: WeaponData, zone: String) -> D
 		result["headshot"] = true
 		if is_instant_headshot_weapon(weapon):
 			result["instant_kill"] = true
-			result["damage"] = result["hp"]
+			result["damage"] = headshot_damage_amount(weapon)
+			result["overkill"] = overkill_amount(result["damage"], remaining_hp)
+			result["high_overkill"] = is_high_overkill_headshot(result["damage"], remaining_hp)
 			result["hp"] = 0.0
 			result["killed"] = true
 			zombie["hp"] = 0.0
@@ -79,9 +111,12 @@ static func apply_hit(zombie: Dictionary, weapon: WeaponData, zone: String) -> D
 		## Leg shots deal body damage (no headshot multiplier) and can knockdown.
 		pass
 	result["damage"] = base
-	var hp: float = max(0.0, result["hp"] - base)
+	var hp: float = max(0.0, remaining_hp - base)
 	result["hp"] = hp
 	result["killed"] = hp <= 0.0
+	if bool(result["headshot"]) and bool(result["killed"]):
+		result["overkill"] = overkill_amount(base, remaining_hp)
+		result["high_overkill"] = is_high_overkill_headshot(base, remaining_hp)
 	zombie["hp"] = hp
 	zombie["helmet_hp"] = result["helmet_hp"]
 	return result
