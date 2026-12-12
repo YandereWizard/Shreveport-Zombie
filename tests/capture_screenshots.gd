@@ -22,11 +22,50 @@ func run(args: PackedStringArray) -> void:
 	await _shot_weapon_scale("weapon_scale_check.png")
 	await _shot_leg_crawl_sequence()
 	await _shot_scene("res://scenes/ui/scavenge_map.tscn", "04_scavenge_map.png", "hardware")
+	GameState.reset_run_economy()
+	GameState.location_id = "residential"
+	GameState.night_index = 1
+	GameState.phase = GameState.Phase.SCAVENGE
+	await _shot_plan_and_recap()
 	GameState.night_index = 3
 	GameState.pending_location_select = true
 	await _shot_scene("res://scenes/ui/location_select.tscn", "05_location_select.png")
 	print("SCREENSHOTS written to ", out_dir)
 	get_tree().quit(0)
+
+
+func _shot_plan_and_recap() -> void:
+	var scn: PackedScene = load("res://scenes/ui/scavenge_map.tscn")
+	var n: Node = scn.instantiate()
+	add_child(n)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	if n.has_method("select_building"):
+		n.select_building("hardware")
+		n.select_building("convenience")
+		n.select_building("houses")
+		n.select_building("diner")
+	if n.has_method("_refresh"):
+		n._refresh()
+	await get_tree().process_frame
+	await get_tree().create_timer(0.15).timeout
+	await _save_shot("04_scavenge_map_multiselect.png")
+	if n.has_method("_confirm_plan"):
+		n._confirm_plan()
+	elif n.has_method("confirm_day_plan"):
+		n.confirm_day_plan()
+	else:
+		GameState.confirm_day_plan()
+		if n.has_method("_show_recap"):
+			n._show_recap(GameState.last_day_recap)
+		elif n.has_method("_refresh"):
+			n._refresh()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	await get_tree().create_timer(0.15).timeout
+	await _save_shot("05_day_recap.png")
+	n.queue_free()
+	await get_tree().process_frame
 
 
 func _shot_weapon_scale(filename: String) -> void:
