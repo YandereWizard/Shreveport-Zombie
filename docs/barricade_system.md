@@ -25,7 +25,7 @@ LocationData.barricade_kit_id = "casino"        # Riverfront slot-machine wall
 | `segments` | `{id, y0, y1, slot}` fractions of the illustrated plate (north → south) |
 | `slant_deg` | Natural 3/4 perspective (~7° for Last Stand) |
 | `front_u` | Normalized X of the zombie-facing plank/metal edge |
-| `visual_width` | On-screen thickness, 75–95 px (waist-to-chest vs the 76 px survivor) |
+| `visual_width` | On-screen thickness, 75–95 px (waist-to-chest vs identity standing) |
 | `visual_overlap` | Jagged seam overlap in game px so intact bays composite as one wall |
 | `shoot_over_height` | Ridge height survivors aim over |
 | `hook` | Optional map-specific behaviour (`spinning_reel` for casino slots) |

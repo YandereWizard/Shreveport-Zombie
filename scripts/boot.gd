@@ -29,6 +29,12 @@ func _ready() -> void:
 		add_child(t)
 		await t.run(args)
 		return
+	if "--capture-scale-sheet" in args:
+		var t = load("res://tests/capture_scale_sheet.gd").new()
+		t.name = "ScaleSheet"
+		add_child(t)
+		await t.run(args)
+		return
 	get_tree().change_scene_to_file.call_deferred("res://scenes/ui/main_menu.tscn")
 
 

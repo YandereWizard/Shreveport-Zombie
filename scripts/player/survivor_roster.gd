@@ -12,9 +12,9 @@ const DEFAULT_ID := "survivor_1"
 const SHEET := "res://assets/sprites/survivors/survivor_base_sheet.png"
 const META := "res://assets/sprites/survivors/metadata.json"
 
-## On-screen standing height in pixels. Keeps survivors in the same band as
-## the skinny zombie (~68–82 px) with feet planted on the actor origin.
-const TARGET_STANDING_PX := 76.0
+## On-screen standing height in pixels (identity / mid-field). Matches the
+## standard zombie and reads as an adult vs the 100 px farm porch door.
+const TARGET_STANDING_PX := ModelScale.HUMAN_STANDING_PX
 
 ## Canonical profile table. Add a new id + sheet here (or call register())
 ## for Characters #2, #3, #4. `inherits` copies cell/anchor layout from another

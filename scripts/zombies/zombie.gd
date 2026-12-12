@@ -616,6 +616,10 @@ func rendered_standing_height() -> float:
 	return ZombieAnimationLibrary.standing_height_px(type_id)
 
 
+func world_standing_height() -> float:
+	return rendered_standing_height() * PerspectiveScale.at_y(global_position.y)
+
+
 func _scaled_rect(r: Rect2) -> Rect2:
 	var s := world_scale()
 	return Rect2(r.position * s, r.size * s)
@@ -822,10 +826,8 @@ func _refresh_ground_shadow() -> void:
 	var crawl := is_crawling() or is_falling()
 	ground_shadow.visible = true
 	ground_shadow.position = Vector2(0.0, 2.0)
-	var s := 1.15 if crawl else 0.95
-	if dying:
-		s = 1.4
-	ground_shadow.scale = Vector2(s, 0.5 * s)
+	var extra := 1.4 if dying else (1.15 if crawl else 1.0)
+	ground_shadow.scale = ModelScale.shadow_scale(world_standing_height(), extra)
 	ground_shadow.modulate = Color(0.05, 0.04, 0.03, 0.4 if not dying else 0.22)
 
 
