@@ -16,6 +16,7 @@ const PHYSICS_LAYER_ZOMBIE := 4
 const PHYSICS_LAYER_BARRICADE := 8
 const PHYSICS_LAYER_HEAD := 16
 const PHYSICS_LAYER_BODY := 32
+const PHYSICS_LAYER_SURVIVOR := 64
 const PHYSICS_LAYER_LEG := 128
 
 ## Player firearms (hitscan, pellets, tracers) hit zombie bodies/heads/legs.
