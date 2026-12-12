@@ -123,8 +123,8 @@ const CHAINSAW_ON_SCREEN_MIN := 36.0
 const CHAINSAW_ON_SCREEN_MAX := 40.0
 const AR_ON_SCREEN_MIN := 36.0
 const AR_ON_SCREEN_MAX := 42.0
-const CROSSBOW_ON_SCREEN_MIN := 36.0
-const CROSSBOW_ON_SCREEN_MAX := 42.0
+const CROSSBOW_ON_SCREEN_MIN := 48.0
+const CROSSBOW_ON_SCREEN_MAX := 60.0
 
 const WEAPON_SPEC := {
 	"pistol": {"size": Vector2i(56, 28), "grip": Vector2(12, 20), "barrel_tip": Vector2(54, 10), "on_screen_length": 19.0},
@@ -136,7 +136,7 @@ const WEAPON_SPEC := {
 	"baseball_bat": {"size": Vector2i(84, 24), "grip": Vector2(16, 12), "barrel_tip": Vector2(80, 12), "on_screen_length": 35.0},
 	"chainsaw": {"size": Vector2i(92, 34), "grip": Vector2(10, 22), "barrel_tip": Vector2(88, 14), "on_screen_length": 38.0},
 	"chainsaw_buzz": {"size": Vector2i(92, 34), "grip": Vector2(10, 22), "barrel_tip": Vector2(88, 14), "on_screen_length": 38.0},
-	"crossbow": {"size": Vector2i(104, 34), "grip": Vector2(18, 24), "barrel_tip": Vector2(100, 12), "on_screen_length": 40.0},
+	"crossbow": {"size": Vector2i(754, 216), "grip": Vector2(252, 175), "barrel_tip": Vector2(745, 73), "on_screen_length": 56.0},
 }
 
 
@@ -184,6 +184,28 @@ static func crossbow_reload_frame_count() -> int:
 	return 4
 
 
+static func is_illustrated_weapon(id: String) -> bool:
+	return id == "crossbow" or id.begins_with("crossbow")
+
+
+static func weapon_texture_filter(id: String) -> CanvasItem.TextureFilter:
+	if is_illustrated_weapon(id):
+		return CanvasItem.TEXTURE_FILTER_LINEAR
+	return CanvasItem.TEXTURE_FILTER_NEAREST
+
+
+static func _load_png(path: String) -> Texture2D:
+	if FileAccess.file_exists(path):
+		var img := Image.load_from_file(path)
+		if img != null and img.get_width() > 0:
+			return ImageTexture.create_from_image(img)
+	if ResourceLoader.exists(path):
+		var tex: Texture2D = load(path)
+		if tex:
+			return tex
+	return null
+
+
 static func weapon_texture(id: String, buzzing: bool = false, reload_progress: float = -1.0) -> Texture2D:
 	var key := id
 	if buzzing and (id == "chainsaw" or id == "chainsaw_buzz"):
@@ -194,6 +216,11 @@ static func weapon_texture(id: String, buzzing: bool = false, reload_progress: f
 		key = "crossbow_reload_%d" % reload_frame
 	if _weapon_cache.has(key):
 		return _weapon_cache[key]
+	if key == "crossbow" or key.begins_with("crossbow_reload_"):
+		var illustrated := _load_png("res://assets/sprites/weapons/%s.png" % key)
+		if illustrated:
+			_weapon_cache[key] = illustrated
+			return illustrated
 	var spec := weapon_spec(id)
 	var sz: Vector2i = spec["size"]
 	var img := Image.create(sz.x, sz.y, false, Image.FORMAT_RGBA8)
@@ -266,6 +293,10 @@ static func vest_spark_texture() -> Texture2D:
 static func bolt_projectile_texture() -> Texture2D:
 	if _fx_cache.has("bolt_proj"):
 		return _fx_cache["bolt_proj"]
+	var illustrated := _load_png("res://assets/sprites/weapons/crossbow_bolt.png")
+	if illustrated:
+		_fx_cache["bolt_proj"] = illustrated
+		return illustrated
 	var img := Image.create(28, 10, false, Image.FORMAT_RGBA8)
 	img.fill(Color(0, 0, 0, 0))
 	_rect(img, 0, 3, 6, 4, Color(0.62, 0.22, 0.12, 1.0))

@@ -753,7 +753,7 @@ func refresh_weapon_visual() -> void:
 			weapon_sprite.texture = SpriteFactory.weapon_texture(wid, false, reload_progress())
 		else:
 			weapon_sprite.texture = SpriteFactory.weapon_texture(wid, holding_attack and wid == "chainsaw")
-		weapon_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		weapon_sprite.texture_filter = SpriteFactory.weapon_texture_filter(wid)
 	if flash and flash.texture == null:
 		flash.texture = SpriteFactory.muzzle_flash_texture()
 	_sync_weapon_category()

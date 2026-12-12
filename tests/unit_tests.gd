@@ -6208,20 +6208,28 @@ func _test_crossbow() -> void:
 
 	var tex: Texture2D = SpriteFactory.weapon_texture("crossbow")
 	var st: Dictionary = _weapon_tex_stats(tex)
-	_ok("crossbow_model_crisp", tex != null and tex.get_width() >= 90 and int(st.get("colors", 0)) >= 8)
+	_ok("crossbow_model_crisp", tex != null and tex.get_width() >= 400 and int(st.get("colors", 0)) >= 24)
+	_ok("crossbow_illustrated_res", tex != null and tex.get_width() >= 400 and tex.get_height() >= 140)
 	_ok("crossbow_wood_and_metal", bool(st.get("wood")) and bool(st.get("metal")), str(st))
+	_ok("crossbow_zero_green_fringe", tex != null and _image_has_no_green_fringe(tex.get_image()))
 	_ok(
 		"crossbow_on_screen_band",
 		SpriteFactory.weapon_on_screen_length("crossbow") >= SpriteFactory.CROSSBOW_ON_SCREEN_MIN
 		and SpriteFactory.weapon_on_screen_length("crossbow") <= SpriteFactory.CROSSBOW_ON_SCREEN_MAX
+	)
+	_ok(
+		"crossbow_two_hand_vs_rifle",
+		SpriteFactory.weapon_on_screen_length("crossbow") >= SpriteFactory.weapon_on_screen_length("hunting_rifle")
 	)
 	_ok("crossbow_reload_frames", SpriteFactory.crossbow_reload_frame_count() == 4)
 	var cocked: Texture2D = SpriteFactory.weapon_texture("crossbow")
 	var wind0: Texture2D = SpriteFactory.weapon_texture("crossbow", false, 0.1)
 	var wind2: Texture2D = SpriteFactory.weapon_texture("crossbow", false, 0.6)
 	_ok("crossbow_reload_visual_distinct", wind0 != cocked and wind0 != wind2)
+	_ok("crossbow_reload_illustrated", wind0 != null and wind0.get_width() >= 400 and wind2 != null and wind2.get_width() >= 400)
+	_ok("crossbow_linear_filter_spec", SpriteFactory.weapon_texture_filter("crossbow") == CanvasItem.TEXTURE_FILTER_LINEAR)
 	var bolt_tex: Texture2D = SpriteFactory.bolt_projectile_texture()
-	_ok("bolt_projectile_texture", bolt_tex != null and bolt_tex.get_width() >= 20)
+	_ok("bolt_projectile_texture", bolt_tex != null and bolt_tex.get_width() >= 200)
 	var bolt_line: Line2D = ShootingFeel.make_bolt_tracer(Vector2.ZERO, Vector2(120, 0), bow.tracer_color, true)
 	_ok("bolt_tracer_named", bolt_line != null and str(bolt_line.name) == "BoltTracer")
 	_ok("bolt_tracer_sprite", bolt_line != null and bolt_line.get_node_or_null("BoltSprite") != null)
@@ -6297,6 +6305,15 @@ func _test_crossbow() -> void:
 	player._sync_weapon_category()
 	_ok("crossbow_equipped_large", player.anim_sm != null and str(player.anim_sm.weapon_category) == SurvivorAnimationLibrary.LARGE_WEAPON)
 	_ok("crossbow_visual", player.weapon_sprite != null and player.weapon_sprite.texture == SpriteFactory.weapon_texture("crossbow"))
+	_ok(
+		"crossbow_linear_filter",
+		player.weapon_sprite != null and player.weapon_sprite.texture_filter == CanvasItem.TEXTURE_FILTER_LINEAR
+	)
+	_ok(
+		"crossbow_two_hand_px",
+		player.weapon_on_screen_length() >= 48.0 and player.weapon_on_screen_length() <= 62.0,
+		"px=%s" % player.weapon_on_screen_length()
+	)
 	var lay: Dictionary = BarricadeSystem.layout_for("residential", "front")
 	var lane_y: float = BarricadeSystem.section_center_y(2, float(lay.top), float(lay.section_h))
 	player.global_position = Vector2(BarricadeSystem.DEFENSE_MIN_X + 8.0, lane_y)

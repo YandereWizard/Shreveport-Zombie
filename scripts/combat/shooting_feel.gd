@@ -200,7 +200,10 @@ static func make_bolt_tracer(from: Vector2, to: Vector2, color: Color, hit: bool
 	bolt.name = "BoltSprite"
 	bolt.texture = SpriteFactory.bolt_projectile_texture()
 	bolt.centered = true
-	bolt.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	bolt.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	if bolt.texture and bolt.texture.get_width() > 40:
+		var s := 28.0 / float(bolt.texture.get_width())
+		bolt.scale = Vector2(s, s)
 	var pts := tracer_endpoints(from, to)
 	var delta: Vector2 = pts[1] - pts[0]
 	bolt.rotation = delta.angle()
