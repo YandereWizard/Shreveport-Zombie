@@ -36,6 +36,7 @@ func run(args: PackedStringArray) -> void:
 	await _test_zombie_gore_and_dismember()
 	await _test_leg_shot_knockdown_and_crawl()
 	await _test_headshot_death_sequence()
+	await _test_heavy_zombie()
 	await _test_night_survived_sunrise_gate()
 	await _test_survivor_anims()
 	await _test_rescued_survivors()
@@ -865,6 +866,7 @@ func _test_wave_zombies_use_updated_sheet() -> void:
 					wave2_types[t] = true
 	_ok("wave2_has_armored", wave2_types.has("armored"), str(wave2_types.keys()))
 	_ok("wave2_has_armed", wave2_types.has("armed"), str(wave2_types.keys()))
+	_ok("wave2_has_heavy", wave2_types.has("heavy"), str(wave2_types.keys()))
 	for extra in ["runner", "brute", "spitter", "walker", "sprinter"]:
 		all_wave_types[extra] = true
 	for t in Catalog.zombies.keys():
@@ -1549,6 +1551,7 @@ func _test_nights_and_locations() -> void:
 			types.append(s.get("type"))
 	_ok("night2_armored", "armored" in types)
 	_ok("night2_armed", "armed" in types)
+	_ok("night2_heavy", "heavy" in types)
 	var n3: NightData = Catalog.get_night(3)
 	_ok("night3_heavier", n3.pressure > Catalog.get_night(1).pressure)
 	_ok("loc_residential", Catalog.get_location("residential").lane_count == 4)
@@ -2812,6 +2815,294 @@ func _test_headshot_death_sequence() -> void:
 	await get_tree().process_frame
 	_ok("crawl_headshot_still_crawl_death", crawl_head.anim_sm == null or str(crawl_head.anim_sm.current_animation()) == "crawl_death")
 	_ok("crawl_headshot_still_headless", crawl_head.last_headshot_kill and crawl_head.is_sprite_headless())
+
+	night.queue_free()
+	await get_tree().process_frame
+
+
+func _test_heavy_zombie() -> void:
+	var heavy_data: ZombieData = Catalog.get_zombie("heavy")
+	var std_data: ZombieData = Catalog.get_zombie("standard")
+	_ok("heavy_catalog_registered", heavy_data != null and str(heavy_data.id) == "heavy")
+	_ok("heavy_display_name", heavy_data != null and str(heavy_data.display_name).to_lower().contains("heavy"))
+	_ok("standard_body_hp_90", std_data != null and is_equal_approx(std_data.max_hp, 90.0), "hp=%s" % (std_data.max_hp if std_data else -1))
+	_ok(
+		"heavy_body_hp_2_5_to_3x",
+		heavy_data != null and heavy_data.max_hp >= std_data.max_hp * 2.5 and heavy_data.max_hp <= std_data.max_hp * 3.0 + 0.01,
+		"heavy=%s standard=%s ratio=%s" % [heavy_data.max_hp if heavy_data else -1, std_data.max_hp if std_data else -1, (heavy_data.max_hp / std_data.max_hp) if heavy_data and std_data else -1]
+	)
+	_ok("heavy_no_helmet", heavy_data != null and heavy_data.has_helmet == false)
+	_ok("heavy_not_armed", heavy_data != null and heavy_data.is_armed == false)
+	_ok("heavy_slower_than_standard", heavy_data != null and heavy_data.move_speed < std_data.move_speed)
+
+	_ok("lib_has_heavy_set", ZombieAnimationLibrary.has_set("heavy"))
+	_ok("lib_heavy_maps_heavy", ZombieAnimationLibrary.set_for_type("heavy") == "heavy")
+	_ok("lib_tank_alias_heavy", ZombieAnimationLibrary.set_for_type("tank") == "heavy")
+	var vis: Dictionary = ZombieAnimationLibrary.visual_for_type("heavy")
+	_ok("heavy_stockier_scale", float(vis.get("scale", 1.0)) >= 1.08, "scale=%s" % vis.get("scale", 1.0))
+	_ok(
+		"heavy_taller_than_standard",
+		ZombieAnimationLibrary.standing_height_px("heavy") > ZombieAnimationLibrary.standing_height_px("standard")
+	)
+
+	var tex: Texture2D = load("res://assets/sprites/zombies/heavy_zombie_sheet.png")
+	_ok("heavy_sheet_loads", tex != null)
+	var img: Image = tex.get_image() if tex else null
+	_ok("heavy_sheet_has_size", img != null and img.get_width() > 8 and img.get_height() > 8)
+	_ok("heavy_sheet_transparent_corner", img != null and img.get_pixel(0, 0).a < 0.08)
+	var fringe := 0
+	if img:
+		for y in range(0, img.get_height(), 3):
+			for x in range(0, img.get_width(), 3):
+				var c: Color = img.get_pixel(x, y)
+				if c.a < 0.08:
+					continue
+				if c.g > 0.63 and c.g > c.r + 0.08 and c.g > c.b + 0.08 and c.r < 0.35 and c.b < 0.35:
+					fringe += 1
+	_ok("heavy_sheet_zero_green_fringe", fringe == 0, "fringe=%s" % fringe)
+
+	var expected: Array = [
+		"walk_left", "walk_right", "run_left", "run_right", "idle",
+		"attack_left", "attack_right",
+		"leg_stun", "fall_down",
+		"crawl_left", "crawl_right",
+		"crawl_attack_left", "crawl_attack_right",
+		"death", "fall", "headshot_death", "headshot_death_partial", "crawl_death",
+	]
+	var counts := {
+		"walk_left": 6, "walk_right": 6, "run_left": 6, "run_right": 6, "idle": 4,
+		"attack_left": 4, "attack_right": 4,
+		"leg_stun": 4, "fall_down": 6,
+		"crawl_left": 6, "crawl_right": 6,
+		"crawl_attack_left": 4, "crawl_attack_right": 4,
+		"death": 6, "fall": 6, "headshot_death": 6, "headshot_death_partial": 6, "crawl_death": 6,
+	}
+	var sf: SpriteFrames = ZombieAnimationLibrary.sprite_frames_for("heavy")
+	_ok("heavy_frames_built", sf != null)
+	if sf:
+		for n in expected:
+			_ok("heavy_sf_has:" + str(n), sf.has_animation(n))
+			_ok("heavy_sf_count:" + str(n), sf.get_frame_count(n) == int(counts[n]), "got=%s" % sf.get_frame_count(n))
+	_ok(
+		"heavy_uses_updated_sheet",
+		ZombieAnimationLibrary.frames_use_updated_sheet(sf, "walk_right"),
+		"path=%s" % ZombieAnimationLibrary.sheet_path_for_type("heavy")
+	)
+
+	var n1: NightData = Catalog.get_night(1)
+	var n2: NightData = Catalog.get_night(2)
+	var n3: NightData = Catalog.get_night(3)
+	var types1: Dictionary = {}
+	var types2: Dictionary = {}
+	var types3: Dictionary = {}
+	if n1:
+		for w in n1.waves:
+			for s in w.get("spawns", []):
+				types1[str(s.get("type", "standard"))] = true
+	if n2:
+		for w in n2.waves:
+			for s in w.get("spawns", []):
+				types2[str(s.get("type", "standard"))] = true
+	if n3:
+		for w in n3.waves:
+			for s in w.get("spawns", []):
+				types3[str(s.get("type", "standard"))] = true
+	_ok("heavy_not_on_night1", not types1.has("heavy"), str(types1.keys()))
+	_ok("heavy_on_night2", types2.has("heavy"), str(types2.keys()))
+	_ok("heavy_on_night3", types3.has("heavy"), str(types3.keys()))
+	_ok("heavy_waves_keep_standard", types2.has("standard") and types3.has("standard"))
+
+	GameState.reset_run_economy()
+	GameState.test_mode = true
+	GameState.location_id = "residential"
+	GameState.night_index = 2
+	GameState._init_barricades_for_location()
+	var night: Node = load("res://scenes/world/night_defense.tscn").instantiate()
+	add_child(night)
+	await get_tree().process_frame
+	await get_tree().process_frame
+
+	var std: Node = night.spawn_test_zombie("standard", 0)
+	var heavy: Node = night.spawn_test_zombie("heavy", 1)
+	await get_tree().process_frame
+	_ok("heavy_spawned", heavy != null)
+	_ok("heavy_type_id", heavy != null and str(heavy.type_id) == "heavy")
+	_ok("heavy_live_hp", heavy != null and is_equal_approx(float(heavy.hp), float(heavy_data.max_hp)), "hp=%s" % (heavy.hp if heavy else -1))
+	_ok(
+		"heavy_live_hp_tanky_vs_standard",
+		std != null and heavy != null and float(heavy.hp) >= float(std.hp) * 2.5,
+		"heavy=%s std=%s" % [heavy.hp if heavy else -1, std.hp if std else -1]
+	)
+	_ok("heavy_sprite_set", heavy != null and str(heavy.sprite_set_id) == "heavy")
+	_ok("heavy_has_state_machine", heavy != null and heavy.get("anim_sm") != null)
+	_ok("heavy_hp_bar", heavy != null and heavy.get_node_or_null("HpBar") != null)
+	if heavy:
+		var spr: Node = heavy.get_node_or_null("Sprite")
+		_ok("heavy_animated_sprite", spr is AnimatedSprite2D)
+		_ok(
+			"heavy_not_legacy_placeholder",
+			ZombieAnimationLibrary.frames_use_updated_sheet((spr as AnimatedSprite2D).sprite_frames if spr is AnimatedSprite2D else null)
+		)
+
+	_ok("heavy_head_zone", heavy != null and heavy.get_node_or_null("Head") != null)
+	if std and heavy:
+		var std_head: Rect2 = std._active_head_rect()
+		var heavy_head: Rect2 = heavy._active_head_rect()
+		_ok(
+			"heavy_head_hitbox_size_matches_standard",
+			is_equal_approx(std_head.size.x, heavy_head.size.x) and is_equal_approx(std_head.size.y, heavy_head.size.y),
+			"std=%s heavy=%s" % [std_head.size, heavy_head.size]
+		)
+		_ok(
+			"heavy_head_hitbox_scale_locked",
+			is_equal_approx(float(heavy.head_hitbox_scale()), float(std.head_hitbox_scale()))
+		)
+		var hpt: Vector2 = heavy._active_head_rect().get_center()
+		_ok("heavy_standing_head_zone", str(heavy.hit_zone_at(heavy.to_global(hpt))) == "head", "pt=%s" % hpt)
+		var body_pt: Vector2 = Vector2(0.0, -52.0) * float(heavy.world_scale())
+		_ok("heavy_body_zone", str(heavy.hit_zone_at(heavy.to_global(body_pt))) == "body", "pt=%s zone=%s" % [body_pt, heavy.hit_zone_at(heavy.to_global(body_pt))])
+
+	var pistol: WeaponData = Catalog.get_weapon("pistol")
+	var rifle: WeaponData = Catalog.get_weapon("hunting_rifle")
+	_ok(
+		"headshot_multiplier_unchanged",
+		pistol != null and is_equal_approx(pistol.headshot_multiplier, 2.4)
+	)
+	_ok(
+		"overkill_threshold_16",
+		is_equal_approx(CombatResolver.HEADSHOT_HIGH_OVERKILL_THRESHOLD, 16.0)
+	)
+
+	if heavy:
+		var hp_before: float = float(heavy.hp)
+		heavy.take_hit(pistol, "body", 1)
+		await get_tree().process_frame
+		_ok("heavy_body_shot_survives", heavy.alive and float(heavy.hp) > 0.0)
+		_ok(
+			"heavy_body_shot_soaks",
+			float(heavy.hp) > hp_before - pistol.damage - 0.5 and float(heavy.hp) < hp_before,
+			"before=%s after=%s dmg=%s" % [hp_before, heavy.hp, pistol.damage]
+		)
+		var hits := 0
+		while heavy.alive and hits < 8:
+			heavy.take_hit(pistol, "body", 1)
+			hits += 1
+		_ok("heavy_soaks_multiple_pistol_body", heavy.alive and float(heavy.hp) > 0.0, "hits=%s hp=%s" % [hits, heavy.hp])
+
+	## Same remaining-HP overkill math as standard: pistol vs 40 HP is low overkill.
+	var low_z: Node = night.spawn_test_zombie("heavy", 2)
+	await get_tree().process_frame
+	if low_z:
+		low_z.hp = 40.0
+		low_z.helmet_hp = 0.0
+		var low_dmg: float = CombatResolver.headshot_damage_amount(pistol)
+		var low_overkill: float = CombatResolver.overkill_amount(low_dmg, 40.0)
+		_ok(
+			"heavy_low_overkill_math",
+			low_overkill < CombatResolver.HEADSHOT_HIGH_OVERKILL_THRESHOLD,
+			"overkill=%s" % low_overkill
+		)
+		low_z.take_hit(pistol, "head", 1)
+		await get_tree().process_frame
+		_ok(
+			"heavy_low_overkill_partial_clip",
+			low_z.anim_sm != null and str(low_z.anim_sm.current_animation()) == "headshot_death_partial",
+			"anim=%s" % (low_z.anim_sm.current_animation() if low_z.anim_sm else "")
+		)
+		_ok("heavy_low_overkill_flag", low_z.last_headshot_kill and not bool(low_z.last_headshot_obliterate))
+		_ok("heavy_low_overkill_keeps_chunk", not low_z.is_sprite_headless())
+
+	var hi_z: Node = night.spawn_test_zombie("heavy", 3)
+	await get_tree().process_frame
+	if hi_z:
+		hi_z.hp = 10.0
+		hi_z.helmet_hp = 0.0
+		var hi_overkill: float = CombatResolver.overkill_amount(CombatResolver.headshot_damage_amount(pistol), 10.0)
+		_ok("heavy_high_overkill_math", hi_overkill >= CombatResolver.HEADSHOT_HIGH_OVERKILL_THRESHOLD, "overkill=%s" % hi_overkill)
+		hi_z.take_hit(pistol, "head", 1)
+		await get_tree().process_frame
+		_ok(
+			"heavy_high_overkill_headless_clip",
+			hi_z.anim_sm != null and str(hi_z.anim_sm.current_animation()) == "headshot_death",
+			"anim=%s" % (hi_z.anim_sm.current_animation() if hi_z.anim_sm else "")
+		)
+		_ok("heavy_high_overkill_flag", hi_z.last_headshot_kill and bool(hi_z.last_headshot_obliterate))
+		_ok("heavy_high_overkill_headless", hi_z.is_sprite_headless())
+
+	var rifle_z: Node = night.spawn_test_zombie("heavy", 0)
+	await get_tree().process_frame
+	if rifle_z:
+		## Same remaining HP as a standard zombie so overkill math (and clip) match.
+		rifle_z.hp = float(std_data.max_hp)
+		rifle_z.helmet_hp = 0.0
+		var rifle_ok: float = CombatResolver.overkill_amount(CombatResolver.headshot_damage_amount(rifle), rifle_z.hp)
+		_ok("heavy_rifle_overkill_high", rifle_ok >= CombatResolver.HEADSHOT_HIGH_OVERKILL_THRESHOLD, "overkill=%s" % rifle_ok)
+		rifle_z.take_hit(rifle, "head", 1)
+		await get_tree().process_frame
+		_ok("heavy_rifle_headshot_kills", not rifle_z.alive or float(rifle_z.hp) <= 0.0)
+		_ok(
+			"heavy_rifle_headshot_clip",
+			rifle_z.anim_sm != null and str(rifle_z.anim_sm.current_animation()) == "headshot_death",
+			"anim=%s" % (rifle_z.anim_sm.current_animation() if rifle_z.anim_sm else "")
+		)
+	var full_z: Node = night.spawn_test_zombie("heavy", 1)
+	await get_tree().process_frame
+	if full_z:
+		full_z.hp = float(heavy_data.max_hp)
+		full_z.take_hit(rifle, "head", 1)
+		await get_tree().process_frame
+		_ok("heavy_rifle_instant_kills_full_hp", not full_z.alive or float(full_z.hp) <= 0.0)
+
+	## ENet spawn payload still carries type_id (host and join both instantiate from it).
+	var wd: WaveDirector = night.get_node_or_null("WaveDirector") as WaveDirector
+	if wd == null:
+		for c in night.get_children():
+			if c is WaveDirector:
+				wd = c
+				break
+	_ok("heavy_wave_director_present", wd != null)
+	_ok("heavy_net_spawn_rpc", wd != null and wd.has_method("_net_spawn_zombie"))
+	var synced: Node = night.spawn_test_zombie("heavy", 2)
+	await get_tree().process_frame
+	_ok("heavy_enet_spawn_name", synced != null and str(synced.name).begins_with("Z_"))
+	if synced:
+		_ok("heavy_enet_type_replicates", str(synced.type_id) == "heavy")
+		_ok("heavy_enet_hp_replicates", is_equal_approx(float(synced.hp), float(heavy_data.max_hp)))
+		synced.take_hit(pistol, "body", 1)
+		await get_tree().process_frame
+		_ok("heavy_enet_damage_applies", float(synced.hp) < float(heavy_data.max_hp))
+		synced.hp = 1.0
+		synced.take_hit(pistol, "body", 1)
+		await get_tree().process_frame
+		_ok("heavy_enet_kill_applies", not synced.alive or float(synced.hp) <= 0.0)
+
+	## Join peers instantiate zombie.tscn via MultiplayerSpawner first (type_id
+	## defaults to standard). The spawn RPC / sync path retargets that node.
+	var ghost: Node = night.spawn_test_zombie("standard", 3)
+	await get_tree().process_frame
+	_ok("heavy_join_ghost_starts_standard", ghost != null and str(ghost.type_id) == "standard")
+	_ok("heavy_apply_replicated_spawn", ghost != null and ghost.has_method("apply_replicated_spawn"))
+	if ghost:
+		ghost.apply_replicated_spawn(
+			"heavy",
+			int(ghost.lane),
+			false,
+			str(ghost.target_barricade),
+			int(ghost.target_section),
+			ghost.position
+		)
+		await get_tree().process_frame
+		_ok("heavy_join_rpc_retargets_type", str(ghost.type_id) == "heavy")
+		_ok("heavy_join_rpc_retargets_hp", is_equal_approx(float(ghost.hp), float(heavy_data.max_hp)), "hp=%s" % ghost.hp)
+		_ok("heavy_join_rpc_retargets_set", str(ghost.sprite_set_id) == "heavy")
+		_ok("heavy_join_rpc_retargets_data", ghost.data != null and str(ghost.data.id) == "heavy")
+		var std_head: Rect2 = std._active_head_rect() if std else Rect2()
+		var ghost_head: Rect2 = ghost._active_head_rect()
+		_ok(
+			"heavy_join_rpc_keeps_head_size",
+			std != null and is_equal_approx(std_head.size.x, ghost_head.size.x) and is_equal_approx(std_head.size.y, ghost_head.size.y),
+			"std=%s heavy=%s" % [std_head.size, ghost_head.size]
+		)
 
 	night.queue_free()
 	await get_tree().process_frame

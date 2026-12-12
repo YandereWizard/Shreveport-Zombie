@@ -38,6 +38,7 @@ func run(args: PackedStringArray) -> void:
 	await _shot_weapon_grip_proof()
 	await _shot_ankle_monitor()
 	await _shot_zombie_height_match()
+	await _shot_heavy_vs_skinny()
 	await _shot_survivor_setup()
 	await _shot_scene("res://scenes/ui/scavenge_map.tscn", "04_scavenge_map.png", "hardware")
 	GameState.reset_run_economy()
@@ -604,6 +605,42 @@ func _shot_zombie_height_match() -> void:
 		if cam2:
 			cam2.position = skinny.global_position + Vector2(20.0, -30.0)
 		await _save_shot("zombie_leg_gib_skinny.png")
+	night.queue_free()
+	await get_tree().process_frame
+
+
+func _shot_heavy_vs_skinny() -> void:
+	GameState.reset_run_economy()
+	GameState.test_mode = true
+	GameState.location_id = "residential"
+	GameState.night_index = 2
+	GameState.ensure_player(1, "convict")
+	var night: Node = load("res://scenes/world/night_defense.tscn").instantiate()
+	add_child(night)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var std: Node = night.spawn_test_zombie("standard", 1) if night.has_method("spawn_test_zombie") else null
+	var heavy: Node = night.spawn_test_zombie("heavy", 1) if night.has_method("spawn_test_zombie") else null
+	var y := BarricadeSystem.section_center_y(1)
+	if std:
+		std.global_position = Vector2(BarricadeSystem.BARRICADE_X - 140.0, y)
+		std.velocity = Vector2.ZERO
+		if std.has_method("_update_anim"):
+			std._update_anim(0.016)
+	if heavy:
+		heavy.global_position = Vector2(BarricadeSystem.BARRICADE_X - 70.0, y)
+		heavy.velocity = Vector2.ZERO
+		if heavy.has_method("_update_anim"):
+			heavy._update_anim(0.016)
+	var cam: Camera2D = night.get_node_or_null("Camera2D")
+	if cam:
+		var mid: Vector2 = Vector2(BarricadeSystem.BARRICADE_X - 105.0, y - 40.0)
+		cam.position = mid
+		cam.zoom = Vector2(2.6, 2.6)
+		cam.enabled = true
+		cam.make_current()
+	await get_tree().process_frame
+	await _save_shot("heavy_zombie_ingame.png")
 	night.queue_free()
 	await get_tree().process_frame
 
