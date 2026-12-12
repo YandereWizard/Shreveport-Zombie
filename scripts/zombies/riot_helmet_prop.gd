@@ -15,7 +15,14 @@ var ground_y: float = 0.0
 var age: float = 0.0
 
 
-static func spawn(host: Node, origin: Vector2, impulse: Vector2, spin: float, p_ground_y: float = -1.0) -> RiotHelmetProp:
+static func spawn(
+	host: Node,
+	origin: Vector2,
+	impulse: Vector2,
+	spin: float,
+	p_ground_y: float = -1.0,
+	vis_scale: float = 0.5
+) -> RiotHelmetProp:
 	if host == null or not is_instance_valid(host):
 		return null
 	var parent: Node = host.get_parent()
@@ -27,11 +34,11 @@ static func spawn(host: Node, origin: Vector2, impulse: Vector2, spin: float, p_
 	var gy := p_ground_y
 	if gy < 0.0 and host is Node2D:
 		gy = (host as Node2D).global_position.y + 2.0
-	prop.setup(origin, impulse, spin, gy)
+	prop.setup(origin, impulse, spin, gy, vis_scale)
 	return prop
 
 
-func setup(origin: Vector2, impulse: Vector2, spin: float, p_ground_y: float) -> void:
+func setup(origin: Vector2, impulse: Vector2, spin: float, p_ground_y: float, vis_scale: float = 0.5) -> void:
 	add_to_group(GROUP)
 	global_position = origin
 	velocity = impulse
@@ -45,7 +52,8 @@ func setup(origin: Vector2, impulse: Vector2, spin: float, p_ground_y: float) ->
 	spr.texture = SpriteFactory.riot_helmet_texture()
 	spr.centered = true
 	spr.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
-	spr.scale = Vector2(0.92, 0.92)
+	var sc := clampf(vis_scale, 0.18, 0.85)
+	spr.scale = Vector2(sc, sc)
 	add_child(spr)
 	set_process(true)
 

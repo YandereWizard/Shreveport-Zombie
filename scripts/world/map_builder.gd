@@ -266,8 +266,8 @@ static func _field(parent: Node2D, location_id: String) -> void:
 
 
 static func _house_sprite(parent: Node2D, location_id: String) -> void:
-	if location_id == "casino":
-		## Facade already lives in the casino scene plate.
+	if location_id == "casino" or location_id == "farm":
+		## Full-plate maps already paint the building. Don't overlay the Highland house.
 		return
 	var hx := BarricadeSystem.HOUSE_X
 	var house := _place_sprite(

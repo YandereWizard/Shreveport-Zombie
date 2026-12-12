@@ -243,6 +243,14 @@ func _run_host() -> void:
 				float(heavy_z.hp) >= 225.0 and float(heavy_z.hp) <= 270.0,
 				"hp=%s" % heavy_z.hp
 			)
+			if z:
+				var y := BarricadeSystem.section_center_y(1)
+				z.global_position.y = y
+				heavy_z.global_position.y = y
+				z._last_persp = -1.0
+				heavy_z._last_persp = -1.0
+				z._sync_perspective()
+				heavy_z._sync_perspective()
 			var std_head: Rect2 = z._active_head_rect() if z else Rect2()
 			var heavy_head: Rect2 = heavy_z._active_head_rect()
 			_mark(

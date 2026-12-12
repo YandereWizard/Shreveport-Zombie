@@ -64,6 +64,7 @@ const TYPE_VISUAL := {
 	"tank": {"scale": 1.10, "tint": Color(1, 1, 1, 1)},
 	"tanky": {"scale": 1.10, "tint": Color(1, 1, 1, 1)},
 	"riot_police": {"scale": 1.08, "tint": Color(1, 1, 1, 1)},
+	"riot_police_bare": {"scale": 1.08, "tint": Color(1, 1, 1, 1)},
 }
 
 ## Playback scale applied by ZombieAnimStateMachine on top of clip fps.

@@ -60,6 +60,7 @@ func run(args: PackedStringArray) -> void:
 	await _test_casino_map()
 	await _test_gun_to_hand_all_states()
 	await _test_player_zombie_animation_polish()
+	await _test_integrated_overnight_smoke()
 	_write_out()
 	print("UNIT TESTS  passed=%d  failed=%d" % [passed, failed])
 	get_tree().quit(0 if failed == 0 else 1)
@@ -1410,6 +1411,7 @@ func _test_farm_map() -> void:
 			and str(scene_n.texture.resource_path).contains("farm_scene"),
 			str(scene_n.texture.resource_path if scene_n and scene_n.texture else "missing")
 		)
+		_ok("farm_no_highland_house_overlay", world.get_node_or_null("HouseFacade") == null)
 	var bar: Node = null
 	for n in night.get_tree().get_nodes_in_group("barricades"):
 		bar = n
@@ -1703,7 +1705,7 @@ func _test_daytime_map_and_daylight_loop() -> void:
 		sel_name != null and bdata != null and str(sel_name.text).contains(bdata.display_name),
 		str(sel_name.text if sel_name else "missing")
 	)
-	var search_btn: Button = map.find_child("SearchBuildingButton", true, false)
+	var search_btn: Node = map.find_child("SearchBuildingButton", true, false)
 	_ok("search_building_button", search_btn != null)
 	var marker: Node = map.find_child("Building_%s" % pick, true, false)
 	_ok("named_building_marker", marker != null, pick)
@@ -1746,12 +1748,20 @@ func _test_daytime_map_and_daylight_loop() -> void:
 	if map.has_method("_search") and one_h != "":
 		GameState.reset_run_economy()
 		GameState._init_barricades_for_location()
+		GameState.ensure_player(1, "convict")
+		GameState.plan_building(one_h)
 		map._refresh()
 		map._search(one_h)
 		await get_tree().process_frame
 		_ok("ui_search_opens_results", results != null and results.visible)
-		var rl: Label = results.get_node_or_null("SearchResultsLabel") if results else null
-		_ok("ui_results_show_supplies", rl != null and str(rl.text).contains("Supplies found"), str(rl.text if rl else "missing"))
+		var rl: Label = results.find_child("RecapSuppliesLabel", true, false) if results else null
+		if rl == null:
+			rl = results.find_child("SearchResultsLabel", true, false) if results else null
+		_ok(
+			"ui_results_show_supplies",
+			rl != null and (str(rl.text).contains("Supplies") or str(rl.text).contains("supplies")),
+			str(rl.text if rl else "missing")
+		)
 		var cont: Button = results.get_node_or_null("ContinueButton") if results else null
 		if cont:
 			cont.pressed.emit()
@@ -3155,6 +3165,16 @@ func _test_riot_police_enemy() -> void:
 	_ok("riot_sprite_set_off", str(z.sprite_set_id) == "riot_police_bare", "set=%s" % z.sprite_set_id)
 	var props: Array = z.get_tree().get_nodes_in_group("riot_helmet_props")
 	_ok("riot_helmet_prop_spawned", props.size() >= 1, "n=%s" % props.size())
+	if props.size() >= 1:
+		var helm_spr: Sprite2D = props[0].get_node_or_null("Sprite")
+		var tex_h := float(helm_spr.texture.get_height()) if helm_spr and helm_spr.texture else 0.0
+		var vis_h := tex_h * absf(helm_spr.scale.y) if helm_spr else 999.0
+		var stand := float(z.rendered_standing_height()) if z.has_method("rendered_standing_height") else 82.0
+		_ok(
+			"riot_helmet_prop_head_sized",
+			vis_h >= stand * 0.12 and vis_h <= stand * 0.38,
+			"vis_h=%s stand=%s scale=%s" % [vis_h, stand, helm_spr.scale if helm_spr else Vector2.ZERO]
+		)
 	_ok("riot_helmet_sfx", AudioDirector.last_played_id == "helmet_break" or bool(z.last_helmet_broke))
 
 	z.hp = 40.0
@@ -3162,6 +3182,7 @@ func _test_riot_police_enemy() -> void:
 	await get_tree().process_frame
 	_ok("riot_second_headshot_kills", not bool(z.alive) or bool(z.dying) or float(z.hp) <= 0.0)
 	_ok("riot_partial_overkill_clip", z.anim_sm != null and str(z.anim_sm.current_animation()) == "headshot_death_partial", "anim=%s" % (z.anim_sm.current_animation() if z.anim_sm else ""))
+	_ok("riot_partial_uses_bare_sheet", str(z.sprite_set_id) == "riot_police_bare", "set=%s" % z.sprite_set_id)
 	_ok("riot_partial_not_obliterate", bool(z.last_headshot_kill) and not bool(z.last_headshot_obliterate))
 	z.queue_free()
 	await get_tree().process_frame
@@ -3180,6 +3201,7 @@ func _test_riot_police_enemy() -> void:
 			hi.anim_sm != null and str(hi.anim_sm.current_animation()) == "headshot_death",
 			"anim=%s" % (hi.anim_sm.current_animation() if hi.anim_sm else "")
 		)
+		_ok("riot_high_uses_bare_sheet", str(hi.sprite_set_id) == "riot_police_bare", "set=%s" % hi.sprite_set_id)
 		hi.queue_free()
 	await get_tree().process_frame
 
@@ -3510,6 +3532,13 @@ func _test_heavy_zombie() -> void:
 
 	_ok("heavy_head_zone", heavy != null and heavy.get_node_or_null("Head") != null)
 	if std and heavy:
+		var y := BarricadeSystem.section_center_y(1)
+		std.global_position.y = y
+		heavy.global_position.y = y
+		std._last_persp = -1.0
+		heavy._last_persp = -1.0
+		std._sync_perspective()
+		heavy._sync_perspective()
 		var std_head: Rect2 = std._active_head_rect()
 		var heavy_head: Rect2 = heavy._active_head_rect()
 		_ok(
@@ -3660,6 +3689,14 @@ func _test_heavy_zombie() -> void:
 		_ok("heavy_join_rpc_retargets_hp", is_equal_approx(float(ghost.hp), float(heavy_data.max_hp)), "hp=%s" % ghost.hp)
 		_ok("heavy_join_rpc_retargets_set", str(ghost.sprite_set_id) == "heavy")
 		_ok("heavy_join_rpc_retargets_data", ghost.data != null and str(ghost.data.id) == "heavy")
+		if std:
+			var y := BarricadeSystem.section_center_y(1)
+			std.global_position.y = y
+			ghost.global_position.y = y
+			std._last_persp = -1.0
+			ghost._last_persp = -1.0
+			std._sync_perspective()
+			ghost._sync_perspective()
 		var std_head: Rect2 = std._active_head_rect() if std else Rect2()
 		var ghost_head: Rect2 = ghost._active_head_rect()
 		_ok(
@@ -6866,6 +6903,146 @@ func _max_dark_h_run(cell: Image) -> int:
 			else:
 				run = 0
 	return best
+
+
+func _test_integrated_overnight_smoke() -> void:
+	## End-to-end boot of all three illustrated maps, all three zombie types,
+	## helmet/vest/crawl/overkill, and all eight weapons. Zero missing art.
+	var maps: PackedStringArray = PackedStringArray(["residential", "farm", "casino"])
+	for loc_id in maps:
+		GameState.reset_run_economy()
+		GameState.test_mode = true
+		GameState.location_id = loc_id
+		GameState.night_index = 3 if loc_id != "residential" else 2
+		GameState.ensure_player(1, "convict")
+		GameState._init_barricades_for_location()
+		var night: Node = load("res://scenes/world/night_defense.tscn").instantiate()
+		add_child(night)
+		await get_tree().process_frame
+		await get_tree().process_frame
+		_ok("smoke_night_%s" % loc_id, night != null)
+		var world: Node = night.get_node_or_null("World")
+		_ok("smoke_world_%s" % loc_id, world != null)
+		if world:
+			var scene_n: Sprite2D = world.get_node_or_null("CasinoScene") if loc_id == "casino" else world.get_node_or_null("NeighborhoodScene")
+			_ok(
+				"smoke_scene_tex_%s" % loc_id,
+				scene_n != null and scene_n.texture != null,
+				str(scene_n.texture.resource_path if scene_n and scene_n.texture else "missing")
+			)
+			if loc_id == "casino":
+				_ok("smoke_river_%s" % loc_id, world.get_node_or_null("RedRiverWater") != null)
+			if loc_id == "farm":
+				_ok("smoke_farm_no_house", world.get_node_or_null("HouseFacade") == null)
+		var bar: Node = null
+		for n in night.get_tree().get_nodes_in_group("barricades"):
+			bar = n
+			break
+		_ok("smoke_barricade_%s" % loc_id, bar != null)
+		if bar:
+			_ok("smoke_kit_%s" % loc_id, str(bar.get("kit_id")) == ("residential" if loc_id == "residential" else loc_id), str(bar.get("kit_id")))
+			for i in range(6):
+				var spr: Sprite2D = bar.get_node_or_null("Section%d/Sprite" % i)
+				_ok("smoke_bay_%s_%d" % [loc_id, i], spr != null and spr.texture != null)
+		var types: PackedStringArray = PackedStringArray(["standard", "heavy", "riot_police"])
+		for tid in types:
+			var z: Node = night.spawn_test_zombie(tid, 1) if night.has_method("spawn_test_zombie") else null
+			await get_tree().process_frame
+			_ok("smoke_spawn_%s_%s" % [loc_id, tid], z != null and str(z.type_id) == tid, str(z.type_id if z else "null"))
+			if z == null:
+				continue
+			_ok("smoke_alive_%s_%s" % [loc_id, tid], bool(z.alive) and float(z.hp) > 0.0)
+			if tid == "heavy":
+				_ok("smoke_heavy_hp_%s" % loc_id, float(z.hp) >= 225.0, "hp=%s" % z.hp)
+			if tid == "riot_police":
+				_ok("smoke_riot_helm_on_%s" % loc_id, bool(z.has_helmet) and str(z.sprite_set_id) == "riot_police")
+				var hp0: float = float(z.hp)
+				z.take_hit(Catalog.get_weapon("pistol"), "body", 1)
+				_ok("smoke_vest_zero_%s" % loc_id, is_equal_approx(float(z.hp), hp0) and bool(z.last_vest_blocked), "hp=%s" % z.hp)
+				z.take_hit(Catalog.get_weapon("pistol"), "head", 1, Vector2(-1.0, 0.0))
+				await get_tree().process_frame
+				_ok("smoke_helm_off_%s" % loc_id, not bool(z.has_helmet) and str(z.sprite_set_id) == "riot_police_bare")
+				_ok("smoke_helm_prop_%s" % loc_id, z.get_tree().get_nodes_in_group("riot_helmet_props").size() >= 1)
+				z.hp = 40.0
+				z.take_hit(Catalog.get_weapon("pistol"), "head", 1, Vector2(-1.0, 0.0))
+				await get_tree().process_frame
+				_ok("smoke_riot_partial_%s" % loc_id, str(z.anim_sm.current_animation()) == "headshot_death_partial" if z.anim_sm else false)
+				_ok("smoke_riot_partial_bare_%s" % loc_id, str(z.sprite_set_id) == "riot_police_bare")
+			else:
+				z.take_hit(Catalog.get_weapon("pistol"), "leg", 1)
+				await get_tree().process_frame
+				_ok("smoke_leg_%s_%s" % [loc_id, tid], z.is_falling() or z.is_crawling() or str(z.posture) != "standing" or float(z.hp) < z.data.max_hp)
+			z.queue_free()
+			await get_tree().process_frame
+		var hi: Node = night.spawn_test_zombie("riot_police", 2)
+		await get_tree().process_frame
+		if hi:
+			hi.take_hit(Catalog.get_weapon("pistol"), "head", 1, Vector2(-1.0, 0.0))
+			hi.take_hit(Catalog.get_weapon("hunting_rifle"), "head", 1, Vector2(-1.0, 0.0))
+			await get_tree().process_frame
+			_ok("smoke_riot_high_%s" % loc_id, bool(hi.last_headshot_obliterate) and str(hi.sprite_set_id) == "riot_police_bare")
+			hi.queue_free()
+		var player: Node = null
+		for n in night.get_tree().get_nodes_in_group("players"):
+			player = n
+			break
+		_ok("smoke_player_%s" % loc_id, player != null)
+		if player:
+			for wid in WeaponGrip.all_weapon_ids():
+				GameState.unlock_weapon(str(wid))
+				GameState.equip_weapon(1, str(wid))
+				if player.has_method("refresh_weapon_visual"):
+					player.refresh_weapon_visual()
+				player.reload_left = 0.0
+				player.aim_angle = PI
+				player.velocity = Vector2.ZERO
+				if player.has_method("_update_anim"):
+					player._update_anim(0.0)
+				if player.has_method("_orient_weapon"):
+					player._orient_weapon()
+				_ok(
+					"smoke_grip_%s_%s" % [loc_id, wid],
+					player.weapon_sprite != null and player.weapon_sprite.visible and (not player.has_method("is_weapon_grip_aligned") or player.is_weapon_grip_aligned()),
+					"err=%s" % (player.grip_alignment_error() if player.has_method("grip_alignment_error") else "")
+				)
+				var wdat: WeaponData = Catalog.get_weapon(str(wid))
+				if wdat and not wdat.is_melee:
+					player.reload_left = wdat.reload_seconds * 0.5
+					if player.has_method("_orient_weapon"):
+						player._orient_weapon()
+					_ok(
+						"smoke_reload_grip_%s_%s" % [loc_id, wid],
+						not player.has_method("is_weapon_grip_aligned") or player.is_weapon_grip_aligned(),
+						"err=%s" % (player.grip_alignment_error() if player.has_method("grip_alignment_error") else "")
+					)
+					player.reload_left = 0.0
+					player.muzzle_flash = 0.25
+					player.recoil_kick = 12.0
+					if player.has_method("_orient_weapon"):
+						player._orient_weapon()
+					_ok(
+						"smoke_fire_grip_%s_%s" % [loc_id, wid],
+						not player.has_method("is_weapon_grip_aligned") or player.is_weapon_grip_aligned(),
+						"err=%s" % (player.grip_alignment_error() if player.has_method("grip_alignment_error") else "")
+					)
+					player.muzzle_flash = 0.0
+					player.recoil_kick = 0.0
+					if player.has_method("_try_shoot"):
+						player.test_aim_point = Vector2(200.0, player.global_position.y)
+						player._try_shoot()
+		night.queue_free()
+		await get_tree().process_frame
+	for set_id in ["skinny", "heavy", "riot_police", "riot_police_bare"]:
+		var sf: SpriteFrames = ZombieAnimationLibrary.sprite_frames_for(set_id)
+		_ok("smoke_frames_%s" % set_id, sf != null and sf.has_animation("walk_right"))
+		_ok("smoke_updated_sheet_%s" % set_id, ZombieAnimationLibrary.frames_use_updated_sheet(sf), ZombieAnimationLibrary.sheet_path_for_type(set_id))
+		for anim in PackedStringArray(["idle", "walk_right", "attack_right", "leg_stun", "fall_down", "crawl_right", "crawl_attack_right", "death", "headshot_death", "headshot_death_partial"]):
+			_ok("smoke_clip_%s_%s" % [set_id, anim], sf != null and sf.has_animation(anim) and sf.get_frame_count(anim) >= 4, anim)
+		var path := ZombieAnimationLibrary.sheet_path_for_type(set_id)
+		if path != "" and ResourceLoader.exists(path):
+			var tex: Texture2D = load(path)
+			var img: Image = tex.get_image() if tex else null
+			_ok("smoke_no_green_%s" % set_id, img != null and _image_has_no_green_fringe(img), path)
 
 
 func _write_out() -> void:

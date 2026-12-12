@@ -607,8 +607,9 @@ func world_scale() -> float:
 
 func head_hitbox_scale() -> float:
 	## Head box size stays locked to the standard skinny zombie so headshots
-	## remain the same precision target on tanky archetypes.
-	return ZombieAnimationLibrary.world_scale_for("standard")
+	## remain the same precision target on tanky archetypes. Y-perspective
+	## still applies so far/near lanes match the drawn sprite.
+	return PerspectiveScale.combined(ZombieAnimationLibrary.world_scale_for("standard"), global_position.y)
 
 
 func rendered_standing_height() -> float:
@@ -765,6 +766,11 @@ func _begin_death() -> void:
 	dying = true
 	alive = false
 	velocity = Vector2.ZERO
+	if type_id == "riot_police" and last_headshot_kill:
+		## Headshot deaths (high or low overkill) must never show a helmet on a
+		## blown-off / wounded head. Swap to the helmet-off sheet first.
+		has_helmet = false
+		_apply_helmet_visuals()
 	_update_hp_bar()
 	collision_layer = 0
 	collision_mask = 0
@@ -1457,7 +1463,12 @@ func _spawn_helmet_prop() -> void:
 		away = signf(last_hit_dir.x) if absf(last_hit_dir.x) > 0.05 else away
 	var impulse := Vector2(away * (118.0 if GameState.test_mode else randf_range(90.0, 150.0)), -92.0 if GameState.test_mode else randf_range(-120.0, -70.0))
 	var spin := (4.8 if GameState.test_mode else randf_range(3.2, 7.5)) * away
-	RiotHelmetProp.spawn(self, origin, impulse, spin, global_position.y + 2.0)
+	var tex: Texture2D = SpriteFactory.riot_helmet_texture()
+	var tex_h := float(tex.get_height()) if tex else 40.0
+	## Visor helmet is slightly larger than the 24px local head box, not a torso-sized prop.
+	var want_h := 22.0 * world_scale()
+	var vis := want_h / maxf(tex_h, 1.0)
+	RiotHelmetProp.spawn(self, origin, impulse, spin, global_position.y + 2.0, vis)
 
 
 func _spawn_vest_spark() -> void:

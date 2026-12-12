@@ -692,7 +692,7 @@ def build() -> int:
     on_n = scale_frame(on_src, factor)
     # Helmet-off is pixel-matched; lock to the same scale as helmet-on.
     off_n = scale_frame(off_src, factor)
-    helm_h = max(28, int(round(TARGET_STANDING * 0.42)))
+    helm_h = max(18, int(round(TARGET_STANDING * 0.24)))
     helm_factor = helm_h / float(max(standing_height(helm_src), 1))
     helm_n = scale_frame(helm_src, helm_factor)
 
