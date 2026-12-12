@@ -20,3 +20,6 @@ recoil_degrees = 7.4
 projectile_speed = 620.0
 muzzle_size = 1.7
 automatic = false
+falloff_start = 220.0
+min_damage_factor = 0.32
+tracer_color = Color(1, 0.72, 0.28, 0.95)

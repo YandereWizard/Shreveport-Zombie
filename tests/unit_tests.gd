@@ -19,6 +19,7 @@ func run(args: PackedStringArray) -> void:
 	_test_weapons_and_combat()
 	_test_movement_feel()
 	_test_shooting_feel()
+	await _test_weapon_tracers_and_silent_falloff()
 	await _test_pistol_visual_and_hunting_rifle()
 	await _test_shots_pass_intact_barricade()
 	await _test_wave_zombies_use_updated_sheet()
@@ -459,6 +460,259 @@ func _test_shooting_feel() -> void:
 	_ok("test_mode_honors_zero_recoil", is_equal_approx(ShootingFeel.recoil_degrees(pistol), 0.0))
 	pistol.recoil_degrees = saved_recoil
 	_ok("fire_interval_positive", ShootingFeel.fire_interval(pistol) > 0.0)
+
+
+func _test_weapon_tracers_and_silent_falloff() -> void:
+	var ranged := ["pistol", "revolver", "shotgun", "assault_rifle", "hunting_rifle", "mp5"]
+	var melee := ["baseball_bat", "chainsaw"]
+	_ok("catalog_eight_weapons", Catalog.all_weapon_ids().size() >= 8)
+	_ok("no_falloff_visual_flag", not CombatResolver.emits_range_falloff_visuals())
+	_ok("falloff_visual_cues_locked_off", CombatResolver.FALLOFF_VISUAL_CUES == false)
+
+	for id in ranged:
+		var w: WeaponData = Catalog.get_weapon(id)
+		_ok("ranged_firearm:" + id, w != null and CombatResolver.is_ranged_firearm(w) and not w.is_melee)
+		_ok("tracer_travel_is_max_range:" + id, is_equal_approx(ShootingFeel.tracer_travel(w), w.max_range))
+		_ok("tracer_travel_not_clamped_420:" + id, ShootingFeel.tracer_travel(w) > 420.0 or w.max_range <= 420.0)
+		var close_c := ShootingFeel.tracer_color_for_shot(w, 40.0)
+		var long_c := ShootingFeel.tracer_color_for_shot(w, w.max_range)
+		_ok("tracer_visible_alpha:" + id, close_c.a >= ShootingFeel.TRACER_MIN_ALPHA and long_c.a >= ShootingFeel.TRACER_MIN_ALPHA)
+		_ok("tracer_not_dimmed_by_range:" + id, is_equal_approx(close_c.a, long_c.a) and close_c.is_equal_approx(long_c))
+		var close_pts := ShootingFeel.tracer_endpoints(Vector2.ZERO, Vector2(8, 0))
+		_ok("short_tracer_min_length:" + id, close_pts[0].distance_to(close_pts[1]) >= ShootingFeel.TRACER_MIN_LENGTH - 0.01)
+		var long_pts := ShootingFeel.tracer_endpoints(Vector2.ZERO, Vector2(w.max_range, 0))
+		_ok("long_tracer_full_travel:" + id, long_pts[0].distance_to(long_pts[1]) >= w.max_range - 0.01)
+		var pellets := ShootingFeel.pellet_shot_angles(w, 0.0)
+		_ok("pellet_tracer_count:" + id, pellets.size() == maxi(w.pellet_count, 1))
+
+	for id in melee:
+		var mw: WeaponData = Catalog.get_weapon(id)
+		_ok("melee_weapon:" + id, mw != null and mw.is_melee and not CombatResolver.is_ranged_firearm(mw))
+		_ok("melee_no_falloff:" + id, is_equal_approx(CombatResolver.damage_factor_at_distance(mw, 400.0), 1.0))
+
+	var pistol: WeaponData = Catalog.get_weapon("pistol")
+	var mp5: WeaponData = Catalog.get_weapon("mp5")
+	var shotgun: WeaponData = Catalog.get_weapon("shotgun")
+	var rifle: WeaponData = Catalog.get_weapon("hunting_rifle")
+	var revolver: WeaponData = Catalog.get_weapon("revolver")
+	var ar: WeaponData = Catalog.get_weapon("assault_rifle")
+	_ok("pistol_close_full_dmg", is_equal_approx(CombatResolver.damage_at_distance(pistol, 80.0), pistol.damage))
+	_ok("mp5_close_full_dmg", is_equal_approx(CombatResolver.damage_at_distance(mp5, 80.0), mp5.damage))
+	_ok("shotgun_close_full_dmg", is_equal_approx(CombatResolver.damage_at_distance(shotgun, 80.0), shotgun.damage))
+	var pistol_far := CombatResolver.damage_at_distance(pistol, pistol.max_range)
+	var mp5_far := CombatResolver.damage_at_distance(mp5, mp5.max_range)
+	var shotgun_far := CombatResolver.damage_at_distance(shotgun, shotgun.max_range)
+	_ok("pistol_far_reduced", pistol_far < pistol.damage * 0.55 and pistol_far > pistol.damage * 0.35)
+	_ok("mp5_far_reduced", mp5_far < mp5.damage * 0.50 and mp5_far > mp5.damage * 0.30)
+	_ok("shotgun_far_reduced", shotgun_far < shotgun.damage * 0.40 and shotgun_far > shotgun.damage * 0.20)
+	var rifle_mid := CombatResolver.damage_at_distance(rifle, 700.0)
+	var pistol_mid := CombatResolver.damage_at_distance(pistol, 700.0)
+	_ok("rifle_holds_damage_farther", rifle_mid >= rifle.damage * 0.90 and pistol_mid < pistol.damage * 0.70)
+	_ok("revolver_holds_farther_than_pistol", CombatResolver.damage_factor_at_distance(revolver, 600.0) > CombatResolver.damage_factor_at_distance(pistol, 600.0))
+	_ok("ar_holds_farther_than_mp5", CombatResolver.damage_factor_at_distance(ar, 600.0) > CombatResolver.damage_factor_at_distance(mp5, 600.0))
+	_ok("rifle_near_max_still_strong", CombatResolver.damage_factor_at_distance(rifle, rifle.max_range) >= 0.90)
+
+	var zbody := {"hp": 200.0, "helmet_hp": 0.0, "helmet_absorb": 0.85}
+	var close_hit := CombatResolver.apply_hit(zbody.duplicate(), pistol, "body", 60.0)
+	var far_hit := CombatResolver.apply_hit(zbody.duplicate(), pistol, "body", pistol.max_range)
+	_ok("apply_hit_close_full", absf(float(close_hit.damage) - pistol.damage) < 0.05, str(close_hit))
+	_ok("apply_hit_far_silent_reduced", float(far_hit.damage) < pistol.damage * 0.55 and float(far_hit.get("damage_factor", 1.0)) < 0.55, str(far_hit))
+	_ok("apply_hit_default_distance_full", absf(float(CombatResolver.apply_hit(zbody.duplicate(), pistol, "body").damage) - pistol.damage) < 0.05)
+	var sg_close := CombatResolver.apply_hit(zbody.duplicate(), shotgun, "body", 90.0)
+	var sg_far := CombatResolver.apply_hit(zbody.duplicate(), shotgun, "body", shotgun.max_range)
+	_ok("shotgun_close_pellet_full", absf(float(sg_close.damage) - shotgun.damage) < 0.05)
+	_ok("shotgun_far_pellet_reduced", float(sg_far.damage) < shotgun.damage * 0.40)
+
+	GameState.reset_run_economy()
+	GameState.ensure_player(1, "convict")
+	for id in ["revolver", "shotgun", "mp5", "assault_rifle", "hunting_rifle", "baseball_bat", "chainsaw"]:
+		GameState.unlock_weapon(id)
+	var player_scn: PackedScene = load("res://scenes/entities/player.tscn")
+	var player: Node = player_scn.instantiate()
+	player.name = "1"
+	add_child(player)
+	await get_tree().process_frame
+	player.global_position = Vector2(640, 360)
+
+	for id in ranged:
+		var w: WeaponData = Catalog.get_weapon(id)
+		GameState.equip_weapon(1, id)
+		GameState.ensure_player(1).mag = w.mag_size
+		player.refresh_weapon_visual()
+		player.fire_cooldown = 0.0
+		player.reload_left = 0.0
+		player.aim_angle = 0.0
+		var origin := Vector2(100, 200)
+		for dist_name in ["close", "mid", "long"]:
+			var dist := 70.0 if dist_name == "close" else (280.0 if dist_name == "mid" else w.max_range)
+			player.last_shot_tracers.clear()
+			player._hitscan(origin, Vector2.RIGHT, w)
+			_ok(
+				"miss_tracer_%s_%s" % [id, dist_name],
+				player.last_shot_tracers.size() >= 1,
+				"n=%s" % player.last_shot_tracers.size()
+			)
+			if player.last_shot_tracers.size() >= 1:
+				var line: Line2D = player.last_shot_tracers[0]
+				var length: float = line.points[0].distance_to(line.points[1])
+				_ok(
+					"miss_tracer_full_range_%s_%s" % [id, dist_name],
+					length >= w.max_range - 1.0,
+					"len=%s max=%s" % [length, w.max_range]
+				)
+				_ok(
+					"miss_tracer_visible_%s_%s" % [id, dist_name],
+					line.visible and line.width >= 2.0 and line.default_color.a >= ShootingFeel.TRACER_MIN_ALPHA
+				)
+			player.last_shot_tracers.clear()
+			var hit_to := origin + Vector2.RIGHT * dist
+			player._spawn_tracer(origin, hit_to, ShootingFeel.tracer_color_for_shot(w, dist), true)
+			_ok("hit_tracer_%s_%s" % [id, dist_name], player.last_shot_tracers.size() >= 1)
+			if player.last_shot_tracers.size() >= 1:
+				var hit_line: Line2D = player.last_shot_tracers[0]
+				var hit_len: float = hit_line.points[0].distance_to(hit_line.points[1])
+				var expect_len: float = maxf(dist, ShootingFeel.TRACER_MIN_LENGTH)
+				_ok(
+					"hit_tracer_length_%s_%s" % [id, dist_name],
+					hit_len >= expect_len - 1.0,
+					"len=%s expect=%s" % [hit_len, expect_len]
+				)
+				_ok(
+					"hit_tracer_undimmed_%s_%s" % [id, dist_name],
+					hit_line.default_color.a >= ShootingFeel.TRACER_MIN_ALPHA
+					and hit_line.default_color.is_equal_approx(ShootingFeel.tracer_color_for_shot(w, 10.0))
+				)
+		player.last_shot_tracers.clear()
+		player._local_shot_fx(origin, 0.0, w)
+		_ok(
+			"predicted_tracers_%s" % id,
+			player.last_shot_tracers.size() == maxi(w.pellet_count, 1),
+			"n=%s pellets=%s" % [player.last_shot_tracers.size(), w.pellet_count]
+		)
+		if player.last_shot_tracers.size() >= 1:
+			var pred: Line2D = player.last_shot_tracers[0]
+			_ok(
+				"predicted_tracer_unclamped_%s" % id,
+				pred.points[0].distance_to(pred.points[1]) >= w.max_range - 1.0,
+				"len=%s max=%s" % [pred.points[0].distance_to(pred.points[1]), w.max_range]
+			)
+		player.test_aim_point = player.global_position + Vector2(320, 0)
+		player.fire_cooldown = 0.0
+		player.reload_left = 0.0
+		GameState.ensure_player(1).mag = w.mag_size
+		var fired: bool = player._try_shoot()
+		_ok("live_shot_fires_%s" % id, fired)
+		_ok(
+			"live_shot_tracer_%s" % id,
+			player.last_shot_tracers.size() >= maxi(w.pellet_count, 1),
+			"n=%s" % player.last_shot_tracers.size()
+		)
+
+	## Rapid-fire: each MP5 / AR round must spawn its own tracer.
+	for auto_id in ["mp5", "assault_rifle"]:
+		var aw: WeaponData = Catalog.get_weapon(auto_id)
+		GameState.equip_weapon(1, auto_id)
+		GameState.ensure_player(1).mag = aw.mag_size
+		player.refresh_weapon_visual()
+		var burst := 0
+		for i in range(4):
+			player.fire_cooldown = 0.0
+			player.reload_left = 0.0
+			player.last_shot_tracers.clear()
+			player.test_aim_point = player.global_position + Vector2(240, 0)
+			if player._try_shoot():
+				burst += player.last_shot_tracers.size()
+		_ok("rapid_fire_tracer_each_shot_%s" % auto_id, burst >= 4, "tracers=%s" % burst)
+
+	for id in melee:
+		var mw: WeaponData = Catalog.get_weapon(id)
+		GameState.equip_weapon(1, id)
+		player.refresh_weapon_visual()
+		player.fire_cooldown = 0.0
+		player.last_shot_tracers.clear()
+		player.test_aim_point = player.global_position + Vector2(-40, 0)
+		player._try_shoot()
+		_ok("melee_no_tracer_%s" % id, player.last_shot_tracers.is_empty(), "n=%s" % player.last_shot_tracers.size())
+		player._local_shot_fx(player.global_position, PI, mw)
+		_ok("melee_predicted_no_tracer_%s" % id, player.last_shot_tracers.is_empty())
+
+	var hud: CanvasLayer = load("res://scenes/ui/hud.tscn").instantiate()
+	add_child(hud)
+	await get_tree().process_frame
+	if hud.has_method("bind"):
+		hud.bind()
+	_ok("hud_no_falloff_cues", not _node_tree_has_falloff_cue(hud))
+	hud.queue_free()
+	_ok("player_no_falloff_cues", not _node_tree_has_falloff_cue(player))
+	player.queue_free()
+	await get_tree().process_frame
+
+	GameState.location_id = "residential"
+	GameState.night_index = 1
+	GameState.reset_run_economy()
+	GameState.ensure_player(1, "convict")
+	for id in ["revolver", "shotgun", "mp5", "assault_rifle"]:
+		GameState.unlock_weapon(id)
+	var night: Node = load("res://scenes/world/night_defense.tscn").instantiate()
+	add_child(night)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_ok("night_no_falloff_cues", not _node_tree_has_falloff_cue(night))
+	var np: Node = null
+	for n in night.get_tree().get_nodes_in_group("players"):
+		np = n
+		break
+	_ok("falloff_night_player", np != null)
+	if np:
+		_silence_night_combat(night, np)
+		var lane_y: float = BarricadeSystem.section_center_y(2)
+		np.global_position = Vector2(BarricadeSystem.DEFENSE_MIN_X + 8.0, lane_y)
+		var z: Node = night.spawn_test_zombie("standard", 2)
+		await get_tree().process_frame
+		await get_tree().physics_frame
+		if z:
+			z.global_position = Vector2(BarricadeSystem.BARRICADE_X - 80.0, lane_y)
+			z.velocity = Vector2.ZERO
+			z.hp = 400.0
+			GameState.equip_weapon(1, "pistol")
+			np.refresh_weapon_visual()
+			np.fire_cooldown = 0.0
+			np.reload_left = 0.0
+			GameState.ensure_player(int(np.peer_id)).mag = pistol.mag_size
+			np.test_aim_point = np._target_aim_point(z)
+			np.aim_angle = ShootingFeel.mouse_aim(np.muzzle.global_position if np.muzzle else np.global_position, np.test_aim_point)
+			np.last_shot_tracers.clear()
+			np._try_shoot()
+			_ok("close_hit_spawns_tracer", np.last_shot_tracers.size() >= 1, "n=%s" % np.last_shot_tracers.size())
+			z.queue_free()
+	night.queue_free()
+	await get_tree().process_frame
+	GameState.reset_run_economy()
+	GameState.ensure_player(1, "convict")
+	GameState.phase = GameState.Phase.MENU
+
+
+func _node_tree_has_falloff_cue(root: Node) -> bool:
+	if root == null:
+		return false
+	var banned := PackedStringArray([
+		"falloff", "range_ring", "rangerings", "range_indicator", "damagenumber",
+		"damage_number", "dmg_popup", "dmgpopup", "drop-off", "dropoff",
+	])
+	var stack: Array = [root]
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		var nm := str(n.name).to_lower().replace(" ", "")
+		for b in banned:
+			if nm.contains(b):
+				return true
+		if n is Label:
+			var t := str((n as Label).text).to_lower()
+			if "falloff" in t or "drop-off" in t or "drop off" in t or "range ring" in t:
+				return true
+		for c in n.get_children():
+			stack.append(c)
+	return false
 
 
 func _test_pistol_visual_and_hunting_rifle() -> void:

@@ -652,27 +652,27 @@ func apply_knockback(dir: Vector2, force: float) -> void:
 	global_position += d * clampf(force * 0.14, 6.0, 22.0)
 
 
-func take_hit(weapon: WeaponData, zone: String, _from_peer: int = 1, hit_dir: Vector2 = Vector2.ZERO) -> void:
+func take_hit(weapon: WeaponData, zone: String, _from_peer: int = 1, hit_dir: Vector2 = Vector2.ZERO, distance: float = 0.0) -> void:
 	if not alive or dying:
 		return
 	if hit_dir.length_squared() > 0.0001:
 		last_hit_dir = hit_dir.normalized()
 	if Net.has_peer(self) and not Net.is_server(self):
-		rpc_id(1, "server_hit", weapon.id, zone, last_hit_dir.x, last_hit_dir.y)
+		rpc_id(1, "server_hit", weapon.id, zone, last_hit_dir.x, last_hit_dir.y, distance)
 		return
-	_apply_weapon_hit(weapon, zone)
+	_apply_weapon_hit(weapon, zone, distance)
 
 
 @rpc("any_peer", "call_remote", "reliable")
-func server_hit(weapon_id: String, zone: String, dir_x: float = 0.0, dir_y: float = 0.0) -> void:
+func server_hit(weapon_id: String, zone: String, dir_x: float = 0.0, dir_y: float = 0.0, distance: float = 0.0) -> void:
 	if not Net.is_server(self):
 		return
 	if absf(dir_x) + absf(dir_y) > 0.001:
 		last_hit_dir = Vector2(dir_x, dir_y).normalized()
-	_apply_weapon_hit(Catalog.get_weapon(weapon_id), zone)
+	_apply_weapon_hit(Catalog.get_weapon(weapon_id), zone, distance)
 
 
-func _apply_weapon_hit(weapon: WeaponData, zone: String) -> void:
+func _apply_weapon_hit(weapon: WeaponData, zone: String, distance: float = 0.0) -> void:
 	var state := {
 		"hp": hp,
 		"helmet_hp": helmet_hp,
@@ -680,7 +680,7 @@ func _apply_weapon_hit(weapon: WeaponData, zone: String) -> void:
 		"has_helmet": has_helmet,
 		"body_armor": data.body_armor if data else false,
 	}
-	var res := CombatResolver.apply_hit(state, weapon, zone)
+	var res := CombatResolver.apply_hit(state, weapon, zone, distance)
 	hp = float(res.hp)
 	helmet_hp = float(res.helmet_hp)
 	has_helmet = bool(res.get("has_helmet", helmet_hp > 0.0))

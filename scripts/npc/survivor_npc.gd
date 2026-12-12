@@ -328,18 +328,33 @@ func _start_reload(w: WeaponData) -> void:
 
 
 func _hitscan(origin: Vector2, dir: Vector2, w: WeaponData) -> bool:
+	var travel := ShootingFeel.tracer_travel(w)
+	var dest := origin + dir * travel
 	var space := get_world_2d().direct_space_state
 	if space == null:
-		if _apply_direct_hit(w, dir):
-			return true
-		return false
-	var hit := CombatResolver.firearm_intersect(space, origin, origin + dir * w.max_range, [self])
+		var connected := _apply_direct_hit(w, dir)
+		if connected:
+			var z := _nearest_zombie()
+			var to := z.global_position if z else dest
+			_spawn_tracer(origin, to, ShootingFeel.tracer_color_for_shot(w), true)
+		else:
+			_spawn_tracer(origin, dest, ShootingFeel.tracer_color_for_shot(w, travel), false)
+		return connected
+	var hit := CombatResolver.firearm_intersect(space, origin, dest, [self])
 	if hit.is_empty():
-		return _apply_direct_hit(w, dir)
+		var connected := _apply_direct_hit(w, dir)
+		if connected:
+			var z := _nearest_zombie()
+			var to := z.global_position if z else dest
+			_spawn_tracer(origin, to, ShootingFeel.tracer_color_for_shot(w), true)
+		else:
+			_spawn_tracer(origin, dest, ShootingFeel.tracer_color_for_shot(w, travel), false)
+		return connected
 	var zombie := CombatResolver.zombie_from_collider(hit.collider)
+	_spawn_tracer(origin, hit.position, ShootingFeel.tracer_color_for_shot(w), true)
 	if zombie and zombie.has_method("take_hit"):
 		var zone := CombatResolver.zone_from_hit(hit.collider, hit.position)
-		zombie.take_hit(w, zone, 0, dir)
+		zombie.take_hit(w, zone, 0, dir, origin.distance_to(hit.position))
 		return true
 	return false
 
@@ -376,7 +391,7 @@ func _apply_direct_hit(w: WeaponData, dir: Vector2) -> bool:
 	if global_position.distance_to(z.global_position) > reach + 40.0:
 		return false
 	if z.has_method("take_hit"):
-		z.take_hit(w, "body", 0, dir)
+		z.take_hit(w, "body", 0, dir, global_position.distance_to(z.global_position))
 		return true
 	return false
 
@@ -551,6 +566,10 @@ func _sync_pose(
 		global_position = pos
 
 
+func _spawn_tracer(from: Vector2, to: Vector2, color: Color, hit: bool) -> Line2D:
+	return ShootingFeel.spawn_tracer(self, from, to, color, hit)
+
+
 @rpc("unreliable", "any_peer", "call_remote")
 func _rpc_shot_fx(origin: Vector2, angle: float, weapon_id: String) -> void:
 	if _is_authority():
@@ -560,14 +579,5 @@ func _rpc_shot_fx(origin: Vector2, angle: float, weapon_id: String) -> void:
 		anim_sm.set_weapon_category(SurvivorAnimationLibrary.category_for_weapon(w))
 		anim_sm.notify_attack()
 	AudioDirector.play_weapon(weapon_id)
-	if w and not w.is_melee:
-		var line := Line2D.new()
-		line.width = 1.6
-		line.default_color = w.tracer_color
-		line.add_point(origin)
-		line.add_point(origin + Vector2.from_angle(angle) * minf(w.max_range, 360.0))
-		line.z_index = 40
-		if is_inside_tree():
-			get_tree().current_scene.add_child(line)
-			var t := get_tree().create_timer(0.05)
-			t.timeout.connect(line.queue_free)
+	if w and not w.is_melee and not Net.is_server(self):
+		ShootingFeel.spawn_predicted_tracers(self, origin, angle, w)
