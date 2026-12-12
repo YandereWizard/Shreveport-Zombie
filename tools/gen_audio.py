@@ -131,6 +131,35 @@ def reload() -> list[float]:
     return out
 
 
+def smg() -> list[float]:
+    rng = random.Random(17)
+    n = int(SR * 0.055)
+    s = lowpass(noise(n, 1.0, rng), 0.42)
+    out = []
+    for i, v in enumerate(s):
+        t = i / SR
+        e = math.exp(-t * 55)
+        crack = math.sin(2 * math.pi * 2100 * t) * math.exp(-t * 120)
+        rumble = math.sin(2 * math.pi * 140 * t) * e
+        out.append((v * 0.55 + rumble * 0.35 + crack * 0.4) * e)
+    peak = max(1e-6, max(abs(v) for v in out))
+    return [v / peak * 0.78 for v in out]
+
+
+def chainsaw_buzz() -> list[float]:
+    rng = random.Random(23)
+    n = int(SR * 0.36)
+    s = lowpass(noise(n, 0.9, rng), 0.18)
+    out = []
+    for i, v in enumerate(s):
+        t = i / SR
+        grind = math.sin(2 * math.pi * (88 + 12 * math.sin(2 * math.pi * 28 * t)) * t)
+        teeth = math.sin(2 * math.pi * 340 * t) * 0.35
+        out.append((v * 0.55 + grind * 0.5 + teeth) * 0.55)
+    peak = max(1e-6, max(abs(v) for v in out))
+    return [v / peak * 0.62 for v in out]
+
+
 def bat() -> list[float]:
     n = int(SR * 0.16)
     out = []
@@ -184,6 +213,8 @@ def main() -> None:
         "gun_rifle": gun(3, 150, 55, 2100),
         "gun_shotgun": gun(4, 180, 48, 900),
         "gun_ar": gun(5, 55, 110, 1900),
+        "gun_mp5": smg(),
+        "chainsaw_buzz": chainsaw_buzz(),
         "bat_swing": bat(),
         "reload": reload(),
         "groan": groan(6),

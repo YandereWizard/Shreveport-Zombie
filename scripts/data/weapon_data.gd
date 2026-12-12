@@ -12,6 +12,7 @@ extends Resource
 @export var spread_degrees: float = 3.0
 @export var pellet_count: int = 1
 @export var is_melee: bool = false
+@export var continuous_melee: bool = false
 @export var melee_range: float = 0.0
 @export var melee_arc_degrees: float = 80.0
 @export var knockback: float = 0.0
@@ -24,6 +25,10 @@ extends Resource
 @export var recoil_degrees: float = 0.0
 @export var instant_headshot: bool = false
 @export var projectile_speed: float = 900.0
+
+
+func is_continuous_melee() -> bool:
+	return is_melee and continuous_melee
 
 
 func shots_per_second() -> float:

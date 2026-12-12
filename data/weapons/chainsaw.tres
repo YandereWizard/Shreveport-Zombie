@@ -1,0 +1,26 @@
+[gd_resource type="Resource" script_class="WeaponData" format=3]
+
+[ext_resource type="Script" path="res://scripts/data/weapon_data.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+id = "chainsaw"
+display_name = "Chainsaw"
+description = "Hold the trigger. The bar does the talking."
+damage = 11.0
+headshot_multiplier = 1.05
+rounds_per_minute = 0.0
+mag_size = 1
+reload_seconds = 0.0
+is_melee = true
+continuous_melee = true
+melee_range = 78.0
+melee_arc_degrees = 40.0
+knockback = 28.0
+max_range = 78.0
+ammo_key = ""
+swing_seconds = 0.09
+recoil_degrees = 0.0
+projectile_speed = 0.0
+muzzle_size = 0.15
+automatic = false

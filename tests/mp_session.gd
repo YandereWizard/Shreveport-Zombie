@@ -113,6 +113,54 @@ func _run_host() -> void:
 			_mark("host_bat_hit", float(bat_z.hp) < zhp, "hp=%s was=%s" % [bat_z.hp, zhp])
 			host_player.rpc("_rpc_shot_fx", host_player.melee_origin_global(), host_player.aim_angle, "baseball_bat")
 		await _wait(0.45)
+		for wid in ["shotgun", "mp5", "revolver", "chainsaw"]:
+			GameState.unlock_weapon(wid)
+		_mark("host_shotgun_equip", GameState.equip_weapon(1, "shotgun"))
+		host_player.refresh_weapon_visual()
+		_mark("host_shotgun_large", host_player.anim_sm != null and str(host_player.anim_sm.weapon_category) == SurvivorAnimationLibrary.LARGE_WEAPON)
+		var sh_z: Node = night.spawn_test_zombie("standard", 1) if night else null
+		if sh_z:
+			sh_z.hp = 200.0
+			sh_z.global_position = Vector2(BarricadeSystem.BARRICADE_X - 90.0, host_player.global_position.y)
+			sh_z.velocity = Vector2.ZERO
+			await _wait(0.08)
+			host_player.test_aim_point = host_player._target_aim_point(sh_z)
+			host_player.aim_angle = ShootingFeel.mouse_aim(host_player.muzzle.global_position if host_player.muzzle else host_player.global_position, host_player.test_aim_point)
+			host_player.fire_cooldown = 0.0
+			host_player.reload_left = 0.0
+			host_player._orient_weapon()
+			var sh_hp: float = float(sh_z.hp)
+			host_player._try_shoot()
+			_mark("host_shotgun_hit", float(sh_z.hp) < sh_hp, "hp=%s was=%s" % [sh_z.hp, sh_hp])
+			host_player.rpc("_rpc_shot_fx", host_player.barrel_tip_global(), host_player.aim_angle, "shotgun")
+		_mark("host_mp5_equip", GameState.equip_weapon(1, "mp5"))
+		host_player.refresh_weapon_visual()
+		_mark("host_mp5_auto", Catalog.get_weapon("mp5") != null and Catalog.get_weapon("mp5").automatic)
+		host_player.fire_cooldown = 0.0
+		host_player._try_shoot()
+		_mark("host_revolver_equip", GameState.equip_weapon(1, "revolver"))
+		host_player.refresh_weapon_visual()
+		_mark("host_revolver_small", host_player.anim_sm != null and str(host_player.anim_sm.weapon_category) == SurvivorAnimationLibrary.SMALL_WEAPON)
+		_mark("host_chainsaw_equip", GameState.equip_weapon(1, "chainsaw"))
+		host_player.refresh_weapon_visual()
+		_mark("host_chainsaw_melee", host_player.anim_sm != null and str(host_player.anim_sm.weapon_category) == SurvivorAnimationLibrary.MELEE_WEAPON)
+		var saw_z: Node = night.spawn_test_zombie("standard", 2) if night else null
+		if saw_z:
+			saw_z.hp = 180.0
+			saw_z.global_position = host_player.global_position + Vector2(-40.0, 0.0)
+			host_player.aim_angle = PI
+			host_player.test_aim_point = saw_z.global_position
+			host_player.fire_cooldown = 0.0
+			host_player.set_holding_attack(true)
+			var saw_hp: float = float(saw_z.hp)
+			host_player._try_shoot()
+			host_player.fire_cooldown = 0.0
+			host_player._try_shoot()
+			_mark("host_chainsaw_multi_tick", float(saw_z.hp) < saw_hp - 8.0, "hp=%s was=%s" % [saw_z.hp, saw_hp])
+			_mark("host_chainsaw_not_swing", host_player.anim_sm != null and not str(host_player.anim_sm.current_animation()).contains("attack"), str(host_player.anim_sm.current_animation() if host_player.anim_sm else ""))
+			host_player.rpc("_rpc_shot_fx", host_player.melee_origin_global(), host_player.aim_angle, "chainsaw")
+		GameState._sync_players()
+		await _wait(0.35)
 		GameState.equip_weapon(1, "pistol")
 		host_player.refresh_weapon_visual()
 		GameState._sync_players()
@@ -452,6 +500,18 @@ func _run_join() -> void:
 	_mark("client_sees_placed_traps", saw_traps or GameState.placed_trap_count() >= 2, "n=%s" % GameState.placed_trap_count())
 	_mark("client_sees_bear_snag", saw_snag or saw_bear_rec)
 	_mark("client_sees_wire_slow", saw_slow or saw_wire_rec or GameState.placed_traps.has("6"))
+	var saw_new := false
+	var new_t0 := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - new_t0 < 2500:
+		var wpn := str(GameState.player_runtime.get(1, {}).get("weapon", ""))
+		if wpn in ["shotgun", "mp5", "revolver", "chainsaw"]:
+			saw_new = true
+			break
+		if GameState.has_weapon("mp5") or GameState.has_weapon("chainsaw") or GameState.has_weapon("shotgun"):
+			saw_new = true
+			break
+		await get_tree().process_frame
+	_mark("join_sees_new_weapons", saw_new or GameState.has_weapon("shotgun") or GameState.has_weapon("mp5") or GameState.has_weapon("chainsaw") or GameState.has_weapon("revolver"))
 	if me:
 		_mark("client_player_on_right", me.global_position.x > BarricadeSystem.BARRICADE_X, "x=%s" % me.global_position.x)
 		var x0: float = me.global_position.x

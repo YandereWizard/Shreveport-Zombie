@@ -3,6 +3,8 @@ extends Node
 var players: Dictionary = {}
 var streams: Dictionary = {}
 var pager_timer: float = 18.0
+var _loop_player: AudioStreamPlayer
+var _loop_id: String = ""
 
 
 func _ready() -> void:
@@ -18,6 +20,10 @@ func _ready() -> void:
 	extra.name = "SFX2"
 	add_child(extra)
 	players["SFX2"] = extra
+	_loop_player = AudioStreamPlayer.new()
+	_loop_player.bus = "SFX"
+	_loop_player.name = "LoopSFX"
+	add_child(_loop_player)
 
 
 func _process(delta: float) -> void:
@@ -65,18 +71,41 @@ func play_weapon(weapon_id: String) -> void:
 			play("gun_rifle")
 		"shotgun":
 			play("gun_shotgun")
+		"mp5":
+			play("gun_mp5")
 		"assault_rifle":
 			play("gun_ar")
 		"baseball_bat":
 			play("bat_swing")
+		"chainsaw":
+			play_loop("chainsaw_buzz")
 		_:
 			play("gun_pistol")
 
 
+func play_loop(id: String) -> void:
+	if _loop_id == id and _loop_player and _loop_player.playing:
+		return
+	var stream: AudioStream = streams.get(id)
+	if stream == null or _loop_player == null:
+		return
+	_loop_id = id
+	_loop_player.stream = stream
+	_loop_player.play()
+
+
+func stop_loop(id: String = "") -> void:
+	if id != "" and _loop_id != id:
+		return
+	_loop_id = ""
+	if _loop_player:
+		_loop_player.stop()
+
+
 func _load_streams() -> void:
 	var names := [
-		"gun_pistol", "gun_revolver", "gun_rifle", "gun_shotgun", "gun_ar", "bat_swing",
-		"reload", "groan", "scream", "bang", "pager", "radio_static", "hit_body", "hit_head",
+		"gun_pistol", "gun_revolver", "gun_rifle", "gun_shotgun", "gun_mp5", "gun_ar", "bat_swing",
+		"chainsaw_buzz", "reload", "groan", "scream", "bang", "pager", "radio_static", "hit_body", "hit_head",
 		"headshot", "helmet_break", "breach", "night_ambience",
 	]
 	for n in names:
@@ -85,6 +114,7 @@ func _load_streams() -> void:
 			streams[n] = load(path)
 		else:
 			streams[n] = _tone_fallback(n)
+		_maybe_loop_stream(n, streams[n])
 
 
 func _tone_fallback(id: String) -> AudioStreamWAV:
@@ -106,6 +136,12 @@ func _tone_fallback(id: String) -> AudioStreamWAV:
 		"gun_ar":
 			hz = 110.0
 			ms = 40
+		"gun_mp5":
+			hz = 150.0
+			ms = 32
+		"chainsaw_buzz":
+			hz = 95.0
+			ms = 320
 		"groan":
 			hz = 70.0
 			ms = 400
@@ -168,3 +204,15 @@ func _make_tone(hz: float, ms: int) -> AudioStreamWAV:
 	wav.stereo = false
 	wav.data = data
 	return wav
+
+
+func _maybe_loop_stream(id: String, stream: AudioStream) -> void:
+	if id != "chainsaw_buzz":
+		return
+	if stream is AudioStreamWAV:
+		var wav: AudioStreamWAV = stream
+		wav.loop_mode = AudioStreamWAV.LOOP_FORWARD
+		wav.loop_begin = 0
+		var frames := wav.data.size() / 2
+		if frames > 0:
+			wav.loop_end = frames

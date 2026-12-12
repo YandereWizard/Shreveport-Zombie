@@ -219,6 +219,52 @@ def draw_bat_icon() -> Image.Image:
     return img
 
 
+def draw_shotgun_icon() -> Image.Image:
+    img = Image.new("RGBA", (108, 32), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    d.rectangle([2, 13, 24, 30], fill=(82, 48, 20, 255))
+    d.rectangle([24, 11, 46, 22], fill=(70, 74, 78, 255))
+    d.rectangle([44, 15, 72, 26], fill=(122, 76, 36, 255))
+    d.rectangle([46, 9, 104, 15], fill=(36, 38, 42, 255))
+    d.rectangle([100, 8, 106, 16], fill=(22, 22, 26, 255))
+    d.rectangle([96, 7, 99, 10], fill=(160, 118, 48, 255))
+    return img
+
+
+def draw_revolver_icon() -> Image.Image:
+    img = Image.new("RGBA", (58, 30), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    d.rectangle([3, 13, 16, 28], fill=(92, 54, 28, 255))
+    d.rectangle([20, 7, 38, 20], fill=(110, 90, 48, 255))
+    d.rectangle([24, 9, 34, 18], fill=(70, 56, 28, 255))
+    d.rectangle([36, 9, 54, 16], fill=(58, 48, 30, 255))
+    d.rectangle([16, 6, 22, 11], fill=(80, 68, 40, 255))
+    return img
+
+
+def draw_mp5_icon() -> Image.Image:
+    img = Image.new("RGBA", (84, 28), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    d.rectangle([2, 11, 16, 18], fill=(40, 42, 46, 255))
+    d.rectangle([16, 7, 52, 18], fill=(56, 58, 62, 255))
+    d.rectangle([30, 18, 44, 27], fill=(36, 36, 38, 255))
+    d.rectangle([52, 8, 80, 16], fill=(44, 46, 50, 255))
+    d.rectangle([76, 9, 82, 14], fill=(24, 24, 26, 255))
+    return img
+
+
+def draw_chainsaw_icon() -> Image.Image:
+    img = Image.new("RGBA", (92, 34), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    d.rectangle([3, 17, 16, 30], fill=(36, 36, 38, 255))
+    d.rectangle([14, 9, 42, 28], fill=(200, 108, 28, 255))
+    d.rectangle([22, 5, 44, 10], fill=(36, 36, 38, 255))
+    d.rectangle([42, 11, 88, 20], fill=(56, 56, 60, 255))
+    for i in range(8):
+        d.rectangle([46 + i * 5, 10, 48 + i * 5, 12], fill=(180, 182, 186, 255))
+    return img
+
+
 def main() -> None:
     save(night_bg("res"), "world/neighborhood_night.png")
     save(night_bg("com", True), "world/commercial_night.png")
@@ -233,10 +279,12 @@ def main() -> None:
     save(barricade_sheet(), "world/barricade_states.png")
     save(draw_pistol_icon(), "weapons/pistol.png")
     save(draw_hunting_rifle_icon(), "weapons/hunting_rifle.png")
-    save(draw_pistol_icon((160, 120, 70)), "weapons/revolver.png")
-    save(draw_hunting_rifle_icon(short=True), "weapons/shotgun.png")
+    save(draw_revolver_icon(), "weapons/revolver.png")
+    save(draw_shotgun_icon(), "weapons/shotgun.png")
     save(draw_pistol_icon((70, 74, 68), long_barrel=True), "weapons/assault_rifle.png")
     save(draw_bat_icon(), "weapons/baseball_bat.png")
+    save(draw_mp5_icon(), "weapons/mp5.png")
+    save(draw_chainsaw_icon(), "weapons/chainsaw.png")
 
 
 if __name__ == "__main__":

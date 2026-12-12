@@ -39,6 +39,7 @@ func run(args: PackedStringArray) -> void:
 	await _test_rescued_survivors()
 	await _test_caleb_fire_reload_aim_and_splatter()
 	await _test_baseball_bat_melee()
+	await _test_four_new_weapons()
 	await _test_zombie_walk_run_pacing()
 	await _test_zombie_barricade_attack_and_death()
 	await _test_live_night_defense_melee_breaks_section()
@@ -209,7 +210,7 @@ func _test_settings_and_pause() -> void:
 
 
 func _test_weapons_and_combat() -> void:
-	var ids := ["pistol", "revolver", "hunting_rifle", "shotgun", "assault_rifle", "baseball_bat"]
+	var ids := ["pistol", "revolver", "hunting_rifle", "shotgun", "mp5", "assault_rifle", "baseball_bat", "chainsaw"]
 	for id in ids:
 		var w: WeaponData = Catalog.get_weapon(id)
 		_ok("weapon_exists:" + id, w != null)
@@ -218,7 +219,12 @@ func _test_weapons_and_combat() -> void:
 	_ok("starts_with_pistol", GameState.has_weapon("pistol"))
 	_ok("starts_with_hunting_rifle", GameState.has_weapon("hunting_rifle"))
 	_ok("starts_with_baseball_bat", GameState.has_weapon("baseball_bat"))
-	_ok("not_all_unlocked_at_start", GameState.unlocked_weapons.size() == 3)
+	_ok("starts_with_shotgun", GameState.has_weapon("shotgun"))
+	_ok("starts_with_mp5", GameState.has_weapon("mp5"))
+	_ok("starts_with_revolver", GameState.has_weapon("revolver"))
+	_ok("starts_with_chainsaw", GameState.has_weapon("chainsaw"))
+	_ok("not_all_unlocked_at_start", GameState.unlocked_weapons.size() == GameState.STARTER_WEAPONS.size())
+	_ok("assault_rifle_still_loot_only", not GameState.has_weapon("assault_rifle"))
 	for id in ids:
 		_ok("weapon_obtainable:" + id, GameState.weapon_in_any_loot_table(id))
 	var pistol: WeaponData = Catalog.get_weapon("pistol")
@@ -233,7 +239,7 @@ func _test_weapons_and_combat() -> void:
 	var rel := GameState.try_reload(1)
 	_ok("reload_ok_infinite_reserve", rel.get("ok", false), str(rel))
 	_ok("reload_fills", GameState.ensure_player(1).mag == pistol.mag_size)
-	for id in ["revolver", "hunting_rifle", "shotgun", "assault_rifle", "baseball_bat"]:
+	for id in ["revolver", "hunting_rifle", "shotgun", "mp5", "assault_rifle", "baseball_bat", "chainsaw"]:
 		GameState.unlock_weapon(id)
 		GameState.equip_weapon(1, id)
 		if Catalog.get_weapon(id).is_melee:
@@ -470,7 +476,7 @@ func _test_pistol_visual_and_hunting_rifle() -> void:
 	player.aim_angle = PI
 	player._orient_weapon()
 	_ok("rifle_aim_left_not_upside_down", player.weapon_sprite.scale.y < 0.0 and player.weapon_sprite.scale.x > 0.0)
-	for other_id in ["revolver", "shotgun", "assault_rifle", "baseball_bat"]:
+	for other_id in ["revolver", "shotgun", "mp5", "assault_rifle", "baseball_bat", "chainsaw"]:
 		var drawn: Vector2 = SpriteFactory.weapon_drawn_size(other_id)
 		_ok(
 			"weapon_proportional:" + other_id,
@@ -1031,7 +1037,7 @@ func _test_scavenge_and_survivors() -> void:
 			var loot: Dictionary = GameState.roll_loot(str(bid), 45)
 			for w in loot.get("weapons", []):
 				found_weapons[str(w)] = true
-	for id in ["pistol", "revolver", "hunting_rifle", "shotgun", "assault_rifle", "baseball_bat"]:
+	for id in ["pistol", "revolver", "hunting_rifle", "shotgun", "mp5", "assault_rifle", "baseball_bat", "chainsaw"]:
 		_ok("loot_can_roll:" + id, found_weapons.has(id) or GameState.weapon_in_any_loot_table(id))
 	GameState.search_budget = 90
 	var got := GameState.perform_search("garage", 30)
@@ -1118,10 +1124,10 @@ func _test_daytime_map_and_daylight_loop() -> void:
 
 	var gun_id := _first_unsearched_except([one_h, two_h, surv_id])
 	var unlocked_before: Array = GameState.unlocked_weapons.duplicate()
-	var r_gun: Dictionary = GameState.loot_building(gun_id, {"survivor_roll": 0.99, "gun_roll": 0.0, "gun_id": "shotgun", "supplies": 8})
-	_ok("gun_unlock_deterministic", str(r_gun.get("gun", "")) == "shotgun", str(r_gun))
+	var r_gun: Dictionary = GameState.loot_building(gun_id, {"survivor_roll": 0.99, "gun_roll": 0.0, "gun_id": "assault_rifle", "supplies": 8})
+	_ok("gun_unlock_deterministic", str(r_gun.get("gun", "")) == "assault_rifle", str(r_gun))
 	_ok("gun_name_in_result", str(r_gun.get("gun_name", "")) != "")
-	_ok("gun_added_to_run", GameState.has_weapon("shotgun") and "shotgun" not in unlocked_before)
+	_ok("gun_added_to_run", GameState.has_weapon("assault_rifle") and "assault_rifle" not in unlocked_before)
 	var r_no_gun: Dictionary = GameState.loot_building(_first_unsearched_except([one_h, two_h, surv_id, gun_id]), {"survivor_roll": 0.99, "gun_roll": 0.99, "supplies": 5})
 	_ok("high_gun_roll_skips_weapon", str(r_no_gun.get("gun", "")) == "", str(r_no_gun))
 
@@ -2454,7 +2460,9 @@ func _test_survivor_anims() -> void:
 	_ok("lib_cat_rifle_large", SurvivorAnimationLibrary.category_for_weapon_id("hunting_rifle") == SurvivorAnimationLibrary.LARGE_WEAPON)
 	_ok("lib_cat_shotgun_large", SurvivorAnimationLibrary.category_for_weapon_id("shotgun") == SurvivorAnimationLibrary.LARGE_WEAPON)
 	_ok("lib_cat_ar_large", SurvivorAnimationLibrary.category_for_weapon_id("assault_rifle") == SurvivorAnimationLibrary.LARGE_WEAPON)
+	_ok("lib_cat_mp5_large", SurvivorAnimationLibrary.category_for_weapon_id("mp5") == SurvivorAnimationLibrary.LARGE_WEAPON)
 	_ok("lib_cat_bat_melee", SurvivorAnimationLibrary.category_for_weapon_id("baseball_bat", true) == SurvivorAnimationLibrary.MELEE_WEAPON)
+	_ok("lib_cat_chainsaw_melee", SurvivorAnimationLibrary.category_for_weapon_id("chainsaw", true) == SurvivorAnimationLibrary.MELEE_WEAPON)
 	_ok("lib_fire_aliases_attack", SurvivorAnimationLibrary.canonicalize("fire") == "attack")
 	_ok("lib_hurt_aliases_hit", SurvivorAnimationLibrary.canonicalize("hurt") == "hit")
 	_ok("lib_melee_no_reload", not SurvivorAnimationLibrary.category_has_reload(SurvivorAnimationLibrary.MELEE_WEAPON))
@@ -3427,6 +3435,329 @@ func _test_baseball_bat_melee() -> void:
 	player.refresh_weapon_visual()
 	player._sync_weapon_category()
 	_ok("unequip_bat_restores_small", player.anim_sm != null and str(player.anim_sm.weapon_category) == SurvivorAnimationLibrary.SMALL_WEAPON)
+	night.queue_free()
+	await get_tree().process_frame
+	GameState.reset_run_economy()
+	GameState.ensure_player(1, "convict")
+	GameState.phase = GameState.Phase.MENU
+
+
+func _test_four_new_weapons() -> void:
+	var shotgun: WeaponData = Catalog.get_weapon("shotgun")
+	var mp5: WeaponData = Catalog.get_weapon("mp5")
+	var revolver: WeaponData = Catalog.get_weapon("revolver")
+	var chainsaw: WeaponData = Catalog.get_weapon("chainsaw")
+	_ok("shotgun_exists", shotgun != null)
+	_ok("mp5_exists", mp5 != null)
+	_ok("revolver_exists", revolver != null)
+	_ok("chainsaw_exists", chainsaw != null)
+	_ok("shotgun_large_cat", SurvivorAnimationLibrary.category_for_weapon(shotgun) == SurvivorAnimationLibrary.LARGE_WEAPON)
+	_ok("mp5_large_cat", SurvivorAnimationLibrary.category_for_weapon(mp5) == SurvivorAnimationLibrary.LARGE_WEAPON)
+	_ok("revolver_small_cat", SurvivorAnimationLibrary.category_for_weapon(revolver) == SurvivorAnimationLibrary.SMALL_WEAPON)
+	_ok("chainsaw_melee_cat", SurvivorAnimationLibrary.category_for_weapon(chainsaw) == SurvivorAnimationLibrary.MELEE_WEAPON)
+	_ok("shotgun_buckshot", shotgun != null and shotgun.pellet_count >= 6 and shotgun.spread_degrees >= 6.0)
+	_ok("shotgun_pump_cadence", shotgun != null and shotgun.fire_interval() >= 0.7 and shotgun.fire_interval() <= 1.2, "iv=%s" % (shotgun.fire_interval() if shotgun else 0))
+	_ok("shotgun_close_range", shotgun != null and shotgun.max_range <= 480.0 and shotgun.damage >= 12.0)
+	_ok("mp5_auto", mp5 != null and mp5.automatic and ShootingFeel.is_automatic(mp5))
+	_ok("mp5_mag_30", mp5 != null and mp5.mag_size == 30)
+	_ok("mp5_fast_cadence", mp5 != null and mp5.fire_interval() <= 0.09, "iv=%s" % (mp5.fire_interval() if mp5 else 0))
+	_ok("mp5_tight_spread", mp5 != null and mp5.spread_degrees <= 2.5)
+	_ok("revolver_six_shot", revolver != null and revolver.mag_size == 6)
+	_ok("revolver_heavy_hit", revolver != null and revolver.damage >= 42.0)
+	_ok("revolver_not_auto", revolver != null and not ShootingFeel.is_automatic(revolver))
+	_ok("chainsaw_continuous", chainsaw != null and chainsaw.is_melee and chainsaw.is_continuous_melee())
+	_ok("chainsaw_fast_ticks", chainsaw != null and chainsaw.swing_seconds <= 0.14)
+	_ok("chainsaw_no_mag_reload", chainsaw != null and chainsaw.reload_seconds <= 0.001 and str(chainsaw.ammo_key) == "")
+	_ok("chainsaw_narrow_arc", CombatResolver.melee_arc_degrees(chainsaw) <= 45.0)
+	_ok(
+		"hotkey_order_preserved",
+		str(Catalog.hotkey_weapon_ids()[0]) == "pistol"
+		and str(Catalog.hotkey_weapon_ids()[1]) == "hunting_rifle"
+		and str(Catalog.hotkey_weapon_ids()[5]) == "baseball_bat"
+	)
+	_ok("hotkey_3_revolver", str(Catalog.hotkey_weapon_ids()[2]) == "revolver")
+	_ok("hotkey_4_shotgun", str(Catalog.hotkey_weapon_ids()[3]) == "shotgun")
+	_ok("hotkey_5_mp5", str(Catalog.hotkey_weapon_ids()[4]) == "mp5")
+	_ok("hotkey_7_chainsaw", str(Catalog.hotkey_weapon_ids()[6]) == "chainsaw")
+
+	var sg_tex: Texture2D = SpriteFactory.weapon_texture("shotgun")
+	var mp_tex: Texture2D = SpriteFactory.weapon_texture("mp5")
+	var rv_tex: Texture2D = SpriteFactory.weapon_texture("revolver")
+	var cs_tex: Texture2D = SpriteFactory.weapon_texture("chainsaw")
+	var cs_buzz: Texture2D = SpriteFactory.weapon_texture("chainsaw", true)
+	_ok("shotgun_model_crisp", sg_tex != null and sg_tex.get_width() >= 90 and _weapon_tex_stats(sg_tex).get("colors", 0) >= 8)
+	_ok("shotgun_has_wood_and_metal", bool(_weapon_tex_stats(sg_tex).get("wood")) and bool(_weapon_tex_stats(sg_tex).get("metal")), str(_weapon_tex_stats(sg_tex)))
+	_ok("mp5_model_crisp", mp_tex != null and mp_tex.get_width() >= 70 and bool(_weapon_tex_stats(mp_tex).get("metal")))
+	_ok("revolver_model_crisp", rv_tex != null and rv_tex.get_width() >= 50 and bool(_weapon_tex_stats(rv_tex).get("wood")))
+	_ok("chainsaw_model_crisp", cs_tex != null and cs_tex.get_width() >= 80)
+	_ok("chainsaw_buzz_texture_differs", cs_buzz != null and cs_buzz != cs_tex)
+	_ok(
+		"shotgun_on_screen_band",
+		SpriteFactory.weapon_on_screen_length("shotgun") >= SpriteFactory.SHOTGUN_ON_SCREEN_MIN
+		and SpriteFactory.weapon_on_screen_length("shotgun") <= SpriteFactory.SHOTGUN_ON_SCREEN_MAX,
+		"px=%s" % SpriteFactory.weapon_on_screen_length("shotgun")
+	)
+	_ok(
+		"mp5_on_screen_band",
+		SpriteFactory.weapon_on_screen_length("mp5") >= SpriteFactory.MP5_ON_SCREEN_MIN
+		and SpriteFactory.weapon_on_screen_length("mp5") <= SpriteFactory.MP5_ON_SCREEN_MAX,
+		"px=%s" % SpriteFactory.weapon_on_screen_length("mp5")
+	)
+	_ok(
+		"revolver_on_screen_band",
+		SpriteFactory.weapon_on_screen_length("revolver") >= SpriteFactory.REVOLVER_ON_SCREEN_MIN
+		and SpriteFactory.weapon_on_screen_length("revolver") <= SpriteFactory.REVOLVER_ON_SCREEN_MAX,
+		"px=%s" % SpriteFactory.weapon_on_screen_length("revolver")
+	)
+	_ok(
+		"chainsaw_on_screen_band",
+		SpriteFactory.weapon_on_screen_length("chainsaw") >= SpriteFactory.CHAINSAW_ON_SCREEN_MIN
+		and SpriteFactory.weapon_on_screen_length("chainsaw") <= SpriteFactory.CHAINSAW_ON_SCREEN_MAX,
+		"px=%s" % SpriteFactory.weapon_on_screen_length("chainsaw")
+	)
+
+	GameState.reset_run_economy()
+	GameState.ensure_player(1, "convict")
+	_ok("starter_has_four_new", GameState.has_weapon("shotgun") and GameState.has_weapon("mp5") and GameState.has_weapon("revolver") and GameState.has_weapon("chainsaw"))
+	_ok("equip_shotgun", GameState.equip_weapon(1, "shotgun"))
+	var sg_fire := GameState.try_fire(1)
+	_ok("shotgun_fire_pellets", sg_fire.get("ok", false) and int(sg_fire.get("pellets", 0)) >= 6, str(sg_fire))
+	_ok("equip_mp5", GameState.equip_weapon(1, "mp5"))
+	GameState.try_reload(1)
+	_ok("mp5_fire", GameState.try_fire(1).get("ok", false))
+	_ok("equip_revolver", GameState.equip_weapon(1, "revolver"))
+	_ok("revolver_mag_full", int(GameState.ensure_player(1).mag) == 6)
+	_ok("revolver_fire", GameState.try_fire(1).get("ok", false))
+	_ok("equip_chainsaw", GameState.equip_weapon(1, "chainsaw"))
+	_ok("chainsaw_melee_fire", GameState.try_fire(1).get("ok", false) and str(GameState.try_fire(1).get("reason", "")) == "melee")
+	_ok("chainsaw_reload_rejected", not GameState.try_reload(1).get("ok", true))
+
+	var zbody := {"hp": 200.0, "helmet_hp": 0.0, "helmet_absorb": 0.85}
+	var sg_hit := CombatResolver.apply_hit(zbody.duplicate(), shotgun, "body")
+	_ok("shotgun_pellet_damage", float(sg_hit.damage) >= 12.0)
+	var rv_z := {"hp": 200.0, "helmet_hp": 0.0, "helmet_absorb": 0.85}
+	var rv_hit := CombatResolver.apply_hit(rv_z, revolver, "body")
+	_ok("revolver_body_hits_hard", float(rv_hit.damage) >= 42.0 and absf(float(rv_z.hp) - (200.0 - revolver.damage)) < 0.05)
+	var cs_z := {"hp": 200.0, "helmet_hp": 0.0, "helmet_absorb": 0.85}
+	var tick_a := CombatResolver.apply_hit(cs_z, chainsaw, "body")
+	var tick_b := CombatResolver.apply_hit(cs_z, chainsaw, "body")
+	_ok("chainsaw_multi_tick_damage", float(tick_a.damage) >= 8.0 and float(tick_b.damage) >= 8.0 and float(cs_z.hp) <= 200.0 - chainsaw.damage * 2.0 + 0.05)
+
+	var hud: CanvasLayer = load("res://scenes/ui/hud.tscn").instantiate()
+	add_child(hud)
+	await get_tree().process_frame
+	if hud.has_method("bind"):
+		hud.bind()
+	_ok("hud_shotgun_btn", hud.find_child("EquipShotgunButton", true, false) != null)
+	_ok("hud_mp5_btn", hud.find_child("EquipMp5Button", true, false) != null)
+	_ok("hud_revolver_btn", hud.find_child("EquipRevolverButton", true, false) != null)
+	_ok("hud_chainsaw_btn", hud.find_child("EquipChainsawButton", true, false) != null)
+	_ok("hud_keeps_pistol", hud.find_child("EquipPistolButton", true, false) != null)
+	_ok("hud_keeps_rifle", hud.find_child("EquipRifleButton", true, false) != null)
+	_ok("hud_keeps_bat", hud.find_child("EquipBatButton", true, false) != null)
+	var sg_read := str(hud.ammo_readout(shotgun, GameState.ensure_player(1)))
+	_ok("hud_shotgun_name_mag", sg_read.contains("Shotgun") and "∞" in sg_read, sg_read)
+	var cs_read := str(hud.ammo_readout(chainsaw, GameState.ensure_player(1)))
+	_ok("hud_chainsaw_melee_inf", cs_read.contains("Melee") and "∞" in cs_read, cs_read)
+	if hud.has_method("equip_weapon_id"):
+		hud.equip_weapon_id("mp5")
+	_ok("hud_equips_mp5", str(GameState.ensure_player(Net.local_id()).weapon) == "mp5")
+	hud.queue_free()
+	await get_tree().process_frame
+
+	GameState.location_id = "residential"
+	GameState.night_index = 1
+	GameState.reset_run_economy()
+	GameState.ensure_player(1, "convict")
+	var night: Node = load("res://scenes/world/night_defense.tscn").instantiate()
+	add_child(night)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var player: Node = null
+	for n in night.get_tree().get_nodes_in_group("players"):
+		player = n
+		break
+	_ok("four_weapons_player", player != null)
+	if player == null:
+		night.queue_free()
+		await get_tree().process_frame
+		return
+	var caleb_h: float = SurvivorAnimationLibrary.standing_height_px("convict")
+
+	_ok("select_slot_4_shotgun", player.select_loadout_slot(4) and str(player.equipped_weapon_id()) == "shotgun")
+	player.refresh_weapon_visual()
+	player._sync_weapon_category()
+	_ok("shotgun_equipped_large", player.anim_sm != null and str(player.anim_sm.weapon_category) == SurvivorAnimationLibrary.LARGE_WEAPON)
+	_ok("shotgun_visual", player.weapon_sprite != null and player.weapon_sprite.texture == SpriteFactory.weapon_texture("shotgun"))
+	var sg_px: float = player.weapon_on_screen_length()
+	_ok("shotgun_held_scale", sg_px >= SpriteFactory.SHOTGUN_ON_SCREEN_MIN and sg_px <= SpriteFactory.SHOTGUN_ON_SCREEN_MAX, "px=%s" % sg_px)
+	_ok("shotgun_not_dwarfing", sg_px < caleb_h * 0.70, "px=%s caleb=%s" % [sg_px, caleb_h])
+	var lane_y: float = BarricadeSystem.section_center_y(1)
+	player.global_position = Vector2(BarricadeSystem.DEFENSE_MIN_X + 8.0, lane_y)
+	var sg_z: Node = night.spawn_test_zombie("standard", 1)
+	await get_tree().process_frame
+	await get_tree().physics_frame
+	if sg_z:
+		sg_z.global_position = Vector2(BarricadeSystem.BARRICADE_X - 140.0, lane_y)
+		sg_z.velocity = Vector2.ZERO
+		sg_z.hp = 400.0
+		sg_z.helmet_hp = 0.0
+		var spread0: float = shotgun.spread_degrees
+		shotgun.spread_degrees = 0.0
+		player.test_aim_point = player._target_aim_point(sg_z)
+		player.aim_angle = ShootingFeel.mouse_aim(player.muzzle.global_position if player.muzzle else player.global_position, player.test_aim_point)
+		player.fire_cooldown = 0.0
+		player.reload_left = 0.0
+		GameState.ensure_player(int(player.peer_id)).mag = shotgun.mag_size
+		player._orient_weapon()
+		for _i in range(3):
+			await get_tree().physics_frame
+		var hp_sg: float = float(sg_z.hp)
+		_ok("shotgun_live_fire", player._try_shoot())
+		_ok("shotgun_multi_pellet_damage", float(sg_z.hp) <= hp_sg - shotgun.damage * 2.0, "hp=%s was=%s" % [sg_z.hp, hp_sg])
+		_ok("shotgun_arm_sever", sg_z.arm_severed == true)
+		shotgun.spread_degrees = spread0
+		sg_z.queue_free()
+	await get_tree().process_frame
+
+	_ok("select_slot_5_mp5", player.select_loadout_slot(5) and str(player.equipped_weapon_id()) == "mp5")
+	player.refresh_weapon_visual()
+	player._sync_weapon_category()
+	_ok("mp5_equipped_large", player.anim_sm != null and str(player.anim_sm.weapon_category) == SurvivorAnimationLibrary.LARGE_WEAPON)
+	_ok("mp5_visual", player.weapon_sprite != null and player.weapon_sprite.texture == SpriteFactory.weapon_texture("mp5"))
+	var mp_px: float = player.weapon_on_screen_length()
+	_ok("mp5_held_scale", mp_px >= SpriteFactory.MP5_ON_SCREEN_MIN and mp_px <= SpriteFactory.MP5_ON_SCREEN_MAX, "px=%s" % mp_px)
+	var mp_z: Node = night.spawn_test_zombie("standard", 2)
+	await get_tree().process_frame
+	await get_tree().physics_frame
+	if mp_z:
+		mp_z.global_position = Vector2(BarricadeSystem.BARRICADE_X - 120.0, lane_y)
+		mp_z.velocity = Vector2.ZERO
+		mp_z.hp = 400.0
+		GameState.ensure_player(int(player.peer_id)).mag = mp5.mag_size
+		player.reload_left = 0.0
+		player.fire_cooldown = 0.0
+		player.test_aim_point = player._target_aim_point(mp_z)
+		player.aim_angle = ShootingFeel.mouse_aim(player.muzzle.global_position if player.muzzle else player.global_position, player.test_aim_point)
+		player._orient_weapon()
+		for _i in range(3):
+			await get_tree().physics_frame
+		var shots0: int = int(player.shots_fired)
+		var mag0: int = int(GameState.ensure_player(int(player.peer_id)).mag)
+		var hp_mp: float = float(mp_z.hp)
+		for i in range(6):
+			player.fire_cooldown = 0.0
+			player._try_shoot()
+		_ok("mp5_rapid_shots", int(player.shots_fired) >= shots0 + 5, "shots=%s" % player.shots_fired)
+		_ok("mp5_mag_eats", int(GameState.ensure_player(int(player.peer_id)).mag) <= mag0 - 5)
+		_ok("mp5_dealt_damage", float(mp_z.hp) < hp_mp)
+		mp_z.queue_free()
+	await get_tree().process_frame
+
+	_ok("select_slot_3_revolver", player.select_loadout_slot(3) and str(player.equipped_weapon_id()) == "revolver")
+	player.refresh_weapon_visual()
+	player._sync_weapon_category()
+	_ok("revolver_equipped_small", player.anim_sm != null and str(player.anim_sm.weapon_category) == SurvivorAnimationLibrary.SMALL_WEAPON)
+	_ok("revolver_visual", player.weapon_sprite != null and player.weapon_sprite.texture == SpriteFactory.weapon_texture("revolver"))
+	var rv_px: float = player.weapon_on_screen_length()
+	_ok("revolver_held_scale", rv_px >= SpriteFactory.REVOLVER_ON_SCREEN_MIN and rv_px <= SpriteFactory.REVOLVER_ON_SCREEN_MAX, "px=%s" % rv_px)
+	player.aim_angle = 0.0
+	player._orient_weapon()
+	_ok("revolver_aim_right_upright", player.weapon_sprite != null and player.weapon_sprite.scale.y > 0.0)
+	var rv_z_live: Node = night.spawn_test_zombie("standard", 1)
+	await get_tree().process_frame
+	await get_tree().physics_frame
+	if rv_z_live:
+		rv_z_live.global_position = Vector2(BarricadeSystem.BARRICADE_X - 110.0, lane_y)
+		rv_z_live.velocity = Vector2.ZERO
+		rv_z_live.hp = 200.0
+		GameState.ensure_player(int(player.peer_id)).mag = 6
+		player.reload_left = 0.0
+		player.fire_cooldown = 0.0
+		player.test_aim_point = player._target_aim_point(rv_z_live)
+		player.aim_angle = ShootingFeel.mouse_aim(player.muzzle.global_position if player.muzzle else player.global_position, player.test_aim_point)
+		player._orient_weapon()
+		for _i in range(3):
+			await get_tree().physics_frame
+		var hp_rv: float = float(rv_z_live.hp)
+		_ok("revolver_live_fire", player._try_shoot())
+		_ok("revolver_heavy_live_damage", is_equal_approx(hp_rv - float(rv_z_live.hp), revolver.damage) or float(rv_z_live.hp) <= hp_rv - 40.0, "hp=%s was=%s" % [rv_z_live.hp, hp_rv])
+		_ok("revolver_recoil_kick", player.recoil_kick > 0.0)
+		rv_z_live.queue_free()
+	await get_tree().process_frame
+
+	_ok("select_slot_7_chainsaw", player.select_loadout_slot(7) and str(player.equipped_weapon_id()) == "chainsaw")
+	player.refresh_weapon_visual()
+	player._sync_weapon_category()
+	player.velocity = Vector2.ZERO
+	player._update_anim(0.016)
+	_ok("chainsaw_equipped_melee", player.anim_sm != null and str(player.anim_sm.weapon_category) == SurvivorAnimationLibrary.MELEE_WEAPON)
+	_ok("chainsaw_visual", player.weapon_sprite != null and player.weapon_sprite.texture != null)
+	var cs_px: float = player.weapon_on_screen_length()
+	_ok("chainsaw_held_scale", cs_px >= SpriteFactory.CHAINSAW_ON_SCREEN_MIN and cs_px <= SpriteFactory.CHAINSAW_ON_SCREEN_MAX, "px=%s" % cs_px)
+	_ok("chainsaw_idle_melee_clip", player.anim_sm != null and str(player.anim_sm.current_animation()).begins_with("melee"), str(player.anim_sm.current_animation() if player.anim_sm else "none"))
+	player.global_position = Vector2(BarricadeSystem.DEFENSE_MIN_X + 8.0, lane_y)
+	var cs_live: Node = night.spawn_test_zombie("standard", 1)
+	await get_tree().process_frame
+	await get_tree().physics_frame
+	_ok("chainsaw_zombie_spawned", cs_live != null)
+	if cs_live:
+		cs_live.global_position = player.global_position + Vector2(-28.0, 6.0)
+		cs_live.velocity = Vector2.ZERO
+		cs_live.hp = 220.0
+		player.aim_angle = PI
+		player.facing = -1.0
+		player.test_aim_point = player._target_aim_point(cs_live)
+		player.aim_angle = ShootingFeel.mouse_aim(player.melee_origin_global(), player.test_aim_point)
+		player._orient_weapon()
+		_ok("chainsaw_would_hit", player.would_melee_hit(cs_live))
+		player.fire_cooldown = 0.0
+		player.reload_left = 0.0
+		var hp_cs: float = float(cs_live.hp)
+		_ok("chainsaw_tick_1", player._try_shoot())
+		_ok("chainsaw_holding", player.holding_attack == true)
+		_ok("chainsaw_hold_not_swing_clip", player.anim_sm != null and not str(player.anim_sm.current_animation()).contains("attack"), str(player.anim_sm.current_animation() if player.anim_sm else "none"))
+		_ok("chainsaw_no_bat_arc", player.weapon_sprite != null and absf(player.weapon_sprite.rotation) < 0.08, "rot=%s" % (player.weapon_sprite.rotation if player.weapon_sprite else 0))
+		var hp_after_1: float = float(cs_live.hp)
+		_ok("chainsaw_tick_1_damage", hp_after_1 < hp_cs)
+		cs_live.global_position = player.global_position + Vector2(-28.0, 6.0)
+		cs_live.velocity = Vector2.ZERO
+		player.test_aim_point = player._target_aim_point(cs_live)
+		player.aim_angle = ShootingFeel.mouse_aim(player.melee_origin_global(), player.test_aim_point)
+		player.fire_cooldown = 0.0
+		_ok("chainsaw_tick_2", player._try_shoot())
+		_ok("chainsaw_tick_2_more_damage", float(cs_live.hp) < hp_after_1, "hp=%s after1=%s" % [cs_live.hp, hp_after_1])
+		cs_live.global_position = player.global_position + Vector2(-28.0, 6.0)
+		cs_live.velocity = Vector2.ZERO
+		player.test_aim_point = player._target_aim_point(cs_live)
+		player.fire_cooldown = 0.0
+		player._try_shoot()
+		_ok("chainsaw_three_ticks", int(player.last_melee_hits) >= 1 or float(cs_live.hp) <= hp_cs - chainsaw.damage * 2.0, "hits=%s hp=%s" % [player.last_melee_hits, cs_live.hp])
+		player.test_fire_held = true
+		player.fire_cooldown = 0.0
+		var shots_hold: int = int(player.shots_fired)
+		for i in range(12):
+			cs_live.global_position = player.global_position + Vector2(-28.0, 6.0)
+			cs_live.velocity = Vector2.ZERO
+			player.test_aim_point = player._target_aim_point(cs_live)
+			player._physics_process(0.016)
+		_ok("chainsaw_hold_keeps_ticking", int(player.shots_fired) > shots_hold, "shots=%s was=%s" % [player.shots_fired, shots_hold])
+		_ok("chainsaw_still_holding", player.holding_attack)
+		player.test_fire_held = false
+		player.set_holding_attack(false)
+		player._update_anim(0.016)
+		_ok("chainsaw_release_idle", player.holding_attack == false)
+		_ok(
+			"chainsaw_release_clip",
+			player.anim_sm != null and (str(player.anim_sm.current_state()) != "attack" or str(player.anim_sm.current_animation()).begins_with("melee")),
+			str(player.anim_sm.current_animation() if player.anim_sm else "none")
+		)
+		cs_live.queue_free()
+	await get_tree().process_frame
+
+	_ok("select_slot_1_pistol_still", player.select_loadout_slot(1) and str(player.equipped_weapon_id()) == "pistol")
+	_ok("select_slot_2_rifle_still", player.select_loadout_slot(2) and str(player.equipped_weapon_id()) == "hunting_rifle")
+	_ok("select_slot_6_bat_still", player.select_loadout_slot(6) and str(player.equipped_weapon_id()) == "baseball_bat")
 	night.queue_free()
 	await get_tree().process_frame
 	GameState.reset_run_economy()

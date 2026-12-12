@@ -102,18 +102,31 @@ const RIFLE_ON_SCREEN_MIN := 36.0
 const RIFLE_ON_SCREEN_MAX := 46.0
 const BAT_ON_SCREEN_MIN := 32.0
 const BAT_ON_SCREEN_MAX := 38.0
+const SHOTGUN_ON_SCREEN_MIN := 38.0
+const SHOTGUN_ON_SCREEN_MAX := 42.0
+const MP5_ON_SCREEN_MIN := 32.0
+const MP5_ON_SCREEN_MAX := 36.0
+const REVOLVER_ON_SCREEN_MIN := 20.0
+const REVOLVER_ON_SCREEN_MAX := 22.0
+const CHAINSAW_ON_SCREEN_MIN := 36.0
+const CHAINSAW_ON_SCREEN_MAX := 40.0
 
 const WEAPON_SPEC := {
 	"pistol": {"size": Vector2i(56, 28), "grip": Vector2(12, 20), "barrel_tip": Vector2(54, 10), "on_screen_length": 19.0},
 	"hunting_rifle": {"size": Vector2i(108, 32), "grip": Vector2(26, 22), "barrel_tip": Vector2(104, 12), "on_screen_length": 41.0},
-	"revolver": {"size": Vector2i(56, 28), "grip": Vector2(12, 20), "barrel_tip": Vector2(52, 10), "on_screen_length": 20.0},
-	"shotgun": {"size": Vector2i(96, 28), "grip": Vector2(20, 20), "barrel_tip": Vector2(92, 12), "on_screen_length": 40.0},
+	"revolver": {"size": Vector2i(58, 30), "grip": Vector2(12, 22), "barrel_tip": Vector2(54, 11), "on_screen_length": 21.0},
+	"shotgun": {"size": Vector2i(108, 32), "grip": Vector2(22, 24), "barrel_tip": Vector2(104, 12), "on_screen_length": 40.0},
+	"mp5": {"size": Vector2i(84, 28), "grip": Vector2(20, 20), "barrel_tip": Vector2(80, 10), "on_screen_length": 34.0},
 	"assault_rifle": {"size": Vector2i(88, 28), "grip": Vector2(22, 20), "barrel_tip": Vector2(84, 11), "on_screen_length": 38.0},
 	"baseball_bat": {"size": Vector2i(84, 24), "grip": Vector2(10, 12), "barrel_tip": Vector2(80, 12), "on_screen_length": 35.0},
+	"chainsaw": {"size": Vector2i(92, 34), "grip": Vector2(18, 24), "barrel_tip": Vector2(88, 14), "on_screen_length": 38.0},
+	"chainsaw_buzz": {"size": Vector2i(92, 34), "grip": Vector2(18, 24), "barrel_tip": Vector2(88, 14), "on_screen_length": 38.0},
 }
 
 
 static func weapon_spec(id: String) -> Dictionary:
+	if id == "chainsaw_buzz":
+		return WEAPON_SPEC["chainsaw"]
 	if WEAPON_SPEC.has(id):
 		return WEAPON_SPEC[id]
 	return WEAPON_SPEC["pistol"]
@@ -145,30 +158,38 @@ static func weapon_drawn_size(id: String) -> Vector2:
 	return Vector2(float(sz.x) * s, float(sz.y) * s)
 
 
-static func weapon_texture(id: String) -> Texture2D:
-	if _weapon_cache.has(id):
-		return _weapon_cache[id]
-	var spec := weapon_spec(id)
+static func weapon_texture(id: String, buzzing: bool = false) -> Texture2D:
+	var key := id
+	if buzzing and (id == "chainsaw" or id == "chainsaw_buzz"):
+		key = "chainsaw_buzz"
+	if _weapon_cache.has(key):
+		return _weapon_cache[key]
+	var spec := weapon_spec(key)
 	var sz: Vector2i = spec["size"]
 	var img := Image.create(sz.x, sz.y, false, Image.FORMAT_RGBA8)
 	img.fill(Color(0, 0, 0, 0))
-	match id:
+	match key:
 		"hunting_rifle":
 			_draw_hunting_rifle(img)
 		"revolver":
-			_draw_pistol(img)
-			_rect(img, 22, 8, 10, 8, Color(0.28, 0.22, 0.16))
+			_draw_revolver(img)
 		"shotgun":
-			_draw_hunting_rifle(img)
+			_draw_shotgun(img)
+		"mp5":
+			_draw_mp5(img)
 		"assault_rifle":
 			_draw_pistol(img)
 			_rect(img, 28, 6, 40, 5, Color(0.18, 0.2, 0.18))
 		"baseball_bat":
 			_draw_baseball_bat(img)
+		"chainsaw":
+			_draw_chainsaw(img, false)
+		"chainsaw_buzz":
+			_draw_chainsaw(img, true)
 		_:
 			_draw_pistol(img)
 	var tex := ImageTexture.create_from_image(img)
-	_weapon_cache[id] = tex
+	_weapon_cache[key] = tex
 	return tex
 
 
@@ -373,6 +394,172 @@ static func blood_ground_decal_texture() -> Texture2D:
 	var tex := ImageTexture.create_from_image(img)
 	_fx_cache["decal"] = tex
 	return tex
+
+
+static func _draw_shotgun(img: Image) -> void:
+	var outline := Color(0.08, 0.05, 0.03, 1)
+	var wood := Color(0.46, 0.28, 0.12, 1)
+	var wood_d := Color(0.3, 0.16, 0.07, 1)
+	var wood_h := Color(0.62, 0.4, 0.18, 1)
+	var steel := Color(0.28, 0.3, 0.32, 1)
+	var steel_h := Color(0.58, 0.6, 0.62, 1)
+	var steel_d := Color(0.14, 0.14, 0.16, 1)
+	var brass := Color(0.62, 0.46, 0.18, 1)
+	# Stock silhouette.
+	_rect(img, 1, 12, 24, 18, outline)
+	_rect(img, 2, 13, 10, 16, wood_d)
+	_rect(img, 2, 13, 3, 16, Color(0.16, 0.08, 0.05, 1))
+	_rect(img, 10, 13, 14, 8, wood)
+	_rect(img, 12, 15, 10, 3, wood_h)
+	_rect(img, 12, 20, 12, 9, wood_d)
+	# Receiver / trigger.
+	_rect(img, 22, 10, 22, 14, outline)
+	_rect(img, 24, 11, 18, 8, steel)
+	_rect(img, 24, 11, 18, 2, steel_h)
+	_rect(img, 26, 18, 12, 8, outline)
+	_rect(img, 27, 19, 10, 6, steel_d)
+	_rect(img, 29, 20, 6, 4, Color(0, 0, 0, 0))
+	_rect(img, 31, 19, 2, 5, steel)
+	# Pump forend.
+	_rect(img, 42, 14, 28, 12, outline)
+	_rect(img, 44, 15, 24, 10, wood)
+	_rect(img, 46, 16, 20, 3, wood_h)
+	_rect(img, 46, 21, 18, 3, wood_d)
+	for i in range(5):
+		_rect(img, 47 + i * 4, 17, 2, 6, wood_d)
+	# Dual barrel / bead.
+	_rect(img, 44, 8, 60, 8, outline)
+	_rect(img, 46, 9, 56, 3, steel_d)
+	_rect(img, 46, 12, 56, 3, steel)
+	_rect(img, 100, 8, 7, 8, steel_d)
+	_rect(img, 102, 10, 4, 4, Color(0.06, 0.06, 0.07, 1))
+	_rect(img, 96, 7, 3, 3, brass)
+	_rect(img, 70, 8, 2, 2, steel_h)
+
+
+static func _draw_mp5(img: Image) -> void:
+	var outline := Color(0.06, 0.06, 0.07, 1)
+	var steel := Color(0.22, 0.24, 0.26, 1)
+	var steel_h := Color(0.5, 0.52, 0.54, 1)
+	var steel_d := Color(0.12, 0.13, 0.14, 1)
+	var poly := Color(0.16, 0.16, 0.17, 1)
+	var mag := Color(0.14, 0.14, 0.15, 1)
+	# Collapsible stock.
+	_rect(img, 1, 10, 16, 8, outline)
+	_rect(img, 2, 11, 14, 3, steel_d)
+	_rect(img, 2, 14, 4, 5, poly)
+	_rect(img, 12, 12, 4, 5, steel)
+	# Receiver.
+	_rect(img, 16, 6, 36, 14, outline)
+	_rect(img, 17, 7, 34, 12, steel)
+	_rect(img, 17, 7, 34, 3, steel_h)
+	_rect(img, 20, 10, 18, 2, steel_d)
+	for i in range(6):
+		_rect(img, 22 + i * 3, 10, 1, 5, steel_d)
+	# Mag well + hanging mag.
+	_rect(img, 30, 18, 14, 10, outline)
+	_rect(img, 31, 19, 12, 8, mag)
+	_rect(img, 33, 20, 8, 2, steel_h)
+	_rect(img, 32, 24, 10, 3, steel_d)
+	# Trigger.
+	_rect(img, 24, 17, 10, 7, outline)
+	_rect(img, 25, 18, 8, 5, steel_d)
+	_rect(img, 27, 19, 4, 3, Color(0, 0, 0, 0))
+	_rect(img, 28, 18, 2, 4, steel)
+	# Handguard + barrel.
+	_rect(img, 50, 7, 22, 10, outline)
+	_rect(img, 51, 8, 20, 8, poly)
+	_rect(img, 52, 9, 16, 2, steel_h)
+	_rect(img, 70, 8, 12, 6, outline)
+	_rect(img, 71, 9, 10, 4, steel_d)
+	_rect(img, 78, 8, 4, 6, steel)
+	_rect(img, 80, 9, 3, 3, Color(0.08, 0.08, 0.09, 1))
+	_rect(img, 62, 6, 4, 3, steel_h)
+
+
+static func _draw_revolver(img: Image) -> void:
+	var outline := Color(0.07, 0.05, 0.04, 1)
+	var steel := Color(0.38, 0.32, 0.24, 1)
+	var steel_h := Color(0.7, 0.62, 0.42, 1)
+	var steel_d := Color(0.22, 0.18, 0.12, 1)
+	var grip := Color(0.36, 0.2, 0.1, 1)
+	var grip_h := Color(0.52, 0.32, 0.16, 1)
+	# Grip.
+	_rect(img, 2, 12, 16, 17, outline)
+	_rect(img, 3, 13, 13, 4, grip_h)
+	_rect(img, 4, 16, 12, 5, grip)
+	_rect(img, 5, 20, 11, 5, grip.darkened(0.1))
+	_rect(img, 6, 24, 9, 4, grip.darkened(0.18))
+	_rect(img, 5, 15, 2, 10, grip_h)
+	# Frame / trigger.
+	_rect(img, 14, 10, 18, 12, outline)
+	_rect(img, 16, 16, 12, 9, outline)
+	_rect(img, 17, 17, 10, 7, Color(0.12, 0.1, 0.08, 1))
+	_rect(img, 19, 18, 6, 5, Color(0, 0, 0, 0))
+	_rect(img, 21, 17, 2, 6, steel_d)
+	# Cylinder — the tell.
+	_rect(img, 20, 6, 18, 14, outline)
+	_rect(img, 22, 7, 14, 12, steel)
+	_rect(img, 24, 8, 10, 10, steel_d)
+	_rect(img, 26, 10, 6, 6, steel_h)
+	_rect(img, 23, 9, 3, 3, Color(0.1, 0.08, 0.06, 1))
+	_rect(img, 33, 9, 3, 3, Color(0.1, 0.08, 0.06, 1))
+	_rect(img, 23, 15, 3, 3, Color(0.1, 0.08, 0.06, 1))
+	_rect(img, 33, 15, 3, 3, Color(0.1, 0.08, 0.06, 1))
+	_rect(img, 28, 7, 3, 2, steel_h)
+	# Barrel + front sight.
+	_rect(img, 36, 8, 20, 8, outline)
+	_rect(img, 37, 9, 17, 6, steel_d)
+	_rect(img, 37, 9, 17, 2, steel)
+	_rect(img, 50, 7, 4, 4, steel_h)
+	_rect(img, 52, 10, 3, 3, Color(0.08, 0.07, 0.05, 1))
+	# Hammer.
+	_rect(img, 16, 5, 6, 5, outline)
+	_rect(img, 17, 6, 4, 4, steel_d)
+	_rect(img, 18, 5, 3, 2, steel_h)
+
+
+static func _draw_chainsaw(img: Image, buzzing: bool) -> void:
+	var outline := Color(0.08, 0.06, 0.04, 1)
+	var body := Color(0.78, 0.42, 0.1, 1)
+	var body_d := Color(0.52, 0.24, 0.06, 1)
+	var body_h := Color(0.92, 0.58, 0.18, 1)
+	var bar := Color(0.22, 0.22, 0.24, 1)
+	var bar_d := Color(0.12, 0.12, 0.13, 1)
+	var tooth := Color(0.55, 0.56, 0.58, 1) if not buzzing else Color(0.78, 0.8, 0.84, 1)
+	var tooth_d := Color(0.32, 0.18, 0.08, 1)
+	var handle := Color(0.14, 0.14, 0.15, 1)
+	# Rear handle / grip.
+	_rect(img, 2, 16, 16, 14, outline)
+	_rect(img, 3, 17, 14, 12, handle)
+	_rect(img, 5, 19, 10, 3, Color(0.28, 0.28, 0.3, 1))
+	# Engine housing.
+	_rect(img, 14, 8, 28, 20, outline)
+	_rect(img, 15, 9, 26, 18, body)
+	_rect(img, 15, 9, 26, 5, body_h)
+	_rect(img, 16, 20, 22, 6, body_d)
+	_rect(img, 18, 11, 8, 6, Color(0.1, 0.1, 0.11, 1))
+	_rect(img, 20, 12, 4, 4, Color(0.2, 0.22, 0.24, 1))
+	# Front wrap handle.
+	_rect(img, 22, 4, 22, 6, outline)
+	_rect(img, 23, 5, 20, 4, handle)
+	_rect(img, 40, 6, 4, 8, handle)
+	# Guide bar.
+	var bar_x := 42
+	_rect(img, bar_x, 10, 48, 10, outline)
+	_rect(img, bar_x + 1, 11, 46, 8, bar)
+	_rect(img, bar_x + 2, 13, 42, 4, bar_d)
+	_rect(img, 86, 12, 5, 6, bar_d)
+	# Chain teeth — offset when buzzing.
+	var shift := 2 if buzzing else 0
+	for i in range(10):
+		var tx: int = bar_x + 3 + ((i * 4 + shift) % 40)
+		_rect(img, tx, 10, 3, 2, tooth)
+		_rect(img, tx + 1, 18, 3, 2, tooth_d)
+	if buzzing:
+		_rect(img, 48, 8, 4, 2, Color(1.0, 0.92, 0.45, 0.85))
+		_rect(img, 62, 20, 3, 2, Color(1.0, 0.78, 0.2, 0.7))
+		_rect(img, 74, 9, 3, 2, Color(0.95, 0.95, 0.9, 0.55))
 
 
 static func _draw_baseball_bat(img: Image) -> void:

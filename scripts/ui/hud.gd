@@ -16,6 +16,10 @@ var reload_button: Button
 var pistol_button: Button
 var rifle_button: Button
 var bat_button: Button
+var revolver_button: Button
+var shotgun_button: Button
+var mp5_button: Button
+var chainsaw_button: Button
 var auto_fire_fallback: bool = false
 var _auto_fire_button_lit: int = -1
 
@@ -36,7 +40,7 @@ func bind() -> void:
 	hp_label.name = "HpLabel"
 	ammo_label = ThemeUtil.label(root, "Pistol  12 | 36", Vector2(180, 640), 18, ThemeUtil.AMBER)
 	ammo_label.name = "AmmoLabel"
-	weapon_label = ThemeUtil.label(root, "", Vector2(180, 668), 13, ThemeUtil.DIM)
+	weapon_label = ThemeUtil.label(root, "", Vector2(180, 618), 13, ThemeUtil.DIM)
 	bar_label = ThemeUtil.label(root, "Barricade 100%", Vector2(500, 640), 18, ThemeUtil.TEXT)
 	bar_label.name = "BarricadeLabel"
 	night_label = ThemeUtil.label(root, "Night 1  •  Highland", Vector2(24, 16), 16, ThemeUtil.AMBER)
@@ -53,24 +57,13 @@ func bind() -> void:
 	RadioDirector.broadcast_changed.connect(func(e): radio_body.text = "%s\n%s" % [e.get("title", ""), e.get("body", "")])
 	DialogueDirector.line_spoken.connect(func(s, t): dialogue_label.text = "%s: %s" % [s, t])
 	GameState.barricade_changed.connect(func(_i, _h, p, v): bar_label.text = "Barricade %d%%  [%s]" % [int(p), v])
-	pistol_button = ThemeUtil.button(root, "1  PISTOL", Vector2(500, 668), Vector2(132, 36))
-	pistol_button.name = "EquipPistolButton"
-	pistol_button.focus_mode = Control.FOCUS_NONE
-	pistol_button.mouse_filter = Control.MOUSE_FILTER_STOP
-	pistol_button.add_theme_font_size_override("font_size", 13)
-	pistol_button.pressed.connect(func(): equip_weapon_id("pistol"))
-	rifle_button = ThemeUtil.button(root, "2  RIFLE", Vector2(640, 668), Vector2(132, 36))
-	rifle_button.name = "EquipRifleButton"
-	rifle_button.focus_mode = Control.FOCUS_NONE
-	rifle_button.mouse_filter = Control.MOUSE_FILTER_STOP
-	rifle_button.add_theme_font_size_override("font_size", 13)
-	rifle_button.pressed.connect(func(): equip_weapon_id("hunting_rifle"))
-	bat_button = ThemeUtil.button(root, "6  BAT", Vector2(780, 668), Vector2(132, 36))
-	bat_button.name = "EquipBatButton"
-	bat_button.focus_mode = Control.FOCUS_NONE
-	bat_button.mouse_filter = Control.MOUSE_FILTER_STOP
-	bat_button.add_theme_font_size_override("font_size", 13)
-	bat_button.pressed.connect(func(): equip_weapon_id("baseball_bat"))
+	pistol_button = _equip_btn(root, "1  PISTOL", "EquipPistolButton", Vector2(24, 688), "pistol")
+	rifle_button = _equip_btn(root, "2  RIFLE", "EquipRifleButton", Vector2(118, 688), "hunting_rifle")
+	revolver_button = _equip_btn(root, "3  REV", "EquipRevolverButton", Vector2(212, 688), "revolver")
+	shotgun_button = _equip_btn(root, "4  SG", "EquipShotgunButton", Vector2(306, 688), "shotgun")
+	mp5_button = _equip_btn(root, "5  MP5", "EquipMp5Button", Vector2(400, 688), "mp5")
+	bat_button = _equip_btn(root, "6  BAT", "EquipBatButton", Vector2(494, 688), "baseball_bat")
+	chainsaw_button = _equip_btn(root, "7  SAW", "EquipChainsawButton", Vector2(588, 688), "chainsaw")
 	reload_button = ThemeUtil.button(root, "RELOAD", Vector2(820, 616), Vector2(148, 52))
 	reload_button.name = "ReloadButton"
 	reload_button.focus_mode = Control.FOCUS_NONE
@@ -125,11 +118,32 @@ func ammo_readout(w: WeaponData, rt: Dictionary) -> String:
 	if w == null:
 		return ""
 	if w.is_melee:
+		if w.is_continuous_melee():
+			var buzzing := false
+			var p := _local_player()
+			if p and "holding_attack" in p:
+				buzzing = bool(p.holding_attack)
+			if buzzing:
+				return "%s  BUZZ | ∞" % w.display_name
+			return "%s  Melee | ∞" % w.display_name
 		return "%s  Melee | ∞" % w.display_name
 	var mag: int = int(rt.get("mag", 0))
+	var extra := ""
+	if _local_player() and _local_player().has_method("is_reloading") and _local_player().is_reloading():
+		extra = "  RELOAD"
 	if GameState.INFINITE_RESERVE:
-		return "%s  %d | ∞" % [w.display_name, mag]
-	return "%s  %d | %d" % [w.display_name, mag, GameState.ammo_for(w.id)]
+		return "%s  %d | ∞%s" % [w.display_name, mag, extra]
+	return "%s  %d | %d%s" % [w.display_name, mag, GameState.ammo_for(w.id), extra]
+
+
+func _equip_btn(root: Control, label: String, node_name: String, pos: Vector2, weapon_id: String) -> Button:
+	var b := ThemeUtil.button(root, label, pos, Vector2(90, 28))
+	b.name = node_name
+	b.focus_mode = Control.FOCUS_NONE
+	b.mouse_filter = Control.MOUSE_FILTER_STOP
+	b.add_theme_font_size_override("font_size", 12)
+	b.pressed.connect(func(): equip_weapon_id(weapon_id))
+	return b
 
 
 func is_auto_fire() -> bool:
