@@ -312,36 +312,36 @@ static func blood_spray_frames() -> SpriteFrames:
 
 
 static func _blood_spray_frame(frame: int) -> Texture2D:
-	var img := Image.create(96, 48, false, Image.FORMAT_RGBA8)
+	var img := Image.create(48, 24, false, Image.FORMAT_RGBA8)
 	img.fill(Color(0, 0, 0, 0))
-	var reach := 22 + frame * 12
-	var fan := 4 + frame * 2
+	var reach := 10 + frame * 4
+	var fan := 2 + frame
 	var core := Color(0.68, 0.07, 0.06, 0.97 - float(frame) * 0.07)
 	var mid := Color(0.5, 0.05, 0.05, 0.85 - float(frame) * 0.07)
 	var mist := Color(0.4, 0.04, 0.04, 0.5)
-	_rect(img, 0, 20, reach, 6, core)
-	_rect(img, 6, 16, reach - 2, 14, mid)
-	_rect(img, 12, 12, maxi(reach - 10, 6), 22, mist)
-	for k in range(6):
-		var y: int = 10 + k * 5 + (frame % 3)
-		var len: int = reach - 8 - k * 4
-		if len > 5:
-			_rect(img, 14 + k * 2, y, len, 3, Color(0.58, 0.06, 0.05, 0.78))
-	_rect(img, reach - 6, 16 - fan, 10, 4 + fan * 2, Color(0.52, 0.05, 0.04, 0.6))
-	_rect(img, 2, 18, 10, 10, Color(0.78, 0.1, 0.08, 0.98))
-	_rect(img, reach - 12, 14, 8, 4, Color(0.45, 0.04, 0.04, 0.45))
+	_rect(img, 0, 10, reach, 4, core)
+	_rect(img, 3, 8, reach - 1, 8, mid)
+	_rect(img, 6, 6, maxi(reach - 6, 4), 12, mist)
+	for k in range(4):
+		var y: int = 5 + k * 4 + (frame % 2)
+		var len: int = reach - 6 - k * 3
+		if len > 4:
+			_rect(img, 7 + k * 2, y, len, 2, Color(0.58, 0.06, 0.05, 0.78))
+	_rect(img, reach - 4, 8 - fan, 6, 3 + fan * 2, Color(0.52, 0.05, 0.04, 0.6))
+	_rect(img, 1, 9, 6, 6, Color(0.78, 0.1, 0.08, 0.98))
+	_rect(img, reach - 8, 7, 5, 3, Color(0.45, 0.04, 0.04, 0.45))
 	return ImageTexture.create_from_image(img)
 
 
 static func blood_mist_texture() -> Texture2D:
 	if _fx_cache.has("mist"):
 		return _fx_cache["mist"]
-	var img := Image.create(64, 64, false, Image.FORMAT_RGBA8)
+	var img := Image.create(36, 36, false, Image.FORMAT_RGBA8)
 	img.fill(Color(0, 0, 0, 0))
-	_rect(img, 20, 20, 24, 24, Color(0.58, 0.07, 0.06, 0.58))
-	_rect(img, 14, 16, 36, 30, Color(0.44, 0.05, 0.05, 0.36))
-	_rect(img, 8, 12, 48, 40, Color(0.32, 0.04, 0.04, 0.18))
-	_rect(img, 22, 22, 16, 16, Color(0.74, 0.1, 0.08, 0.75))
+	_rect(img, 11, 11, 14, 14, Color(0.58, 0.07, 0.06, 0.58))
+	_rect(img, 8, 9, 20, 17, Color(0.44, 0.05, 0.05, 0.36))
+	_rect(img, 5, 7, 26, 22, Color(0.32, 0.04, 0.04, 0.18))
+	_rect(img, 12, 12, 10, 10, Color(0.74, 0.1, 0.08, 0.75))
 	var tex := ImageTexture.create_from_image(img)
 	_fx_cache["mist"] = tex
 	return tex
@@ -350,11 +350,11 @@ static func blood_mist_texture() -> Texture2D:
 static func blood_droplet_texture() -> Texture2D:
 	if _fx_cache.has("droplet"):
 		return _fx_cache["droplet"]
-	var img := Image.create(10, 14, false, Image.FORMAT_RGBA8)
+	var img := Image.create(6, 8, false, Image.FORMAT_RGBA8)
 	img.fill(Color(0, 0, 0, 0))
-	_rect(img, 4, 0, 3, 4, Color(0.68, 0.08, 0.06, 0.98))
-	_rect(img, 2, 4, 6, 7, Color(0.52, 0.06, 0.05, 0.95))
-	_rect(img, 4, 11, 3, 3, Color(0.38, 0.04, 0.04, 0.88))
+	_rect(img, 2, 0, 2, 3, Color(0.68, 0.08, 0.06, 0.98))
+	_rect(img, 1, 2, 4, 4, Color(0.52, 0.06, 0.05, 0.95))
+	_rect(img, 2, 6, 2, 2, Color(0.38, 0.04, 0.04, 0.88))
 	var tex := ImageTexture.create_from_image(img)
 	_fx_cache["droplet"] = tex
 	return tex
@@ -363,13 +363,13 @@ static func blood_droplet_texture() -> Texture2D:
 static func blood_ground_decal_texture() -> Texture2D:
 	if _fx_cache.has("decal"):
 		return _fx_cache["decal"]
-	var img := Image.create(72, 28, false, Image.FORMAT_RGBA8)
+	var img := Image.create(40, 16, false, Image.FORMAT_RGBA8)
 	img.fill(Color(0, 0, 0, 0))
-	_rect(img, 10, 8, 52, 12, Color(0.26, 0.03, 0.03, 0.92))
-	_rect(img, 16, 4, 38, 18, Color(0.32, 0.04, 0.04, 0.8))
-	_rect(img, 4, 10, 14, 8, Color(0.2, 0.02, 0.02, 0.72))
-	_rect(img, 52, 9, 14, 10, Color(0.22, 0.03, 0.03, 0.68))
-	_rect(img, 26, 2, 16, 6, Color(0.4, 0.05, 0.04, 0.58))
+	_rect(img, 6, 5, 28, 7, Color(0.26, 0.03, 0.03, 0.92))
+	_rect(img, 9, 3, 20, 10, Color(0.32, 0.04, 0.04, 0.8))
+	_rect(img, 2, 6, 8, 5, Color(0.2, 0.02, 0.02, 0.72))
+	_rect(img, 28, 5, 8, 6, Color(0.22, 0.03, 0.03, 0.68))
+	_rect(img, 14, 1, 9, 4, Color(0.4, 0.05, 0.04, 0.58))
 	var tex := ImageTexture.create_from_image(img)
 	_fx_cache["decal"] = tex
 	return tex

@@ -30,12 +30,15 @@ var remote_anim: String = ""
 var remote_category: String = ""
 
 @onready var sprite: AnimatedSprite2D = $Sprite
+@onready var shoulder_pivot: Node2D = $ShoulderPivot
+@onready var arm_sprite: Sprite2D = $ShoulderPivot/Arm
 @onready var muzzle: Marker2D = $Muzzle
 @onready var weapon_sprite: Sprite2D = $Muzzle/WeaponSprite
 @onready var flash: Sprite2D = $Muzzle/WeaponSprite/Flash
 @onready var name_label: Label = $NameLabel
 @onready var hp_bar: ColorRect = $HpBar
 var _weapon_visual_id: String = ""
+var _weapon_tucked: bool = false
 var last_melee_hits: int = 0
 var last_melee_killed: int = 0
 
@@ -60,6 +63,7 @@ func _ready() -> void:
 	motion_mode = MOTION_MODE_FLOATING
 	add_to_group("players")
 	_ensure_weapon_nodes()
+	_ensure_arm_nodes()
 	if flash:
 		flash.visible = false
 		flash.texture = SpriteFactory.muzzle_flash_texture()
@@ -99,6 +103,26 @@ func request_reload() -> bool:
 
 func is_reloading() -> bool:
 	return reload_left > 0.0
+
+
+func is_weapon_tucked() -> bool:
+	return reload_left > 0.0 and SurvivorAnimationLibrary.reload_weapon_hidden(reload_progress())
+
+
+func reload_progress() -> float:
+	if reload_left <= 0.0:
+		return 0.0
+	var rt := GameState.ensure_player(peer_id)
+	var w: WeaponData = Catalog.get_weapon(str(rt.get("weapon", "pistol")))
+	if w == null or w.reload_seconds <= 0.001:
+		return 0.0
+	return clampf(1.0 - reload_left / w.reload_seconds, 0.0, 1.0)
+
+
+func arm_aim_rotation() -> float:
+	if shoulder_pivot == null:
+		return 0.0
+	return shoulder_pivot.rotation
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -487,6 +511,7 @@ func _ensure_weapon_nodes() -> void:
 
 func _orient_weapon() -> void:
 	_ensure_weapon_nodes()
+	_ensure_arm_nodes()
 	var wid := equipped_weapon_id()
 	if wid != _weapon_visual_id:
 		_weapon_visual_id = wid
@@ -501,11 +526,19 @@ func _orient_weapon() -> void:
 	var aim_face := ShootingFeel.aim_facing(aim_angle)
 	var w := Catalog.get_weapon(wid)
 	var melee := w != null and w.is_melee
+	var progress := reload_progress()
+	_weapon_tucked = reload_left > 0.0 and SurvivorAnimationLibrary.reload_weapon_hidden(progress)
+	var tuck_tilt := SurvivorAnimationLibrary.reload_weapon_tilt(progress) if reload_left > 0.0 else 0.0
+	_apply_aim_arms()
 	if muzzle:
-		muzzle.rotation = aim_angle
+		muzzle.rotation = aim_angle + (tuck_tilt if left else -tuck_tilt)
 		var barrel_tip_local := Vector2(aim_face * 18.0, -38.0)
 		if anim_sm:
-			barrel_tip_local = anim_sm.muzzle_local()
+			if (not melee) and anim_sm.uses_aim_arms():
+				var reach := SurvivorAnimationLibrary.arm_reach_px(anim_sm.profile_id) * _arm_scale()
+				barrel_tip_local = _shoulder_local() + Vector2.from_angle(aim_angle) * reach
+			else:
+				barrel_tip_local = anim_sm.muzzle_local()
 		if melee:
 			## Melee sheets muzzle at the hands — seat the grip there so the
 			## barrel extends forward along aim instead of behind Caleb.
@@ -514,7 +547,9 @@ func _orient_weapon() -> void:
 			## Seat the overlay grip so the scaled barrel tip lands on the
 			## sheet muzzle instead of hanging a second, giant gun off it.
 			var barrel_world := SpriteFactory.weapon_barrel_length(wid) * vis
-			muzzle.position = barrel_tip_local - Vector2.from_angle(aim_angle) * barrel_world
+			muzzle.position = barrel_tip_local - Vector2.from_angle(muzzle.rotation) * barrel_world
+			if _weapon_tucked:
+				muzzle.position += Vector2(0.0, 10.0)
 	if weapon_sprite:
 		weapon_sprite.centered = true
 		weapon_sprite.offset = Vector2(float(sz.x) * 0.5, float(sz.y) * 0.5) - grip
@@ -524,10 +559,15 @@ func _orient_weapon() -> void:
 		weapon_sprite.flip_v = false
 		weapon_sprite.z_index = 4 if melee else 1
 		weapon_sprite.rotation = melee_swing_rotation() if melee else 0.0
+		## Guns ride the idle arm overlay. The bat overlay from hotkey 6 must stay
+		## visible even while melee idle arms track aim.
+		var hide_overlay_gun := _weapon_tucked or ((not melee) and anim_sm != null and anim_sm.uses_aim_arms())
+		weapon_sprite.visible = not hide_overlay_gun
+		weapon_sprite.modulate.a = 0.0 if hide_overlay_gun else 1.0
 	if flash:
 		flash.position = tip - grip
 		flash.centered = true
-		if melee:
+		if melee or _weapon_tucked:
 			flash.visible = false
 		else:
 			flash.visible = muzzle_flash > 0.0
@@ -787,6 +827,65 @@ func _sync_weapon_category() -> void:
 
 func _apply_muzzle() -> void:
 	_orient_weapon()
+
+
+func _ensure_arm_nodes() -> void:
+	if shoulder_pivot == null:
+		shoulder_pivot = get_node_or_null("ShoulderPivot")
+	if shoulder_pivot == null:
+		shoulder_pivot = Node2D.new()
+		shoulder_pivot.name = "ShoulderPivot"
+		shoulder_pivot.z_index = 2
+		add_child(shoulder_pivot)
+	if arm_sprite == null:
+		arm_sprite = shoulder_pivot.get_node_or_null("Arm")
+	if arm_sprite == null:
+		arm_sprite = Sprite2D.new()
+		arm_sprite.name = "Arm"
+		arm_sprite.centered = true
+		arm_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+		shoulder_pivot.add_child(arm_sprite)
+
+
+func _arm_scale() -> float:
+	if sprite:
+		return sprite.scale.y
+	if anim_sm:
+		return SurvivorAnimationLibrary.world_scale_for(anim_sm.profile_id)
+	return SurvivorAnimationLibrary.world_scale_for(character_id)
+
+
+func _shoulder_local() -> Vector2:
+	if anim_sm == null:
+		return Vector2(0.0, -52.0)
+	return SurvivorAnimationLibrary.shoulder_offset(
+		anim_sm.profile_id,
+		anim_sm.facing_left,
+		_arm_scale(),
+		anim_sm.weapon_category
+	)
+
+
+func _apply_aim_arms() -> void:
+	_ensure_arm_nodes()
+	if shoulder_pivot == null or arm_sprite == null:
+		return
+	var show := anim_sm != null and anim_sm.uses_aim_arms()
+	shoulder_pivot.visible = show
+	if not show:
+		return
+	var cat := anim_sm.weapon_category
+	var tex := SurvivorAnimationLibrary.arm_texture(cat)
+	if tex:
+		arm_sprite.texture = tex
+	arm_sprite.offset = SurvivorAnimationLibrary.arm_sprite_offset()
+	arm_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	var s := _arm_scale()
+	shoulder_pivot.position = _shoulder_local()
+	shoulder_pivot.rotation = SurvivorAnimationLibrary.arm_rotation_for_aim(aim_angle)
+	shoulder_pivot.scale = Vector2(s, s)
+	arm_sprite.flip_h = false
+	arm_sprite.flip_v = false
 
 
 func _maybe_sync_pose() -> void:

@@ -96,6 +96,14 @@ func current_animation() -> String:
 	return _clip(state)
 
 
+func uses_aim_arms() -> bool:
+	if locked:
+		return false
+	if one_shot != "":
+		return false
+	return SurvivorAnimationLibrary.uses_aim_arms(state)
+
+
 func notify_fire() -> void:
 	notify_attack()
 

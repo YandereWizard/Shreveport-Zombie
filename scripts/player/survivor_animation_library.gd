@@ -324,6 +324,90 @@ static func ground_offset(character_id: String, facing_left: bool = true, scale:
 	return Vector2(dx, -dy)
 
 
+const HIP_Y_PX := 78
+const KICK_ZONE := Rect2(0, 48, 58, 30)
+const ARM_TEXTURES := {
+	SMALL_WEAPON: "res://assets/sprites/survivors/caleb_arm_small.png",
+	LARGE_WEAPON: "res://assets/sprites/survivors/caleb_arm_large.png",
+	MELEE_WEAPON: "res://assets/sprites/survivors/caleb_arm_melee.png",
+}
+const ARM_PIVOT_PX := Vector2(72, 24)
+const ARM_TEX_SIZE := Vector2(96, 56)
+
+
+static func uses_aim_arms(logical: String) -> bool:
+	var state := canonicalize(logical)
+	return state == IDLE
+
+
+static func shoulder_px(character_id: String, category: String = SMALL_WEAPON) -> Vector2:
+	var meta := sheet_meta(character_id)
+	var cat := resolve_category(category)
+	var key := "%s_shoulder_anchor_px" % category_prefix(cat)
+	var raw: Variant = meta.get(key, meta.get("shoulder_anchor_px", [88, 44]))
+	if typeof(raw) == TYPE_VECTOR2:
+		return raw
+	if typeof(raw) == TYPE_ARRAY and (raw as Array).size() >= 2:
+		return Vector2(float(raw[0]), float(raw[1]))
+	return Vector2(88, 44)
+
+
+static func shoulder_offset(character_id: String, facing_left: bool = true, scale: float = -1.0, category: String = SMALL_WEAPON) -> Vector2:
+	var meta := sheet_meta(character_id)
+	var s := scale if scale > 0.0 else world_scale_for(character_id)
+	var cw := float(meta.get("cell_width", 160))
+	var ch := float(meta.get("cell_height", 160))
+	var shoulder := shoulder_px(character_id, category)
+	var foot_x := float(meta.get("foot_anchor_x_px", 90.0))
+	var ground_y := float(meta.get("ground_y_px", 148.0))
+	var mx := (shoulder.x - foot_x) * s
+	var my := (shoulder.y - ground_y) * s
+	if facing_left:
+		return Vector2(mx, my)
+	return Vector2(-mx, my)
+
+
+static func arm_reach_px(character_id: String) -> float:
+	var meta := sheet_meta(character_id)
+	return float(meta.get("arm_reach_px", 46.0))
+
+
+static func arm_texture_path(category: String) -> String:
+	return str(ARM_TEXTURES.get(resolve_category(category), ARM_TEXTURES[SMALL_WEAPON]))
+
+
+static func arm_texture(category: String) -> Texture2D:
+	var path := arm_texture_path(category)
+	if ResourceLoader.exists(path):
+		return load(path) as Texture2D
+	return null
+
+
+static func arm_sprite_offset() -> Vector2:
+	return ARM_TEX_SIZE * 0.5 - ARM_PIVOT_PX
+
+
+static func arm_rotation_for_aim(aim_angle: float) -> float:
+	## Left-pointing arm texture. Rotation 0 aims left (PI).
+	return aim_angle - PI
+
+
+static func reload_weapon_hidden(progress: float) -> bool:
+	return progress > 0.12 and progress < 0.82
+
+
+static func reload_weapon_tilt(progress: float) -> float:
+	var p := clampf(progress, 0.0, 1.0)
+	var dip := 0.0
+	if p < 0.35:
+		dip = p / 0.35
+	elif p < 0.7:
+		dip = 1.0
+	else:
+		dip = 1.0 - (p - 0.7) / 0.3
+	return dip * 0.85
+
+
 static func muzzle_offset(character_id: String, facing_left: bool = true, scale: float = -1.0) -> Vector2:
 	var meta := sheet_meta(character_id)
 	var s := scale if scale > 0.0 else world_scale_for(character_id)

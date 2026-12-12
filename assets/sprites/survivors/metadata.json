@@ -149,5 +149,41 @@
         "melee_attack"
       ]
     }
+  },
+  "shoulder_anchor_px": [
+    88,
+    44
+  ],
+  "small_shoulder_anchor_px": [
+    88,
+    44
+  ],
+  "large_shoulder_anchor_px": [
+    90,
+    46
+  ],
+  "melee_shoulder_anchor_px": [
+    90,
+    48
+  ],
+  "arm_reach_px": 46,
+  "arm_textures": {
+    "small_weapon": "res://assets/sprites/survivors/caleb_arm_small.png",
+    "large_weapon": "res://assets/sprites/survivors/caleb_arm_large.png",
+    "melee_weapon": "res://assets/sprites/survivors/caleb_arm_melee.png"
+  },
+  "arm_pivot_px": {
+    "small_weapon": [
+      72,
+      24
+    ],
+    "large_weapon": [
+      72,
+      24
+    ],
+    "melee_weapon": [
+      72,
+      24
+    ]
   }
 }
