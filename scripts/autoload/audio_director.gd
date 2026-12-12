@@ -3,8 +3,11 @@ extends Node
 var players: Dictionary = {}
 var streams: Dictionary = {}
 var pager_timer: float = 18.0
+var last_played_id: String = ""
+var pager_interval_fired: int = 0
 var _loop_player: AudioStreamPlayer
 var _loop_id: String = ""
+const PAGER_BEEP_ENABLED := false
 
 
 func _ready() -> void:
@@ -27,6 +30,8 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
+	## Convict pager beep is retired. The silent ankle-monitor light on the
+	## Convict player ticks the same 18 s then 16–38 s interval.
 	if GameState.phase != GameState.Phase.NIGHT and GameState.phase != GameState.Phase.PREP:
 		return
 	var local_char := _local_character()
@@ -35,8 +40,23 @@ func _process(delta: float) -> void:
 	pager_timer -= delta
 	if pager_timer <= 0.0:
 		pager_timer = randf_range(16.0, 38.0)
-		play("pager")
-		DialogueDirector.convict_pager()
+		pager_interval_fired += 1
+		## Intentionally silent — the Convict ankle monitor on Player
+		## owns the visible pulse. Never play("pager").
+
+
+func pager_beep_enabled() -> bool:
+	return PAGER_BEEP_ENABLED
+
+
+func is_playing_id(id: String) -> bool:
+	var stream: AudioStream = streams.get(id)
+	if stream == null:
+		return false
+	for p in players.values():
+		if p is AudioStreamPlayer and (p as AudioStreamPlayer).playing and (p as AudioStreamPlayer).stream == stream:
+			return true
+	return false
 
 
 func _local_character() -> String:
@@ -47,6 +67,9 @@ func _local_character() -> String:
 
 
 func play(id: String, bus: String = "SFX") -> void:
+	if id == "pager" and not PAGER_BEEP_ENABLED:
+		return
+	last_played_id = id
 	var stream: AudioStream = streams.get(id)
 	if stream == null:
 		return

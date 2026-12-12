@@ -35,6 +35,10 @@ func run(args: PackedStringArray) -> void:
 	await _shot_caleb_weapon("chainsaw", "caleb_holding_chainsaw.png", false)
 	await _shot_caleb_weapon("chainsaw", "caleb_chainsaw_buzz.png", true)
 	await _shot_leg_crawl_sequence()
+	await _shot_weapon_grip_proof()
+	await _shot_ankle_monitor()
+	await _shot_zombie_height_match()
+	await _shot_survivor_setup()
 	await _shot_scene("res://scenes/ui/scavenge_map.tscn", "04_scavenge_map.png", "hardware")
 	GameState.reset_run_economy()
 	GameState.location_id = "residential"
@@ -448,6 +452,182 @@ func _shot_rescued_survivors() -> void:
 	await get_tree().process_frame
 	await _save_shot("survivors_defending_night.png")
 	night.queue_free()
+	await get_tree().process_frame
+
+
+func _shot_weapon_grip_proof() -> void:
+	await _shot_grip_pose("pistol", WeaponGrip.POSE_AIM, "caleb_pistol_grip_idle.png")
+	await _shot_grip_pose("pistol", WeaponGrip.POSE_LOWERED, "caleb_pistol_grip_lowered.png")
+	await _shot_grip_pose("pistol", WeaponGrip.POSE_RELOAD, "caleb_pistol_grip_reload.png")
+	await _shot_grip_pose("pistol", WeaponGrip.POSE_FIRE, "caleb_pistol_grip_fire.png")
+	await _shot_grip_pose("hunting_rifle", WeaponGrip.POSE_AIM, "caleb_rifle_grip_idle.png")
+	await _shot_grip_pose("hunting_rifle", WeaponGrip.POSE_RELOAD, "caleb_rifle_grip_reload.png")
+	await _shot_grip_pose("revolver", WeaponGrip.POSE_LOWERED, "caleb_revolver_grip_lowered.png")
+	await _shot_grip_pose("shotgun", WeaponGrip.POSE_AIM, "caleb_shotgun_grip_idle.png")
+	await _shot_grip_pose("mp5", WeaponGrip.POSE_RELOAD, "caleb_mp5_grip_reload.png")
+	await _shot_grip_pose("chainsaw", WeaponGrip.POSE_LOWERED, "caleb_chainsaw_grip_lowered.png")
+	await _shot_grip_pose("baseball_bat", WeaponGrip.POSE_AIM, "caleb_bat_grip_idle.png")
+
+
+func _shot_grip_pose(weapon_id: String, pose: String, filename: String) -> void:
+	GameState.reset_run_economy()
+	GameState.test_mode = true
+	GameState.location_id = "residential"
+	GameState.night_index = 1
+	GameState.ensure_player(1, "convict")
+	GameState.unlock_weapon(weapon_id)
+	GameState.equip_weapon(1, weapon_id)
+	var night: Node = load("res://scenes/world/night_defense.tscn").instantiate()
+	add_child(night)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var hud: Node = night.get_node_or_null("HUD")
+	if hud:
+		hud.visible = false
+	var player: Node = null
+	for n in night.get_tree().get_nodes_in_group("players"):
+		player = n
+		break
+	if player:
+		player.global_position = Vector2(BarricadeSystem.DEFENSE_SPAWN_X, BarricadeSystem.section_center_y(1))
+		GameState.equip_weapon(int(player.peer_id), weapon_id)
+		player.refresh_weapon_visual()
+		player.aim_angle = PI
+		player.facing = -1.0
+		player.reload_left = 0.0
+		player.test_weapon_lowered = pose == WeaponGrip.POSE_LOWERED
+		player.test_force_pose = pose
+		if pose == WeaponGrip.POSE_RELOAD:
+			var w: WeaponData = Catalog.get_weapon(weapon_id)
+			player.reload_left = (w.reload_seconds if w else 1.0) * 0.45
+		if pose == WeaponGrip.POSE_FIRE:
+			player.muzzle_flash = 0.4
+		if player.has_method("_update_anim"):
+			player._update_anim(0.0)
+		if player.has_method("_orient_weapon"):
+			player._orient_weapon()
+		var cam: Camera2D = night.get_node_or_null("Camera2D")
+		if cam:
+			cam.position = player.global_position + Vector2(-28.0, -36.0)
+			cam.zoom = Vector2(3.6, 3.6)
+			cam.enabled = true
+			cam.make_current()
+	await get_tree().process_frame
+	await get_tree().create_timer(0.10).timeout
+	await _save_shot(filename)
+	night.queue_free()
+	await get_tree().process_frame
+
+
+func _shot_ankle_monitor() -> void:
+	GameState.reset_run_economy()
+	GameState.test_mode = true
+	GameState.location_id = "residential"
+	GameState.night_index = 1
+	GameState.phase = GameState.Phase.NIGHT
+	GameState.ensure_player(1, "convict")
+	var night: Node = load("res://scenes/world/night_defense.tscn").instantiate()
+	add_child(night)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var hud: Node = night.get_node_or_null("HUD")
+	if hud:
+		hud.visible = false
+	var player: Node = null
+	for n in night.get_tree().get_nodes_in_group("players"):
+		player = n
+		break
+	if player:
+		player.global_position = Vector2(BarricadeSystem.DEFENSE_SPAWN_X, BarricadeSystem.section_center_y(1))
+		player.aim_angle = PI
+		if player.has_method("pulse_ankle_monitor"):
+			player.pulse_ankle_monitor(false)
+			player.ankle_pulse = 2.6
+			if player.has_method("_refresh_ankle_visual"):
+				player._refresh_ankle_visual()
+		var cam: Camera2D = night.get_node_or_null("Camera2D")
+		if cam:
+			cam.position = player.global_position + Vector2(-8.0, 10.0)
+			cam.zoom = Vector2(4.4, 4.4)
+			cam.enabled = true
+			cam.make_current()
+	await get_tree().process_frame
+	await get_tree().create_timer(0.10).timeout
+	await _save_shot("convict_ankle_monitor_light.png")
+	night.queue_free()
+	await get_tree().process_frame
+	GameState.phase = GameState.Phase.MENU
+
+
+func _shot_zombie_height_match() -> void:
+	GameState.reset_run_economy()
+	GameState.test_mode = true
+	GameState.location_id = "residential"
+	GameState.night_index = 1
+	GameState.ensure_player(1, "convict")
+	var night: Node = load("res://scenes/world/night_defense.tscn").instantiate()
+	add_child(night)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var player: Node = null
+	for n in night.get_tree().get_nodes_in_group("players"):
+		player = n
+		break
+	var z: Node = night.spawn_test_zombie("standard", 1) if night.has_method("spawn_test_zombie") else null
+	if player and z:
+		player.global_position = Vector2(BarricadeSystem.DEFENSE_SPAWN_X, BarricadeSystem.section_center_y(1))
+		z.global_position = player.global_position + Vector2(-70.0, 0.0)
+		z.velocity = Vector2.ZERO
+		if z.has_method("_update_anim"):
+			z._update_anim(0.016)
+		var cam: Camera2D = night.get_node_or_null("Camera2D")
+		if cam:
+			cam.position = player.global_position + Vector2(-36.0, -40.0)
+			cam.zoom = Vector2(2.8, 2.8)
+			cam.enabled = true
+			cam.make_current()
+	await get_tree().process_frame
+	await _save_shot("zombie_height_vs_caleb.png")
+	if z:
+		z.take_hit(Catalog.get_weapon("pistol"), "leg", 1)
+		for i in range(10):
+			await get_tree().physics_frame
+		await _save_shot("zombie_leg_gib_default.png")
+	var skinny: Node = night.spawn_test_zombie("skinny", 2) if night.has_method("spawn_test_zombie") else null
+	if skinny:
+		skinny.global_position = (z.global_position if z else Vector2(400, 300)) + Vector2(0.0, 80.0)
+		skinny.take_hit(Catalog.get_weapon("pistol"), "leg", 1)
+		for i in range(8):
+			await get_tree().physics_frame
+		var cam2: Camera2D = night.get_node_or_null("Camera2D")
+		if cam2:
+			cam2.position = skinny.global_position + Vector2(20.0, -30.0)
+		await _save_shot("zombie_leg_gib_skinny.png")
+	night.queue_free()
+	await get_tree().process_frame
+
+
+func _shot_survivor_setup() -> void:
+	GameState.reset_run_economy()
+	GameState.test_mode = true
+	GameState.survivors.clear()
+	GameState.phase = GameState.Phase.SURVIVOR_SETUP
+	var setup: Node = load("res://scenes/ui/survivor_setup.tscn").instantiate()
+	add_child(setup)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	await _save_shot("survivor_setup_zero_survivors.png")
+	setup.queue_free()
+	await get_tree().process_frame
+	GameState.recruit_survivor("dee")
+	GameState.recruit_survivor("roland")
+	GameState.apply_survivor_setup_defaults()
+	var setup2: Node = load("res://scenes/ui/survivor_setup.tscn").instantiate()
+	add_child(setup2)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	await _save_shot("survivor_setup_with_rescued.png")
+	setup2.queue_free()
 	await get_tree().process_frame
 
 

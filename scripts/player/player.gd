@@ -33,6 +33,14 @@ var holding_attack: bool = false
 ## Unit tests can hold fire without synthesizing InputEvent.
 var test_fire_held: bool = false
 var buzz_phase: float = 0.0
+## Headless tests can pin a grip pose (aim / fire / reload / lowered).
+var test_force_pose: String = ""
+var test_weapon_lowered: bool = false
+var ankle_light: Sprite2D
+var ankle_glow: Sprite2D
+var ankle_timer: float = 18.0
+var ankle_pulse: float = 0.0
+var ankle_pulse_count: int = 0
 
 @onready var sprite: AnimatedSprite2D = $Sprite
 @onready var shoulder_pivot: Node2D = $ShoulderPivot
@@ -69,6 +77,7 @@ func _ready() -> void:
 	add_to_group("players")
 	_ensure_weapon_nodes()
 	_ensure_arm_nodes()
+	_ensure_ankle_monitor()
 	if flash:
 		flash.visible = false
 		flash.texture = SpriteFactory.muzzle_flash_texture()
@@ -115,6 +124,73 @@ func is_weapon_tucked() -> bool:
 	return reload_left > 0.0 and SurvivorAnimationLibrary.reload_weapon_hidden(reload_progress())
 
 
+func is_convict() -> bool:
+	return character_id == "convict" or SurvivorRoster.resolve_id(character_id) == "convict"
+
+
+func current_weapon_pose() -> String:
+	if test_force_pose != "" and WeaponGrip.is_pose(test_force_pose):
+		return test_force_pose
+	if reload_left > 0.0:
+		return WeaponGrip.POSE_RELOAD
+	if muzzle_flash > 0.0 or holding_attack:
+		return WeaponGrip.POSE_FIRE
+	if test_weapon_lowered:
+		return WeaponGrip.POSE_LOWERED
+	if anim_sm and anim_sm.moving and not anim_sm.uses_aim_arms():
+		return WeaponGrip.POSE_LOWERED
+	return WeaponGrip.POSE_AIM
+
+
+func grip_hand_local() -> Vector2:
+	var pose := current_weapon_pose()
+	var left := ShootingFeel.aiming_left(aim_angle)
+	var s := _arm_scale()
+	match pose:
+		WeaponGrip.POSE_RELOAD:
+			return WeaponGrip.reload_hand(left, s)
+		WeaponGrip.POSE_LOWERED:
+			return WeaponGrip.lowered_hand(left, s)
+		_:
+			## Melee sheets already muzzle at the palms — keep the bat/saw seated
+			## there. Firearms ride the rotating aim-arm hand.
+			if is_melee_equipped() and anim_sm:
+				return anim_sm.muzzle_local()
+			if anim_sm and (anim_sm.uses_aim_arms() or pose == WeaponGrip.POSE_AIM or pose == WeaponGrip.POSE_FIRE):
+				return _shoulder_local() + Vector2.from_angle(aim_angle) * WeaponGrip.ARM_HAND_REACH_PX * s
+			if anim_sm:
+				return anim_sm.muzzle_local()
+			return WeaponGrip.fallback_hand(left, s)
+
+
+func weapon_grip_local() -> Vector2:
+	if muzzle == null:
+		return grip_hand_local()
+	return muzzle.position
+
+
+func grip_alignment_error() -> float:
+	return grip_hand_local().distance_to(weapon_grip_local())
+
+
+func is_weapon_grip_aligned() -> bool:
+	if weapon_sprite == null or not weapon_sprite.visible or weapon_sprite.modulate.a < 0.5:
+		return false
+	return WeaponGrip.aligned(grip_hand_local(), weapon_grip_local())
+
+
+func is_ankle_light_on() -> bool:
+	if ankle_light == null or not ankle_light.visible:
+		return false
+	return ankle_pulse > 0.02 or ankle_light.modulate.a > 0.35
+
+
+func ankle_light_energy() -> float:
+	if ankle_light == null:
+		return 0.0
+	return ankle_light.modulate.a
+
+
 func reload_progress() -> float:
 	if reload_left <= 0.0:
 		return 0.0
@@ -151,6 +227,7 @@ func _unhandled_input(event: InputEvent) -> void:
 func _process(delta: float) -> void:
 	if not is_inside_tree():
 		return
+	_tick_ankle_monitor(delta)
 	if _is_local_authority():
 		_aim_from_mouse()
 		recoil_kick = ShootingFeel.recover_kick(recoil_kick, delta)
@@ -578,33 +655,18 @@ func _orient_weapon() -> void:
 	var sz: Vector2i = spec["size"]
 	var vis := SpriteFactory.weapon_display_scale(wid)
 	var left := ShootingFeel.aiming_left(aim_angle)
-	var aim_face := ShootingFeel.aim_facing(aim_angle)
 	var w := Catalog.get_weapon(wid)
 	var melee := w != null and w.is_melee
 	var progress := reload_progress()
 	_weapon_tucked = reload_left > 0.0 and SurvivorAnimationLibrary.reload_weapon_hidden(progress)
-	var tuck_tilt := SurvivorAnimationLibrary.reload_weapon_tilt(progress) if reload_left > 0.0 else 0.0
+	var pose := current_weapon_pose()
+	var pose_angle := WeaponGrip.weapon_angle(pose, aim_angle, left)
 	_apply_aim_arms()
 	if muzzle:
-		muzzle.rotation = aim_angle + (tuck_tilt if left else -tuck_tilt)
-		var barrel_tip_local := Vector2(aim_face * 18.0, -38.0)
-		if anim_sm:
-			if (not melee) and anim_sm.uses_aim_arms():
-				var reach := SurvivorAnimationLibrary.arm_reach_px(anim_sm.profile_id) * _arm_scale()
-				barrel_tip_local = _shoulder_local() + Vector2.from_angle(aim_angle) * reach
-			else:
-				barrel_tip_local = anim_sm.muzzle_local()
-		if melee:
-			## Melee sheets muzzle at the hands — seat the grip there so the
-			## barrel extends forward along aim instead of behind Caleb.
-			muzzle.position = barrel_tip_local
-		else:
-			## Seat the overlay grip so the scaled barrel tip lands on the
-			## sheet muzzle instead of hanging a second, giant gun off it.
-			var barrel_world := SpriteFactory.weapon_barrel_length(wid) * vis
-			muzzle.position = barrel_tip_local - Vector2.from_angle(muzzle.rotation) * barrel_world
-			if _weapon_tucked:
-				muzzle.position += Vector2(0.0, 10.0)
+		muzzle.rotation = pose_angle
+		## Seat the overlay *grip pixel* on the hand in every pose (aim, fire,
+		## reload, lowered) so the weapon stays in Caleb's palm.
+		muzzle.position = grip_hand_local()
 	if weapon_sprite:
 		var buzzing := holding_attack and is_continuous_melee_equipped()
 		if wid == "chainsaw" or wid == "chainsaw_buzz":
@@ -619,17 +681,14 @@ func _orient_weapon() -> void:
 		weapon_sprite.scale = Vector2(vis, -vis if left else vis)
 		weapon_sprite.flip_h = false
 		weapon_sprite.flip_v = false
-		weapon_sprite.z_index = 4 if melee else 1
+		weapon_sprite.z_index = 5 if melee else 4
 		weapon_sprite.rotation = melee_swing_rotation() if melee else 0.0
-		## Guns ride the idle arm overlay. The bat overlay from hotkey 6 must stay
-		## visible even while melee idle arms track aim.
-		var hide_overlay_gun := _weapon_tucked or ((not melee) and anim_sm != null and anim_sm.uses_aim_arms())
-		weapon_sprite.visible = not hide_overlay_gun
-		weapon_sprite.modulate.a = 0.0 if hide_overlay_gun else 1.0
+		weapon_sprite.visible = true
+		weapon_sprite.modulate.a = 1.0
 	if flash:
 		flash.position = tip - grip
 		flash.centered = true
-		if melee or _weapon_tucked:
+		if melee or pose == WeaponGrip.POSE_RELOAD:
 			flash.visible = false
 		else:
 			flash.visible = muzzle_flash > 0.0
@@ -971,6 +1030,90 @@ func _shoulder_local() -> Vector2:
 		_arm_scale(),
 		anim_sm.weapon_category
 	)
+
+
+func _ensure_ankle_monitor() -> void:
+	if ankle_light == null:
+		ankle_light = get_node_or_null("AnkleMonitor") as Sprite2D
+	if ankle_light == null:
+		ankle_light = Sprite2D.new()
+		ankle_light.name = "AnkleMonitor"
+		ankle_light.centered = true
+		ankle_light.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		ankle_light.z_index = 8
+		add_child(ankle_light)
+	ankle_light.texture = SpriteFactory.ankle_monitor_texture()
+	if ankle_glow == null:
+		ankle_glow = get_node_or_null("AnkleMonitorGlow") as Sprite2D
+	if ankle_glow == null:
+		ankle_glow = Sprite2D.new()
+		ankle_glow.name = "AnkleMonitorGlow"
+		ankle_glow.centered = true
+		ankle_glow.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+		ankle_glow.z_index = 7
+		add_child(ankle_glow)
+	ankle_glow.texture = SpriteFactory.ankle_monitor_glow_texture()
+	_refresh_ankle_visual()
+
+
+func _ankle_local() -> Vector2:
+	var left := facing < 0.0
+	if anim_sm:
+		left = anim_sm.facing_left
+	var s := _arm_scale()
+	return Vector2(-7.0 * s if left else 7.0 * s, -8.0 * s)
+
+
+func _tick_ankle_monitor(delta: float) -> void:
+	_ensure_ankle_monitor()
+	if not is_convict():
+		if ankle_light:
+			ankle_light.visible = false
+		if ankle_glow:
+			ankle_glow.visible = false
+		return
+	if _is_local_authority() and (GameState.phase == GameState.Phase.NIGHT or GameState.phase == GameState.Phase.PREP):
+		ankle_timer -= delta
+		if ankle_timer <= 0.0:
+			ankle_timer = randf_range(16.0, 38.0)
+			pulse_ankle_monitor()
+	if ankle_pulse > 0.0:
+		ankle_pulse = maxf(0.0, ankle_pulse - delta * 3.4)
+	_refresh_ankle_visual()
+
+
+func pulse_ankle_monitor(broadcast: bool = true) -> void:
+	_ensure_ankle_monitor()
+	ankle_pulse = 3.0
+	ankle_pulse_count += 1
+	_refresh_ankle_visual()
+	if broadcast and _is_local_authority() and Net.has_peer(self):
+		rpc("_rpc_ankle_pulse")
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _rpc_ankle_pulse() -> void:
+	pulse_ankle_monitor(false)
+
+
+func _refresh_ankle_visual() -> void:
+	if ankle_light == null:
+		return
+	var show := is_convict()
+	var pos := _ankle_local()
+	ankle_light.position = pos
+	ankle_light.visible = show
+	var blink_on := false
+	if ankle_pulse > 0.02:
+		blink_on = fmod(ankle_pulse, 1.0) < 0.55
+	var a := 1.0 if blink_on else 0.22
+	ankle_light.modulate = Color(1.0, 0.22, 0.12, a if show else 0.0)
+	ankle_light.scale = Vector2(1.15, 1.15) if blink_on else Vector2(0.85, 0.85)
+	if ankle_glow:
+		ankle_glow.position = pos
+		ankle_glow.visible = show
+		ankle_glow.modulate = Color(1.0, 0.18, 0.08, (0.85 if blink_on else 0.12) if show else 0.0)
+		ankle_glow.scale = Vector2(1.6, 1.6) if blink_on else Vector2(1.0, 1.0)
 
 
 func _apply_aim_arms() -> void:

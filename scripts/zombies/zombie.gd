@@ -47,7 +47,11 @@ var severed_side: String = "right"
 var _arm_gib_spawned: bool = false
 var gore_overlay: Sprite2D
 var stump_overlay: Sprite2D
+var leg_stump_overlay: Sprite2D
+var head_wound_overlay: Sprite2D
 var posture: String = CombatResolver.POSTURE_STANDING
+var _leg_gib_spawned: bool = false
+var leg_severed: bool = false
 var snagged: bool = false
 var snag_timer: float = 0.0
 var trap_slow_mult: float = 1.0
@@ -101,14 +105,15 @@ func _setup_animation() -> void:
 		sprite.sprite_frames = SpriteFactory.zombie_sprite_frames(sprite_set_id)
 		sprite.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 		var meta := ZombieAnimationLibrary.sheet_meta(sprite_set_id)
+		var sc := world_scale()
 		if not meta.is_empty():
 			var cell_h := float(meta.get("cell_height", 128.0))
 			var baseline := float(meta.get("baseline", cell_h - 8.0))
 			sprite.centered = true
-			sprite.position = Vector2(0.0, cell_h * 0.5 - baseline)
+			sprite.position = Vector2(0.0, (cell_h * 0.5 - baseline) * sc)
 		else:
 			sprite.centered = true
-			sprite.position = Vector2(0.0, -40.0)
+			sprite.position = Vector2(0.0, -40.0 * sc)
 	anim_sm = ZombieAnimStateMachine.new()
 	anim_sm.bind(sprite)
 	anim_sm.set_facing_x(1.0)
@@ -486,18 +491,31 @@ func _shape_contains(area: Area2D, local: Vector2) -> bool:
 	return r.has_point(local)
 
 
+func world_scale() -> float:
+	return ZombieAnimationLibrary.world_scale_for(type_id)
+
+
+func rendered_standing_height() -> float:
+	return ZombieAnimationLibrary.standing_height_px(type_id)
+
+
+func _scaled_rect(r: Rect2) -> Rect2:
+	var s := world_scale()
+	return Rect2(r.position * s, r.size * s)
+
+
 func _active_head_rect() -> Rect2:
 	if is_crawling() or is_falling():
 		var facing := -1.0 if (anim_sm and anim_sm.facing_left) else 1.0
-		return Rect2(Vector2(8.0 * facing - 10.0, -20.0), Vector2(22, 18))
-	return HEAD_LOCAL_RECT
+		return _scaled_rect(Rect2(Vector2(8.0 * facing - 10.0, -20.0), Vector2(22, 18)))
+	return _scaled_rect(HEAD_LOCAL_RECT)
 
 
 func _active_leg_rect() -> Rect2:
 	if is_crawling() or is_falling():
 		var facing := -1.0 if (anim_sm and anim_sm.facing_left) else 1.0
-		return Rect2(Vector2(-22.0 * facing - 10.0, -14.0), Vector2(22, 16))
-	return LEG_LOCAL_RECT
+		return _scaled_rect(Rect2(Vector2(-22.0 * facing - 10.0, -14.0), Vector2(22, 16)))
+	return _scaled_rect(LEG_LOCAL_RECT)
 
 
 func head_world_center() -> Vector2:
@@ -560,7 +578,9 @@ func _apply_weapon_hit(weapon: WeaponData, zone: String) -> void:
 		if applied.has("impulse"):
 			sever_impulse = applied["impulse"]
 		sever_spin = float(applied.get("spin", 0.0))
+		_spawn_zone_gore(zone)
 	if hp <= 0.0:
+		_spawn_zone_gore(zone)
 		_die()
 	else:
 		if CombatResolver.should_leg_knockdown(zone, posture):
@@ -652,12 +672,20 @@ func _apply_archetype_visual() -> void:
 	if sprite == null:
 		return
 	var vis: Dictionary = ZombieAnimationLibrary.visual_for_type(type_id)
-	var sc := float(vis.get("scale", 1.0))
+	var sc := world_scale()
 	sprite.scale = Vector2(sc, sc)
 	var tint: Color = vis.get("tint", Color.WHITE)
 	if type_id == "armored" and helmet_hp <= 0.0:
 		tint = tint.lightened(0.12)
 	sprite.modulate = tint
+	var meta := ZombieAnimationLibrary.sheet_meta(sprite_set_id)
+	if not meta.is_empty():
+		var cell_h := float(meta.get("cell_height", 128.0))
+		var baseline := float(meta.get("baseline", cell_h - 8.0))
+		sprite.centered = true
+		sprite.position = Vector2(0.0, (cell_h * 0.5 - baseline) * sc)
+	_apply_posture_hitboxes()
+	_sync_gore_overlay_flip()
 
 
 func has_stomach_gore() -> bool:
@@ -707,7 +735,7 @@ func _ensure_gore_nodes() -> void:
 		add_child(gore_overlay)
 	gore_overlay.centered = true
 	gore_overlay.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-	gore_overlay.position = ZombieGore.GUT_LOCAL
+	gore_overlay.position = ZombieGore.anchor_local("torso", world_scale())
 	gore_overlay.z_index = 5
 	gore_overlay.visible = stomach_gore_level > 0
 	if stump_overlay == null:
@@ -719,31 +747,58 @@ func _ensure_gore_nodes() -> void:
 	stump_overlay.centered = true
 	stump_overlay.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	stump_overlay.texture = SpriteFactory.arm_stump_texture()
-	stump_overlay.position = ZombieGore.SHOULDER_LOCAL
+	stump_overlay.position = ZombieGore.anchor_local("arm", world_scale())
 	stump_overlay.z_index = 6
 	stump_overlay.visible = arm_severed
+	if leg_stump_overlay == null:
+		leg_stump_overlay = get_node_or_null("LegStump") as Sprite2D
+	if leg_stump_overlay == null:
+		leg_stump_overlay = Sprite2D.new()
+		leg_stump_overlay.name = "LegStump"
+		add_child(leg_stump_overlay)
+	leg_stump_overlay.centered = true
+	leg_stump_overlay.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	leg_stump_overlay.texture = SpriteFactory.leg_stump_texture()
+	leg_stump_overlay.z_index = 6
+	leg_stump_overlay.visible = leg_severed
+	if head_wound_overlay == null:
+		head_wound_overlay = get_node_or_null("HeadWound") as Sprite2D
+	if head_wound_overlay == null:
+		head_wound_overlay = Sprite2D.new()
+		head_wound_overlay.name = "HeadWound"
+		add_child(head_wound_overlay)
+	head_wound_overlay.centered = true
+	head_wound_overlay.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	head_wound_overlay.texture = SpriteFactory.anatomical_gore_texture("head", 1)
+	head_wound_overlay.z_index = 7
+	head_wound_overlay.visible = last_hit_zone == CombatResolver.HEAD_ZONE and last_hit_was_headshot
 	_sync_gore_overlay_flip()
 
 
 func _sync_gore_overlay_flip() -> void:
 	var downed := is_crawling() or is_falling()
-	var facing_right := not _facing_left()
+	var facing_left := _facing_left()
+	var sc := world_scale()
 	if gore_overlay:
-		gore_overlay.flip_h = facing_right
-		var gut := ZombieGore.GUT_LOCAL
-		if downed:
-			gut = Vector2(2.0, -10.0)
-		gore_overlay.position = Vector2(-gut.x if facing_right else gut.x, gut.y)
+		gore_overlay.flip_h = not facing_left
+		gore_overlay.position = ZombieGore.anchor_local("torso", sc, downed, facing_left)
+		gore_overlay.scale = ZombieGore.overlay_scale_for("torso", sc)
 		gore_overlay.visible = stomach_gore_level > 0
 	if stump_overlay:
-		stump_overlay.flip_h = facing_right
-		var sx := ZombieGore.SHOULDER_LOCAL.x
-		var sy := ZombieGore.SHOULDER_LOCAL.y
-		if downed:
-			sx = 10.0
-			sy = -12.0
-		stump_overlay.position = Vector2(-sx if facing_right else sx, sy)
+		stump_overlay.flip_h = not facing_left
+		stump_overlay.position = ZombieGore.anchor_local("arm", sc, downed, facing_left)
+		stump_overlay.scale = ZombieGore.overlay_scale_for("arm", sc)
 		stump_overlay.visible = arm_severed and not downed
+	if leg_stump_overlay:
+		leg_stump_overlay.flip_h = not facing_left
+		leg_stump_overlay.position = ZombieGore.anchor_local("leg", sc, downed, facing_left)
+		leg_stump_overlay.scale = ZombieGore.overlay_scale_for("leg", sc)
+		leg_stump_overlay.visible = leg_severed
+	if head_wound_overlay:
+		head_wound_overlay.flip_h = not facing_left
+		head_wound_overlay.position = ZombieGore.anchor_local("head", sc, downed, facing_left)
+		head_wound_overlay.scale = ZombieGore.overlay_scale_for("head", sc)
+		head_wound_overlay.visible = last_hit_was_headshot or last_hit_zone == CombatResolver.HEAD_ZONE
 
 
 func _apply_stomach_gore(level: int) -> void:
@@ -800,6 +855,37 @@ func _apply_arm_severed(side: String, origin: Vector2, impulse: Vector2, spin: f
 		ZombieArmGib.spawn(self, origin, impulse, spin, global_position.y + 2.0)
 
 
+func _spawn_zone_gore(zone: String) -> void:
+	_ensure_gore_nodes()
+	var sc := world_scale()
+	var downed := is_crawling() or is_falling()
+	var origin := to_global(ZombieGore.anchor_local(zone, sc, downed, _facing_left()))
+	var dir := ZombieGore.spray_dir(zone, last_hit_dir, _facing_left())
+	var n := ZombieGore.chunk_count(zone)
+	if GameState.test_mode:
+		n = mini(n, 2)
+	for i in range(n):
+		var impulse := ZombieGore.chunk_impulse(zone, last_hit_dir, _facing_left(), GameState.test_mode)
+		ZombieGoreChunk.spawn(self, origin, impulse, 6.0 if _facing_left() else -6.0, zone, global_position.y + 2.0)
+	match ZombieGore.canonicalize_zone(zone):
+		"head":
+			if head_wound_overlay:
+				head_wound_overlay.texture = SpriteFactory.anatomical_gore_texture("head", 2)
+				head_wound_overlay.visible = true
+		"torso":
+			if gore_overlay and stomach_gore_level > 0:
+				gore_overlay.texture = SpriteFactory.anatomical_gore_texture("torso", stomach_gore_level)
+		"arm":
+			if stump_overlay:
+				stump_overlay.texture = SpriteFactory.anatomical_gore_texture("arm", 2)
+		"leg":
+			leg_severed = true
+			if leg_stump_overlay:
+				leg_stump_overlay.texture = SpriteFactory.anatomical_gore_texture("leg", 2)
+				leg_stump_overlay.visible = true
+	_sync_gore_overlay_flip()
+
+
 func _begin_knockdown(broadcast: bool = true) -> void:
 	if dying or not alive:
 		return
@@ -808,10 +894,17 @@ func _begin_knockdown(broadcast: bool = true) -> void:
 	posture = CombatResolver.POSTURE_FALLING
 	is_running = false
 	velocity = Vector2.ZERO
+	leg_severed = true
 	_apply_posture_hitboxes()
 	if anim_sm:
 		anim_sm.notify_leg_knockdown()
 	_sync_gore_overlay_flip()
+	if not _leg_gib_spawned:
+		_leg_gib_spawned = true
+		var origin := to_global(ZombieGore.anchor_local("leg", world_scale(), false, _facing_left()))
+		var impulse := ZombieGore.arm_impulse_deterministic(_facing_left(), last_hit_dir) if GameState.test_mode else ZombieGore.arm_impulse(_facing_left(), last_hit_dir)
+		impulse.y *= 0.85
+		ZombieLegGib.spawn(self, origin, impulse, ZombieGore.arm_spin(_facing_left()), global_position.y + 2.0, type_id)
 	if broadcast and Net.is_server(self):
 		rpc("_net_knockdown")
 		_broadcast_sync()
@@ -843,19 +936,20 @@ func _apply_remote_posture(p_posture: String) -> void:
 
 func _apply_posture_hitboxes() -> void:
 	var facing := -1.0 if (anim_sm and anim_sm.facing_left) else 1.0
+	var s := world_scale()
 	var phys := get_node_or_null("CollisionShape2D") as CollisionShape2D
 	if is_crawling() or is_falling():
-		_set_rect(head, Vector2(18.0 * facing, -12.0), Vector2(16, 14))
-		_set_rect(body, Vector2(2.0 * facing, -8.0), Vector2(28, 14))
-		_set_rect(arm, Vector2(10.0 * facing, -10.0), Vector2(14, 12))
-		_set_rect(legs, Vector2(-16.0 * facing, -6.0), Vector2(20, 12))
-		_set_rect_node(phys, Vector2(0.0, -8.0), Vector2(40, 16))
+		_set_rect(head, Vector2(18.0 * facing, -12.0) * s, Vector2(16, 14) * s)
+		_set_rect(body, Vector2(2.0 * facing, -8.0) * s, Vector2(28, 14) * s)
+		_set_rect(arm, Vector2(10.0 * facing, -10.0) * s, Vector2(14, 12) * s)
+		_set_rect(legs, Vector2(-16.0 * facing, -6.0) * s, Vector2(20, 12) * s)
+		_set_rect_node(phys, Vector2(0.0, -8.0) * s, Vector2(40, 16) * s)
 	else:
-		_set_rect(head, Vector2(0.0, -82.0), Vector2(20, 24))
-		_set_rect(body, Vector2(0.0, -46.0), Vector2(24, 36))
-		_set_rect(arm, Vector2(8.0, -52.0), Vector2(16, 22))
-		_set_rect(legs, Vector2(0.0, -12.0), Vector2(26, 24))
-		_set_rect_node(phys, Vector2(0.0, -34.0), Vector2(24, 64))
+		_set_rect(head, Vector2(0.0, -82.0) * s, Vector2(20, 24) * s)
+		_set_rect(body, Vector2(0.0, -46.0) * s, Vector2(24, 36) * s)
+		_set_rect(arm, Vector2(8.0, -52.0) * s, Vector2(16, 22) * s)
+		_set_rect(legs, Vector2(0.0, -12.0) * s, Vector2(26, 24) * s)
+		_set_rect_node(phys, Vector2(0.0, -34.0) * s, Vector2(24, 64) * s)
 
 
 func _set_rect(area: Area2D, pos: Vector2, size: Vector2) -> void:

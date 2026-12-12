@@ -11,10 +11,19 @@ const DEFAULT_SET := "skinny"
 const SKINNY_SHEET := "res://assets/sprites/zombies/skinny_zombie_sheet.png"
 const SKINNY_META := "res://assets/sprites/zombies/skinny_zombie_sheet.json"
 
+## On-screen standing height. Matches Caleb / rescued survivors (~76 px).
+const TARGET_STANDING_PX := 76.0
+const HEIGHT_MATCH_TOLERANCE := 4.0
+
+const CRAWL_CLIPS := [
+	"crawl_left", "crawl_right", "crawl_attack_left", "crawl_attack_right", "crawl_death",
+]
+
 ## Combat archetypes without their own sheet reuse the updated skinny set.
 ## Never fall back to the old procedural placeholder for these ids.
 const TYPE_ALIASES := {
 	"standard": DEFAULT_SET,
+	"default": DEFAULT_SET,
 	"skinny": DEFAULT_SET,
 	"walker": DEFAULT_SET,
 	"armored": DEFAULT_SET,
@@ -27,17 +36,19 @@ const TYPE_ALIASES := {
 }
 
 ## Subtle scale/tint so Wave 2+ archetypes read as variants of the same rig.
+## `scale` is relative to TARGET_STANDING_PX so the default zombie matches Caleb.
 const TYPE_VISUAL := {
 	"standard": {"scale": 1.0, "tint": Color(1, 1, 1, 1)},
-	"skinny": {"scale": 1.0, "tint": Color(1, 1, 1, 1)},
-	"walker": {"scale": 1.0, "tint": Color(1, 1, 1, 1)},
-	"armored": {"scale": 1.08, "tint": Color(0.72, 0.76, 0.84, 1)},
+	"default": {"scale": 1.0, "tint": Color(1, 1, 1, 1)},
+	"skinny": {"scale": 0.97, "tint": Color(0.82, 0.92, 0.74, 1)},
+	"walker": {"scale": 1.0, "tint": Color(0.94, 0.96, 0.88, 1)},
+	"armored": {"scale": 1.06, "tint": Color(0.72, 0.76, 0.84, 1)},
 	"armed": {"scale": 1.0, "tint": Color(0.92, 0.82, 0.70, 1)},
-	"runner": {"scale": 0.92, "tint": Color(0.84, 0.90, 0.76, 1)},
-	"sprinter": {"scale": 0.92, "tint": Color(0.84, 0.90, 0.76, 1)},
-	"brute": {"scale": 1.18, "tint": Color(0.78, 0.70, 0.62, 1)},
+	"runner": {"scale": 0.94, "tint": Color(0.84, 0.90, 0.76, 1)},
+	"sprinter": {"scale": 0.94, "tint": Color(0.84, 0.90, 0.76, 1)},
+	"brute": {"scale": 1.12, "tint": Color(0.78, 0.70, 0.62, 1)},
 	"spitter": {"scale": 0.96, "tint": Color(0.70, 0.88, 0.62, 1)},
-	"fat": {"scale": 1.14, "tint": Color(0.82, 0.74, 0.64, 1)},
+	"fat": {"scale": 1.10, "tint": Color(0.82, 0.74, 0.64, 1)},
 }
 
 ## Playback scale applied by ZombieAnimStateMachine on top of clip fps.
@@ -129,6 +140,45 @@ static func visual_for_type(type_id: String) -> Dictionary:
 	if TYPE_VISUAL.has(id):
 		return TYPE_VISUAL[id]
 	return {"scale": 1.0, "tint": Color.WHITE}
+
+
+static func variant_ids() -> PackedStringArray:
+	var ids: PackedStringArray = PackedStringArray()
+	var seen: Dictionary = {}
+	for key in TYPE_VISUAL.keys():
+		var id := str(key)
+		if seen.has(id):
+			continue
+		seen[id] = true
+		ids.append(id)
+	return ids
+
+
+static func sheet_standing_px(set_id: String = DEFAULT_SET) -> float:
+	var meta := sheet_meta(set_id if set_id != "" else DEFAULT_SET)
+	return float(meta.get("target_standing", 96.0))
+
+
+static func world_scale_for(type_id: String) -> float:
+	var vis := visual_for_type(type_id)
+	var extra := float(vis.get("scale", 1.0))
+	var sheet_h := sheet_standing_px(set_for_type(type_id))
+	if sheet_h <= 0.01:
+		return extra
+	return (TARGET_STANDING_PX / sheet_h) * extra
+
+
+static func standing_height_px(type_id: String) -> float:
+	return TARGET_STANDING_PX * float(visual_for_type(type_id).get("scale", 1.0))
+
+
+static func has_crawl_clips(frames: SpriteFrames) -> bool:
+	if frames == null:
+		return false
+	for clip in CRAWL_CLIPS:
+		if not frames.has_animation(clip) or frames.get_frame_count(clip) <= 0:
+			return false
+	return true
 
 
 static func sheet_path_for_type(type_id: String) -> String:
@@ -276,6 +326,7 @@ static func _from_sheet(set_id: String) -> SpriteFrames:
 			atlas.region = Rect2(float((col0 + i) * cell_w), float(row * cell_h), float(cell_w), float(cell_h))
 			sf.add_frame(anim, atlas)
 	_ensure_one_arm_clips(sf)
+	_ensure_crawl_clips(sf, set_id)
 	return sf
 
 
@@ -285,6 +336,34 @@ static func _ensure_one_arm_clips(sf: SpriteFrames) -> void:
 	_copy_clip_frames(sf, "injured_arm", "idle_one_arm")
 	_copy_clip_frames(sf, "injured_arm", "attack_one_arm_left")
 	_copy_clip_frames(sf, "injured_arm", "attack_one_arm_right")
+
+
+static func _ensure_crawl_clips(sf: SpriteFrames, set_id: String) -> void:
+	if has_crawl_clips(sf):
+		return
+	if set_id == DEFAULT_SET:
+		return
+	var src: SpriteFrames = sprite_frames_for(DEFAULT_SET)
+	if src == null or src == sf:
+		return
+	for clip in CRAWL_CLIPS:
+		_copy_clip_frames_from(src, sf, str(clip))
+
+
+static func _copy_clip_frames_from(src: SpriteFrames, dst: SpriteFrames, anim: String) -> void:
+	if src == null or dst == null:
+		return
+	if not src.has_animation(anim) or src.get_frame_count(anim) <= 0:
+		return
+	if not dst.has_animation(anim):
+		dst.add_animation(anim)
+	if dst.get_frame_count(anim) > 0:
+		return
+	var spec := spec_for(anim)
+	dst.set_animation_speed(anim, float(spec.get("fps", src.get_animation_speed(anim))))
+	dst.set_animation_loop(anim, bool(spec.get("loop", src.get_animation_loop(anim))))
+	for i in range(src.get_frame_count(anim)):
+		dst.add_frame(anim, src.get_frame_texture(anim, i))
 
 
 static func _copy_clip_frames(sf: SpriteFrames, src: String, dst: String) -> void:

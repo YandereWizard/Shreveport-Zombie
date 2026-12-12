@@ -9,9 +9,29 @@ const TORSO_ZONES := ["body", "torso", "stomach", "gut", "arm"]
 const STOMACH_GRAB_ANIMS := ["injured_torso", "hit_body", "hit_body_left", "hit_body_right"]
 const MAX_GORE_LEVEL := 3
 
-## Gut of skinny_zombie_sheet.png in local space (feet at origin).
+## Anatomical anchors in unscaled local space (feet at origin, crown ~-94).
+## Callers multiply by the zombie's world_scale so overlays track the sprite.
 const GUT_LOCAL := Vector2(1.0, -48.0)
 const SHOULDER_LOCAL := Vector2(8.0, -62.0)
+const HEAD_LOCAL := Vector2(0.0, -82.0)
+const ELBOW_LOCAL := Vector2(10.0, -44.0)
+const THIGH_LOCAL := Vector2(2.0, -22.0)
+const KNEE_LOCAL := Vector2(1.0, -12.0)
+const STOMACH_LOCAL := Vector2(1.0, -48.0)
+
+const ZONE_ALIASES := {
+	"head": "head",
+	"body": "torso",
+	"torso": "torso",
+	"stomach": "torso",
+	"gut": "torso",
+	"arm": "arm",
+	"shoulder": "arm",
+	"elbow": "arm",
+	"leg": "leg",
+	"thigh": "leg",
+	"knee": "leg",
+}
 
 
 static func is_torso_zone(zone: String) -> bool:
@@ -87,3 +107,82 @@ static func arm_impulse_deterministic(facing_left: bool, hit_dir: Vector2 = Vect
 
 static func arm_spin(facing_left: bool) -> float:
 	return 9.5 if facing_left else -9.5
+
+
+static func canonicalize_zone(zone: String) -> String:
+	return str(ZONE_ALIASES.get(zone, zone))
+
+
+static func unscaled_anchor(zone: String, downed: bool = false) -> Vector2:
+	if downed:
+		match canonicalize_zone(zone):
+			"head":
+				return Vector2(12.0, -12.0)
+			"arm":
+				return Vector2(10.0, -10.0)
+			"leg":
+				return Vector2(-14.0, -6.0)
+			_:
+				return Vector2(2.0, -10.0)
+	match canonicalize_zone(zone):
+		"head":
+			return HEAD_LOCAL
+		"arm":
+			return SHOULDER_LOCAL
+		"leg":
+			return THIGH_LOCAL
+		_:
+			return GUT_LOCAL
+
+
+static func anchor_local(zone: String, scale: float = 1.0, downed: bool = false, facing_left: bool = true) -> Vector2:
+	var p := unscaled_anchor(zone, downed) * scale
+	if not facing_left:
+		p.x = -p.x
+	return p
+
+
+static func spray_dir(zone: String, hit_dir: Vector2, facing_left: bool) -> Vector2:
+	var away := hit_dir
+	if away.length_squared() < 0.04:
+		away = Vector2(-1.0, 0.0) if not facing_left else Vector2(1.0, 0.0)
+	away = away.normalized()
+	match canonicalize_zone(zone):
+		"head":
+			return (away + Vector2(0.0, -0.15)).normalized()
+		"arm":
+			return (away + Vector2(0.15 if not facing_left else -0.15, -0.25)).normalized()
+		"leg":
+			return (away + Vector2(0.0, 0.35)).normalized()
+		_:
+			return (away + Vector2(0.0, 0.08)).normalized()
+
+
+static func chunk_impulse(zone: String, hit_dir: Vector2, facing_left: bool, deterministic: bool = false) -> Vector2:
+	var dir := spray_dir(zone, hit_dir, facing_left)
+	if deterministic:
+		return dir * 160.0 + Vector2(0.0, -90.0)
+	return dir * randf_range(110.0, 200.0) + Vector2(0.0, randf_range(-140.0, -40.0))
+
+
+static func chunk_count(zone: String) -> int:
+	match canonicalize_zone(zone):
+		"head":
+			return 2
+		"leg", "arm":
+			return 3
+		_:
+			return 4
+
+
+static func overlay_scale_for(zone: String, scale: float) -> Vector2:
+	var s := clampf(scale, 0.55, 1.4)
+	match canonicalize_zone(zone):
+		"head":
+			return Vector2(s * 0.85, s * 0.85)
+		"arm":
+			return Vector2(s * 0.9, s * 0.9)
+		"leg":
+			return Vector2(s * 0.95, s * 0.95)
+		_:
+			return Vector2(s, s)

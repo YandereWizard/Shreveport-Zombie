@@ -13,10 +13,10 @@ var slot_markers: Dictionary = {}
 
 func _ready() -> void:
 	ThemeUtil.paint_root(self)
-	ThemeUtil.label(self, "PRE-NIGHT — SURVIVOR SETUP", Vector2(48, 22), 26, ThemeUtil.AMBER)
+	ThemeUtil.label(self, "PRE-NIGHT — WEAPON & SURVIVOR MANAGEMENT", Vector2(48, 22), 24, ThemeUtil.AMBER)
 	ThemeUtil.label(
 		self,
-		"Assign each rescued survivor a defensive lane and a weapon. Defaults are filled — Start Night when ready.",
+		"Change Caleb's equipped weapon. Reposition and rearm living rescued survivors. Start Night when ready — this screen always follows Day Recap.",
 		Vector2(48, 58),
 		14,
 		ThemeUtil.DIM
@@ -97,6 +97,7 @@ func _refresh() -> void:
 		return
 	for c in list_box.get_children():
 		c.queue_free()
+	list_box.add_child(_player_weapon_row())
 	var idx := 0
 	for s in GameState.survivors:
 		if not s.get("alive", true):
@@ -105,9 +106,65 @@ func _refresh() -> void:
 		idx += 1
 	if idx == 0:
 		var empty := Label.new()
-		empty.text = "No rescued survivors. Start Night to hold the porch alone."
+		empty.name = "EmptySurvivors"
+		empty.text = "No rescued survivors. You can still change your weapon, then Start Night to hold the porch alone."
 		list_box.add_child(empty)
 	_refresh_slot_labels()
+
+
+func _player_peer() -> int:
+	if Net.has_peer(self):
+		return Net.local_id()
+	return 1
+
+
+func _player_weapon_row() -> Control:
+	var peer := _player_peer()
+	GameState.ensure_player(peer, "convict")
+	var rt: Dictionary = GameState.ensure_player(peer)
+	var wid := str(rt.get("weapon", "pistol"))
+	var panel := Panel.new()
+	panel.name = "Row_PlayerWeapon"
+	panel.custom_minimum_size = Vector2(620, 84)
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.16, 0.11, 0.08, 1)
+	sb.border_color = Color(0.62, 0.42, 0.18, 1)
+	sb.set_border_width_all(1)
+	panel.add_theme_stylebox_override("panel", sb)
+	var name_l := Label.new()
+	name_l.text = "Caleb — equipped weapon (persists into night)"
+	name_l.position = Vector2(12, 8)
+	name_l.size = Vector2(596, 22)
+	name_l.add_theme_font_size_override("font_size", 14)
+	name_l.add_theme_color_override("font_color", ThemeUtil.AMBER)
+	panel.add_child(name_l)
+	var wep_l := Label.new()
+	wep_l.text = "Weapon"
+	wep_l.position = Vector2(12, 40)
+	wep_l.add_theme_font_size_override("font_size", 12)
+	wep_l.add_theme_color_override("font_color", ThemeUtil.DIM)
+	panel.add_child(wep_l)
+	var wep_btn := Button.new()
+	wep_btn.name = "PlayerWeaponButton"
+	wep_btn.text = _weapon_label(wid)
+	wep_btn.position = Vector2(84, 34)
+	wep_btn.size = Vector2(250, 32)
+	wep_btn.pressed.connect(_cycle_player_weapon)
+	panel.add_child(wep_btn)
+	return panel
+
+
+func _cycle_player_weapon() -> void:
+	var pool: Array = GameState.unlocked_weapons.duplicate()
+	if pool.is_empty():
+		pool = ["pistol"]
+	var peer := _player_peer()
+	var rt: Dictionary = GameState.ensure_player(peer)
+	var cur := str(rt.get("weapon", "pistol"))
+	var idx := pool.find(cur)
+	var next: String = str(pool[(idx + 1) % pool.size()]) if idx >= 0 else str(pool[0])
+	GameState.request_equip_player_weapon(next, peer)
+	_refresh()
 
 
 func _row_for(s: Dictionary, index: int) -> Control:
