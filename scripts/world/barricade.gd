@@ -46,7 +46,6 @@ func _ensure_sections() -> void:
 		var holder := Node2D.new()
 		holder.name = name_i
 		holder.position = Vector2(0, BarricadeSystem.section_local_y(i, line_top, section_h))
-		DepthSort.apply(holder)
 		var box := ColorRect.new()
 		box.name = "Box"
 		box.size = Vector2(BarricadeSystem.SECTION_WIDTH, section_h - 4.0)
@@ -58,7 +57,7 @@ func _ensure_sections() -> void:
 		spr.name = "Sprite"
 		spr.centered = true
 		spr.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
-		spr.z_index = 1
+		spr.z_index = 0
 		holder.add_child(spr)
 		var lab := Label.new()
 		lab.name = "Label"
@@ -79,6 +78,7 @@ func _ensure_sections() -> void:
 		body.add_child(sh)
 		holder.add_child(body)
 		add_child(holder)
+		DepthSort.apply(holder, -1)
 
 
 func _on_changed(id: String, _hp: float, p: float, vis: String) -> void:
@@ -113,6 +113,7 @@ func _apply_sections() -> void:
 		var spr: Sprite2D = holder.get_node_or_null("Sprite")
 		var lab: Label = holder.get_node_or_null("Label")
 		var body: StaticBody2D = holder.get_node_or_null("Body")
+		DepthSort.apply(holder, -1)
 		_apply_section_sprite(spr, i, stage)
 		if box:
 			box.color = BOX_COLORS.get(vis, BOX_COLORS["intact"])
@@ -149,7 +150,14 @@ func _apply_section_sprite(spr: Sprite2D, index: int, stage: int) -> void:
 	var th := float(tex.get_height())
 	if tw < 1.0 or th < 1.0:
 		return
-	var target_w := BarricadeSystem.BARRICADE_VISUAL_WIDTH
-	var target_h := section_h + BarricadeSystem.BARRICADE_VISUAL_OVERLAP - 2.0
-	spr.scale = Vector2(target_w / tw, target_h / th)
+	## Uniform scale to chest height (never stretch-to-fill the 146px lane).
+	var s := BarricadeSystem.BARRICADE_VISUAL_HEIGHT / th
+	if tw * s > BarricadeSystem.BARRICADE_VISUAL_WIDTH:
+		s = BarricadeSystem.BARRICADE_VISUAL_WIDTH / tw
+	var holder := spr.get_parent() as Node2D
+	if holder:
+		s *= PerspectiveScale.at_y(holder.global_position.y)
+	spr.scale = Vector2(s, s)
+	spr.position.x = BarricadeSystem.section_stagger_x(index)
+	spr.position.y = BarricadeSystem.BARRICADE_PLANT_Y - (th * s) * 0.5
 	spr.modulate = Color(1, 1, 1, 1)

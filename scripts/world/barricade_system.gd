@@ -23,10 +23,23 @@ const DEFENSE_MIN_X := 1044.0
 const DEFENSE_MAX_X := DEFENSE_MIN_X + DEFENSE_LANE_BODY_WIDTHS * BODY_WIDTH_PX
 const DEFENSE_SPAWN_X := DEFENSE_MIN_X + DEFENSE_LANE_BODY_WIDTHS * BODY_WIDTH_PX * 0.5
 const ZOMBIE_SPAWN_X := 56.0
-## Furniture pile is drawn wider than the collision box so couches/dressers read.
-const BARRICADE_VISUAL_WIDTH := 156.0
-## Extra sprite height so stacked sections overlap and hide slice seams.
-const BARRICADE_VISUAL_OVERLAP := 28.0
+## Furniture cluster is drawn wider than the collision box so couches/dressers read.
+const BARRICADE_VISUAL_WIDTH := 128.0
+## Chest-or-below vs the 76px survivor so the player can shoot over the pile.
+const BARRICADE_VISUAL_HEIGHT := 50.0
+## No vertical overlap — four discrete clusters with visible gaps between them.
+const BARRICADE_VISUAL_OVERLAP := 0.0
+## Plant the sprite so its bottom sits just below the section origin (feet).
+const BARRICADE_PLANT_Y := 6.0
+## Per-section X offsets so the four piles don't line up into a slab.
+const BARRICADE_STAGGER_X := [-14.0, 18.0, -8.0, 22.0]
+
+
+static func section_stagger_x(index: int) -> float:
+	var xs: Array = BARRICADE_STAGGER_X
+	return float(xs[posmod(index, xs.size())])
+
+
 ## Zombie CharacterBody2D body is 22px wide (half 11). Combined with SECTION_WIDTH/2
 ## the solid box face sits ~37px left of BARRICADE_X. Melee range must be at
 ## least that far out, or move_and_slide pins them in "approach" forever.

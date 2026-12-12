@@ -18,14 +18,16 @@ STUFFING = (186, 172, 148, 255)
 SPLINT = (118, 92, 62, 255)
 SHADOW = (8, 6, 5, 100)
 
-W, H = 188, 220  # overlapping 3/4 wall slices; scaled in-game
+W, H = 220, 140  # padded canvas; game scales uniformly to chest height
 REF_SCENE = ROOT / "tools" / "refs" / "last_stand_neighborhood.png"
-REF_WALL_INTACT = ROOT / "tools" / "refs" / "furniture_wall_sideview.jpg"
-REF_WALL_COLLAPSE = ROOT / "tools" / "refs" / "furniture_wall_collapsing.jpg"
-REF_WALL_RUBBLE = ROOT / "tools" / "refs" / "furniture_wall_damaged.jpg"
+REF_CLUSTERS = [
+    ROOT / "tools" / "refs" / "furn_cluster_0.jpg",
+    ROOT / "tools" / "refs" / "furn_cluster_1.jpg",
+    ROOT / "tools" / "refs" / "furn_cluster_2.jpg",
+    ROOT / "tools" / "refs" / "furn_cluster_3.jpg",
+]
 PAD_X, PAD_Y = 240, 120
 SCENE_W, SCENE_H = 1280, 720
-WALL_OVERLAP = 36
 
 
 def save(img: Image.Image, path: Path) -> None:
@@ -122,49 +124,43 @@ def shade_bottom(img: Image.Image, amount: int = 18) -> None:
 
 
 
-def _color_dist(a, b) -> int:
-    return abs(a[0] - b[0]) + abs(a[1] - b[1]) + abs(a[2] - b[2])
+def _is_key_bg(r: int, g: int, b: int) -> bool:
+    """White studio, pale gray, or checkerboard key — never furniture paint."""
+    mx, mn = max(r, g, b), min(r, g, b)
+    luma = 0.299 * r + 0.587 * g + 0.114 * b
+    chroma = mx - mn
+    if luma >= 218 and chroma < 24:
+        return True
+    if luma >= 200 and chroma < 10:
+        return True
+    return False
 
 
-def _flood_key(im: Image.Image, seeds, ref, tol_fn) -> None:
+def key_white_studio(im: Image.Image) -> Image.Image:
+    """Flood-key studio white from every edge so the silhouette stays irregular."""
     from collections import deque
+
+    im = im.convert("RGBA")
     w, h = im.size
     px = im.load()
     seen = [[False] * w for _ in range(h)]
-    q = deque()
-    for x, y in seeds:
-        if 0 <= x < w and 0 <= y < h and not seen[y][x]:
-            r, g, b, _a = px[x, y]
-            if _color_dist((r, g, b), ref) <= tol_fn(x, y):
-                seen[y][x] = True
-                q.append((x, y))
+    q: deque = deque()
+    for x in range(w):
+        for y in (0, 1, h - 2, h - 1):
+            q.append((x, y))
+    for y in range(h):
+        for x in (0, 1, w - 2, w - 1):
+            q.append((x, y))
     while q:
         x, y = q.popleft()
-        for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
-            nx, ny = x + dx, y + dy
-            if nx < 0 or ny < 0 or nx >= w or ny >= h or seen[ny][nx]:
-                continue
-            r, g, b, _a = px[nx, ny]
-            if _color_dist((r, g, b), ref) <= tol_fn(nx, ny):
-                seen[ny][nx] = True
-                q.append((nx, ny))
-    for y in range(h):
-        for x in range(w):
-            if seen[y][x]:
-                px[x, y] = (0, 0, 0, 0)
-
-
-def key_backdrop(im: Image.Image) -> Image.Image:
-    """Drop night sky and dirt so the pile can sit on the lawn sprite."""
-    im = im.convert("RGBA")
-    w, h = im.size
-    sky = (14, 18, 26)
-    dirt = (16, 16, 16)
-    seeds = [(x, y) for x in range(w) for y in range(10)]
-    seeds += [(x, y) for y in range(h // 2) for x in range(5)]
-    _flood_key(im, seeds, sky, lambda x, y: 28 if y < 14 else (22 if y < h * 0.4 else 12))
-    dseeds = [(x, y) for x in range(w) for y in range(h - 80, h)]
-    _flood_key(im, dseeds, dirt, lambda x, y: 26 if y > h - 40 else 18)
+        if x < 0 or y < 0 or x >= w or y >= h or seen[y][x]:
+            continue
+        seen[y][x] = True
+        r, g, b, _a = px[x, y]
+        if not _is_key_bg(r, g, b):
+            continue
+        px[x, y] = (0, 0, 0, 0)
+        q.extend(((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)))
     return im
 
 
@@ -182,111 +178,78 @@ def opaque_bbox(im: Image.Image, thresh: int = 18):
     return (min(xs), min(ys), max(xs) + 1, max(ys) + 1)
 
 
-def extract_wall_column(path: Path, *, top_cut: float, bot_cut: float, x0f: float, x1f: float) -> Image.Image:
-    im = Image.open(path).convert("RGBA")
-    w, h = im.size
-    y0 = int(h * top_cut)
-    y1 = int(h * bot_cut)
-    im = im.crop((0, y0, w, y1))
-    im = key_backdrop(im)
-    bb = opaque_bbox(im)
-    im = im.crop(bb)
-    cw, ch = im.size
-    x0 = int(cw * x0f)
-    x1 = max(x0 + 8, int(cw * x1f))
-    col = im.crop((x0, 0, x1, ch))
-    pad = 8
-    out = Image.new("RGBA", (col.width + pad * 2, col.height + pad * 2), (0, 0, 0, 0))
-    out.paste(col, (pad, pad), col)
-    fill_planted_base(out)
-    return out
-
-
-def fill_planted_base(img: Image.Image) -> None:
-    """Keep the pile glued to the lawn: extend the lowest opaque pixels downward."""
+def dusk_modulate(img: Image.Image) -> None:
+    """Pull the cluster into the dusky neighborhood palette without flattening it."""
     px = img.load()
     w, h = img.size
-    for x in range(2, w - 2):
-        last = -1
-        for y in range(h - 2):
-            if px[x, y][3] > 40:
-                last = y
-        if last < 0 or last > h - 8:
-            continue
-        r, g, b, _a = px[x, last]
-        for y in range(last + 1, min(h - 2, last + 28)):
-            t = (y - last) / 28.0
+    for y in range(h):
+        for x in range(w):
+            r, g, b, a = px[x, y]
+            if a < 8:
+                continue
             px[x, y] = (
-                max(0, int(r * (1 - t) * 0.45)),
-                max(0, int(g * (1 - t) * 0.4)),
-                max(0, int(b * (1 - t) * 0.35)),
-                int(210 * (1 - t)),
+                max(0, min(255, int(r * 0.82))),
+                max(0, min(255, int(g * 0.76))),
+                max(0, min(255, int(b * 0.64))),
+                a,
             )
 
 
 def add_ground_shadow(img: Image.Image) -> Image.Image:
     sh = Image.new("RGBA", img.size, (0, 0, 0, 0))
     d = ImageDraw.Draw(sh)
-    cx, cy = img.width // 2, img.height - 16
+    cx, cy = img.width // 2, img.height - 10
     d.ellipse(
-        [cx - int(img.width * 0.44), cy - 9, cx + int(img.width * 0.44), cy + 11],
+        [cx - int(img.width * 0.38), cy - 7, cx + int(img.width * 0.38), cy + 9],
         fill=SHADOW,
     )
-    sh = sh.filter(ImageFilter.GaussianBlur(3.4))
+    sh = sh.filter(ImageFilter.GaussianBlur(2.8))
     return Image.alpha_composite(img, sh)
 
 
-_WALL_CACHE: dict[str, Image.Image] = {}
+_CLUSTER_CACHE: dict[int, Image.Image] = {}
 
 
-def load_wall(kind: str) -> Image.Image:
-    if kind in _WALL_CACHE:
-        return _WALL_CACHE[kind]
-    if kind == "intact" and REF_WALL_INTACT.exists():
-        img = extract_wall_column(REF_WALL_INTACT, top_cut=0.07, bot_cut=0.93, x0f=0.34, x1f=0.96)
-    elif kind == "collapse" and REF_WALL_COLLAPSE.exists():
-        img = extract_wall_column(REF_WALL_COLLAPSE, top_cut=0.06, bot_cut=0.93, x0f=0.28, x1f=0.96)
-    elif kind == "rubble" and REF_WALL_RUBBLE.exists():
-        img = extract_wall_column(REF_WALL_RUBBLE, top_cut=0.28, bot_cut=0.96, x0f=0.18, x1f=0.92)
-    else:
-        img = Image.new("RGBA", (W, H * 4), (0, 0, 0, 0))
-    img = add_ground_shadow(img)
-    _WALL_CACHE[kind] = img
-    return img
-
-
-def slice_wall(wall: Image.Image, index: int) -> Image.Image:
-    """Vertical slice with overlap so stacked sections jam with no gaps."""
+def load_cluster(index: int) -> Image.Image:
+    """One discrete furniture pile: keyed, trimmed, padded, dusk-tinted."""
     index = index % 4
-    ww, hh = wall.size
-    sec = hh / 4.0
-    y0 = int(index * sec - WALL_OVERLAP / 2)
-    y1 = int((index + 1) * sec + WALL_OVERLAP / 2)
-    pad_top = max(0, -y0)
-    pad_bot = max(0, y1 - hh)
-    y0 = max(0, y0)
-    y1 = min(hh, y1)
-    crop = wall.crop((0, y0, ww, y1))
-    canvas = Image.new("RGBA", (ww, crop.height + pad_top + pad_bot), (0, 0, 0, 0))
-    canvas.paste(crop, (0, pad_top), crop)
-    if canvas.size != (W, H):
-        canvas = canvas.resize((W, H), Image.LANCZOS)
-    # Keep corners transparent for the art-stage unit test.
+    if index in _CLUSTER_CACHE:
+        return _CLUSTER_CACHE[index].copy()
+    path = REF_CLUSTERS[index]
+    if not path.exists():
+        img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        _CLUSTER_CACHE[index] = img
+        return img.copy()
+    im = Image.open(path)
+    im = key_white_studio(im)
+    bb = opaque_bbox(im)
+    im = im.crop(bb)
+    # Fit into the sprite canvas, keeping natural aspect (no stretch-to-fill).
+    max_w, max_h = W - 16, H - 16
+    scale = min(max_w / max(1, im.width), max_h / max(1, im.height))
+    nw = max(8, int(im.width * scale))
+    nh = max(8, int(im.height * scale))
+    im = im.resize((nw, nh), Image.LANCZOS)
+    dusk_modulate(im)
+    pad = 10
+    canvas = Image.new("RGBA", (nw + pad * 2, nh + pad * 2), (0, 0, 0, 0))
+    canvas.alpha_composite(im, (pad, pad))
+    canvas = add_ground_shadow(canvas)
     px = canvas.load()
-    for x, y in ((0, 0), (1, 0), (0, 1), (W - 1, 0), (0, H - 1)):
+    for x, y in ((0, 0), (1, 0), (0, 1), (canvas.width - 1, 0), (0, canvas.height - 1)):
         px[x, y] = (0, 0, 0, 0)
-    return canvas
+    _CLUSTER_CACHE[index] = canvas
+    return canvas.copy()
 
 
 def apply_damage(img: Image.Image, stage: int, index: int) -> Image.Image:
-    """Local damage overlays so HP stages stay in the same illustrated pile."""
+    """Local damage overlays so HP stages stay in the same cluster."""
     if stage <= 1:
         return img
     rng = rng_for(index, stage, 11)
     out = img.copy()
     w, h = out.size
     px = out.load()
-    # Darken and desaturate.
     dim = 14 if stage == 2 else 26
     for y in range(h):
         for x in range(w):
@@ -294,44 +257,42 @@ def apply_damage(img: Image.Image, stage: int, index: int) -> Image.Image:
             if a < 8:
                 continue
             px[x, y] = (max(0, r - dim), max(0, g - dim), max(0, b - dim - 4), a)
-    # Shift random chunks downward so the pile sags.
-    n_chunks = 3 if stage == 2 else 6
+    n_chunks = 2 if stage == 2 else 4
     for _ in range(n_chunks):
-        cw = rng.randint(18, 42)
-        ch = rng.randint(16, 36)
-        sx = rng.randint(6, max(7, w - cw - 6))
-        sy = rng.randint(8, max(9, h - ch - 18))
+        cw = rng.randint(12, 28)
+        ch = rng.randint(10, 22)
+        sx = rng.randint(8, max(9, w - cw - 8))
+        sy = rng.randint(12, max(13, h - ch - 16))
         chunk = out.crop((sx, sy, sx + cw, sy + ch))
         clear = Image.new("RGBA", (cw, ch), (0, 0, 0, 0))
         out.paste(clear, (sx, sy))
-        drop = rng.randint(6, 16 if stage == 2 else 26)
-        dx = rng.randint(-4, 4)
+        drop = rng.randint(4, 12 if stage == 2 else 18)
+        dx = rng.randint(-3, 3)
         out.alpha_composite(chunk, (max(0, sx + dx), min(h - ch, sy + drop)))
     stuffing = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     d = ImageDraw.Draw(stuffing)
-    blobs = 3 if stage == 2 else 6
+    blobs = 2 if stage == 2 else 4
     for _ in range(blobs):
-        sx = rng.randint(10, w - 16)
-        sy = rng.randint(12, h - 16)
+        sx = rng.randint(12, max(13, w - 16))
+        sy = rng.randint(16, max(17, h - 16))
         d.ellipse(
-            [sx, sy, sx + rng.randint(4, 9), sy + rng.randint(2, 5)],
-            fill=(STUFFING[0], STUFFING[1], STUFFING[2], 160),
+            [sx, sy, sx + rng.randint(3, 7), sy + rng.randint(2, 4)],
+            fill=(STUFFING[0], STUFFING[1], STUFFING[2], 150),
         )
     out.alpha_composite(stuffing)
-    splinters(out, rng, 5 + stage * 3, 8, h - 10)
-    shade_bottom(out, 18 if stage == 2 else 28)
+    splinters(out, rng, 4 + stage * 2, 10, h - 10)
+    shade_bottom(out, 14 if stage == 2 else 22)
     return out
 
 
 def make_rubble(index: int) -> Image.Image:
-    src = load_wall("rubble") if REF_WALL_RUBBLE.exists() else load_wall("collapse")
-    sl = slice_wall(src, 3 if index > 1 else index)
-    w, h = sl.size
+    """Collapsed cluster: flattened lower pile, open firing lane above."""
+    src = load_cluster(index)
+    w, h = src.size
     rng = rng_for(index, 0, 4)
     out = Image.new("RGBA", (w, h), (0, 0, 0, 0))
-    # Keep the lower pile, fade the top so a gap opens.
-    body = sl.crop((0, int(h * 0.38), w, h)).resize((w, int(h * 0.58)), Image.LANCZOS)
-    out.alpha_composite(body, (0, h - body.height + rng.randint(-4, 6)))
+    body = src.crop((0, int(h * 0.42), w, h)).resize((w, int(h * 0.42)), Image.LANCZOS)
+    out.alpha_composite(body, (0, h - body.height + rng.randint(-2, 4)))
     px = out.load()
     for y in range(int(h * 0.55)):
         for x in range(w):
@@ -339,8 +300,8 @@ def make_rubble(index: int) -> Image.Image:
             if a:
                 fade = int(a * (y / max(1, h * 0.55)) ** 1.6)
                 px[x, y] = (r, g, b, fade)
-    splinters(out, rng, 10, int(h * 0.45), h - 6)
-    shadow_blob(out, w // 2, h - 10, w // 3, 8)
+    splinters(out, rng, 8, int(h * 0.5), h - 6)
+    shadow_blob(out, w // 2, h - 10, w // 3, 7)
     px = out.load()
     px[0, 0] = (0, 0, 0, 0)
     return out
@@ -376,23 +337,10 @@ def splinters(dst: Image.Image, rng: random.Random, n: int, y0: int, y1: int) ->
 
 
 def compose_section(index: int, stage: int) -> Image.Image:
-    """Household furniture wall. stage 1 intact, 2 damaged, 3 collapsing, 0 rubble/gap."""
+    """One discrete low furniture cluster. 1 intact, 2 damaged, 3 collapsing, 0 rubble."""
     if stage <= 0:
         return make_rubble(index)
-    wall = load_wall("collapse" if stage >= 3 else "intact")
-    sl = slice_wall(wall, index)
-    if stage == 3:
-        alt = slice_wall(load_wall("intact"), index)
-        over = sl.copy()
-        over_px = over.load()
-        for y in range(over.height):
-            for x in range(over.width):
-                r, g, b, a = over_px[x, y]
-                over_px[x, y] = (r, g, b, int(a * 0.72) if a else 0)
-        mixed = alt.copy()
-        mixed.alpha_composite(over)
-        sl = mixed
-    return apply_damage(sl, stage, index)
+    return apply_damage(load_cluster(index), stage, index)
 
 
 def hash_n(x: int, y: int, seed: int = 0) -> float:
@@ -602,17 +550,21 @@ def contact_sheet() -> Image.Image:
 
 
 def layout_preview(scene: Image.Image) -> Image.Image:
-    """1280x720 plate with intact furniture stacked on the right-side wall."""
+    """1280x720 plate with four low, separated furniture clusters."""
     play = scene.copy()
     span = 656.0 - 72.0
     sh = span / 4.0
+    stagger = (-14, 18, -8, 22)
+    target_h = 50
     for i in range(4):
         spr = compose_section(i, 1)
-        tw, th = 156, max(8, int(sh + 18))
+        tw0, th0 = spr.size
+        s = target_h / max(1, th0)
+        tw, th = max(8, int(tw0 * s)), max(8, int(th0 * s))
         spr = spr.resize((tw, th), Image.LANCZOS)
         cy = 72.0 + sh * (0.5 + i)
-        x = 1008 - tw // 2
-        y = int(cy - th / 2)
+        x = 1008 - tw // 2 + stagger[i]
+        y = int(cy + 6 - th)
         play.alpha_composite(spr, (x, y))
     return play
 

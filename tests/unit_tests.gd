@@ -1007,6 +1007,20 @@ func _test_last_stand_layout() -> void:
 	_ok("house_behind_defender_lane", BarricadeSystem.HOUSE_X >= BarricadeSystem.DEFENSE_MIN_X)
 	_ok("furniture_visual_wider_than_hitbox", BarricadeSystem.BARRICADE_VISUAL_WIDTH > BarricadeSystem.SECTION_WIDTH)
 	_ok(
+		"furniture_chest_or_below",
+		BarricadeSystem.BARRICADE_VISUAL_HEIGHT <= SurvivorRoster.TARGET_STANDING_PX * 0.72,
+		"h=%s stand=%s" % [BarricadeSystem.BARRICADE_VISUAL_HEIGHT, SurvivorRoster.TARGET_STANDING_PX]
+	)
+	_ok("furniture_no_overlap_slab", BarricadeSystem.BARRICADE_VISUAL_OVERLAP <= 0.0)
+	_ok(
+		"furniture_shorter_than_lane",
+		BarricadeSystem.BARRICADE_VISUAL_HEIGHT < BarricadeSystem.SECTION_HEIGHT * 0.5
+	)
+	_ok(
+		"furniture_stagger_breaks_column",
+		absf(BarricadeSystem.section_stagger_x(0) - BarricadeSystem.section_stagger_x(1)) >= 8.0
+	)
+	_ok(
 		"residential_lane_4_to_7_bodies",
 		loc.defense_lane_body_widths >= 4.0 and loc.defense_lane_body_widths <= 7.0,
 		"w=%s" % loc.defense_lane_body_widths

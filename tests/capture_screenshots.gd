@@ -824,7 +824,8 @@ func _shot_default_map_preview(filename: String) -> void:
 		player = n
 		break
 	if player:
-		player.global_position = Vector2(BarricadeSystem.DEFENSE_SPAWN_X, BarricadeSystem.section_center_y(1))
+		## Stand immediately behind cluster 1 so the shot-over silhouette is obvious.
+		player.global_position = Vector2(BarricadeSystem.DEFENSE_MIN_X + 16.0, BarricadeSystem.section_center_y(1))
 		player.aim_angle = PI
 		player.facing = -1.0
 		if player.has_method("_sync_perspective"):
@@ -832,7 +833,10 @@ func _shot_default_map_preview(filename: String) -> void:
 			player._sync_perspective()
 		if player.has_method("_update_anim"):
 			player._update_anim(0.0)
-		DepthSort.apply(player)
+		var nametag: Node = player.get_node_or_null("NameLabel")
+		if nametag:
+			nametag.visible = false
+		DepthSort.apply(player, 2)
 	if night.has_method("spawn_test_zombie"):
 		var spots: Array = [
 			Vector2(110.0, BarricadeSystem.PLAYABLE_TOP + 16.0),
