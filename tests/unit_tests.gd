@@ -5532,8 +5532,18 @@ func _test_casino_map() -> void:
 	_ok("casino_kit_illustrated", kit != null and kit.visual_mode == "illustrated")
 	_ok("casino_kit_six_slots", kit != null and kit.resolved_segment_count() == 6 and kit.segments.size() == 6)
 	_ok("casino_kit_bright", kit != null and kit.bright_palette and not kit.dusk_modulate)
-	_ok("casino_kit_reel_hook", kit != null and kit.hook_ids_in_layout().has("spinning_reel"))
-	_ok("casino_kit_per_bay", kit != null and kit.per_bay_layout and kit.fit_visual_width)
+	_ok(
+		"casino_kit_no_reel_hook",
+		kit != null and not kit.hook_ids_in_layout().has("spinning_reel") and str(kit.hook) == ""
+	)
+	_ok(
+		"casino_kit_generic_wall",
+		kit != null
+		and not kit.per_bay_layout
+		and not kit.fit_visual_width
+		and kit.sprite_dir.contains("sprites/barricade")
+		and not kit.sprite_dir.contains("barricade_casino")
+	)
 	_ok("casino_shoot_over", kit != null and kit.has_slot("shoot_over") and kit.shoot_over_height <= 58.0)
 	for i in range(6):
 		_ok("casino_stage1_%d" % i, ResourceLoader.exists(BarricadeSystem.section_sprite_path(i, 1, kit)))
@@ -5682,7 +5692,12 @@ func _test_casino_map() -> void:
 		for i in range(6):
 			_ok("casino_live_stage1_%d" % i, bar.section_stage(i) == 1)
 		var s0: Sprite2D = bar.get_node_or_null("Section0/Sprite")
-		_ok("casino_sprite_from_kit", s0 != null and s0.texture != null and str(s0.texture.resource_path).contains("barricade_casino"))
+		var spath := str(s0.texture.resource_path) if s0 and s0.texture else ""
+		_ok(
+			"casino_sprite_from_kit",
+			s0 != null and s0.texture != null and spath.contains("sprites/barricade/") and not spath.contains("barricade_casino"),
+			spath
+		)
 		var title: Node = bar.get_node_or_null("Label")
 		_ok("casino_no_debug_title", title == null or not title.visible)
 		for i in range(6):
@@ -5691,28 +5706,26 @@ func _test_casino_map() -> void:
 			var box_i: CanvasItem = bar.get_node_or_null("Section%d/Box" % i) as CanvasItem
 			_ok("casino_no_fallback_box_%d" % i, box_i == null or not box_i.visible)
 			var spr_i: Sprite2D = bar.get_node_or_null("Section%d/Sprite" % i)
-			_ok("casino_bay_region_%d" % i, spr_i != null and spr_i.region_enabled)
-			if spr_i and spr_i.region_enabled:
-				var vis_w: float = spr_i.region_rect.size.x * absf(spr_i.scale.x)
-				_ok("casino_bay_width_%d" % i, vis_w >= 48.0 and vis_w <= 140.0, "w=%s" % vis_w)
-				var right_x: float = bar.position.x + spr_i.position.x + vis_w * 0.5
-				_ok(
-					"casino_bay_not_over_house_%d" % i,
-					right_x < BarricadeSystem.HOUSE_X + 8.0,
-					"right=%s house=%s" % [right_x, BarricadeSystem.HOUSE_X]
-				)
+			var ipath := str(spr_i.texture.resource_path) if spr_i and spr_i.texture else ""
+			_ok("casino_bay_full_canvas_%d" % i, spr_i != null and not spr_i.region_enabled)
+			_ok(
+				"casino_bay_generic_tex_%d" % i,
+				spr_i != null and spr_i.texture != null and ipath.contains("sprites/barricade/") and not ipath.contains("barricade_casino"),
+				ipath
+			)
+			_ok(
+				"casino_bay_on_terrace_%d" % i,
+				bar.position.x >= 780.0 and bar.position.x <= 860.0,
+				"x=%s" % bar.position.x
+			)
 		var s0h: Node = bar.get_node_or_null("Section0")
-		if s0h and s0h.has_meta("reel_placement"):
-			var rp: Dictionary = s0h.get_meta("reel_placement")
-			_ok("casino_reel_u_on_bay0_glass", float(rp.get("reel_u", 0.5)) < 0.32, "u=%s" % rp.get("reel_u"))
-			_ok("casino_reel_v_on_bay0_glass", float(rp.get("reel_v", 1.0)) < 0.12, "v=%s" % rp.get("reel_v"))
-		var before_id := AudioDirector.last_played_id
+		_ok("casino_no_reel_placement", s0h == null or not s0h.has_meta("reel_placement"))
 		GameState.damage_barricade_section("front", 2, 12.0)
 		await get_tree().process_frame
 		await get_tree().process_frame
-		_ok("casino_reel_spin_sound", AudioDirector.last_played_id == "reel_spin", "played=%s before=%s" % [AudioDirector.last_played_id, before_id])
+		_ok("casino_no_reel_spin_sound", AudioDirector.last_played_id != "reel_spin", "played=%s" % AudioDirector.last_played_id)
 		var holder: Node = bar.get_node_or_null("Section2")
-		_ok("casino_reel_hook_meta", holder != null and bool(holder.get_meta("hook_spinning_reel", false)))
+		_ok("casino_no_reel_hook_meta", holder != null and not bool(holder.get_meta("hook_spinning_reel", false)))
 		var fx: Node = null
 		if holder:
 			var spr: Node = holder.get_node_or_null("Sprite")
@@ -5720,29 +5733,7 @@ func _test_casino_map() -> void:
 				fx = spr.get_node_or_null("ReelWindow")
 			if fx == null:
 				fx = holder.get_node_or_null("ReelWindow")
-		_ok("casino_reel_overlay", fx != null)
-		if fx:
-			_ok("casino_reel_spinning", bool(fx.get("spinning")), "spinning=%s" % fx.get("spinning"))
-			var clip: CanvasItem = fx.get_node_or_null("Clip") as CanvasItem
-			_ok(
-				"casino_reel_clipped",
-				clip != null and clip.clip_children != CanvasItem.CLIP_CHILDREN_DISABLED
-			)
-			if clip:
-				var gs: Vector2 = fx.global_scale if fx is Node2D else Vector2.ONE
-				var gw := 0.0
-				var gh := 0.0
-				if clip is Sprite2D:
-					var ctex: Texture2D = (clip as Sprite2D).texture
-					var csc: Vector2 = (clip as Sprite2D).scale
-					if ctex:
-						gw = float(ctex.get_width()) * absf(csc.x) * absf(gs.x)
-						gh = float(ctex.get_height()) * absf(csc.y) * absf(gs.y)
-				elif clip is ColorRect:
-					gw = (clip as ColorRect).size.x * absf(gs.x)
-					gh = (clip as ColorRect).size.y * absf(gs.y)
-				_ok("casino_reel_window_w", gw >= 16.0 and gw <= 28.0, "w=%s" % gw)
-				_ok("casino_reel_window_h", gh >= 8.0 and gh <= 16.0, "h=%s" % gh)
+		_ok("casino_no_reel_overlay", fx == null)
 		_ok("casino_no_coin_burst", holder != null and not BarricadeHooks.has_coin_burst(holder))
 		_ok("casino_still_standing_after_hit", bar.section_stage(2) == 1)
 		GameState.damage_barricade_section("front", 2, 40.0)

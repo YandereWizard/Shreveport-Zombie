@@ -91,61 +91,60 @@ def river_mask(im: Image.Image) -> Image.Image:
 
 
 def make_far_river(scene: Image.Image, water_u8: np.ndarray, w: int = SCENE_W, h: int = SCENE_H) -> Image.Image:
-    """Opaque Last Stand far-background: night sky, far bank, slow Red River.
+    """Opaque Last Stand far-background: night sky + one continuous Red River.
 
-    Samples the illustrated water so the distant river matches the plate.
+    No hard bands. Illustrated water is softly mixed in so punched promenade
+    holes show the same night river, not a navy rectangle.
     """
-    px = np.array(scene.convert("RGB"))
-    img = np.zeros((h, w, 4), np.uint8)
+    px = np.array(scene.convert("RGB")).astype(np.float32)
+    img = np.zeros((h, w, 3), np.float32)
     yy = np.linspace(0, 1, h)[:, None]
-    sky_r = np.uint8(np.clip(2 + 8 * (1.0 - yy) ** 2, 0, 255))
-    sky_g = np.uint8(np.clip(6 + 16 * (1.0 - yy) ** 2, 0, 255))
-    sky_b = np.uint8(np.clip(16 + 32 * (1.0 - yy), 0, 255))
-    img[:, :, 0] = sky_r
-    img[:, :, 1] = sky_g
-    img[:, :, 2] = sky_b
-    img[:, :, 3] = 255
+    img[:, :, 0] = np.clip(2 + 8 * (1.0 - yy) ** 2, 0, 255)
+    img[:, :, 1] = np.clip(6 + 16 * (1.0 - yy) ** 2, 0, 255)
+    img[:, :, 2] = np.clip(16 + 32 * (1.0 - yy), 0, 255)
     rng = np.random.RandomState(17)
     for _ in range(70):
         x = int(rng.randint(0, w))
         y = int(rng.randint(0, int(h * 0.22)))
-        img[y, x, :3] = (200, 214, 232)
+        img[y, x] = (200, 214, 232)
     water = water_u8 > 40
     if np.any(water):
-        samples = px[water]
-        mean = samples.mean(axis=0)
+        mean = px[water].mean(axis=0)
     else:
-        mean = np.array([38.0, 42.0, 62.0])
-    river_top = int(h * 0.18)
+        mean = np.array([38.0, 42.0, 62.0], np.float32)
+    river_top = int(h * 0.12)
     xx = np.linspace(0, 1, w)
+    sky_row = img[max(0, river_top - 1)].copy()
     for y in range(river_top, h):
         t = (y - river_top) / max(1.0, h - river_top)
+        # Soft sky→river blend over ~50px so there is no horizontal seam.
+        u = min(1.0, t / 0.12)
         wave = 0.5 + 0.5 * np.sin(xx * 22.0 + t * 5.5)
-        r = np.clip(mean[0] * (0.85 + 0.25 * (1.0 - t)) + 16 * wave, 0, 255)
-        g = np.clip(mean[1] * (0.80 + 0.20 * (1.0 - t)) + 10 * wave, 0, 255)
-        b = np.clip(mean[2] * (0.90 + 0.35 * t) + 14 * wave, 0, 255)
-        img[y, :, 0] = r.astype(np.uint8)
-        img[y, :, 1] = g.astype(np.uint8)
-        img[y, :, 2] = b.astype(np.uint8)
-    # Stamp the illustrated far-bank water/palms into the top-left so the
-    # distant river matches the painted plate instead of a flat gradient.
-    far = water.copy()
-    far[220:, :] = False
-    far[:, 900:] = False
-    if np.any(far):
-        fade = np.clip((220 - np.arange(h)[:, None]) / 48.0, 0.0, 1.0)
-        mix = (far.astype(np.float32) * fade)[:, :, None]
-        img[:, :, :3] = (px * mix + img[:, :, :3] * (1.0 - mix)).astype(np.uint8)
-    # Soft gold lamp streaks drifting with the current.
+        r = mean[0] * (0.85 + 0.25 * (1.0 - t)) + 16 * wave
+        g = mean[1] * (0.80 + 0.20 * (1.0 - t)) + 10 * wave
+        b = mean[2] * (0.90 + 0.35 * t) + 14 * wave
+        img[y, :, 0] = sky_row[:, 0] * (1.0 - u) + r * u
+        img[y, :, 1] = sky_row[:, 1] * (1.0 - u) + g * u
+        img[y, :, 2] = sky_row[:, 2] * (1.0 - u) + b * u
+    # Softly fold painted water into the generated river (no hard stamp).
+    water_f = cv2.GaussianBlur(water.astype(np.float32), (0, 0), 2.2)
+    water_f = np.clip(water_f, 0.0, 1.0)
+    darkened = px * np.array([0.62, 0.58, 0.72], np.float32)
+    img = img * (1.0 - 0.32 * water_f[:, :, None]) + darkened * (0.32 * water_f[:, :, None])
+    # Night lamp streaks drifting with the current (no periodic banding).
     for i, gx in enumerate((0.18, 0.38, 0.58, 0.78)):
         cx = int(gx * w)
-        for y in range(int(h * 0.28), int(h * 0.70)):
-            fall = np.exp(-((np.arange(w) - cx) ** 2) / (2.0 * (18 + (y % 7)) ** 2))
-            glow = (0.10 + 0.08 * np.sin(y * 0.28 + i)) * fall
+        for y in range(int(h * 0.22), int(h * 0.82)):
+            sigma = 26.0 + 10.0 * np.sin(y * 0.035 + i)
+            fall = np.exp(-((np.arange(w) - cx) ** 2) / (2.0 * sigma ** 2))
+            glow = (0.08 + 0.06 * np.sin(y * 0.11 + i)) * fall
             img[y, :, 0] = np.clip(img[y, :, 0] + glow * 90, 0, 255)
             img[y, :, 1] = np.clip(img[y, :, 1] + glow * 60, 0, 255)
             img[y, :, 2] = np.clip(img[y, :, 2] + glow * 28, 0, 255)
-    return Image.fromarray(img, "RGBA").filter(ImageFilter.GaussianBlur(radius=0.45))
+    out = np.zeros((h, w, 4), np.uint8)
+    out[:, :, :3] = np.clip(img, 0, 255).astype(np.uint8)
+    out[:, :, 3] = 255
+    return Image.fromarray(out, "RGBA").filter(ImageFilter.GaussianBlur(radius=0.55))
 
 
 def _building_mask(px: np.ndarray) -> np.ndarray:
@@ -201,64 +200,115 @@ def _fill_wrap_water(scene_px: np.ndarray, water_u8: np.ndarray) -> tuple[np.nda
     return out, alpha
 
 
-def _paint_seawall(rgb: np.ndarray, alpha: np.ndarray) -> np.ndarray:
-    """Crisp stone seawall along the promenade's far edge (where alpha starts)."""
-    h, w = alpha.shape
-    opaque = alpha > 180
-    edge = opaque & ~cv2.erode(opaque.astype(np.uint8), np.ones((5, 5), np.uint8), iterations=1).astype(bool)
-    # Only the far (top / left) lip — not the near railing already in the plate.
-    ys = np.arange(h)[:, None]
-    xs = np.arange(w)[None, :]
-    far_lip = edge & ((ys < 420) | (xs < 220))
-    wall = cv2.dilate(far_lip.astype(np.uint8) * 255, np.ones((3, 7), np.uint8), iterations=2)
-    rail = cv2.dilate(far_lip.astype(np.uint8) * 255, np.ones((1, 3), np.uint8), iterations=1)
-    out = rgb.copy()
-    out[wall > 0] = (108, 96, 82)
-    out[rail > 0] = (168, 150, 118)
-    # Iron posts along the seawall
-    for x in range(18, min(w - 8, 760), 28):
-        col = np.where(far_lip[:, x])[0]
-        if col.size == 0:
-            continue
-        y = int(col.min())
-        out[max(0, y - 16):y + 2, x:x + 3] = (36, 32, 30)
-        if y - 2 >= 0:
-            out[y - 2, max(0, x - 4):x + 7] = (48, 42, 36)
-    return out
+def _protect_keep_mask(px: np.ndarray, water_u8: np.ndarray | None = None) -> np.ndarray:
+    """Stone deck, carpet, brass, lamps, sign, palms, railing — never punch these."""
+    r = px[:, :, 0].astype(np.int16)
+    g = px[:, :, 1].astype(np.int16)
+    b = px[:, :, 2].astype(np.int16)
+    lum = (r.astype(np.int32) + g + b) / 3.0
+    h, w = r.shape
+    xs = np.arange(w)[None, :].repeat(h, 0)
+    ys = np.arange(h)[:, None].repeat(w, 1)
+    navy = (lum < 58) & (b + 10 >= r) & (b + 16 >= g) & (g < 70) & (g <= r + 10)
+    green = (g > r + 8) & (g > b) & (g > 28)
+    carpet = (r > 90) & (r > g + 24) & (r > b + 16)
+    stone = (np.abs(r - g) < 30) & (r > 42) & (r < 170) & (b < r + 8) & (lum > 40) & (xs > 130) & (xs < 1000) & (ys > 155) & (ys < 575)
+    k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))
+    structure = cv2.dilate((green | carpet | stone).astype(np.uint8) * 255, k, iterations=2)
+    # Lamps, sign letters, wood — never open-water gold sparkle.
+    brass_raw = (r > 110) & (g > 70) & (r > b + 16) & (lum > 80)
+    warm_raw = (r > g + 6) & (r > 40) & (b < r) & (lum > 42) & (lum < 210)
+    brass = brass_raw & (structure > 0)
+    warm = warm_raw & (structure > 0)
+    core = (green | warm | carpet | stone | brass) & ~navy
+    if water_u8 is not None:
+        core = core & (water_u8 < 40)
+    core_d = cv2.dilate(core.astype(np.uint8) * 255, k, iterations=1)
+    iron = (lum < 72) & (lum > 16) & (np.abs(r - g) < 18) & (np.abs(g - b) < 22) & (core_d > 0)
+    keep = (core | iron) & ~navy
+    if water_u8 is not None:
+        keep = keep & (water_u8 < 40)
+    return cv2.dilate(keep.astype(np.uint8) * 255, k, iterations=1)
+
+
+def _organic_water_punch(px: np.ndarray, water_u8: np.ndarray) -> np.ndarray:
+    """Punch wrap + far water along the painted silhouette — never a rectangle."""
+    r = px[:, :, 0].astype(np.int16)
+    g = px[:, :, 1].astype(np.int16)
+    b = px[:, :, 2].astype(np.int16)
+    lum = (r.astype(np.int32) + g + b) / 3.0
+    navy = (lum < 58) & (b + 10 >= r) & (b + 16 >= g) & (g < 70) & (g <= r + 10)
+    sparkle = (r > 95) & (g > 65) & (b < 155) & (r > b + 8) & (lum < 205) & (lum > 45)
+    waterish = (water_u8 > 28) | navy | sparkle
+    keep = _protect_keep_mask(px, water_u8)
+    punch = waterish & (keep == 0)
+    k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))
+    punch_u8 = cv2.dilate(punch.astype(np.uint8) * 255, k, iterations=1)
+    # Eat bright grey JPEG fringe next to punched water, but not keep-pixels.
+    fringe = cv2.dilate(punch_u8, k, iterations=1)
+    sat = np.maximum(np.maximum(r, g), b) - np.minimum(np.minimum(r, g), b)
+    palm = (g > r + 6) & (g > b) & (g > 28)
+    halo = (fringe > 0) & (keep == 0) & (lum > 88) & (sat < 42) & ~palm
+    punch_u8 = np.where(halo, np.uint8(255), punch_u8)
+    punch_u8 = np.where(keep > 0, np.uint8(0), punch_u8)
+    return punch_u8
+
+
+def _defringe_and_feather(rgb: np.ndarray, alpha: np.ndarray, night=(8, 12, 26)) -> tuple[np.ndarray, np.ndarray]:
+    """Drop white/grey cutout halos and feather into night water/sky."""
+    a = alpha.astype(np.float32)
+    r = rgb[:, :, 0].astype(np.float32)
+    g = rgb[:, :, 1].astype(np.float32)
+    b = rgb[:, :, 2].astype(np.float32)
+    lum = (r + g + b) / 3.0
+    sat = np.maximum(np.maximum(r, g), b) - np.minimum(np.minimum(r, g), b)
+    k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))
+    opaque = a > 20
+    inner = cv2.erode(opaque.astype(np.uint8), k, iterations=1) > 0
+    fringe = opaque & ~inner
+    palm = (g > r + 6) & (g > b) & (g > 28)
+    halo = fringe & (lum > 70) & (sat < 55) & ~palm
+    pale = fringe & (lum > 118) & (sat < 80) & ~palm
+    a = np.where(halo | pale, 0.0, a)
+    opaque = a > 20
+    inner = cv2.erode(opaque.astype(np.uint8), k, iterations=1) > 0
+    fringe = opaque & ~inner
+    t = 0.55
+    r = np.where(fringe, r * (1.0 - t) + night[0] * t, r)
+    g = np.where(fringe, g * (1.0 - t) + night[1] * t, g)
+    b = np.where(fringe, b * (1.0 - t) + night[2] * t, b)
+    a_blur = cv2.GaussianBlur(a, (0, 0), 0.9)
+    a = np.where(inner, np.maximum(a, 245.0), a_blur)
+    af = np.clip(a / 255.0, 0.0, 1.0)
+    edge = (af > 0.02) & (af < 0.97)
+    r = np.where(edge, r * af + night[0] * (1.0 - af), r)
+    g = np.where(edge, g * af + night[1] * (1.0 - af), g)
+    b = np.where(edge, b * af + night[2] * (1.0 - af), b)
+    # Drop tiny JPEG-halo specks floating in the river.
+    am = (a > 20).astype(np.uint8)
+    n_lab, labels, stats, _ = cv2.connectedComponentsWithStats(am, 8)
+    for i in range(1, n_lab):
+        if stats[i, cv2.CC_STAT_AREA] < 90:
+            a[labels == i] = 0.0
+    out = np.stack([r, g, b], axis=2).clip(0, 255).astype(np.uint8)
+    return out, np.clip(a, 0, 255).astype(np.uint8)
 
 
 def split_casino_layers(scene: Image.Image) -> dict[str, Image.Image]:
     px = np.array(scene.convert("RGB"))
     water_u8 = _navy_water_mask(px)
-    filled_rgb, alpha = _fill_wrap_water(px, water_u8)
-    filled_rgb = _paint_seawall(filled_rgb, alpha)
-    bmask = _building_mask(filled_rgb)
-    # Punch every water texel so the far-background Red River shows around
-    # the deck. Also punch the wrap zones the mask misses (gold sparkle
-    # water hugging the left bank and the near-right corner).
-    h, w = water_u8.shape
-    xs = np.arange(w)[None, :].repeat(h, 0)
-    ys = np.arange(h)[:, None].repeat(w, 1)
-    wrap_zone = (
-        ((xs < 96) & (ys > 240))
-        | ((ys > 605) & (xs < 520))
-        | ((xs > 1000) & (ys > 555))
-    )
-    water_punch = cv2.dilate(
-        ((water_u8 > 40) | wrap_zone).astype(np.uint8) * 255,
-        cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7)),
-        iterations=1,
-    )
-    # Never punch the stone deck / carpet interior.
-    deck = (xs > 140) & (xs < 980) & (ys > 170) & (ys < 545)
-    water_punch = np.where(deck, np.uint8(0), water_punch)
-    prom_a = np.where(water_punch > 0, np.uint8(0), alpha)
-    filled_rgb = _paint_seawall(filled_rgb, prom_a)
+    filled_rgb = px.copy()
+    punch = _organic_water_punch(px, water_u8)
+    prom_a = np.where(punch > 0, np.uint8(0), np.uint8(255))
+    filled_rgb, prom_a = _defringe_and_feather(filled_rgb, prom_a)
+    bmask = _building_mask(px)
     promenade = Image.fromarray(filled_rgb, "RGB").convert("RGBA")
     promenade.putalpha(Image.fromarray(prom_a, "L"))
     structure = Image.fromarray(filled_rgb, "RGB").convert("RGBA")
     s_a = np.minimum(bmask, prom_a)
-    s_a = np.where(water_punch > 0, np.uint8(0), s_a)
+    s_a = np.where(punch > 0, np.uint8(0), s_a)
+    s_rgb, s_a = _defringe_and_feather(filled_rgb, s_a)
+    structure = Image.fromarray(s_rgb, "RGB").convert("RGBA")
     structure.putalpha(Image.fromarray(s_a, "L"))
     far = make_far_river(scene, water_u8)
     return {
@@ -385,7 +435,7 @@ def emit_casino_world() -> dict:
         "scene": [SCENE_W, SCENE_H],
         "layers": ["casino_far_river", "casino_promenade", "casino_structure"],
         "river": "far_background_flow",
-        "promenade": "solid_deck_seawall",
+        "promenade": "organic_deck_cutout",
         "bright_palette": True,
         "pad": "night_sky_fill",
         "depth": "last_stand",
