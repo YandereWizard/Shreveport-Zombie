@@ -20,6 +20,8 @@ var has_remote_pose: bool = false
 var auto_fire: bool = false
 var auto_fire_target: Node2D = null
 var shots_fired: int = 0
+## Line2D tracers spawned by the most recent ranged shot (hitscan, predicted FX, or remote FX).
+var last_shot_tracers: Array = []
 ## When finite, aim uses this world point instead of the OS mouse (unit tests).
 var test_aim_point: Vector2 = Vector2.INF
 var anim_sm: SurvivorAnimStateMachine
@@ -786,6 +788,7 @@ func server_reload() -> void:
 
 
 func _resolve_shots(angle: float, w: WeaponData) -> void:
+	last_shot_tracers.clear()
 	if w.is_melee:
 		_melee(melee_origin_global(), Vector2.from_angle(angle), w)
 		return
@@ -798,24 +801,24 @@ func _resolve_shots(angle: float, w: WeaponData) -> void:
 
 
 func _local_shot_fx(origin: Vector2, angle: float, w: WeaponData) -> void:
-	if w.is_melee:
-		return
-	var dir := Vector2.from_angle(angle)
-	_spawn_tracer(origin, origin + dir * minf(w.max_range, 420.0), w.tracer_color, false)
+	_spawn_predicted_tracers(origin, angle, w)
 
 
 func _hitscan(origin: Vector2, dir: Vector2, w: WeaponData) -> void:
+	var travel := ShootingFeel.tracer_travel(w)
+	var dest := origin + dir * travel
 	var space := get_world_2d().direct_space_state
-	var hit := CombatResolver.firearm_intersect(space, origin, origin + dir * w.max_range, [self])
+	var hit := CombatResolver.firearm_intersect(space, origin, dest, [self])
 	if hit.is_empty():
-		_spawn_tracer(origin, origin + dir * minf(w.max_range, 420.0), w.tracer_color, false)
+		_spawn_tracer(origin, dest, ShootingFeel.tracer_color_for_shot(w, travel), false)
 		return
 	var collider = hit.collider
 	var zone := CombatResolver.zone_from_hit(collider, hit.position)
-	_spawn_tracer(origin, hit.position, w.tracer_color, true)
+	var dist: float = origin.distance_to(hit.position)
+	_spawn_tracer(origin, hit.position, ShootingFeel.tracer_color_for_shot(w, dist), true)
 	var zombie := CombatResolver.zombie_from_collider(collider)
 	if zombie and zombie.has_method("take_hit"):
-		zombie.take_hit(w, zone, peer_id, dir)
+		zombie.take_hit(w, zone, peer_id, dir, dist)
 
 
 func _melee(origin: Vector2, dir: Vector2, w: WeaponData) -> void:
@@ -886,16 +889,19 @@ func _spawn_buzz_gore(at: Vector2, dir: Vector2) -> void:
 	t2.timeout.connect(spark.queue_free)
 
 
-func _spawn_tracer(from: Vector2, to: Vector2, color: Color, _hit: bool) -> void:
-	var line := Line2D.new()
-	line.width = 2.1 if _hit else 1.6
-	line.default_color = color
-	line.add_point(from)
-	line.add_point(to)
-	line.z_index = 40
-	get_tree().current_scene.add_child(line)
-	var t := get_tree().create_timer(ShootingFeel.TRACER_LIFE)
-	t.timeout.connect(line.queue_free)
+func _spawn_predicted_tracers(origin: Vector2, angle: float, w: WeaponData) -> void:
+	last_shot_tracers.clear()
+	if w == null or w.is_melee:
+		return
+	for line in ShootingFeel.spawn_predicted_tracers(self, origin, angle, w):
+		last_shot_tracers.append(line)
+
+
+func _spawn_tracer(from: Vector2, to: Vector2, color: Color, _hit: bool) -> Line2D:
+	var line := ShootingFeel.spawn_tracer(self, from, to, color, _hit)
+	if line:
+		last_shot_tracers.append(line)
+	return line
 
 
 @rpc("unreliable", "any_peer", "call_remote")
@@ -903,7 +909,7 @@ func _rpc_shot_fx(origin: Vector2, angle: float, weapon_id: String) -> void:
 	if not is_inside_tree() or _is_local_authority():
 		return
 	var w: WeaponData = Catalog.get_weapon(weapon_id)
-	var color := w.tracer_color if w else Color(1.0, 0.82, 0.35, 0.85)
+	var color := ShootingFeel.tracer_color_for_shot(w)
 	aim_angle = angle
 	if w and w.is_melee:
 		muzzle_flash = 0.0
@@ -920,11 +926,10 @@ func _rpc_shot_fx(origin: Vector2, angle: float, weapon_id: String) -> void:
 			flash.modulate = color
 			if w:
 				flash.scale = Vector2(w.muzzle_size, w.muzzle_size * 0.55)
-	if w and not w.is_melee:
-		var reach := minf(w.max_range, 420.0)
-		if "projectile_speed" in w:
-			reach = minf(w.max_range, maxf(360.0, float(w.projectile_speed) * 0.22))
-		_spawn_tracer(origin, origin + Vector2.from_angle(angle) * reach, color, false)
+	## Host already drew accurate hitscan tracers in `_resolve_shots`. Remotes
+	## (and unit tests calling this RPC directly) still need a tracer per pellet.
+	if w and not w.is_melee and not Net.is_server(self):
+		_spawn_predicted_tracers(origin, angle, w)
 	if w:
 		if w.is_continuous_melee():
 			set_holding_attack(true)

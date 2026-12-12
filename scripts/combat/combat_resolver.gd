@@ -43,6 +43,30 @@ const DEFAULT_MELEE_KNOCKBACK := 96.0
 ## so a rifle always exceeds the threshold.
 const HEADSHOT_HIGH_OVERKILL_THRESHOLD := 16.0
 
+## Silent damage-over-distance: never drive HUD badges, range rings, or dimmed tracers.
+const FALLOFF_VISUAL_CUES := false
+const RANGED_WEAPON_IDS := ["pistol", "revolver", "shotgun", "assault_rifle", "hunting_rifle", "mp5"]
+const MELEE_WEAPON_IDS := ["baseball_bat", "chainsaw"]
+
+## Derived falloff when WeaponData leaves start/factor unset (tres defaults).
+## Pistol / SMG / buckshot drop sooner; heavy rifles hold damage farther out.
+const _FALLOFF_START := {
+	"pistol": 280.0,
+	"mp5": 240.0,
+	"shotgun": 220.0,
+	"revolver": 480.0,
+	"assault_rifle": 520.0,
+	"hunting_rifle": 1100.0,
+}
+const _FALLOFF_MIN := {
+	"pistol": 0.48,
+	"mp5": 0.42,
+	"shotgun": 0.32,
+	"revolver": 0.82,
+	"assault_rifle": 0.80,
+	"hunting_rifle": 0.92,
+}
+
 
 static func is_instant_headshot_weapon(weapon: WeaponData) -> bool:
 	if weapon == null:
@@ -66,7 +90,63 @@ static func is_high_overkill_headshot(damage: float, remaining_hp: float) -> boo
 	return overkill_amount(damage, remaining_hp) >= HEADSHOT_HIGH_OVERKILL_THRESHOLD
 
 
-static func apply_hit(zombie: Dictionary, weapon: WeaponData, zone: String) -> Dictionary:
+static func is_ranged_firearm(weapon: WeaponData) -> bool:
+	return weapon != null and not weapon.is_melee
+
+
+static func emits_range_falloff_visuals() -> bool:
+	return FALLOFF_VISUAL_CUES
+
+
+static func falloff_start_of(weapon: WeaponData) -> float:
+	if weapon == null or weapon.is_melee:
+		return 0.0
+	if float(weapon.falloff_start) >= 0.0:
+		return float(weapon.falloff_start)
+	if _FALLOFF_START.has(weapon.id):
+		return float(_FALLOFF_START[weapon.id])
+	return maxf(weapon.max_range * 0.4, 160.0)
+
+
+static func min_damage_factor_of(weapon: WeaponData) -> float:
+	if weapon == null or weapon.is_melee:
+		return 1.0
+	if float(weapon.min_damage_factor) >= 0.0:
+		return clampf(float(weapon.min_damage_factor), 0.05, 1.0)
+	if _FALLOFF_MIN.has(weapon.id):
+		return float(_FALLOFF_MIN[weapon.id])
+	return 0.55
+
+
+static func falloff_end_of(weapon: WeaponData) -> float:
+	if weapon == null:
+		return 1.0
+	return maxf(weapon.max_range, falloff_start_of(weapon) + 1.0)
+
+
+static func damage_factor_at_distance(weapon: WeaponData, distance: float) -> float:
+	if weapon == null:
+		return 0.0
+	if weapon.is_melee:
+		return 1.0
+	var start := falloff_start_of(weapon)
+	var min_f := min_damage_factor_of(weapon)
+	if distance <= start or min_f >= 0.999:
+		return 1.0
+	var end := falloff_end_of(weapon)
+	if distance >= end:
+		return min_f
+	var t := (distance - start) / maxf(end - start, 0.001)
+	return lerpf(1.0, min_f, clampf(t, 0.0, 1.0))
+
+
+static func damage_at_distance(weapon: WeaponData, distance: float) -> float:
+	if weapon == null:
+		return 0.0
+	return weapon.damage * damage_factor_at_distance(weapon, distance)
+
+
+static func apply_hit(zombie: Dictionary, weapon: WeaponData, zone: String, distance: float = 0.0) -> Dictionary:
 	var remaining_hp: float = float(zombie.get("hp", 0.0))
 	var result := {
 		"damage": 0.0,
@@ -81,10 +161,13 @@ static func apply_hit(zombie: Dictionary, weapon: WeaponData, zone: String) -> D
 		"high_overkill": false,
 		"hp": remaining_hp,
 		"helmet_hp": float(zombie.get("helmet_hp", 0.0)),
+		"distance": distance,
+		"damage_factor": 1.0,
 	}
 	if weapon == null:
 		return result
-	var base := weapon.damage
+	result["damage_factor"] = damage_factor_at_distance(weapon, distance)
+	var base := damage_at_distance(weapon, distance)
 	var body_armor := bool(zombie.get("body_armor", false))
 	if body_armor and zone in [BODY_ZONE, "torso", "stomach", "gut"]:
 		result["vest_blocked"] = true
