@@ -1,0 +1,18 @@
+[gd_resource type="Resource" script_class="ZombieData" format=3]
+
+[ext_resource type="Script" path="res://scripts/data/zombie_data.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+id = "fat"
+display_name = "Fat Zombie"
+move_speed = 30.0
+max_hp = 180.0
+has_helmet = false
+is_armed = false
+attack_damage = 10.0
+attack_interval = 1.4
+player_attack_damage = 14.0
+survivor_attack_damage = 24.0
+groan_interval_min = 3.0
+groan_interval_max = 6.2

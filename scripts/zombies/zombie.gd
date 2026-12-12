@@ -116,7 +116,7 @@ func _active_sprite_set() -> String:
 
 ## Re-bind catalog data / sprites after MultiplayerSpawner instantiates the
 ## default zombie.tscn (type_id = "standard") on a join peer. Spawn RPC and
-## _sync_z both call this so heavy / riot_police / armored identities survive.
+## _sync_z both call this so heavy / fat / riot_police / armored identities survive.
 func apply_replicated_type(p_type_id: String, reset_vitals: bool = false) -> void:
 	if p_type_id == "":
 		return
@@ -255,7 +255,8 @@ func _physics_process(delta: float) -> void:
 	groan_cd -= delta
 	if groan_cd <= 0.0:
 		groan_cd = randf_range(data.groan_interval_min, data.groan_interval_max)
-		AudioDirector.play("groan" if randf() > 0.25 else "scream")
+		var groan_id := "groan_fat" if type_id == "fat" else "groan"
+		AudioDirector.play(groan_id if randf() > 0.25 else "scream")
 	if Net.has_peer(self) and not Net.is_server(self):
 		_update_anim(delta)
 		return
@@ -823,6 +824,8 @@ func _refresh_ground_shadow() -> void:
 	ground_shadow.visible = true
 	ground_shadow.position = Vector2(0.0, 2.0)
 	var s := 1.15 if crawl else 0.95
+	if type_id == "heavy" or type_id == "fat":
+		s *= 1.18
 	if dying:
 		s = 1.4
 	ground_shadow.scale = Vector2(s, 0.5 * s)
@@ -1187,7 +1190,7 @@ func _apply_posture_hitboxes() -> void:
 	var facing := -1.0 if (anim_sm and anim_sm.facing_left) else 1.0
 	var s := world_scale()
 	var hs := head_hitbox_scale()
-	var tank := type_id == "heavy"
+	var tank := type_id == "heavy" or type_id == "fat"
 	var phys := get_node_or_null("CollisionShape2D") as CollisionShape2D
 	if is_crawling() or is_falling():
 		_set_rect(head, Vector2(18.0 * facing, -12.0) * s, Vector2(16, 14) * hs)

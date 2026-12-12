@@ -2,7 +2,7 @@ class_name ZombieAnimationLibrary
 extends RefCounted
 
 ## Master animation table shared by every zombie type.
-## Sprite sets (skinny today, bulky/fat later) plug in a sheet + JSON that
+## Sprite sets (skinny, heavy, fat, riot) plug in a sheet + JSON that
 ## uses these exact state names and frame counts. State-machine logic lives
 ## in ZombieAnimStateMachine and is not duplicated per type.
 
@@ -12,6 +12,8 @@ const SKINNY_SHEET := "res://assets/sprites/zombies/skinny_zombie_sheet.png"
 const SKINNY_META := "res://assets/sprites/zombies/skinny_zombie_sheet.json"
 const HEAVY_SHEET := "res://assets/sprites/zombies/heavy_zombie_sheet.png"
 const HEAVY_META := "res://assets/sprites/zombies/heavy_zombie_sheet.json"
+const FAT_SHEET := "res://assets/sprites/zombies/fat_zombie_sheet.png"
+const FAT_META := "res://assets/sprites/zombies/fat_zombie_sheet.json"
 const RIOT_SHEET := "res://assets/sprites/zombies/riot_police_sheet.png"
 const RIOT_META := "res://assets/sprites/zombies/riot_police_sheet.json"
 const RIOT_BARE_SHEET := "res://assets/sprites/zombies/riot_police_bare_sheet.png"
@@ -40,7 +42,6 @@ const TYPE_ALIASES := {
 	"sprinter": DEFAULT_SET,
 	"brute": DEFAULT_SET,
 	"spitter": DEFAULT_SET,
-	"fat": DEFAULT_SET,
 	"tank": "heavy",
 	"tanky": "heavy",
 	"riot_police": RIOT_SET,
@@ -59,7 +60,7 @@ const TYPE_VISUAL := {
 	"sprinter": {"scale": 0.94, "tint": Color(0.84, 0.90, 0.76, 1)},
 	"brute": {"scale": 1.12, "tint": Color(0.78, 0.70, 0.62, 1)},
 	"spitter": {"scale": 0.96, "tint": Color(0.70, 0.88, 0.62, 1)},
-	"fat": {"scale": 1.10, "tint": Color(0.82, 0.74, 0.64, 1)},
+	"fat": {"scale": 1.12, "tint": Color(1, 1, 1, 1)},
 	"heavy": {"scale": 1.10, "tint": Color(1, 1, 1, 1)},
 	"tank": {"scale": 1.10, "tint": Color(1, 1, 1, 1)},
 	"tanky": {"scale": 1.10, "tint": Color(1, 1, 1, 1)},
@@ -113,6 +114,7 @@ static func _ensure() -> void:
 	_inited = true
 	register_set("skinny", SKINNY_SHEET, SKINNY_META)
 	register_set("heavy", HEAVY_SHEET, HEAVY_META)
+	register_set("fat", FAT_SHEET, FAT_META)
 	register_set(RIOT_SET, RIOT_SHEET, RIOT_META)
 	register_set(RIOT_BARE_SET, RIOT_BARE_SHEET, RIOT_BARE_META)
 
@@ -239,6 +241,7 @@ static func frames_use_updated_sheet(frames: SpriteFrames, anim: String = "walk_
 	return (
 		path.contains("skinny_zombie_sheet")
 		or path.contains("heavy_zombie_sheet")
+		or path.contains("fat_zombie_sheet")
 		or path.contains("riot_police")
 		or path.contains("assets/sprites/zombies")
 		or path == ""
