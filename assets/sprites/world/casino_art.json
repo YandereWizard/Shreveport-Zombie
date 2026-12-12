@@ -3,7 +3,14 @@
     1280,
     720
   ],
-  "river": "full_frame_water_mask",
-  "promenade": "empty",
-  "bright_palette": true
+  "layers": [
+    "casino_far_river",
+    "casino_promenade",
+    "casino_structure"
+  ],
+  "river": "far_background_flow",
+  "promenade": "solid_deck_seawall",
+  "bright_palette": true,
+  "pad": "night_sky_fill",
+  "depth": "last_stand"
 }

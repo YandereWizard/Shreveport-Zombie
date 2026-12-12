@@ -288,7 +288,7 @@ func _ensure_sunrise_nodes() -> void:
 		sun.name = "Sun"
 		sun.centered = true
 		sun.texture = _sun_texture()
-		sun.z_index = -19
+		sun.z_index = MapDepth.FAR_HORIZON
 		sun.position = Vector2(BarricadeSystem.BARRICADE_X - 80.0, BarricadeSystem.PLAYABLE_TOP + 140.0)
 		sun.modulate = Color(1.0, 0.72, 0.28, 1.0)
 		world.add_child(sun)
@@ -298,7 +298,7 @@ func _ensure_sunrise_nodes() -> void:
 		glow.size = Vector2(BarricadeSystem.PLAYFIELD_WIDTH + 480.0, 220.0)
 		glow.position = Vector2(-240.0, BarricadeSystem.PLAYABLE_TOP - 40.0)
 		glow.color = Color(0.95, 0.45, 0.22, 0.0)
-		glow.z_index = -19
+		glow.z_index = MapDepth.FAR_HORIZON
 		world.add_child(glow)
 
 

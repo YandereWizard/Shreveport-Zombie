@@ -3,6 +3,256 @@ extends Node
 var out_dir: String = "/opt/cursor/artifacts"
 
 
+func capture_depth_shots(args: PackedStringArray) -> void:
+	var i := args.find("--out")
+	if i >= 0 and i + 1 < args.size():
+		out_dir = args[i + 1]
+	DirAccess.make_dir_recursive_absolute(out_dir)
+	var casino_name := "casino_depth_after.png"
+	var maps_name := "maps_depth_after.png"
+	var cf := args.find("--casino-file")
+	if cf >= 0 and cf + 1 < args.size():
+		casino_name = args[cf + 1]
+	var mf := args.find("--maps-file")
+	if mf >= 0 and mf + 1 < args.size():
+		maps_name = args[mf + 1]
+	await _shot_depth_map("casino", casino_name, true)
+	var ids: PackedStringArray = PackedStringArray(["casino", "residential", "farm", "commercial"])
+	var panels: Array = []
+	for loc_id in ids:
+		var img: Image = await _shot_depth_still(loc_id, true)
+		if img:
+			if img.get_format() != Image.FORMAT_RGBA8:
+				img.convert(Image.FORMAT_RGBA8)
+			panels.append(img)
+	if panels.size() >= 2:
+		var w: int = panels[0].get_width()
+		var h: int = panels[0].get_height()
+		var cols := 2
+		var rows := int(ceil(float(panels.size()) / float(cols)))
+		var combo := Image.create(w * cols, h * rows, false, Image.FORMAT_RGBA8)
+		combo.fill(Color(0.03, 0.03, 0.04, 1))
+		for p in range(panels.size()):
+			var gx: int = (p % cols) * w
+			var gy: int = int(p / cols) * h
+			combo.blit_rect(panels[p], Rect2i(0, 0, panels[p].get_width(), panels[p].get_height()), Vector2i(gx, gy))
+		var dest := out_dir.path_join(maps_name)
+		combo.save_png(dest)
+		print("saved ", dest, " ", combo.get_width(), "x", combo.get_height())
+	get_tree().quit(0)
+
+
+func _shot_depth_map(location_id: String, filename: String, show_hud: bool) -> void:
+	GameState.reset_run_economy()
+	GameState.test_mode = true
+	GameState.location_id = location_id
+	GameState.night_index = 3 if location_id == "casino" else 1
+	GameState.ensure_player(1, "convict")
+	var night: Node = load("res://scenes/world/night_defense.tscn").instantiate()
+	add_child(night)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var pause: Node = night.get_node_or_null("PauseMenu")
+	if pause:
+		pause.visible = false
+	var hud: Node = night.get_node_or_null("HUD")
+	if hud:
+		hud.visible = show_hud
+		if hud.has_method("bind"):
+			hud.bind()
+	var player: Node = null
+	for n in night.get_tree().get_nodes_in_group("players"):
+		player = n
+		break
+	if player:
+		player.global_position = BarricadeSystem.player_spawn(0)
+		var lay: Dictionary = BarricadeSystem.layout_for(location_id, "front")
+		player.global_position.y = BarricadeSystem.section_center_y(2, float(lay.top), float(lay.section_h))
+		player.aim_angle = PI
+		player.facing = -1.0
+		if player.has_method("_sync_perspective"):
+			player._last_persp = -1.0
+			player._sync_perspective()
+		if player.has_method("_update_anim"):
+			player._update_anim(0.0)
+		DepthSort.apply(player, 2)
+	if night.has_method("spawn_test_zombie"):
+		var lay_z: Dictionary = BarricadeSystem.layout_for(location_id, "front")
+		var spots: Array = [
+			Vector2(180.0, BarricadeSystem.section_center_y(0, float(lay_z.top), float(lay_z.section_h))),
+			Vector2(320.0, BarricadeSystem.section_center_y(1, float(lay_z.top), float(lay_z.section_h))),
+			Vector2(460.0, BarricadeSystem.section_center_y(2, float(lay_z.top), float(lay_z.section_h))),
+			Vector2(600.0, BarricadeSystem.section_center_y(3, float(lay_z.top), float(lay_z.section_h))),
+			Vector2(240.0, BarricadeSystem.section_center_y(4, float(lay_z.top), float(lay_z.section_h))),
+			Vector2(380.0, BarricadeSystem.section_center_y(5, float(lay_z.top), float(lay_z.section_h))),
+		]
+		for s in range(spots.size()):
+			var z: Node = night.spawn_test_zombie("standard", s % BarricadeSystem.SECTION_COUNT)
+			if z == null:
+				continue
+			z.global_position = spots[s]
+			if z.has_method("clamp_to_walkable"):
+				z.clamp_to_walkable()
+			z.velocity = Vector2.ZERO
+			if z.has_method("_sync_perspective"):
+				z._last_persp = -1.0
+				z._sync_perspective()
+			if z.has_method("_update_anim"):
+				z._update_anim(0.016)
+			DepthSort.apply(z)
+	var cam: Camera2D = night.get_node_or_null("Camera2D")
+	if cam:
+		cam.set_process(false)
+		cam.position = BarricadeSystem.CAMERA_CENTER
+		cam.zoom = Vector2(ThreatCamera.WIDE_ZOOM, ThreatCamera.WIDE_ZOOM)
+		cam.enabled = true
+		cam.make_current()
+	await get_tree().process_frame
+	await get_tree().create_timer(0.45).timeout
+	await _save_shot(filename)
+	night.queue_free()
+	await get_tree().process_frame
+
+
+func _shot_depth_still(location_id: String, show_hud: bool) -> Image:
+	GameState.reset_run_economy()
+	GameState.test_mode = true
+	GameState.location_id = location_id
+	GameState.night_index = 2
+	GameState.ensure_player(1, "convict")
+	var night: Node = load("res://scenes/world/night_defense.tscn").instantiate()
+	add_child(night)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var pause: Node = night.get_node_or_null("PauseMenu")
+	if pause:
+		pause.visible = false
+	var hud: Node = night.get_node_or_null("HUD")
+	if hud:
+		hud.visible = show_hud
+	var player: Node = null
+	for n in night.get_tree().get_nodes_in_group("players"):
+		player = n
+		break
+	if player:
+		var lay: Dictionary = BarricadeSystem.layout_for(location_id, "front")
+		player.global_position = Vector2(
+			BarricadeSystem.player_spawn(0).x,
+			BarricadeSystem.section_center_y(2, float(lay.top), float(lay.section_h))
+		)
+		player.aim_angle = PI
+		player.facing = -1.0
+		if player.has_method("_sync_perspective"):
+			player._last_persp = -1.0
+			player._sync_perspective()
+		if player.has_method("_update_anim"):
+			player._update_anim(0.0)
+		DepthSort.apply(player, 2)
+	if night.has_method("spawn_test_zombie"):
+		for i in range(4):
+			var z: Node = night.spawn_test_zombie("standard", i)
+			if z == null:
+				continue
+			var lay_z: Dictionary = BarricadeSystem.layout_for(location_id, "front")
+			z.global_position = Vector2(
+				160.0 + float(i) * 110.0,
+				BarricadeSystem.section_center_y(i + 1, float(lay_z.top), float(lay_z.section_h))
+			)
+			if z.has_method("clamp_to_walkable"):
+				z.clamp_to_walkable()
+			z.velocity = Vector2.ZERO
+			if z.has_method("_sync_perspective"):
+				z._last_persp = -1.0
+				z._sync_perspective()
+			DepthSort.apply(z)
+	var cam: Camera2D = night.get_node_or_null("Camera2D")
+	if cam:
+		cam.set_process(false)
+		cam.position = BarricadeSystem.CAMERA_CENTER
+		cam.zoom = Vector2(ThreatCamera.WIDE_ZOOM, ThreatCamera.WIDE_ZOOM)
+		cam.enabled = true
+		cam.make_current()
+	await get_tree().process_frame
+	await get_tree().create_timer(0.28).timeout
+	var img: Image = get_viewport().get_texture().get_image()
+	night.queue_free()
+	await get_tree().process_frame
+	return img
+
+
+func capture_casino_gameplay(args: PackedStringArray) -> void:
+	var i := args.find("--out")
+	if i >= 0 and i + 1 < args.size():
+		out_dir = args[i + 1]
+	var filename := "casino_gameplay.png"
+	var f := args.find("--filename")
+	if f >= 0 and f + 1 < args.size():
+		filename = args[f + 1]
+	DirAccess.make_dir_recursive_absolute(out_dir)
+	GameState.reset_run_economy()
+	GameState.test_mode = true
+	GameState.location_id = "casino"
+	GameState.night_index = 3
+	GameState.ensure_player(1, "convict")
+	var night: Node = load("res://scenes/world/night_defense.tscn").instantiate()
+	add_child(night)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var pause: Node = night.get_node_or_null("PauseMenu")
+	if pause:
+		pause.visible = false
+	var player: Node = null
+	for n in night.get_tree().get_nodes_in_group("players"):
+		player = n
+		break
+	if player:
+		player.global_position = BarricadeSystem.player_spawn(0)
+		player.aim_angle = PI
+		player.facing = -1.0
+		if player.has_method("_sync_perspective"):
+			player._last_persp = -1.0
+			player._sync_perspective()
+		if player.has_method("_update_anim"):
+			player._update_anim(0.0)
+		DepthSort.apply(player, 2)
+	if night.has_method("spawn_test_zombie"):
+		var spots: Array = [
+			Vector2(180.0, BarricadeSystem.section_center_y(0)),
+			Vector2(320.0, BarricadeSystem.section_center_y(1)),
+			Vector2(460.0, BarricadeSystem.section_center_y(2)),
+			Vector2(600.0, BarricadeSystem.section_center_y(3)),
+			Vector2(240.0, BarricadeSystem.section_center_y(4)),
+			Vector2(380.0, BarricadeSystem.PLAYABLE_BOTTOM - 28.0),
+		]
+		for s in range(spots.size()):
+			var z: Node = night.spawn_test_zombie("standard", s % BarricadeSystem.SECTION_COUNT)
+			if z == null:
+				continue
+			z.global_position = spots[s]
+			z.velocity = Vector2.ZERO
+			if z.has_method("_sync_perspective"):
+				z._last_persp = -1.0
+				z._sync_perspective()
+			if z.has_method("_update_anim"):
+				z._update_anim(0.016)
+			DepthSort.apply(z)
+	var cam: Camera2D = night.get_node_or_null("Camera2D")
+	if cam:
+		cam.set_process(false)
+		cam.position = BarricadeSystem.CAMERA_CENTER
+		## Wide threat zoom matches in-game play when walkers close the wall,
+		## and reveals the padded-plate smear outside 1280×720.
+		cam.zoom = Vector2(ThreatCamera.WIDE_ZOOM, ThreatCamera.WIDE_ZOOM)
+		cam.enabled = true
+		cam.make_current()
+	await get_tree().process_frame
+	await get_tree().create_timer(0.45).timeout
+	await _save_shot(filename)
+	night.queue_free()
+	await get_tree().process_frame
+	get_tree().quit(0)
+
+
 func run(args: PackedStringArray) -> void:
 	var i := args.find("--out")
 	if i >= 0 and i + 1 < args.size():

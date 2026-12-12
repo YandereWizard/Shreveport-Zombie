@@ -298,6 +298,7 @@ func _physics_process(delta: float) -> void:
 				velocity = Vector2(step, 0.0)
 			global_position.y = move_toward(global_position.y, ty, step * delta)
 			move_and_slide()
+			clamp_to_walkable()
 			if action == "approach" and (_blocked_by_barricade() or BarricadeSystem.in_melee_range(global_position.x, bx)):
 				last_plan["action"] = "attack"
 				var lay_now: Dictionary = BarricadeSystem.layout_for(loc_id, target_barricade)
@@ -313,6 +314,7 @@ func _physics_process(delta: float) -> void:
 			velocity = Vector2.ZERO
 			global_position.y = move_toward(global_position.y, ty, 90.0 * delta)
 			move_and_slide()
+			clamp_to_walkable()
 			_face_barricade()
 			_attack_barricade()
 		"pursue":
@@ -327,6 +329,7 @@ func _physics_process(delta: float) -> void:
 			else:
 				velocity = Vector2.ZERO
 			_maybe_attack_survivor()
+	clamp_to_walkable()
 	_maybe_melee_survivor()
 	_update_anim(delta)
 	if Net.is_server(self):
@@ -595,6 +598,21 @@ func _shape_contains(area: Area2D, local: Vector2) -> bool:
 	var rect := (hs.shape as RectangleShape2D)
 	var r := Rect2(hs.position - rect.size * 0.5, rect.size)
 	return r.has_point(local)
+
+
+func clamp_to_walkable() -> void:
+	if not is_inside_tree():
+		return
+	## Isolated unit-test instances sit under the test runner, not the night
+	## Zombies folder — don't yank them onto the playfield.
+	var host := get_parent()
+	if host == null or str(host.name) != "Zombies":
+		return
+	var loc: LocationData = Catalog.get_location(GameState.location_id) if Catalog and GameState else null
+	if loc:
+		global_position = loc.clamp_movement(global_position)
+	else:
+		global_position = BarricadeSystem.clamp_walkable(global_position)
 
 
 func base_world_scale() -> float:

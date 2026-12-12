@@ -15,6 +15,22 @@ func _ready() -> void:
 	_build_defaults()
 	_try_load_tres()
 	_load_barricade_kits()
+	for loc in locations.values():
+		if loc is LocationData:
+			_ensure_map_depth(loc)
+
+
+func _ensure_map_depth(loc: LocationData) -> void:
+	if loc == null:
+		return
+	## .tres files written before the Last Stand fields existed still load
+	## with empty paths / default walkable rects. Fill the stack whenever
+	## any required plate or bound is missing.
+	var missing_paths := loc.far_bg_path == "" or loc.ground_path == "" or loc.structure_path == ""
+	var missing_walk := loc.walkable_max_x <= loc.walkable_min_x or loc.walkable_max_y <= loc.walkable_min_y
+	var casino_unbounded := loc.id == "casino" and loc.walkable_min_y < 160.0
+	if missing_paths or missing_walk or casino_unbounded:
+		_apply_map_depth_defaults(loc)
 
 
 func get_weapon(id: String) -> WeaponData:
@@ -178,7 +194,7 @@ func _build_defaults() -> void:
 	locations["residential"] = _loc("residential", "Residential House", "One primary approach off a quiet Highland block. Six breakable barricade segments, right-side porch defense.", PackedStringArray(["front"]), 6, 656, 1044, 1176, 1256, 88, 640, 40, 5.5, "residential")
 	locations["commercial"] = _loc("commercial", "Small Commercial Property", "A boarded storefront on Line Ave. Front lot (upper) and alley (lower) — two vertical 6-segment walls.", PackedStringArray(["front", "alley"]), 6, 656, 1044, 1256, 1256, 88, 640, 40, 8.8, "residential")
 	locations["farm"] = _loc("farm", "Rural Farm", "Caddo Parish pasture at dusk. One hay-and-tire wall, six breakable bays, porch defense behind the farmhouse.", PackedStringArray(["front"]), 6, 656, 1044, 1188, 1256, 88, 640, 40, 6.0, "farm", "res://assets/sprites/world/farm_scene.png", "CADDO PARISH FARM  •  hold the hay-and-tire wall")
-	locations["casino"] = _loc("casino", "Riverfront Casino", "Shreveport riverfront terrace. Bright neon and brass, Red River behind the lamps, six breakable slot-machine bays.", PackedStringArray(["front"]), 6, 656, 1044, 1192.8, 1256, 88, 640, 40, 6.2, "casino", "res://assets/sprites/world/casino_scene_padded.png", "RIVERFRONT CASINO — SHREVEPORT  •  hold the slot-machine wall")
+	locations["casino"] = _loc("casino", "Riverfront Casino", "Shreveport riverfront terrace. Bright neon and brass, Red River behind the lamps, six breakable slot-machine bays.", PackedStringArray(["front"]), 6, 656, 888, 1036.8, 1256, 88, 640, 40, 6.2, "casino", "res://assets/sprites/world/casino_scene.png", "RIVERFRONT CASINO — SHREVEPORT  •  hold the slot-machine wall")
 
 	buildings["convenience"] = _bldg("convenience", "Caddo Corner Mart", "Coolers are warm. The lot is worse.", 2, 0.16, {
 		"food": 3.0, "ammo_pistol": 2.2, "ammo_revolver": 0.6, "meds": 1.2, "materials": 0.8, "misc": 1.4, "weapon": 0.35
@@ -403,14 +419,62 @@ func _loc(id, name, desc, bids, lanes, gy, pmin, pmax, bmax, pminy := 88.0, pmax
 	l.player_max_y = pmaxy
 	l.breach_min_x = bmin
 	l.breach_max_x = bmax
-	l.barricade_x = BarricadeSystem.BARRICADE_X
+	l.barricade_x = BarricadeSystem.layout_for(id, "front").get("x", BarricadeSystem.BARRICADE_X) if id != "" else BarricadeSystem.BARRICADE_X
 	l.defense_lane_body_widths = lane_bodies
 	l.barricade_kit_id = kit_id if str(kit_id) != "" else "residential"
 	l.scene_path = scene
 	l.map_label = label
+	_apply_map_depth_defaults(l)
 	if lane_bodies > 0.01:
 		l.player_max_x = l.player_min_x + l.defense_lane_width_px()
 	return l
+
+
+func _apply_map_depth_defaults(l: LocationData) -> void:
+	## Last Stand walkable lane + layer plates. Per-map .tres can override.
+	match l.id:
+		"casino":
+			l.walkable_min_x = 250.0
+			l.walkable_max_x = 800.0
+			l.walkable_min_y = 280.0
+			l.walkable_max_y = 520.0
+			l.zombie_spawn_x = 258.0
+			l.character_scale = 1.22
+			l.player_min_y = 260.0
+			l.player_max_y = 500.0
+			l.far_bg_path = "res://assets/sprites/world/casino_far_river.png"
+			l.ground_path = "res://assets/sprites/world/casino_promenade.png"
+			l.structure_path = "res://assets/sprites/world/casino_structure.png"
+		"farm":
+			l.walkable_min_x = 48.0
+			l.walkable_max_x = 980.0
+			l.walkable_min_y = 168.0
+			l.walkable_max_y = 640.0
+			l.zombie_spawn_x = 64.0
+			l.character_scale = 1.0
+			l.far_bg_path = "res://assets/sprites/world/farm_far.png"
+			l.ground_path = "res://assets/sprites/world/farm_ground.png"
+			l.structure_path = "res://assets/sprites/world/farm_structure.png"
+		"commercial":
+			l.walkable_min_x = 48.0
+			l.walkable_max_x = 980.0
+			l.walkable_min_y = 156.0
+			l.walkable_max_y = 640.0
+			l.zombie_spawn_x = 56.0
+			l.character_scale = 1.0
+			l.far_bg_path = "res://assets/sprites/world/neighborhood_far.png"
+			l.ground_path = "res://assets/sprites/world/neighborhood_ground.png"
+			l.structure_path = "res://assets/sprites/world/neighborhood_structure.png"
+		_:
+			l.walkable_min_x = 48.0
+			l.walkable_max_x = 980.0
+			l.walkable_min_y = 156.0
+			l.walkable_max_y = 640.0
+			l.zombie_spawn_x = 56.0
+			l.character_scale = 1.0
+			l.far_bg_path = "res://assets/sprites/world/neighborhood_far.png"
+			l.ground_path = "res://assets/sprites/world/neighborhood_ground.png"
+			l.structure_path = "res://assets/sprites/world/neighborhood_structure.png"
 
 
 func _bldg(id, name, flavor, danger, surv, loot, pool, pos, extra: Dictionary = {}) -> BuildingData:

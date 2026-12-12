@@ -377,10 +377,20 @@ static func layout_for(location_id: String, barricade_id: String) -> Dictionary:
 			"location_id": location_id,
 			"barricade_id": barricade_id,
 		}
+	var wall_x := BARRICADE_X
+	var top := PLAYABLE_TOP
+	var section_h := span / float(SECTION_COUNT)
+	if location_id == "casino":
+		## Sit the slot wall on the stone promenade, left of the columns.
+		## Compress the six bays into the terrace band so they cannot clip
+		## the red awning (top) or the front iron railing (bottom).
+		wall_x = 812.0
+		top = 210.0
+		section_h = 52.0
 	return {
-		"top": PLAYABLE_TOP,
-		"section_h": span / float(SECTION_COUNT),
-		"x": BARRICADE_X,
+		"top": top,
+		"section_h": section_h,
+		"x": wall_x,
 		"location_id": location_id,
 		"barricade_id": barricade_id,
 	}
@@ -473,12 +483,17 @@ static func melee_section_for(pos: Vector2, line: Dictionary, assigned_section: 
 
 static func player_spawn(index: int) -> Vector2:
 	var loc: LocationData = Catalog.get_location(GameState.location_id) if Catalog else null
+	var loc_id := str(GameState.location_id) if GameState else ""
+	var lay := layout_for(loc_id, "front")
 	var spawn_x := loc.defense_spawn_x() if loc else DEFENSE_SPAWN_X
 	var max_x := loc.resolved_player_max_x() if loc else DEFENSE_MAX_X
-	var lane_a := 0
-	var lane_b := mini(2, SECTION_COUNT - 1)
-	var y0 := section_center_y(lane_a)
-	var y1 := section_center_y(lane_b)
+	var min_y := loc.player_min_y if loc else PLAYABLE_TOP + 8.0
+	var max_y := loc.player_max_y if loc else PLAYABLE_BOTTOM - 8.0
+	## Casino: skip the northmost bay so the player never stands on the awning.
+	var lane_a := 2 if loc_id == "casino" else 0
+	var lane_b := 4 if loc_id == "casino" else mini(2, SECTION_COUNT - 1)
+	var y0 := clampf(section_center_y(lane_a, float(lay.top), float(lay.section_h)), min_y, max_y)
+	var y1 := clampf(section_center_y(lane_b, float(lay.top), float(lay.section_h)), min_y, max_y)
 	if index % 2 == 0:
 		return Vector2(spawn_x, y0)
 	return Vector2(minf(spawn_x + 40.0, max_x - 8.0), y1)
@@ -487,7 +502,40 @@ static func player_spawn(index: int) -> Vector2:
 static func zombie_spawn(location_id: String, barricade_id: String, lane: int) -> Vector2:
 	var lay := layout_for(location_id, barricade_id)
 	var idx := posmod(lane, SECTION_COUNT)
-	return Vector2(ZOMBIE_SPAWN_X, section_center_y(idx, float(lay.top), float(lay.section_h)))
+	var loc: LocationData = Catalog.get_location(location_id) if Catalog else null
+	var spawn_x := ZOMBIE_SPAWN_X
+	if loc and loc.zombie_spawn_x > 1.0:
+		spawn_x = loc.zombie_spawn_x
+	var pos := Vector2(spawn_x, section_center_y(idx, float(lay.top), float(lay.section_h)))
+	return clamp_walkable(pos, location_id)
+
+
+static func location_walkable(location_id: String = "") -> Rect2:
+	var loc: LocationData = null
+	if Catalog:
+		var lid := location_id
+		if lid == "" and GameState:
+			lid = str(GameState.location_id)
+		loc = Catalog.get_location(lid) if lid != "" else null
+	if loc:
+		return loc.walkable_rect()
+	return Rect2(40.0, PLAYABLE_TOP + 8.0, BARRICADE_X - 80.0, playable_span() - 16.0)
+
+
+static func clamp_walkable(pos: Vector2, location_id: String = "") -> Vector2:
+	var loc: LocationData = null
+	if Catalog:
+		var lid := location_id
+		if lid == "" and GameState:
+			lid = str(GameState.location_id)
+		loc = Catalog.get_location(lid) if lid != "" else null
+	if loc:
+		return loc.clamp_walkable(pos)
+	var r := location_walkable(location_id)
+	return Vector2(
+		clampf(pos.x, r.position.x, r.position.x + r.size.x),
+		clampf(pos.y, r.position.y, r.position.y + r.size.y)
+	)
 
 
 ## Deterministic zombie intent used by AI and unit tests.
@@ -520,11 +568,16 @@ static func plan_zombie_move(pos: Vector2, line: Dictionary, barricade_x: float,
 	var stop_x: float = barricade_x - attack_standoff()
 	if not in_melee_range(pos.x, barricade_x):
 		var lane_i := approach_lane(pos.x, barricade_x, assigned_section, line, seed)
+		var ty := section_center_y(lane_i, top, sh) + weave_offset(pos.x, seed)
+		var loc_id := str(opts.get("location_id", ""))
+		if loc_id == "" and GameState:
+			loc_id = str(GameState.location_id)
+		ty = clamp_walkable(Vector2(pos.x, ty), loc_id).y
 		return {
 			"action": "approach",
 			"section": lane_i,
 			"target_x": stop_x,
-			"target_y": section_center_y(lane_i, top, sh) + weave_offset(pos.x, seed),
+			"target_y": ty,
 			"pass_collision": false,
 		}
 	return {
