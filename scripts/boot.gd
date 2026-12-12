@@ -29,6 +29,12 @@ func _ready() -> void:
 		add_child(t)
 		await t.run(args)
 		return
+	if "--capture-casino-shot" in args:
+		var t = load("res://tests/capture_screenshots.gd").new()
+		t.name = "ShotCapture"
+		add_child(t)
+		await t.capture_casino_gameplay(args)
+		return
 	get_tree().change_scene_to_file.call_deferred("res://scenes/ui/main_menu.tscn")
 
 

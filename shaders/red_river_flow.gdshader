@@ -18,6 +18,12 @@ void fragment() {
 	flow.y = clamp(flow.y, 0.002, 0.998);
 	vec4 col = texture(TEXTURE, flow);
 	vec4 base = texture(TEXTURE, uv);
+	// Wrapped/rippled UVs that land on the promenade or building are
+	// transparent — keep the original water color instead of pulling
+	// stone, brass, or marquee texels into the river.
+	if (col.a < 0.18) {
+		col.rgb = base.rgb;
+	}
 	col.a = base.a;
 	float spark = shimmer * sin(UV.x * 36.0 - t * 2.8 + UV.y * 14.0);
 	col.rgb += vec3(spark * 0.35, spark * 0.55, spark * 0.85) * col.a;

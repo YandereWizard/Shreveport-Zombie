@@ -178,7 +178,7 @@ func _build_defaults() -> void:
 	locations["residential"] = _loc("residential", "Residential House", "One primary approach off a quiet Highland block. Six breakable barricade segments, right-side porch defense.", PackedStringArray(["front"]), 6, 656, 1044, 1176, 1256, 88, 640, 40, 5.5, "residential")
 	locations["commercial"] = _loc("commercial", "Small Commercial Property", "A boarded storefront on Line Ave. Front lot (upper) and alley (lower) — two vertical 6-segment walls.", PackedStringArray(["front", "alley"]), 6, 656, 1044, 1256, 1256, 88, 640, 40, 8.8, "residential")
 	locations["farm"] = _loc("farm", "Rural Farm", "Caddo Parish pasture at dusk. One hay-and-tire wall, six breakable bays, porch defense behind the farmhouse.", PackedStringArray(["front"]), 6, 656, 1044, 1188, 1256, 88, 640, 40, 6.0, "farm", "res://assets/sprites/world/farm_scene.png", "CADDO PARISH FARM  •  hold the hay-and-tire wall")
-	locations["casino"] = _loc("casino", "Riverfront Casino", "Shreveport riverfront terrace. Bright neon and brass, Red River behind the lamps, six breakable slot-machine bays.", PackedStringArray(["front"]), 6, 656, 1044, 1192.8, 1256, 88, 640, 40, 6.2, "casino", "res://assets/sprites/world/casino_scene_padded.png", "RIVERFRONT CASINO — SHREVEPORT  •  hold the slot-machine wall")
+	locations["casino"] = _loc("casino", "Riverfront Casino", "Shreveport riverfront terrace. Bright neon and brass, Red River behind the lamps, six breakable slot-machine bays.", PackedStringArray(["front"]), 6, 656, 888, 1036.8, 1256, 88, 640, 40, 6.2, "casino", "res://assets/sprites/world/casino_scene.png", "RIVERFRONT CASINO — SHREVEPORT  •  hold the slot-machine wall")
 
 	buildings["convenience"] = _bldg("convenience", "Caddo Corner Mart", "Coolers are warm. The lot is worse.", 2, 0.16, {
 		"food": 3.0, "ammo_pistol": 2.2, "ammo_revolver": 0.6, "meds": 1.2, "materials": 0.8, "misc": 1.4, "weapon": 0.35
@@ -403,7 +403,7 @@ func _loc(id, name, desc, bids, lanes, gy, pmin, pmax, bmax, pminy := 88.0, pmax
 	l.player_max_y = pmaxy
 	l.breach_min_x = bmin
 	l.breach_max_x = bmax
-	l.barricade_x = BarricadeSystem.BARRICADE_X
+	l.barricade_x = BarricadeSystem.layout_for(id, "front").get("x", BarricadeSystem.BARRICADE_X) if id != "" else BarricadeSystem.BARRICADE_X
 	l.defense_lane_body_widths = lane_bodies
 	l.barricade_kit_id = kit_id if str(kit_id) != "" else "residential"
 	l.scene_path = scene
