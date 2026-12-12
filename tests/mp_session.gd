@@ -165,6 +165,9 @@ func _run_host() -> void:
 		host_player.refresh_weapon_visual()
 		GameState._sync_players()
 	GameState.trap_inventory = TrapSystem.starter_inventory()
+	var night_reject: Dictionary = GameState.place_trap(2, "bear_trap")
+	_mark("host_rejects_night_trap", not bool(night_reject.get("ok", true)) and str(night_reject.get("reason", "")) == "night", str(night_reject))
+	GameState.phase = GameState.Phase.PREP
 	var tb: Dictionary = GameState.place_trap(1, "bear_trap")
 	_mark("host_place_bear_trap", bool(tb.get("ok", false)), str(tb))
 	var tw: Dictionary = GameState.place_trap(6, "barbed_wire")
@@ -174,6 +177,9 @@ func _run_host() -> void:
 	_mark("host_trap_grid_three", GameState.placed_trap_count() >= 3, "n=%s" % GameState.placed_trap_count())
 	var tdup: Dictionary = GameState.place_trap(1, "landmine")
 	_mark("host_no_double_place", not bool(tdup.get("ok", true)), str(tdup.get("reason", "")))
+	var persist_n := GameState.placed_trap_count()
+	GameState.phase = GameState.Phase.NIGHT
+	_mark("host_traps_persist_into_night", GameState.placed_trap_count() == persist_n)
 	if night:
 		var tz: Node = night.spawn_test_zombie("standard", 0)
 		await _wait(0.12)

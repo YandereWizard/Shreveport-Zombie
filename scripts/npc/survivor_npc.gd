@@ -294,19 +294,13 @@ func _hitscan(origin: Vector2, dir: Vector2, w: WeaponData) -> bool:
 		if _apply_direct_hit(w, dir):
 			return true
 		return false
-	var query := PhysicsRayQueryParameters2D.create(origin, origin + dir * w.max_range)
-	query.collision_mask = CombatResolver.FIREARM_RAY_MASK
-	query.collide_with_areas = true
-	query.collide_with_bodies = true
-	query.exclude = [self]
-	var hit := space.intersect_ray(query)
+	var hit := CombatResolver.firearm_intersect(space, origin, origin + dir * w.max_range, [self])
 	if hit.is_empty():
 		return _apply_direct_hit(w, dir)
-	var zombie = hit.collider
-	while zombie and not zombie.is_in_group("zombies"):
-		zombie = zombie.get_parent()
+	var zombie := CombatResolver.zombie_from_collider(hit.collider)
 	if zombie and zombie.has_method("take_hit"):
-		zombie.take_hit(w, "body", 0, dir)
+		var zone := CombatResolver.zone_from_hit(hit.collider, hit.position)
+		zombie.take_hit(w, zone, 0, dir)
 		return true
 	return false
 
@@ -325,7 +319,10 @@ func _melee(origin: Vector2, dir: Vector2, w: WeaponData) -> bool:
 	while zombie and not zombie.is_in_group("zombies"):
 		zombie = zombie.get_parent()
 	if zombie and zombie.has_method("take_hit"):
-		zombie.take_hit(w, "body", 0, dir)
+		var zone := CombatResolver.BODY_ZONE
+		if hit.has("position") and zombie.has_method("hit_zone_at"):
+			zone = str(zombie.hit_zone_at(hit.position))
+		zombie.take_hit(w, zone, 0, dir)
 		return true
 	return false
 
@@ -421,9 +418,16 @@ func _orient_weapon() -> void:
 	var vis := SpriteFactory.weapon_display_scale(wid) * 0.92
 	var left := facing < 0.0
 	var aim := PI if left else 0.0
-	muzzle.rotation = aim
-	if anim_sm:
-		muzzle.position = anim_sm.muzzle_local()
+	var s := SurvivorAnimationLibrary.world_scale_for(profile_id)
+	if reload_left > 0.0:
+		var cat := anim_sm.weapon_category if anim_sm else SurvivorAnimationLibrary.SMALL_WEAPON
+		var shoulder := SurvivorAnimationLibrary.shoulder_offset(profile_id, left, s, cat)
+		muzzle.position = WeaponGrip.reload_hand(left, s, shoulder)
+		muzzle.rotation = WeaponGrip.weapon_angle(WeaponGrip.POSE_RELOAD, aim, left)
+	else:
+		muzzle.rotation = aim
+		if anim_sm:
+			muzzle.position = anim_sm.muzzle_local()
 	if weapon_sprite:
 		weapon_sprite.centered = true
 		weapon_sprite.scale = Vector2(vis, -vis if left else vis)

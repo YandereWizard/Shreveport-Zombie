@@ -345,7 +345,7 @@ static func zombie_leg_texture(type_id: String = "standard") -> Texture2D:
 	var key := "leg_gib_%s" % type_id
 	if _fx_cache.has(key):
 		return _fx_cache[key]
-	var cropped := _crop_zombie_leg_region(type_id)
+	var cropped := _crop_zombie_limb_region(type_id, "leg")
 	if cropped == null:
 		cropped = _procedural_leg_for_type(type_id)
 	var tex := ImageTexture.create_from_image(cropped)
@@ -353,7 +353,19 @@ static func zombie_leg_texture(type_id: String = "standard") -> Texture2D:
 	return tex
 
 
-static func _crop_zombie_leg_region(type_id: String) -> Image:
+static func zombie_arm_texture(type_id: String = "standard") -> Texture2D:
+	var key := "arm_gib_%s" % type_id
+	if _fx_cache.has(key):
+		return _fx_cache[key]
+	var cropped := _crop_zombie_limb_region(type_id, "arm")
+	if cropped == null:
+		cropped = _procedural_arm_for_type(type_id)
+	var tex := ImageTexture.create_from_image(cropped)
+	_fx_cache[key] = tex
+	return tex
+
+
+static func _crop_zombie_limb_region(type_id: String, limb: String) -> Image:
 	var path := ZombieAnimationLibrary.sheet_path_for_type(type_id)
 	if path == "" or not ResourceLoader.exists(path):
 		return null
@@ -368,21 +380,35 @@ static func _crop_zombie_leg_region(type_id: String) -> Image:
 	var cell_h := int(meta.get("cell_height", 128))
 	var baseline := int(meta.get("baseline", cell_h - 8))
 	var packed: Dictionary = meta.get("animations", {})
+	## Arms crop from idle (intact limb on that variant's sheet). Legs crop
+	## from the same idle cell so gibs share the source palette/art.
 	var idle: Dictionary = packed.get("idle", packed.get("walk_left", {}))
 	var row := int(idle.get("row", 2))
 	var col := int(idle.get("col", 0))
-	var ox := col * cell_w + int(cell_w * 0.5) - 13
-	var oy := row * cell_h + baseline - 24
-	var region := Rect2i(ox, oy, 26, 24)
+	var region: Rect2i
+	if limb == "arm":
+		## Forearm + hand of the idle cell, feet-baseline space.
+		region = Rect2i(col * cell_w + int(cell_w * 0.5) + 2, row * cell_h + 46, 24, 46)
+	else:
+		region = Rect2i(col * cell_w + int(cell_w * 0.5) - 13, row * cell_h + baseline - 24, 26, 24)
 	region = region.intersection(Rect2i(0, 0, src.get_width(), src.get_height()))
 	if region.size.x < 8 or region.size.y < 8:
 		return null
-	var cropped := src.get_region(region)
+	return src.get_region(region)
+
+
+static func _procedural_arm_for_type(type_id: String) -> Image:
+	var img := Image.create(22, 40, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0, 0, 0, 0))
 	var vis: Dictionary = ZombieAnimationLibrary.visual_for_type(type_id)
 	var tint: Color = vis.get("tint", Color.WHITE)
-	if tint != Color.WHITE:
-		_tint_image(cropped, tint)
-	return cropped
+	var skin := Color(0.42, 0.48, 0.36) * tint
+	var skin_d := Color(0.28, 0.32, 0.22) * tint
+	_rect(img, 6, 8, 10, 16, skin)
+	_rect(img, 7, 22, 8, 12, skin_d)
+	_rect(img, 8, 32, 7, 6, skin)
+	_rect(img, 4, 0, 14, 10, Color(0.55, 0.08, 0.06, 1))
+	return img
 
 
 static func _procedural_leg_for_type(type_id: String) -> Image:
@@ -410,26 +436,8 @@ static func _tint_image(img: Image, tint: Color) -> void:
 			img.set_pixel(x, y, Color(p.r * tint.r, p.g * tint.g, p.b * tint.b, p.a))
 
 
-static func severed_arm_texture() -> Texture2D:
-	if _fx_cache.has("severed_arm"):
-		return _fx_cache["severed_arm"]
-	var img := Image.create(22, 40, false, Image.FORMAT_RGBA8)
-	img.fill(Color(0, 0, 0, 0))
-	var skin := Color(0.42, 0.48, 0.36, 1)
-	var skin_d := Color(0.28, 0.32, 0.22, 1)
-	## Upper arm + forearm + hand, bloody shoulder stump at top.
-	_rect(img, 6, 8, 10, 16, skin)
-	_rect(img, 7, 22, 8, 12, skin_d)
-	_rect(img, 8, 32, 7, 6, skin)
-	_rect(img, 14, 34, 5, 4, skin_d)
-	_rect(img, 4, 0, 14, 10, Color(0.55, 0.08, 0.06, 1))
-	_rect(img, 6, 2, 10, 6, Color(0.28, 0.04, 0.03, 1))
-	_rect(img, 8, 4, 6, 4, Color(0.7, 0.12, 0.08, 1))
-	_rect(img, 5, 10, 3, 8, Color(0.5, 0.06, 0.05, 0.9))
-	_rect(img, 12, 18, 2, 10, Color(0.38, 0.05, 0.04, 0.85))
-	var tex := ImageTexture.create_from_image(img)
-	_fx_cache["severed_arm"] = tex
-	return tex
+static func severed_arm_texture(type_id: String = "standard") -> Texture2D:
+	return zombie_arm_texture(type_id)
 
 
 static func arm_stump_texture() -> Texture2D:

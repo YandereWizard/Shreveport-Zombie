@@ -148,9 +148,9 @@ func grip_hand_local() -> Vector2:
 	var s := _arm_scale()
 	match pose:
 		WeaponGrip.POSE_RELOAD:
-			return WeaponGrip.reload_hand(left, s)
+			return WeaponGrip.reload_hand(left, s, _shoulder_local())
 		WeaponGrip.POSE_LOWERED:
-			return WeaponGrip.lowered_hand(left, s)
+			return WeaponGrip.lowered_hand(left, s, _shoulder_local())
 		_:
 			## Melee sheets already muzzle at the palms — keep the bat/saw seated
 			## there. Firearms ride the rotating aim-arm hand.
@@ -458,11 +458,9 @@ func _hud_blocks_shot() -> bool:
 func _target_aim_point(zombie: Node) -> Vector2:
 	if zombie == null or not is_instance_valid(zombie):
 		return global_position
-	var body_n := zombie.get_node_or_null("Body")
-	if body_n is Node2D:
-		return (body_n as Node2D).global_position
 	if zombie is Node2D:
-		return (zombie as Node2D).global_position + Vector2(0, -40.0)
+		## Mid-torso. High enough to stay in the body zone (hips are legs).
+		return (zombie as Node2D).global_position + Vector2(0.0, -52.0)
 	return global_position
 
 
@@ -530,11 +528,13 @@ func _melee_target_points(zombie: Node) -> Array:
 		var feet: Vector2 = (zombie as Node2D).global_position
 		pts.append(feet + Vector2(0.0, -46.0))
 		pts.append(feet + Vector2(0.0, -34.0))
-		var body_n := zombie.get_node_or_null("Body")
-		if body_n is Node2D:
-			var shape: Node = (body_n as Node2D).get_node_or_null("CollisionShape2D")
-			if shape is Node2D:
-				pts.append((shape as Node2D).global_position)
+		pts.append(feet + Vector2(0.0, -16.0))
+		for zone_name in ["Body", "Head", "Leg"]:
+			var area := zombie.get_node_or_null(zone_name)
+			if area is Node2D:
+				var shape: Node = (area as Node2D).get_node_or_null("CollisionShape2D")
+				if shape is Node2D:
+					pts.append((shape as Node2D).global_position)
 	return pts
 
 
@@ -745,31 +745,14 @@ func _local_shot_fx(origin: Vector2, angle: float, w: WeaponData) -> void:
 
 func _hitscan(origin: Vector2, dir: Vector2, w: WeaponData) -> void:
 	var space := get_world_2d().direct_space_state
-	var query := PhysicsRayQueryParameters2D.create(origin, origin + dir * w.max_range)
-	query.collision_mask = CombatResolver.FIREARM_RAY_MASK
-	query.collide_with_areas = true
-	query.collide_with_bodies = true
-	query.exclude = [self]
-	var hit := space.intersect_ray(query)
+	var hit := CombatResolver.firearm_intersect(space, origin, origin + dir * w.max_range, [self])
 	if hit.is_empty():
 		_spawn_tracer(origin, origin + dir * minf(w.max_range, 420.0), w.tracer_color, false)
 		return
 	var collider = hit.collider
-	var zone := "body"
-	if collider and collider.has_meta("hit_zone"):
-		zone = str(collider.get_meta("hit_zone"))
-	elif collider and str(collider.name).to_lower().contains("head"):
-		zone = "head"
-	elif collider and str(collider.name).to_lower().contains("leg"):
-		zone = "leg"
+	var zone := CombatResolver.zone_from_hit(collider, hit.position)
 	_spawn_tracer(origin, hit.position, w.tracer_color, true)
-	var zombie = collider
-	while zombie and not zombie.is_in_group("zombies"):
-		zombie = zombie.get_parent()
-	if zombie and zombie.has_method("hit_zone_at"):
-		var classified := str(zombie.hit_zone_at(hit.position))
-		if classified == "head" or classified == "leg":
-			zone = classified
+	var zombie := CombatResolver.zombie_from_collider(collider)
 	if zombie and zombie.has_method("take_hit"):
 		zombie.take_hit(w, zone, peer_id, dir)
 
@@ -788,18 +771,25 @@ func _melee(origin: Vector2, dir: Vector2, w: WeaponData) -> void:
 			continue
 		if "dying" in n and bool(n.dying):
 			continue
+		var aim_pt := _cursor_world_pos() if test_aim_point.is_finite() else _target_aim_point(n)
 		var target := _target_aim_point(n)
 		var connected := false
+		var best_d := INF
 		for pt in _melee_target_points(n):
 			if CombatResolver.in_melee_arc(origin, dir, pt, reach, arc):
-				target = pt
 				connected = true
-				break
+				var d: float = pt.distance_squared_to(aim_pt)
+				if d < best_d:
+					best_d = d
+					target = pt
 		if not connected:
 			continue
 		var hp_before := float(n.get("hp")) if "hp" in n else 0.0
+		var zone := CombatResolver.BODY_ZONE
+		if n.has_method("hit_zone_at"):
+			zone = str(n.hit_zone_at(target))
 		if n.has_method("take_hit"):
-			n.take_hit(w, "body", peer_id, dir)
+			n.take_hit(w, zone, peer_id, dir)
 		last_melee_hits += 1
 		if CombatResolver.is_continuous_melee(w):
 			_spawn_buzz_gore(target, dir)

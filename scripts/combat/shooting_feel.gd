@@ -25,8 +25,12 @@ static func is_automatic(weapon: WeaponData) -> bool:
 static func recoil_degrees(weapon: WeaponData) -> float:
 	if weapon == null:
 		return 0.0
-	if "recoil_degrees" in weapon and float(weapon.recoil_degrees) > 0.0:
-		return float(weapon.recoil_degrees)
+	if "recoil_degrees" in weapon:
+		var explicit := float(weapon.recoil_degrees)
+		## Tests zero this field so a center-mass ray is deterministic.
+		## Production still uses baked fallbacks when a tres left it at 0.
+		if GameState.test_mode or explicit > 0.0:
+			return explicit
 	if weapon.is_melee:
 		return 0.0
 	if weapon.pellet_count >= 5:

@@ -1,9 +1,10 @@
 class_name ZombieArmGib
 extends Node2D
 
-## Severed-arm gib: arc, spin, directional blood burst, then rest on the ground.
+## Flying arm gib cropped from the source zombie's own sheet/palette.
 
 const GROUP := "zombie_gibs"
+const ARM_GROUP := "zombie_arm_gibs"
 const GRAVITY := 980.0
 const BLOOD_COUNT := 8
 
@@ -12,11 +13,21 @@ var angular_velocity: float = 0.0
 var grounded: bool = false
 var ground_y: float = 0.0
 var age: float = 0.0
+var type_id: String = "standard"
+var sprite_set_id: String = ZombieAnimationLibrary.DEFAULT_SET
+var variant_tint: Color = Color.WHITE
 var _blood_vel: Array = []
 var _blood_root: Node2D
 
 
-static func spawn(host: Node, origin: Vector2, impulse: Vector2, spin: float, ground_y: float = -1.0) -> ZombieArmGib:
+static func spawn(
+	host: Node,
+	origin: Vector2,
+	impulse: Vector2,
+	spin: float,
+	p_ground_y: float = -1.0,
+	p_type_id: String = "standard"
+) -> ZombieArmGib:
 	if host == null or not is_instance_valid(host):
 		return null
 	var parent: Node = host.get_parent()
@@ -24,8 +35,9 @@ static func spawn(host: Node, origin: Vector2, impulse: Vector2, spin: float, gr
 		parent = host
 	var gib := ZombieArmGib.new()
 	gib.name = "ZombieArmGib"
+	gib.type_id = p_type_id
 	parent.add_child(gib)
-	var gy := ground_y
+	var gy := p_ground_y
 	if gy < 0.0 and host is Node2D:
 		gy = (host as Node2D).global_position.y + 2.0
 	gib.setup(origin, impulse, spin, gy)
@@ -34,6 +46,7 @@ static func spawn(host: Node, origin: Vector2, impulse: Vector2, spin: float, gr
 
 func setup(origin: Vector2, impulse: Vector2, spin: float, p_ground_y: float) -> void:
 	add_to_group(GROUP)
+	add_to_group(ARM_GROUP)
 	global_position = origin
 	velocity = impulse
 	angular_velocity = spin
@@ -41,6 +54,9 @@ func setup(origin: Vector2, impulse: Vector2, spin: float, p_ground_y: float) ->
 	grounded = false
 	age = 0.0
 	z_index = 55
+	sprite_set_id = ZombieAnimationLibrary.set_for_type(type_id)
+	var vis: Dictionary = ZombieAnimationLibrary.visual_for_type(type_id)
+	variant_tint = vis.get("tint", Color.WHITE)
 	_build_visual()
 	_spawn_blood(impulse)
 	set_process(true)
@@ -49,10 +65,12 @@ func setup(origin: Vector2, impulse: Vector2, spin: float, p_ground_y: float) ->
 func _build_visual() -> void:
 	var spr := Sprite2D.new()
 	spr.name = "Sprite"
-	spr.texture = SpriteFactory.severed_arm_texture()
+	spr.texture = SpriteFactory.zombie_arm_texture(type_id)
 	spr.centered = true
 	spr.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-	spr.scale = Vector2(1.15, 1.15)
+	spr.modulate = variant_tint
+	var sc := ZombieAnimationLibrary.world_scale_for(type_id)
+	spr.scale = Vector2(sc * 1.05, sc * 1.05)
 	add_child(spr)
 
 
