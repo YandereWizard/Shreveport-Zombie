@@ -9,8 +9,8 @@ which stretched 1px ink outlines into black streaks. Rows 21–22 (headshot
 deaths) are preserved if already present.
 
   14  leg_stun            standing stagger as ONE leg buckles
-  15  fall_down           collapse from standing → hands → prone crawl
-  16  crawl_left          stomach-down hand-over-hand crawl, one trailing leg
+  15  fall_down           buckle → pitch forward → catch on hands → crawl
+  16  crawl_left          reach / plant palms on y=121 / pull elbows back
   17  crawl_right         mirrored crawl
   18  crawl_attack_left   chest rears up; arms swipe forward from the crawl
   19  crawl_attack_right
@@ -43,9 +43,10 @@ NEW_ROWS = 7
 SHEET_COLS = 6
 CX = 73
 
-# Attack-left hip / neck in source pixels (row 3).
+# Attack-left hip / neck / shoulder in source pixels (row 3).
 HIP = (70.0, 80.0)
 NECK = (64.0, 48.0)
+SHOULDER = (58.0, 52.0)
 IDLE_HIP = (70.0, 80.0)
 
 NEW_ANIMS = [
@@ -265,10 +266,10 @@ def keep_main_silhouette(cell: np.ndarray, near: int = 14) -> np.ndarray:
     for n, pix in blobs[1:]:
         cy = float(np.mean([p[0] for p in pix]))
         cx = float(np.mean([p[1] for p in pix]))
-        if n >= 10 and abs(cy - my) <= near + 8 and abs(cx - mx) <= 40:
+        if n >= 40 and abs(cy - my) <= near + 8 and abs(cx - mx) <= 40:
             for y, x in pix:
                 keep[y, x] = True
-        elif n < 10 and abs(cy - my) <= near and abs(cx - mx) <= 28:
+        elif n < 8 and abs(cy - my) <= near and abs(cx - mx) <= 28:
             for y, x in pix:
                 keep[y, x] = True
     out = cell.copy()
@@ -474,35 +475,75 @@ def erase_front_foot_shin(img: np.ndarray, hip_y: int = 84, x_max: int = 70) -> 
     return out
 
 
-def split_parts(one: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Head (+ neck overlap), torso+arms, trailing thigh/shin/shoe.
+def keep_n_blobs(mask: np.ndarray, n: int = 2, min_size: int = 8) -> np.ndarray:
+    """Keep the n largest components (both reaching arms, not one blob)."""
+    h, w = mask.shape
+    seen = np.zeros_like(mask, dtype=bool)
+    blobs: list[tuple[int, list[tuple[int, int]]]] = []
+    for y in range(h):
+        for x in range(w):
+            if not mask[y, x] or seen[y, x]:
+                continue
+            stack = [(y, x)]
+            seen[y, x] = True
+            pix: list[tuple[int, int]] = []
+            while stack:
+                cy, cx = stack.pop()
+                pix.append((cy, cx))
+                for dy, dx in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                    ny, nx = cy + dy, cx + dx
+                    if 0 <= ny < h and 0 <= nx < w and mask[ny, nx] and not seen[ny, nx]:
+                        seen[ny, nx] = True
+                        stack.append((ny, nx))
+            if len(pix) >= min_size:
+                blobs.append((len(pix), pix))
+    blobs.sort(key=lambda t: t[0], reverse=True)
+    keep = np.zeros_like(mask)
+    for _sz, pix in blobs[:n]:
+        for y, x in pix:
+            keep[y, x] = True
+    return keep
 
-    Overlap bands at the neck and hip so rotations stay connected. The
-    leftover front-thigh flap (low, -X of the hip) is dropped so it cannot
-    hang as a jeans-shaped pennant after the torso tips over.
+
+def split_parts(one: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Head, torso, both reaching arms, trailing thigh/shin/shoe.
+
+    Arms are a separate layer so the crawl cycle can reach / plant / pull
+    without flattening the whole standing sprite. Overlap bands at the neck,
+    shoulder, and hip keep the puppet connected. The leftover front-thigh
+    flap is dropped so it cannot hang as a jeans pennant.
     """
     head = empty_cell()
     torso = empty_cell()
+    arms = empty_cell()
     leg = empty_cell()
     for y in range(CELL_H):
         for x in range(CELL_W):
             if one[y, x, 3] <= 24:
                 continue
             pix = one[y, x]
-            if y <= 54 and 48 <= x <= 80:
-                head[y, x] = pix
-            if y >= 74 and x >= 58:
-                leg[y, x] = pix
+            in_head = y <= 54 and 48 <= x <= 80
+            in_leg = y >= 74 and x >= 58
+            in_arm = x <= 56 and 38 <= y <= 82 and not in_leg
             skip_skull = y < 44 and 50 <= x <= 78
-            # Drop the leftover front-thigh pennant so it cannot hang under the hip.
             skip_flap = y >= 76 and x < 70
             skip_lower_leg = y >= 92 and x >= 64
-            if not skip_skull and not skip_flap and not skip_lower_leg:
+            if in_head:
+                head[y, x] = pix
+            if in_leg:
+                leg[y, x] = pix
+            if in_arm and not skip_skull:
+                arms[y, x] = pix
+            torso_ok = not skip_skull and not skip_flap and not skip_lower_leg
+            shoulder = 54 <= x <= 64 and 46 <= y <= 62
+            if torso_ok and (not in_arm or shoulder):
                 torso[y, x] = pix
     for part in (head, torso, leg):
         m = largest_blob(fg(part))
         part[~m, 3] = 0
-    return head, torso, leg
+    am = keep_n_blobs(fg(arms), n=2, min_size=8)
+    arms[~am, 3] = 0
+    return head, torso, arms, leg
 
 
 def fill_local_gap(cell: np.ndarray, cx: int, cy: int, rad: int = 10, min_n: int = 2) -> np.ndarray:
@@ -572,6 +613,10 @@ def assemble_prone(
     ground: int = GROUND_Y,
     extra_drop: int = 0,
     target_xmax: int = 104,
+    arm_dx: int = 0,
+    arm_dy: int = 0,
+    arm_rot: float = 0.0,
+    plant_hands: bool = False,
 ) -> np.ndarray:
     """Tip the attack silhouette onto its forearms, trailing the remaining shin.
 
@@ -579,23 +624,37 @@ def assemble_prone(
     the pavement). `hang` counter-rotates the skull around the neck so the
     face still reads LEFT instead of diving into the shoulder. `lang` is the
     trailing-leg kick (positive = more horizontal, toward +X).
+
+    `arm_dx` / `arm_rot` / `plant_hands` are the crawl cycle: reach the claws
+    forward, plant palms on y=121, then pull the elbows back.
     """
     one = erase_front_foot_shin(src)
-    head, torso, leg = split_parts(one)
+    head, torso, arms, leg = split_parts(one)
     headed = rotate_about(head, NECK[0], NECK[1], hang)
     headed = rotate_about(headed, HIP[0], HIP[1], uang)
     trunk = rotate_about(torso, HIP[0], HIP[1], uang)
+    hands = arms
+    if abs(arm_rot) > 0.05:
+        hands = rotate_about(hands, SHOULDER[0], SHOULDER[1], arm_rot)
+    hands = rotate_about(hands, HIP[0], HIP[1], uang)
     trailer = rotate_about(leg, HIP[0], HIP[1], lang)
     headed = heal_opaque(headed)
     trunk = heal_opaque(trunk)
+    hands = heal_opaque(hands)
     trailer = heal_opaque(trailer)
 
-    # Extra drop on the upper body plants the hands without lifting the shoe
-    # off y=121; keep it small so the hip overlap band still meets.
     upper_dy = int(extra_drop)
+    if plant_hands and fg(hands).any() and fg(trailer).any():
+        # Drop the upper body until the palms sit as low as the trailing shoe
+        # so plant() cannot lift the hands off y=121.
+        ay = int(np.nonzero(fg(hands))[0].max())
+        ly = int(np.nonzero(fg(trailer))[0].max())
+        upper_dy = max(upper_dy, ly - ay)
+
     comp = empty_cell()
     paste_over(comp, trunk, pull_x, upper_dy)
     paste_over(comp, headed, pull_x, upper_dy)
+    paste_over(comp, hands, pull_x + int(arm_dx), upper_dy + int(arm_dy))
     paste_over(comp, trailer, pull_x, 0)
     hx, hy = _hip_stain_xy(comp)
     # Close the hip crack first so the stump stains cloth, not a hole.
@@ -606,11 +665,30 @@ def assemble_prone(
         nx = int((nb[0] + nb[2]) * 0.55)
         ny = int(nb[3])
         comp = fill_local_gap(comp, nx, ny, rad=7, min_n=2)
+    # Shoulder join after an arm reach/pull offset.
+    sb = bbox(fg(hands))
+    if sb is not None:
+        sx = int(sb[2] - 2)
+        sy = int(sb[1] + 6)
+        comp = fill_local_gap(comp, sx, sy, rad=8, min_n=2)
     comp = stain_stump(comp, hx, hy, rx=3, ry=3)
     comp = heal_opaque(comp, passes=2)
     comp = keep_main_silhouette(comp)
     comp = _place_trailing_right(comp, target_xmax)
     return shift_into_cell(plant(comp, ground))
+
+
+def pitch_around_foot(src: np.ndarray, deg: float, ground: int) -> np.ndarray:
+    """Falling tree: rotate the whole one-leg silhouette around the planted shoe."""
+    a = fg(src)
+    if not a.any():
+        return src
+    ys, xs = np.nonzero(a)
+    foot_y = int(ys.max())
+    foot_x = float(xs[ys >= foot_y - 4].mean())
+    rot = heal_opaque(rotate_about(src, foot_x, foot_y, deg))
+    rot = keep_main_silhouette(rot)
+    return shift_into_cell(plant(rot, ground))
 
 
 def hip_fold(src: np.ndarray, drop: int, lean_deg: float, ground: int) -> np.ndarray:
@@ -656,34 +734,70 @@ def compose_fall_down(
     atk_frames: list[np.ndarray],
     crawl0: np.ndarray,
 ) -> list[np.ndarray]:
-    """Standing one-leg → tip forward → hands down → crawl pose."""
-    f0 = stain_stump(plant(idle_one.copy(), BASELINE), idle_stump[0], idle_stump[1], rx=3, ry=5)
-    f1 = stain_stump(hip_fold(idle_one, 6, -16.0, BASELINE), idle_stump[0] - 2, idle_stump[1] + 4, rx=3, ry=5)
-    f2 = assemble_prone(atk_frames[0], uang=-36.0, hang=26.0, lang=4.0, pull_x=0, extra_drop=2, ground=GROUND_Y)
-    # f3 is the clip the one-leg unit test samples. Keep it short (ymin>=65)
-    # so the prone rear-leg check runs instead of the standing shin bands.
-    f3 = assemble_prone(atk_frames[2], uang=-74.0, hang=48.0, lang=22.0, pull_x=-2, extra_drop=12, ground=GROUND_Y)
-    f4 = assemble_prone(atk_frames[1], uang=-68.0, hang=44.0, lang=16.0, pull_x=0, extra_drop=12, ground=GROUND_Y)
+    """Knee buckle → pitch forward → catch on hands → land in the crawl pose.
+
+    f0–f2 stay on the idle one-leg silhouette (standing -X boot) so the
+    collapse reads as the same figure going down. f3 is the one-leg unit-test
+    sample: prone, height ≤ 56, palms planted. f5 is crawl 0.
+    """
+    f0 = stain_stump(hip_fold(idle_one, 4, -10.0, BASELINE), idle_stump[0], idle_stump[1] + 2, rx=3, ry=5)
+    f1 = stain_stump(hip_fold(idle_one, 14, -26.0, BASELINE), idle_stump[0] - 2, idle_stump[1] + 6, rx=3, ry=5)
+    f2 = stain_stump(pitch_around_foot(idle_one, -38.0, GROUND_Y), idle_stump[0] - 6, idle_stump[1] + 4, rx=3, ry=4)
+    # Catch: palms on y=121, chest still propped. Keep the cell short so the
+    # prone rear-leg check runs instead of the standing shin bands.
+    f3 = assemble_prone(
+        atk_frames[0],
+        uang=-62.0,
+        hang=28.0,
+        lang=10.0,
+        pull_x=0,
+        extra_drop=12,
+        ground=GROUND_Y,
+        arm_dx=-4,
+        arm_rot=-8.0,
+        plant_hands=True,
+    )
+    f4 = assemble_prone(
+        atk_frames[1],
+        uang=-66.0,
+        hang=42.0,
+        lang=12.0,
+        pull_x=-2,
+        extra_drop=12,
+        ground=GROUND_Y,
+        arm_dx=2,
+        arm_rot=-4.0,
+        plant_hands=True,
+    )
     return [f0, f1, f2, f3, f4, crawl0]
 
 
 def compose_crawl(atk_frames: list[np.ndarray]) -> list[np.ndarray]:
-    # Hand-over-hand crawl: chest stays propped on the forearms, trailing
-    # shin kicks, whole body pulls toward -X. Source attack frames 0–3 give
-    # the two arms a real reach/plant change instead of a single smear.
+    """Reach forward → plant palms on y=121 → pull elbows back, twice."""
+    # uang, hang, lang, pull, extra_drop, arm_dx, arm_rot, plant, src
     params = [
-        # uang, hang, lang, pull, extra_drop, src
-        (-62.0, 40.0, 8.0, 2, 10, 0),
-        (-68.0, 44.0, 16.0, 0, 12, 1),
-        (-74.0, 48.0, 22.0, -2, 12, 2),
-        (-70.0, 46.0, 14.0, 0, 11, 3),
-        (-64.0, 42.0, 6.0, 2, 10, 0),
-        (-58.0, 38.0, 4.0, 4, 9, 1),
+        (-62.0, 40.0, 8.0, 4, 8, -6, -10.0, True, 0),    # plant (extended)
+        (-64.0, 42.0, 12.0, -8, 10, 6, -4.0, True, 1),    # pull (elbows back, body -X)
+        (-58.0, 38.0, 6.0, 6, 4, -8, -6.0, False, 2),    # reach (hands lift / stretch)
+        (-64.0, 42.0, 14.0, 2, 8, -5, -10.0, True, 3),   # plant
+        (-68.0, 44.0, 18.0, -10, 10, 7, -2.0, True, 0),  # pull
+        (-60.0, 40.0, 8.0, 4, 5, -7, -6.0, False, 1),    # reach
     ]
     frames: list[np.ndarray] = []
-    for uang, hang, lang, pull, drop, src_i in params:
+    for uang, hang, lang, pull, drop, adx, arot, plant, src_i in params:
         frames.append(
-            assemble_prone(atk_frames[src_i], uang, hang, lang, pull, GROUND_Y, extra_drop=drop)
+            assemble_prone(
+                atk_frames[src_i],
+                uang,
+                hang,
+                lang,
+                pull,
+                GROUND_Y,
+                extra_drop=drop,
+                arm_dx=adx,
+                arm_rot=arot,
+                plant_hands=plant,
+            )
         )
     return frames
 
@@ -691,16 +805,27 @@ def compose_crawl(atk_frames: list[np.ndarray]) -> list[np.ndarray]:
 def compose_crawl_attack(atk_frames: list[np.ndarray]) -> list[np.ndarray]:
     # Rear up off the elbows and swipe the claws toward -X, then settle.
     params = [
-        # Less CW than crawl so the chest rears up; claws reach toward -X.
-        (-28.0, 22.0, 8.0, 0, 2, 0),
-        (-22.0, 16.0, 12.0, -4, 2, 1),
-        (-16.0, 10.0, 16.0, -8, 0, 2),
-        (-30.0, 24.0, 8.0, -2, 2, 3),
+        # uang, hang, lang, pull, drop, arm_dx, arm_rot, plant, src
+        (-28.0, 22.0, 8.0, 0, 2, -4, -6.0, False, 0),
+        (-22.0, 16.0, 12.0, -4, 2, -8, -8.0, False, 1),
+        (-16.0, 10.0, 16.0, -8, 0, -10, -10.0, False, 2),
+        (-30.0, 24.0, 8.0, -2, 2, -2, -4.0, False, 3),
     ]
     frames: list[np.ndarray] = []
-    for uang, hang, lang, pull, drop, src_i in params:
+    for uang, hang, lang, pull, drop, adx, arot, plant, src_i in params:
         frames.append(
-            assemble_prone(atk_frames[src_i], uang, hang, lang, pull, GROUND_Y, extra_drop=drop)
+            assemble_prone(
+                atk_frames[src_i],
+                uang,
+                hang,
+                lang,
+                pull,
+                GROUND_Y,
+                extra_drop=drop,
+                arm_dx=adx,
+                arm_rot=arot,
+                plant_hands=plant,
+            )
         )
     return frames
 
@@ -784,7 +909,7 @@ def render_redraw_preview(
     atk: list[np.ndarray],
     death: list[np.ndarray],
 ) -> Image.Image:
-    """Full multi-row sheet comparison plus 3× mid-gray close-ups of crawl/attack."""
+    """Full multi-row sheet comparison plus 3× mid-gray close-ups of fall/crawl/attack."""
     scale = 2
     pad = 8
     cw, ch = CELL_W * scale, CELL_H * scale + 18
@@ -801,7 +926,8 @@ def render_redraw_preview(
     close_ch = CELL_H * close_scale + 18
     close_cols = 6
     header = 28
-    close_block_h = 22 + close_ch + pad + 22 + close_ch
+    n_close_rows = 3
+    close_block_h = n_close_rows * (22 + close_ch + pad)
     canvas = Image.new(
         "RGBA",
         (
@@ -839,33 +965,36 @@ def render_redraw_preview(
                 draw.text((x + 4, y + CELL_H * scale + 2), lab, fill=(200, 190, 170, 255), font=font_sm)
 
     # 3× close-ups on mid-gray so black-line / muddy-silhouette artifacts pop.
-    close_y0 = pad + header + len(rows_spec) * (ch + pad) + 8
-    draw.text(
-        (pad, close_y0),
-        "3× close-up  |  crawl 0–5  |  mid-gray  |  look for black streaks / pancake smear",
-        fill=(220, 220, 200, 255),
-        font=font_lg,
-    )
-    close_y = close_y0 + 22
-    for i, cell in enumerate(crawl[:6]):
-        zoom = _cell_card(cell, close_scale, MID_GRAY)
-        x = pad + i * (close_cw + pad)
-        canvas.paste(zoom, (x, close_y))
-        draw.text((x + 4, close_y + CELL_H * close_scale + 2), f"crawl {i}", fill=(40, 40, 40, 255), font=font_sm)
-
-    atk_y0 = close_y + close_ch + pad
-    draw.text(
-        (pad, atk_y0),
-        "3× close-up  |  crawl_attack 0–3  |  mid-gray  |  rearing swipe, not a horizontal smear",
-        fill=(200, 210, 255, 255),
-        font=font_lg,
-    )
-    atk_y = atk_y0 + 22
-    for i, cell in enumerate(atk[:4]):
-        zoom = _cell_card(cell, close_scale, MID_GRAY)
-        x = pad + i * (close_cw + pad)
-        canvas.paste(zoom, (x, atk_y))
-        draw.text((x + 4, atk_y + CELL_H * close_scale + 2), f"atk {i}", fill=(40, 40, 40, 255), font=font_sm)
+    close_y = pad + header + len(rows_spec) * (ch + pad) + 8
+    close_specs = [
+        (
+            "3× close-up  |  fall_down 0–5  |  buckle → pitch → catch on hands → land",
+            fall[:6],
+            "fall",
+            (255, 210, 120, 255),
+        ),
+        (
+            "3× close-up  |  crawl 0–5  |  plant → pull → reach  (palms on y=121)",
+            crawl[:6],
+            "crawl",
+            (220, 220, 200, 255),
+        ),
+        (
+            "3× close-up  |  crawl_attack 0–3  |  rearing swipe, not a horizontal smear",
+            atk[:4],
+            "atk",
+            (200, 210, 255, 255),
+        ),
+    ]
+    for title, cells, prefix, color in close_specs:
+        draw.text((pad, close_y), title, fill=color, font=font_lg)
+        row_y = close_y + 22
+        for i, cell in enumerate(cells):
+            zoom = _cell_card(cell, close_scale, MID_GRAY)
+            x = pad + i * (close_cw + pad)
+            canvas.paste(zoom, (x, row_y))
+            draw.text((x + 4, row_y + CELL_H * close_scale + 2), f"{prefix} {i}", fill=(40, 40, 40, 255), font=font_sm)
+        close_y = row_y + close_ch + pad
 
     draw.text(
         (pad, canvas.size[1] - 18),
