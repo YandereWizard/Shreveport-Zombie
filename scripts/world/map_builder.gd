@@ -55,7 +55,7 @@ static func build(parent: Node2D, location_id: String) -> Dictionary:
 	else:
 		info.posts = [{"id": "front", "pos": Vector2(BarricadeSystem.DEFENSE_MIN_X + 40.0, BarricadeSystem.section_center_y(1)), "facing": -1.0}]
 		_add_barricade(parent, "front", location_id)
-		_label(parent, Vector2(24, 18), "HIGHLAND — SHREVEPORT  •  hold the furniture wall")
+		_label(parent, Vector2(24, 18), "HIGHLAND — SHREVEPORT  •  hold the illustrated wall")
 	info.spawn_points = []
 	for i in range(BarricadeSystem.SECTION_COUNT):
 		var bid: String = str(bids[posmod(i, bids.size())])
@@ -387,7 +387,7 @@ static func _add_barricade(parent: Node2D, id: String, location_id: String) -> v
 	title.position = Vector2(-40, float(lay.top) - 22.0)
 	title.add_theme_font_size_override("font_size", 12)
 	title.add_theme_color_override("font_color", Color(0.9, 0.78, 0.5))
-	title.text = "%s  4-box" % id.capitalize()
+	title.text = "%s  %d-seg" % [id.capitalize(), BarricadeSystem.SECTION_COUNT]
 	b.add_child(title)
 	_tag(b)
 	parent.add_child(b)

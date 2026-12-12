@@ -649,7 +649,8 @@ def contact_sheet() -> Image.Image:
     d.text((12, 6), "barricade stages  (1 intact  2 damaged  3 collapsing  0 rubble)", fill=(200, 180, 120, 255))
     stages = (1, 2, 3, 0)
     for si, stage in enumerate(stages):
-        for i in range(4):
+        n_seg = 4
+        for i in range(n_seg):
             spr = compose_section(i, stage)
             img.paste(spr, (pad + i * (W + pad), 24 + si * (H + pad)), spr)
     return img
@@ -674,11 +675,12 @@ def layout_preview(scene: Image.Image) -> Image.Image:
         play.alpha_composite(spr, (x, y))
         return play
     span = 656.0 - 72.0
-    sh = span / 4.0
-    stagger = tuple(kit.get("stagger_x", (0, 0, 0, 0)))
-    overlap = int(kit.get("visual_overlap", 36))
+    n_seg = max(1, int(kit.get("segment_count", len(kit.get("segments", [])) or 6)))
+    sh = span / float(n_seg)
+    stagger = tuple(kit.get("stagger_x", (0,) * n_seg))
+    overlap = int(kit.get("visual_overlap", 18))
     target_h = int(sh + overlap)
-    for i in range(4):
+    for i in range(n_seg):
         spr = compose_section(i, 1)
         tw0, th0 = spr.size
         s = target_h / max(1, th0)
@@ -700,7 +702,8 @@ def emit_kit_sprites(kit: dict) -> Path:
 
         bake_kit(kit)
         return out
-    for i in range(4):
+    n_seg = max(1, int(kit.get("segment_count", len(kit.get("segments", [])) or 6)))
+    for i in range(n_seg):
         for stage in (1, 2, 3):
             save(compose_section(i, stage), out / f"section_{i}_stage_{stage}.png")
         save(compose_section(i, 0), out / f"section_{i}_rubble.png")

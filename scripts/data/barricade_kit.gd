@@ -3,7 +3,7 @@ extends Resource
 
 ## Themed illustrated barricade kit. Maps supply an intact/damaged/collapsing/
 ## rubble sprite set plus this descriptor; Barricade / BarricadeSystem handle
-## placement, Y-depth, HP sections, and optional hooks.
+## placement, Y-depth, N independently breakable segments, and optional hooks.
 
 @export var id: String = "residential"
 @export var display_name: String = "Last Stand illustrated wall"
@@ -18,10 +18,12 @@ extends Resource
 @export var end_prop_height: float = 62.0
 @export var shoot_over_height: float = 54.0
 @export var visual_width: float = 86.0
-@export var visual_overlap: float = 36.0
+@export var visual_overlap: float = 18.0
 @export var slant_deg: float = 7.0
 @export var front_u: float = 0.247
-@export var stagger_x: Array = [0.0, 0.0, 0.0, 0.0]
+@export var stagger_x: Array = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+@export var segment_count: int = 6
+@export var segments: Array = []
 @export var props: Dictionary = {}
 @export var sections: Array = []
 @export var hooks: Dictionary = {}
@@ -69,6 +71,8 @@ static func from_dict(d: Dictionary) -> BarricadeKit:
 		k.stagger_x = BarricadeSystem.BARRICADE_STAGGER_X.duplicate()
 	k.props = d.get("props", {})
 	k.sections = d.get("sections", [])
+	k.segments = d.get("segments", [])
+	k.segment_count = int(d.get("segment_count", k.segments.size() if k.segments.size() > 0 else BarricadeSystem.SECTION_COUNT))
 	k.hooks = d.get("hooks", {})
 	k.intact_path = _res_path(d.get("intact", k.line_dir + "/default_barricade_intact.png"))
 	k.damaged_path = _res_path(d.get("damaged", k.line_dir + "/default_barricade_damaged.png"))
@@ -92,7 +96,26 @@ static func fallback_residential() -> BarricadeKit:
 	k.display_name = "Last Stand illustrated wall"
 	k.theme = "last_stand_illustrated"
 	k.visual_mode = "illustrated"
+	k.segment_count = 6
+	k.segments = [
+		{"id": "anchor_north", "y0": 0.00, "y1": 0.14, "slot": "anchor_north"},
+		{"id": "upper_metal", "y0": 0.14, "y1": 0.30, "slot": "shoot_over"},
+		{"id": "upper_sandbag", "y0": 0.30, "y1": 0.46, "slot": "shoot_over"},
+		{"id": "mid_metal", "y0": 0.46, "y1": 0.62, "slot": "shoot_over"},
+		{"id": "lower_sandbag", "y0": 0.62, "y1": 0.80, "slot": "shoot_over"},
+		{"id": "anchor_south", "y0": 0.80, "y1": 1.00, "slot": "anchor_south"},
+	]
 	return k
+
+
+func resolved_segment_count() -> int:
+	if segment_count > 0:
+		return segment_count
+	if segments.size() > 0:
+		return segments.size()
+	if sections.size() > 0:
+		return sections.size()
+	return BarricadeSystem.SECTION_COUNT
 
 
 func stagger_at(index: int) -> float:
@@ -112,7 +135,7 @@ func placements_for_section(index: int) -> Array:
 
 
 func section_sprite_path(section_index: int, stage: int) -> String:
-	var i := posmod(section_index, BarricadeSystem.SECTION_COUNT)
+	var i := posmod(section_index, resolved_segment_count())
 	if stage <= 0:
 		return "%s/section_%d_rubble.png" % [sprite_dir, i]
 	return "%s/section_%d_stage_%d.png" % [sprite_dir, i, clampi(stage, 1, 3)]
@@ -120,7 +143,7 @@ func section_sprite_path(section_index: int, stage: int) -> String:
 
 func all_section_sprite_paths() -> PackedStringArray:
 	var paths := PackedStringArray()
-	for i in range(BarricadeSystem.SECTION_COUNT):
+	for i in range(resolved_segment_count()):
 		for stage in range(1, 4):
 			paths.append(section_sprite_path(i, stage))
 		paths.append(section_sprite_path(i, 0))
@@ -137,6 +160,9 @@ func has_slot(kind: String) -> bool:
 		for p in row:
 			if typeof(p) == TYPE_DICTIONARY and str(p.get("slot", "")) == kind:
 				return true
+	for s in segments:
+		if typeof(s) == TYPE_DICTIONARY and str(s.get("slot", "")) == kind:
+			return true
 	return false
 
 

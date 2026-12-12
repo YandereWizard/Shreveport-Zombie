@@ -2,17 +2,17 @@ class_name BarricadeSystem
 extends RefCounted
 
 ## Last Stand layout: zombies approach from the left, a tall vertical
-## 4-section barricade sits on the far right, and survivors defend behind it.
-## First section to 0 HP opens a gap; zombies steer through that lane.
+## N-segment barricade sits on the far right, and survivors defend behind it.
+## First segment to 0 HP opens a localized gap; zombies steer through that lane.
 
-const SECTION_COUNT := 4
+const SECTION_COUNT := 6
 const SECTION_MAX_HP := 100.0
 const SECTION_WIDTH := 52.0
 const PLAYFIELD_WIDTH := 1280.0
 const PLAYFIELD_HEIGHT := 720.0
 const PLAYABLE_TOP := 72.0
 const PLAYABLE_BOTTOM := 656.0
-const SECTION_HEIGHT := 146.0
+const SECTION_HEIGHT := (PLAYABLE_BOTTOM - PLAYABLE_TOP) / 6.0
 const BARRICADE_X := 1008.0
 const CURB_X := 360.0
 const HOUSE_X := 1108.0
@@ -31,9 +31,9 @@ const BARRICADE_MIDDLE_PROP_HEIGHT := 54.0
 const BARRICADE_END_PROP_HEIGHT := 62.0
 ## Section slice fills the lane; overlap jams neighbors so no empty Y-gaps.
 const BARRICADE_VISUAL_HEIGHT := 190.0
-const BARRICADE_VISUAL_OVERLAP := 36.0
+const BARRICADE_VISUAL_OVERLAP := 18.0
 ## Illustrated wall is one continuous sprite; no furniture-pile stagger.
-const BARRICADE_STAGGER_X := [0.0, 0.0, 0.0, 0.0]
+const BARRICADE_STAGGER_X := [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
 ## Natural 3/4 perspective slant baked into the illustrated plate.
 const BARRICADE_SLANT_DEG := 7.0
 ## Normalized X of the zombie-facing plank edge in the illustrated PNG.
@@ -69,6 +69,24 @@ static func front_offset_x(tex_width: float, scale: float, kit: BarricadeKit = n
 	var fu := k.front_u if k else BARRICADE_FRONT_U
 	var vis_w := tex_width * scale
 	return vis_w * (0.5 - fu) - SECTION_WIDTH * 0.5
+
+
+static func segment_frac(index: int, kit: BarricadeKit = null) -> Vector2:
+	var k: BarricadeKit = kit if kit else kit_for()
+	var n := SECTION_COUNT
+	if k and k.segments.size() > 0:
+		n = k.segments.size()
+		var i := clampi(index, 0, n - 1)
+		var d: Variant = k.segments[i]
+		if typeof(d) == TYPE_DICTIONARY:
+			return Vector2(float(d.get("y0", float(i) / n)), float(d.get("y1", float(i + 1) / n)))
+	var i2 := clampi(index, 0, n - 1)
+	return Vector2(float(i2) / float(n), float(i2 + 1) / float(n))
+
+
+static func section_band_height(index: int, height: float = SECTION_HEIGHT, kit: BarricadeKit = null) -> float:
+	var f := segment_frac(index, kit)
+	return height * float(SECTION_COUNT) * maxf(0.04, f.y - f.x)
 
 
 ## Zombie CharacterBody2D body is 22px wide (half 11). Combined with SECTION_WIDTH/2
@@ -369,8 +387,10 @@ static func layout_for(location_id: String, barricade_id: String) -> Dictionary:
 
 
 static func section_local_y(index: int, top: float = PLAYABLE_TOP, height: float = SECTION_HEIGHT) -> float:
-	## Index 0 at the top of the line, stacked downward.
-	return top + height * (0.5 + float(index))
+	## Index 0 at the top of the line, stacked downward. Uses kit bay fractions.
+	var span := height * float(SECTION_COUNT)
+	var f := segment_frac(index)
+	return top + span * 0.5 * (f.x + f.y)
 
 
 static func section_center_y(index: int, top: float = PLAYABLE_TOP, height: float = SECTION_HEIGHT) -> float:
@@ -388,8 +408,9 @@ static func lane_count() -> int:
 static func intact_indices(line: Dictionary) -> Array:
 	ensure_sections(line)
 	var out: Array = []
-	for i in range(SECTION_COUNT):
-		if not bool(line.sections[i].get("breached", false)):
+	var sections: Array = line.get("sections", [])
+	for i in range(sections.size()):
+		if not bool(sections[i].get("breached", false)):
 			out.append(i)
 	return out
 
@@ -431,7 +452,13 @@ static func in_melee_range(pos_x: float, barricade_x: float) -> bool:
 static func section_index_at_y(y: float, top: float = PLAYABLE_TOP, height: float = SECTION_HEIGHT) -> int:
 	if height <= 0.001:
 		return 0
-	return clampi(int(floor((y - top) / height)), 0, SECTION_COUNT - 1)
+	var span := height * float(SECTION_COUNT)
+	var t := clampf((y - top) / maxf(span, 0.001), 0.0, 0.999)
+	for i in range(SECTION_COUNT):
+		var f := segment_frac(i)
+		if t < f.y:
+			return i
+	return SECTION_COUNT - 1
 
 
 static func melee_section_for(pos: Vector2, line: Dictionary, assigned_section: int, top: float = PLAYABLE_TOP, height: float = SECTION_HEIGHT) -> int:

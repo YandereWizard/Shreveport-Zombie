@@ -3,7 +3,7 @@
   "display_name": "Last Stand illustrated wall",
   "theme": "last_stand_illustrated",
   "visual_mode": "illustrated",
-  "notes": "Hand-illustrated corrugated metal + planks + sandbags + barbed wire. Future maps swap this sprite set, not the Barricade node.",
+  "notes": "Six jagged structural bays sliced from one illustrated wall. Future maps swap this sprite set, not the Barricade node.",
   "source": "tools/refs/illustrated_barricade_chroma.jpg",
   "line_dir": "assets/barricades",
   "intact": "assets/barricades/default_barricade_intact.png",
@@ -16,31 +16,30 @@
   "canvas_w": 401,
   "canvas_h": 190,
   "visual_width": 86,
-  "visual_overlap": 36,
+  "visual_overlap": 18,
   "middle_prop_height": 54,
   "end_prop_height": 62,
   "shoot_over_height": 54,
-  "stagger_x": [0, 0, 0, 0],
+  "segment_count": 6,
+  "stagger_x": [0, 0, 0, 0, 0, 0],
   "hooks": {
     "spinning_reel": "Casino kit: attach a spinning-reel animation to this prop node."
   },
   "props": {},
+  "segments": [
+    {"id": "anchor_north", "y0": 0.00, "y1": 0.14, "slot": "anchor_north"},
+    {"id": "upper_metal", "y0": 0.14, "y1": 0.30, "slot": "shoot_over"},
+    {"id": "upper_sandbag", "y0": 0.30, "y1": 0.46, "slot": "shoot_over"},
+    {"id": "mid_metal", "y0": 0.46, "y1": 0.62, "slot": "shoot_over"},
+    {"id": "lower_sandbag", "y0": 0.62, "y1": 0.80, "slot": "shoot_over"},
+    {"id": "anchor_south", "y0": 0.80, "y1": 1.00, "slot": "anchor_south"}
+  ],
   "sections": [
-    [
-      {"slot": "anchor_north", "h": 62},
-      {"slot": "shoot_over", "h": 54}
-    ],
-    [
-      {"slot": "shoot_over", "h": 54},
-      {"slot": "shoot_over", "h": 52}
-    ],
-    [
-      {"slot": "shoot_over", "h": 54},
-      {"slot": "shoot_over", "h": 52}
-    ],
-    [
-      {"slot": "shoot_over", "h": 54},
-      {"slot": "anchor_south", "h": 62}
-    ]
+    [{"slot": "anchor_north", "h": 62}],
+    [{"slot": "shoot_over", "h": 54}],
+    [{"slot": "shoot_over", "h": 54}],
+    [{"slot": "shoot_over", "h": 54}],
+    [{"slot": "shoot_over", "h": 54}],
+    [{"slot": "anchor_south", "h": 62}]
   ]
 }

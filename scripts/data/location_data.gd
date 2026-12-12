@@ -5,7 +5,7 @@ extends Resource
 @export var display_name: String = "Residential House"
 @export var description: String = ""
 @export var barricade_ids: PackedStringArray = PackedStringArray(["front"])
-@export var lane_count: int = 4
+@export var lane_count: int = 6
 @export var ground_y: float = 656.0
 @export var player_min_x: float = 1044.0
 @export var player_max_x: float = 1176.0

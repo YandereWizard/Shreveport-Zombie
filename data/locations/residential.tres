@@ -6,9 +6,9 @@
 script = ExtResource("1")
 id = "residential"
 display_name = "Residential House"
-description = "One primary approach off a quiet Highland block. Four vertical lanes, right-side porch defense."
+description = "One primary approach off a quiet Highland block. Six breakable barricade segments, right-side porch defense."
 barricade_ids = PackedStringArray("front")
-lane_count = 4
+lane_count = 6
 ground_y = 656.0
 player_min_x = 1044.0
 player_max_x = 1176.0

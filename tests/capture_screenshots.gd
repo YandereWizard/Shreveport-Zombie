@@ -815,7 +815,7 @@ func _shot_default_map_preview(filename: String) -> void:
 		var title: Node = bar.get_node_or_null("Label")
 		if title:
 			title.visible = false
-		for i in range(4):
+		for i in range(BarricadeSystem.SECTION_COUNT):
 			var sl: Node = bar.get_node_or_null("Section%d/Label" % i)
 			if sl:
 				sl.visible = false
@@ -866,11 +866,55 @@ func _shot_default_map_preview(filename: String) -> void:
 		cam.zoom = Vector2(1.0, 1.0)
 		cam.enabled = true
 		cam.make_current()
+	_preview_caption(night, "INTACT  —  six organic bays, one continuous wall")
 	await get_tree().process_frame
 	await get_tree().create_timer(0.18).timeout
-	await _save_shot(filename)
+	var left: Image = get_viewport().get_texture().get_image()
+	GameState.damage_barricade_section("front", 3, 999.0)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_preview_caption(night, "MID BAY BREACHED  —  neighbors still standing")
+	await get_tree().process_frame
+	await get_tree().create_timer(0.18).timeout
+	var right: Image = get_viewport().get_texture().get_image()
+	if left and right:
+		if left.get_format() != Image.FORMAT_RGBA8:
+			left.convert(Image.FORMAT_RGBA8)
+		if right.get_format() != Image.FORMAT_RGBA8:
+			right.convert(Image.FORMAT_RGBA8)
+		var w: int = left.get_width()
+		var h: int = left.get_height()
+		var combo := Image.create(w * 2, h, false, Image.FORMAT_RGBA8)
+		combo.fill(Color(0, 0, 0, 1))
+		combo.blit_rect(left, Rect2i(0, 0, w, h), Vector2i.ZERO)
+		combo.blit_rect(right, Rect2i(0, 0, right.get_width(), right.get_height()), Vector2i(w, 0))
+		for y in range(h):
+			combo.set_pixel(w - 1, y, Color(0.92, 0.82, 0.55, 1))
+			combo.set_pixel(w, y, Color(0.92, 0.82, 0.55, 1))
+		var dest := out_dir.path_join(filename)
+		combo.save_png(dest)
+		print("saved ", dest, " ", combo.get_width(), "x", combo.get_height())
 	night.queue_free()
 	await get_tree().process_frame
+
+
+func _preview_caption(night: Node, text: String) -> void:
+	var layer: CanvasLayer = night.get_node_or_null("PreviewCaption")
+	if layer == null:
+		layer = CanvasLayer.new()
+		layer.name = "PreviewCaption"
+		layer.layer = 80
+		night.add_child(layer)
+		var lab := Label.new()
+		lab.name = "Text"
+		lab.position = Vector2(24, 14)
+		lab.add_theme_font_size_override("font_size", 22)
+		lab.add_theme_color_override("font_color", Color(0.95, 0.86, 0.55))
+		lab.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.9))
+		lab.add_theme_constant_override("outline_size", 8)
+		layer.add_child(lab)
+	var caption: Label = layer.get_node("Text")
+	caption.text = text
 
 
 func _shot_scene(path: String, filename: String, select_id: String = "") -> void:

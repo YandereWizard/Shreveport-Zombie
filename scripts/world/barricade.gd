@@ -9,7 +9,7 @@ extends Node2D
 var visual: String = "intact"
 var pct: float = 100.0
 var gap_index: int = -1
-var section_stages: Array = [1, 1, 1, 1]
+var section_stages: Array = [1, 1, 1, 1, 1, 1]
 
 const BOX_COLORS := {
 	"intact": Color(0.42, 0.30, 0.18, 0.96),
@@ -50,44 +50,55 @@ func section_stage(index: int) -> int:
 func _ensure_sections() -> void:
 	for i in range(BarricadeSystem.SECTION_COUNT):
 		var name_i := "Section%d" % i
-		if get_node_or_null(name_i) != null:
-			continue
-		var holder := Node2D.new()
-		holder.name = name_i
-		holder.position = Vector2(0, BarricadeSystem.section_local_y(i, line_top, section_h))
-		var box := ColorRect.new()
-		box.name = "Box"
-		box.size = Vector2(BarricadeSystem.SECTION_WIDTH, section_h - 4.0)
-		box.position = Vector2(-BarricadeSystem.SECTION_WIDTH * 0.5, -(section_h - 4.0) * 0.5)
-		box.color = BOX_COLORS["intact"]
-		box.visible = false
-		holder.add_child(box)
-		var spr := Sprite2D.new()
-		spr.name = "Sprite"
-		spr.centered = true
-		spr.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
-		spr.z_index = 0
-		holder.add_child(spr)
-		var lab := Label.new()
-		lab.name = "Label"
-		lab.position = Vector2(-28, -8)
-		lab.z_index = 2
-		lab.add_theme_font_size_override("font_size", 11)
-		lab.add_theme_color_override("font_color", Color(0.92, 0.82, 0.55))
-		holder.add_child(lab)
-		var body := StaticBody2D.new()
-		body.name = "Body"
-		body.collision_layer = 8
-		body.collision_mask = 0
-		var sh := CollisionShape2D.new()
-		sh.name = "Shape"
-		var rect := RectangleShape2D.new()
-		rect.size = Vector2(BarricadeSystem.SECTION_WIDTH, section_h - 4.0)
-		sh.shape = rect
-		body.add_child(sh)
-		holder.add_child(body)
-		add_child(holder)
+		var holder: Node2D = get_node_or_null(name_i)
+		if holder == null:
+			holder = Node2D.new()
+			holder.name = name_i
+			var box := ColorRect.new()
+			box.name = "Box"
+			box.color = BOX_COLORS["intact"]
+			box.visible = false
+			holder.add_child(box)
+			var spr := Sprite2D.new()
+			spr.name = "Sprite"
+			spr.centered = true
+			spr.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+			spr.z_index = 0
+			holder.add_child(spr)
+			var lab := Label.new()
+			lab.name = "Label"
+			lab.position = Vector2(-28, -8)
+			lab.z_index = 2
+			lab.add_theme_font_size_override("font_size", 11)
+			lab.add_theme_color_override("font_color", Color(0.92, 0.82, 0.55))
+			holder.add_child(lab)
+			var body := StaticBody2D.new()
+			body.name = "Body"
+			body.collision_layer = 8
+			body.collision_mask = 0
+			var sh := CollisionShape2D.new()
+			sh.name = "Shape"
+			sh.shape = RectangleShape2D.new()
+			body.add_child(sh)
+			holder.add_child(body)
+			add_child(holder)
+		_layout_section(holder, i)
 		DepthSort.apply(holder, -1)
+
+
+func _layout_section(holder: Node2D, index: int) -> void:
+	var bh := BarricadeSystem.section_band_height(index, section_h)
+	var stagger := BarricadeSystem.section_stagger_x(index, _kit())
+	holder.position = Vector2(stagger, BarricadeSystem.section_local_y(index, line_top, section_h))
+	var box: ColorRect = holder.get_node_or_null("Box")
+	if box:
+		box.size = Vector2(BarricadeSystem.SECTION_WIDTH, bh - 4.0)
+		box.position = Vector2(-BarricadeSystem.SECTION_WIDTH * 0.5, -(bh - 4.0) * 0.5)
+	var body: StaticBody2D = holder.get_node_or_null("Body")
+	if body:
+		for c in body.get_children():
+			if c is CollisionShape2D and c.shape is RectangleShape2D:
+				(c.shape as RectangleShape2D).size = Vector2(BarricadeSystem.SECTION_WIDTH, maxf(8.0, bh - 4.0))
 
 
 func _on_changed(id: String, _hp: float, p: float, vis: String) -> void:
@@ -122,6 +133,7 @@ func _apply_sections() -> void:
 		var spr: Sprite2D = holder.get_node_or_null("Sprite")
 		var lab: Label = holder.get_node_or_null("Label")
 		var body: StaticBody2D = holder.get_node_or_null("Body")
+		_layout_section(holder, i)
 		DepthSort.apply(holder, -1)
 		_apply_section_sprite(spr, i, stage)
 		_apply_kit_hooks(holder, i, stage)
@@ -129,7 +141,8 @@ func _apply_sections() -> void:
 			box.color = BOX_COLORS.get(vis, BOX_COLORS["intact"])
 			box.visible = spr == null or spr.texture == null
 			if box.visible:
-				box.size.y = 8.0 if vis == "destroyed" else section_h - 4.0
+				var bh := BarricadeSystem.section_band_height(i, section_h)
+				box.size.y = 8.0 if vis == "destroyed" else bh - 4.0
 				box.position.y = -box.size.y * 0.5
 				box.modulate.a = 0.35 if vis == "destroyed" else 1.0
 		if lab:
@@ -161,16 +174,17 @@ func _apply_section_sprite(spr: Sprite2D, index: int, stage: int) -> void:
 	var th := float(tex.get_height())
 	if tw < 1.0 or th < 1.0:
 		return
-	## Uniform scale so illustrated slices reconstruct the continuous wall.
-	var overlap := kit.visual_overlap if kit else BarricadeSystem.BARRICADE_VISUAL_OVERLAP
-	var target_h := section_h + overlap
-	var s := target_h / th
-	var holder := spr.get_parent() as Node2D
-	if holder:
-		s *= PerspectiveScale.at_y(holder.global_position.y)
+	## Full-canvas masked bays share one wall transform so intact segments
+	## composite as a single unbroken illustration.
+	var line_span := section_h * float(BarricadeSystem.SECTION_COUNT)
+	var wall_center_y := line_top + line_span * 0.5
+	var s := line_span / th
+	s *= PerspectiveScale.at_y(wall_center_y)
 	spr.scale = Vector2(s, s)
 	spr.position.x = BarricadeSystem.front_offset_x(tw, s, kit)
-	spr.position.y = 0.0
+	var holder := spr.get_parent() as Node2D
+	spr.position.y = wall_center_y - holder.position.y if holder else 0.0
+	spr.z_index = -1 if stage <= 0 else 0
 	spr.modulate = Color(1, 1, 1, 1)
 
 

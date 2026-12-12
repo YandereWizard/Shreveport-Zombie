@@ -24,6 +24,7 @@ func run(args: PackedStringArray) -> void:
 	await _test_wave_zombies_use_updated_sheet()
 	_test_barricade_states()
 	_test_barricade_sections()
+	_test_breakable_segments()
 	_test_barricade_art_stages()
 	_test_last_stand_layout()
 	await _test_y_perspective_scale()
@@ -966,8 +967,8 @@ func _test_barricade_sections() -> void:
 	GameState.location_id = "residential"
 	GameState._init_barricades_for_location()
 	var line: Dictionary = GameState.barricades["front"]
-	_ok("four_sections", BarricadeSystem.SECTION_COUNT == 4 and line.sections.size() == 4)
-	for i in range(4):
+	_ok("six_sections", BarricadeSystem.SECTION_COUNT == 6 and line.sections.size() == 6)
+	for i in range(BarricadeSystem.SECTION_COUNT):
 		_ok("section_full_%d" % i, is_equal_approx(GameState.barricade_section_hp("front", i), 100.0))
 	GameState.damage_barricade_section("front", 2, 40.0)
 	_ok("section_independent_hit", is_equal_approx(GameState.barricade_section_hp("front", 2), 60.0))
@@ -978,7 +979,7 @@ func _test_barricade_sections() -> void:
 	var br := GameState.damage_barricade_section("front", 2, 999.0)
 	_ok("first_to_zero_breaks", GameState.barricade_gap_index("front") == 2, "gap=%s" % GameState.barricade_gap_index("front"))
 	_ok("gap_flag_breached", br.get("breached", false) and GameState.barricades["front"].breached)
-	_ok("remaining_sections_stand", GameState.barricade_section_hp("front", 0) > 0.0 and GameState.barricade_section_hp("front", 3) > 0.0)
+	_ok("remaining_sections_stand", GameState.barricade_section_hp("front", 0) > 0.0 and GameState.barricade_section_hp("front", 5) > 0.0)
 	_ok("just_breached_once", br.get("just_breached", false))
 	var bx := BarricadeSystem.BARRICADE_X
 	var py := BarricadeSystem.section_center_y(2)
@@ -1009,13 +1010,73 @@ func _test_barricade_sections() -> void:
 	_ok("melee_section_uses_standing_lane", y_hit == 2, "got=%s" % y_hit)
 
 
+func _test_breakable_segments() -> void:
+	GameState.reset_run_economy()
+	GameState.location_id = "residential"
+	GameState._init_barricades_for_location()
+	var line: Dictionary = GameState.barricades["front"]
+	_ok("breakable_six_hp_bands", BarricadeSystem.SECTION_COUNT == 6 and line.sections.size() == 6)
+	var kit: BarricadeKit = BarricadeSystem.kit_for("residential")
+	_ok("kit_drives_segment_count", kit != null and kit.resolved_segment_count() == 6)
+	_ok("kit_segments_cover_unit_span", kit.segments.size() == 6)
+	if kit.segments.size() == 6:
+		var d0: Dictionary = kit.segments[0]
+		var d5: Dictionary = kit.segments[5]
+		_ok("kit_first_bay_north", is_equal_approx(float(d0.get("y0", -1.0)), 0.0))
+		_ok("kit_last_bay_south", is_equal_approx(float(d5.get("y1", -1.0)), 1.0))
+	for i in range(BarricadeSystem.SECTION_COUNT):
+		var y := BarricadeSystem.section_center_y(i)
+		_ok("y_band_hits_segment_%d" % i, BarricadeSystem.section_index_at_y(y) == i, "y=%s got=%s" % [y, BarricadeSystem.section_index_at_y(y)])
+		_ok("segment_band_has_height_%d" % i, BarricadeSystem.section_band_height(i) > 20.0)
+		_ok("segment_intact_sprite_%d" % i, ResourceLoader.exists(BarricadeSystem.section_sprite_path(i, 1, kit)))
+		_ok("segment_damaged_sprite_%d" % i, ResourceLoader.exists(BarricadeSystem.section_sprite_path(i, 2, kit)))
+		_ok("segment_collapsing_sprite_%d" % i, ResourceLoader.exists(BarricadeSystem.section_sprite_path(i, 3, kit)))
+		_ok("segment_rubble_sprite_%d" % i, ResourceLoader.exists(BarricadeSystem.section_sprite_path(i, 0, kit)))
+	var intact_tex: Texture2D = load(kit.intact_path) as Texture2D
+	var slice_tex: Texture2D = load(BarricadeSystem.section_sprite_path(3, 1, kit)) as Texture2D
+	_ok(
+		"segment_sprites_are_full_canvas",
+		intact_tex != null and slice_tex != null
+		and intact_tex.get_width() == slice_tex.get_width()
+		and intact_tex.get_height() == slice_tex.get_height(),
+		"intact=%sx%s slice=%sx%s" % [
+			intact_tex.get_width() if intact_tex else 0,
+			intact_tex.get_height() if intact_tex else 0,
+			slice_tex.get_width() if slice_tex else 0,
+			slice_tex.get_height() if slice_tex else 0,
+		]
+	)
+	GameState.damage_barricade_section("front", 3, 40.0)
+	_ok("mid_segment_damaged_independently", is_equal_approx(GameState.barricade_section_hp("front", 3), 60.0))
+	_ok("mid_damage_stage_2", BarricadeSystem.section_stage_from_hp(GameState.barricade_section_hp("front", 3)) == 2)
+	for i in [0, 1, 2, 4, 5]:
+		_ok("neighbor_untouched_after_mid_hit_%d" % i, is_equal_approx(GameState.barricade_section_hp("front", i), 100.0))
+	GameState.damage_barricade_section("front", 3, 999.0)
+	_ok("localized_mid_breach", GameState.barricade_gap_index("front") == 3)
+	_ok("mid_segment_is_rubble", BarricadeSystem.section_stage_from_hp(GameState.barricade_section_hp("front", 3)) == 0)
+	for i in [0, 1, 2, 4, 5]:
+		_ok("neighbor_stands_after_mid_breach_%d" % i, GameState.barricade_section_hp("front", i) > 99.0)
+	var avg := GameState.barricade_pct("front")
+	_ok("hud_average_after_one_breach", absf(avg - 100.0 * 5.0 / 6.0) < 1.0, "pct=%s" % avg)
+	_ok("hud_not_fully_destroyed", GameState.barricade_visual("front") != "destroyed")
+	GameState.shared_inventory["materials"] = 20
+	_ok("repair_restores_breached_segment", GameState.repair_barricade("front", 8))
+	_ok("repaired_mid_no_longer_gap", GameState.barricade_gap_index("front") < 0 or GameState.barricade_section_hp("front", 3) > 0.0)
+	var y_mid := BarricadeSystem.section_center_y(3)
+	var stall_x: float = BarricadeSystem.BARRICADE_X - BarricadeSystem.attack_standoff() - 4.0
+	GameState.reset_run_economy()
+	GameState._init_barricades_for_location()
+	var at_mid := BarricadeSystem.plan_zombie_move(Vector2(stall_x, y_mid), GameState.barricades["front"], BarricadeSystem.BARRICADE_X, BarricadeSystem.player_spawn(0), 0)
+	_ok("zombie_damages_y_band_segment", str(at_mid.action) == "attack" and int(at_mid.section) == 3, str(at_mid))
+
+
 func _test_last_stand_layout() -> void:
 	var loc: LocationData = Catalog.get_location("residential")
 	_ok("players_defend_right", loc.player_min_x > loc.barricade_x and loc.player_min_x >= BarricadeSystem.BARRICADE_X)
 	_ok("defense_right_of_wall", BarricadeSystem.DEFENSE_MIN_X > BarricadeSystem.BARRICADE_X)
 	_ok("zombie_spawn_left", BarricadeSystem.ZOMBIE_SPAWN_X < BarricadeSystem.BARRICADE_X)
-	_ok("vertical_section_span", BarricadeSystem.SECTION_HEIGHT >= 100.0)
-	_ok("four_vertical_boxes", BarricadeSystem.SECTION_COUNT == 4)
+	_ok("vertical_section_span", BarricadeSystem.SECTION_HEIGHT >= 80.0)
+	_ok("six_vertical_boxes", BarricadeSystem.SECTION_COUNT == 6)
 	_ok("barricade_far_right", BarricadeSystem.BARRICADE_X >= 960.0)
 	_ok("curb_left_of_wall", BarricadeSystem.CURB_X < BarricadeSystem.BARRICADE_X)
 	_ok("curb_right_of_spawn", BarricadeSystem.CURB_X > BarricadeSystem.ZOMBIE_SPAWN_X)
@@ -1038,10 +1099,10 @@ func _test_last_stand_layout() -> void:
 		"furniture_ends_taller_than_middle",
 		BarricadeSystem.BARRICADE_END_PROP_HEIGHT > BarricadeSystem.BARRICADE_MIDDLE_PROP_HEIGHT
 	)
-	_ok("furniture_sections_interlock", BarricadeSystem.BARRICADE_VISUAL_OVERLAP >= 28.0)
+	_ok("furniture_sections_interlock", BarricadeSystem.BARRICADE_VISUAL_OVERLAP >= 12.0)
 	_ok(
 		"furniture_middle_shorter_than_lane",
-		BarricadeSystem.BARRICADE_MIDDLE_PROP_HEIGHT < BarricadeSystem.SECTION_HEIGHT * 0.5
+		BarricadeSystem.BARRICADE_MIDDLE_PROP_HEIGHT < BarricadeSystem.SECTION_HEIGHT
 	)
 	var kit: BarricadeKit = BarricadeSystem.kit_for("residential")
 	_ok("residential_kit_loaded", kit != null and kit.id == "residential", str(kit.id if kit else "null"))
@@ -1064,7 +1125,8 @@ func _test_last_stand_layout() -> void:
 	_ok("hook_api_present", load("res://scripts/world/barricade_hooks.gd") != null)
 	_ok("kit_documents_reel_hook", kit.hooks.has("spinning_reel"))
 	_ok("catalog_has_residential_kit", Catalog.barricade_kits.has("residential"))
-	_ok("kit_has_four_sections", kit.sections.size() == 4, "n=%s" % kit.sections.size())
+	_ok("kit_has_six_segments", kit.resolved_segment_count() == 6 and kit.segments.size() == 6, "n=%s segs=%s" % [kit.resolved_segment_count(), kit.segments.size()])
+	_ok("kit_has_six_section_slots", kit.sections.size() == 6, "n=%s" % kit.sections.size())
 	_ok("kit_has_illustrated_intact", ResourceLoader.exists(kit.intact_path), kit.intact_path)
 	_ok(
 		"kit_middle_matches_system",
@@ -1113,7 +1175,7 @@ func _test_last_stand_layout() -> void:
 	_ok("zombie_lane0_left", z0.x < 120.0)
 	_ok("zombie_lanes_spread_vertically", absf(z0.y - z3.y) > 200.0, "y0=%s y3=%s" % [z0.y, z3.y])
 	var y_top := BarricadeSystem.section_center_y(0)
-	var y_bot := BarricadeSystem.section_center_y(3)
+	var y_bot := BarricadeSystem.section_center_y(BarricadeSystem.SECTION_COUNT - 1)
 	_ok("section0_is_top", y_top < y_bot)
 	_ok("sections_cover_playable_height", y_bot - y_top >= BarricadeSystem.SECTION_HEIGHT * 2.5)
 	GameState.reset_run_economy()
@@ -1662,7 +1724,7 @@ func _test_nights_and_locations() -> void:
 	_ok("night2_armed", "armed" in types)
 	var n3: NightData = Catalog.get_night(3)
 	_ok("night3_heavier", n3.pressure > Catalog.get_night(1).pressure)
-	_ok("loc_residential", Catalog.get_location("residential").lane_count == 4)
+	_ok("loc_residential", Catalog.get_location("residential").lane_count == 6)
 	_ok("loc_commercial", Catalog.get_location("commercial").lane_count >= 2)
 	_ok("commercial_two_barriers", Catalog.get_location("commercial").barricade_ids.size() >= 2)
 	GameState.night_index = 3
@@ -1720,10 +1782,10 @@ func _test_night_scene_smoke() -> void:
 	if bars.size() > 0:
 		_ok("night_barricade_on_right", bars[0].global_position.x >= BarricadeSystem.BARRICADE_X - 1.0, "x=%s" % bars[0].global_position.x)
 		var s0: Node2D = bars[0].get_node_or_null("Section0")
-		var s3: Node2D = bars[0].get_node_or_null("Section3")
-		_ok("night_four_section_nodes", s0 != null and s3 != null)
-		if s0 and s3:
-			_ok("night_sections_stacked_vertically", absf(s0.global_position.y - s3.global_position.y) > 300.0, "y0=%s y3=%s" % [s0.global_position.y, s3.global_position.y])
+		var s5: Node2D = bars[0].get_node_or_null("Section5")
+		_ok("night_six_section_nodes", s0 != null and s5 != null)
+		if s0 and s5:
+			_ok("night_sections_stacked_vertically", absf(s0.global_position.y - s5.global_position.y) > 300.0, "y0=%s y5=%s" % [s0.global_position.y, s5.global_position.y])
 	var z: Node = night.spawn_test_zombie("standard", 0)
 	await get_tree().process_frame
 	_ok("zombie_spawned", z != null)
@@ -3944,10 +4006,11 @@ func _test_four_new_weapons() -> void:
 	var sg_px: float = player.weapon_on_screen_length()
 	_ok("shotgun_held_scale", sg_px >= SpriteFactory.SHOTGUN_ON_SCREEN_MIN and sg_px <= SpriteFactory.SHOTGUN_ON_SCREEN_MAX, "px=%s" % sg_px)
 	_ok("shotgun_not_dwarfing", sg_px < caleb_h * 0.70, "px=%s caleb=%s" % [sg_px, caleb_h])
-	var lane_y: float = BarricadeSystem.section_center_y(1)
+	## Mid-yard Y (~old 4-section lane 1) so perspective-1 hitscan still finds the arm box.
+	var lane_y: float = BarricadeSystem.section_center_y(2)
 	player.global_position = Vector2(BarricadeSystem.DEFENSE_MIN_X + 8.0, lane_y)
 	_silence_night_combat(night, player)
-	var sg_z: Node = night.spawn_test_zombie("standard", 1)
+	var sg_z: Node = night.spawn_test_zombie("standard", 2)
 	await get_tree().process_frame
 	await get_tree().physics_frame
 	if sg_z:
@@ -4355,7 +4418,7 @@ func _test_live_night_defense_melee_breaks_section() -> void:
 		zd.attack_interval = 0.05
 		z.data = zd
 	_ok("live_starts_outside_melee", not BarricadeSystem.in_melee_range(z.global_position.x, BarricadeSystem.BARRICADE_X), "x=%s" % z.global_position.x)
-	for i in range(4):
+	for i in range(BarricadeSystem.SECTION_COUNT):
 		_ok("live_section_full_%d" % i, is_equal_approx(GameState.barricade_section_hp("front", i), 100.0))
 		_ok("live_section_stage1_%d" % i, bar.section_stage(i) == 1)
 	var saw_walk := false
@@ -4495,7 +4558,7 @@ func _test_threat_camera_zoom() -> void:
 		_ok("art_stage_mid_helper", bar.damage_stage_for_ratio(0.5) == 2)
 		_ok("art_stage_low_helper", bar.damage_stage_for_ratio(0.2) == 3)
 		_ok("art_stage_zero_helper", bar.damage_stage_for_ratio(0.0) == 0)
-		for i in range(4):
+		for i in range(BarricadeSystem.SECTION_COUNT):
 			var holder: Node = bar.get_node_or_null("Section%d" % i)
 			var spr: Sprite2D = holder.get_node_or_null("Sprite") if holder else null
 			_ok("section_sprite_%d" % i, spr != null and spr.texture != null)

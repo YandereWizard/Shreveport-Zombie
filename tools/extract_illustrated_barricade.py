@@ -21,8 +21,17 @@ LINE_DIR = ROOT / "assets" / "barricades"
 SLICE_DIR = ROOT / "assets" / "sprites" / "barricade"
 PLAYABLE_H = 584.0  # PLAYABLE_BOTTOM - PLAYABLE_TOP
 TARGET_THICKNESS = 86.0
-OVERLAP_GAME = 36.0
-SECTION_COUNT = 4
+OVERLAP_GAME = 18.0
+SECTION_COUNT = 6
+# Structural bays as fractions of the illustrated plate (north → south).
+DEFAULT_SEGMENTS = [
+    {"id": "anchor_north", "y0": 0.00, "y1": 0.14, "slot": "anchor_north"},
+    {"id": "upper_metal", "y0": 0.14, "y1": 0.30, "slot": "shoot_over"},
+    {"id": "upper_sandbag", "y0": 0.30, "y1": 0.46, "slot": "shoot_over"},
+    {"id": "mid_metal", "y0": 0.46, "y1": 0.62, "slot": "shoot_over"},
+    {"id": "lower_sandbag", "y0": 0.62, "y1": 0.80, "slot": "shoot_over"},
+    {"id": "anchor_south", "y0": 0.80, "y1": 1.00, "slot": "anchor_south"},
+]
 
 
 def _hash01(x: int, y: int, seed: int) -> float:
@@ -219,12 +228,14 @@ def make_rubble(im: Image.Image) -> Image.Image:
     if xs.size == 0:
         return out
     rng = random.Random(91)
+    pile_y0 = int(np.percentile(ys, 55))
+    pile_y1 = int(ys.max())
+    x_lo, x_hi = int(xs.min()), int(xs.max())
     sh = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     d = ImageDraw.Draw(sh)
-    d.ellipse([6, int(h * 0.78), w - 6, h - 1], fill=(6, 4, 3, 90))
+    d.ellipse([x_lo, max(0, pile_y1 - 18), x_hi, min(h - 1, pile_y1 + 8)], fill=(6, 4, 3, 90))
     sh = sh.filter(ImageFilter.GaussianBlur(3.4))
     out.alpha_composite(sh, (0, 0))
-    pile_y0 = int(h * 0.62)
     n_chunks = 14
     for i in range(n_chunks):
         idx = rng.randrange(xs.size)
@@ -247,22 +258,64 @@ def make_rubble(im: Image.Image) -> Image.Image:
         cp[:, :, :3] = np.clip(cp[:, :, :3] * 0.78, 0, 255)
         chunk = Image.fromarray(cp.astype(np.uint8), "RGBA")
         px = rng.randint(max(0, cx - 40), max(0, min(w - chunk.width, cx + 10)))
-        py = rng.randint(pile_y0, max(pile_y0 + 1, h - chunk.height - 2))
+        py_hi = max(pile_y0 + 1, min(h - chunk.height - 2, pile_y1 - 2))
+        py = rng.randint(pile_y0, py_hi)
         out.alpha_composite(chunk, (px, py))
     return _force_no_green(out)
 
 
-def slice_sections(im: Image.Image, overlap_px: int) -> list[Image.Image]:
+def kit_segments(kit: dict | None) -> list[dict]:
+    if kit and kit.get("segments"):
+        return list(kit["segments"])
+    return list(DEFAULT_SEGMENTS)
+
+
+def jagged_seam(w: int, y_center: float, amp: float, seed: int) -> np.ndarray:
+    """Organic plank/sandbag seam — not a razor-straight horizontal cut."""
+    xs = np.arange(w, dtype=np.float32)
+    wave = np.sin(xs * 0.051 + seed * 0.37) * amp * 0.55
+    wave2 = np.sin(xs * 0.13 + seed * 1.1) * amp * 0.22
+    step = (((xs.astype(int) // 6 + seed * 3) % 4) - 1.5) * (amp * 0.28)
+    n = ((xs.astype(int) * 131 + seed * 917) & 0xFFFF) / 65535.0
+    jag = (n - 0.5) * 2.0 * amp * 0.7
+    return y_center + wave + wave2 + step + jag
+
+
+def _segment_mask(w: int, h: int, seams: list[np.ndarray], index: int, overlap: float) -> np.ndarray:
+    top = seams[index]
+    bot = seams[index + 1]
+    yy = np.arange(h, dtype=np.float32)[:, None]
+    top_off = 0.0 if index == 0 else overlap
+    bot_off = 0.0 if index == len(seams) - 2 else overlap
+    y0 = top[None, :] - top_off
+    y1 = bot[None, :] + bot_off
+    mask = np.clip(np.minimum(yy - y0 + 1.5, y1 - yy + 1.5), 0.0, 1.0)
+    return mask
+
+
+def slice_sections(im: Image.Image, overlap_px: int, kit: dict | None = None) -> list[Image.Image]:
+    """Full-canvas masked segments with jagged overlapping seams."""
     w, h = im.size
-    span = h
-    sh = span / SECTION_COUNT
-    slices = []
-    for i in range(SECTION_COUNT):
-        cy = sh * (0.5 + i)
-        y0 = int(max(0, cy - sh * 0.5 - overlap_px * 0.5))
-        y1 = int(min(h, cy + sh * 0.5 + overlap_px * 0.5))
-        sl = im.crop((0, y0, w, y1))
-        sl = _force_no_green(sl)
+    segs = kit_segments(kit)
+    n = max(1, len(segs))
+    bounds = [0.0]
+    for s in segs:
+        bounds.append(float(s.get("y1", bounds[-1] + 1.0 / n)))
+    bounds[0] = float(segs[0].get("y0", 0.0)) if segs else 0.0
+    bounds[-1] = 1.0
+    seams = [
+        jagged_seam(w, bounds[i] * (h - 1), amp=max(6.0, overlap_px * 0.45), seed=11 + i * 9)
+        for i in range(n + 1)
+    ]
+    seams[0] = np.zeros(w, dtype=np.float32)
+    seams[-1] = np.full(w, float(h - 1), dtype=np.float32)
+    src = np.array(im)
+    slices: list[Image.Image] = []
+    for i in range(n):
+        mask = _segment_mask(w, h, seams, i, float(overlap_px))
+        out = src.copy()
+        out[:, :, 3] = (out[:, :, 3].astype(np.float32) * mask).astype(np.uint8)
+        sl = _force_no_green(Image.fromarray(out, "RGBA"))
         slices.append(sl)
     return slices
 
@@ -323,10 +376,11 @@ def bake_kit(kit: dict | None = None) -> dict:
         print("wrote", path, img.size)
 
     overlap_src = int(round(OVERLAP_GAME * intact.height / game_h))
-    intact_slices = slice_sections(intact, overlap_src)
-    damaged_slices = slice_sections(damaged, overlap_src)
-    collapsing_slices = slice_sections(collapsing, overlap_src)
-    for i in range(SECTION_COUNT):
+    intact_slices = slice_sections(intact, overlap_src, kit)
+    damaged_slices = slice_sections(damaged, overlap_src, kit)
+    collapsing_slices = slice_sections(collapsing, overlap_src, kit)
+    n_seg = len(intact_slices)
+    for i in range(n_seg):
         pairs = (
             (1, intact_slices[i]),
             (2, damaged_slices[i]),
@@ -352,7 +406,6 @@ def bake_kit(kit: dict | None = None) -> dict:
         "overlap_src": overlap_src,
     }
     print("bake info", json.dumps(info, indent=2))
-    (LINE_DIR / "bake_info.json").write_text(json.dumps(info, indent=2))
     return info
 
 
