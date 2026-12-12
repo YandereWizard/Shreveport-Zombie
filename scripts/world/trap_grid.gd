@@ -264,6 +264,10 @@ func _scan_triggers() -> void:
 		if cell < 0:
 			continue
 		if GameState.is_trap_cell_occupied(cell):
+			var rec: Dictionary = TrapSystem.record_at(GameState.placed_traps, cell)
+			var radius := TrapSystem.trigger_radius(str(rec.get("type", "")))
+			if z.global_position.distance_to(TrapSystem.cell_center(cell)) > radius:
+				continue
 			GameState.trigger_trap_on_zombie(cell, z)
 
 

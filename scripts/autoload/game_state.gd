@@ -1002,13 +1002,31 @@ func confirm_day_plan() -> Dictionary:
 
 func continue_from_recap() -> void:
 	recap_pending = false
-	if alive_survivor_count() > 0:
-		apply_survivor_setup_defaults()
-		set_phase(Phase.SURVIVOR_SETUP, "survivor_setup")
-	else:
-		set_phase(Phase.NIGHT, "night")
-	log_event("day_recap_continue", {"night": night_index, "setup": phase == Phase.SURVIVOR_SETUP})
+	apply_survivor_setup_defaults()
+	set_phase(Phase.SURVIVOR_SETUP, "survivor_setup")
+	log_event("day_recap_continue", {"night": night_index, "setup": true, "survivors": alive_survivor_count()})
 	_sync_full()
+
+
+func request_equip_player_weapon(weapon_id: String, peer_id: int = -1) -> bool:
+	var pid := peer_id if peer_id > 0 else (Net.local_id() if Net.has_peer(self) else 1)
+	if Net.has_peer(self) and not Net.is_server(self):
+		rpc_id(1, "_rpc_request_equip_player_weapon", weapon_id)
+		return true
+	return equip_weapon(pid, weapon_id)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _rpc_request_equip_player_weapon(weapon_id: String) -> void:
+	if not Net.is_server(self):
+		return
+	var sender := 0
+	var mp := Net.api(self)
+	if mp:
+		sender = mp.get_remote_sender_id()
+	if sender <= 0:
+		sender = 1
+	equip_weapon(sender, weapon_id)
 
 
 func start_night_from_setup() -> void:

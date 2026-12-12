@@ -20,7 +20,7 @@ func _ready() -> void:
 		sprite.name = "Model"
 		sprite.centered = true
 		sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-		sprite.scale = Vector2(2.35, 2.35)
+		sprite.scale = Vector2(TrapSystem.DISPLAY_SCALE, TrapSystem.DISPLAY_SCALE)
 		add_child(sprite)
 	_refresh_visual()
 

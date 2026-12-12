@@ -209,40 +209,205 @@ static func muzzle_flash_texture() -> Texture2D:
 	return tex
 
 
+static func ankle_monitor_texture() -> Texture2D:
+	if _fx_cache.has("ankle_led"):
+		return _fx_cache["ankle_led"]
+	var img := Image.create(8, 8, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0, 0, 0, 0))
+	_rect(img, 1, 2, 6, 4, Color(0.55, 0.08, 0.05, 1.0))
+	_rect(img, 2, 3, 4, 2, Color(1.0, 0.28, 0.12, 1.0))
+	_rect(img, 3, 3, 2, 2, Color(1.0, 0.85, 0.45, 1.0))
+	var tex := ImageTexture.create_from_image(img)
+	_fx_cache["ankle_led"] = tex
+	return tex
+
+
+static func ankle_monitor_glow_texture() -> Texture2D:
+	if _fx_cache.has("ankle_glow"):
+		return _fx_cache["ankle_glow"]
+	var img := Image.create(18, 18, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0, 0, 0, 0))
+	_rect(img, 3, 4, 12, 10, Color(0.95, 0.12, 0.05, 0.35))
+	_rect(img, 5, 6, 8, 6, Color(1.0, 0.32, 0.10, 0.55))
+	_rect(img, 7, 7, 4, 4, Color(1.0, 0.72, 0.28, 0.8))
+	var tex := ImageTexture.create_from_image(img)
+	_fx_cache["ankle_glow"] = tex
+	return tex
+
+
 static func stomach_gore_texture(level: int = 1) -> Texture2D:
+	return anatomical_gore_texture("torso", level)
+
+
+static func anatomical_gore_texture(zone: String, level: int = 1) -> Texture2D:
+	var z := ZombieGore.canonicalize_zone(zone)
 	var lv := clampi(level, 1, 3)
-	var key := "stomach_gore_%d" % lv
+	var key := "anat_gore_%s_%d" % [z, lv]
 	if _fx_cache.has(key):
 		return _fx_cache[key]
-	var img := Image.create(36, 44, false, Image.FORMAT_RGBA8)
-	img.fill(Color(0, 0, 0, 0))
-	## Torn tank + missing flesh cavity + viscera, scaled by gore level.
-	var hole := 7 + lv * 3
-	var cx := 18
-	var cy := 16
-	_rect(img, cx - hole, cy - hole + 2, hole * 2, hole * 2 - 2, Color(0.12, 0.03, 0.03, 0.98))
-	_rect(img, cx - hole + 2, cy - hole + 4, hole * 2 - 4, hole * 2 - 6, Color(0.42, 0.05, 0.04, 0.96))
-	_rect(img, cx - 4, cy - 3, 8, 8, Color(0.62, 0.08, 0.06, 1.0))
-	_rect(img, cx - 2, cy - 1, 4, 4, Color(0.18, 0.02, 0.02, 1.0))
-	## Ragged flesh chunks around the cavity.
-	_rect(img, cx - hole - 2, cy - 2, 4, 5, Color(0.55, 0.18, 0.14, 0.95))
-	_rect(img, cx + hole - 2, cy, 4, 6, Color(0.5, 0.12, 0.1, 0.92))
-	_rect(img, cx - 3, cy - hole, 7, 3, Color(0.72, 0.22, 0.18, 0.9))
-	## Blood drips that hang off the gut while walking.
-	var drip_h := 8 + lv * 5
-	_rect(img, cx - 1, cy + hole - 2, 3, drip_h, Color(0.48, 0.05, 0.05, 0.95))
-	_rect(img, cx - 5, cy + hole, 2, drip_h - 3, Color(0.38, 0.04, 0.04, 0.88))
-	_rect(img, cx + 4, cy + hole - 1, 2, drip_h - 2, Color(0.42, 0.04, 0.04, 0.9))
-	if lv >= 2:
-		_rect(img, cx - hole + 1, cy + 2, 5, 4, Color(0.28, 0.04, 0.03, 1.0))
-		_rect(img, cx + 2, cy + hole + 4, 3, drip_h - 1, Color(0.5, 0.06, 0.05, 0.92))
-	if lv >= 3:
-		_rect(img, cx - 8, cy + 4, 6, 5, Color(0.2, 0.02, 0.02, 1.0))
-		_rect(img, cx - 6, cy + hole + 6, 4, 8, Color(0.44, 0.05, 0.04, 0.9))
-		_rect(img, cx + 6, cy - 4, 5, 4, Color(0.58, 0.1, 0.08, 0.85))
+	var img: Image
+	match z:
+		"head":
+			img = _draw_head_wound(lv)
+		"arm":
+			img = _draw_arm_stump_layers(lv)
+		"leg":
+			img = _draw_leg_stump_layers(lv)
+		_:
+			img = _draw_torso_wound(lv)
 	var tex := ImageTexture.create_from_image(img)
 	_fx_cache[key] = tex
 	return tex
+
+
+static func _draw_torso_wound(lv: int) -> Image:
+	var img := Image.create(36, 44, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0, 0, 0, 0))
+	var hole := 7 + lv * 3
+	var cx := 18
+	var cy := 16
+	## Dark cavity, exposed rib slats, viscera, hanging blood.
+	_rect(img, cx - hole, cy - hole + 2, hole * 2, hole * 2 - 2, Color(0.10, 0.02, 0.02, 0.98))
+	_rect(img, cx - hole + 2, cy - hole + 4, hole * 2 - 4, hole * 2 - 6, Color(0.38, 0.04, 0.04, 0.96))
+	_rect(img, cx - 6, cy - 5, 12, 3, Color(0.78, 0.74, 0.68, 0.95))
+	_rect(img, cx - 6, cy - 1, 12, 2, Color(0.70, 0.66, 0.60, 0.92))
+	_rect(img, cx - 5, cy + 3, 10, 2, Color(0.62, 0.58, 0.52, 0.88))
+	_rect(img, cx - 4, cy - 3, 8, 8, Color(0.58, 0.08, 0.06, 1.0))
+	_rect(img, cx - 2, cy - 1, 4, 4, Color(0.14, 0.02, 0.02, 1.0))
+	_rect(img, cx - hole - 2, cy - 2, 4, 5, Color(0.55, 0.18, 0.14, 0.95))
+	_rect(img, cx + hole - 2, cy, 4, 6, Color(0.5, 0.12, 0.1, 0.92))
+	_rect(img, cx - 3, cy - hole, 7, 3, Color(0.72, 0.22, 0.18, 0.9))
+	var drip_h := 8 + lv * 5
+	_rect(img, cx - 1, cy + hole - 2, 3, drip_h, Color(0.42, 0.04, 0.04, 0.95))
+	_rect(img, cx - 5, cy + hole, 2, drip_h - 3, Color(0.32, 0.03, 0.03, 0.88))
+	_rect(img, cx + 4, cy + hole - 1, 2, drip_h - 2, Color(0.38, 0.04, 0.04, 0.9))
+	if lv >= 2:
+		_rect(img, cx - hole + 1, cy + 2, 5, 4, Color(0.22, 0.03, 0.03, 1.0))
+		_rect(img, cx + 2, cy + hole + 4, 3, drip_h - 1, Color(0.46, 0.05, 0.04, 0.92))
+	if lv >= 3:
+		_rect(img, cx - 8, cy + 4, 6, 5, Color(0.16, 0.02, 0.02, 1.0))
+		_rect(img, cx - 6, cy + hole + 6, 4, 8, Color(0.40, 0.04, 0.04, 0.9))
+		_rect(img, cx + 6, cy - 4, 5, 4, Color(0.58, 0.1, 0.08, 0.85))
+	return img
+
+
+static func _draw_head_wound(lv: int) -> Image:
+	var img := Image.create(22, 22, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0, 0, 0, 0))
+	var r := 4 + lv
+	_rect(img, 11 - r, 8 - r + 2, r * 2, r * 2 - 1, Color(0.12, 0.02, 0.02, 0.95))
+	_rect(img, 11 - r + 1, 9 - r + 2, r * 2 - 2, r * 2 - 3, Color(0.42, 0.05, 0.05, 0.92))
+	_rect(img, 9, 8, 5, 3, Color(0.72, 0.70, 0.64, 0.9))
+	_rect(img, 10, 10, 3, 3, Color(0.16, 0.03, 0.03, 1.0))
+	_rect(img, 12, 14, 2, 4 + lv, Color(0.40, 0.04, 0.04, 0.9))
+	return img
+
+
+static func _draw_arm_stump_layers(lv: int) -> Image:
+	var img := Image.create(18, 18, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0, 0, 0, 0))
+	_rect(img, 3, 3, 12, 11, Color(0.48, 0.08, 0.06, 1))
+	_rect(img, 5, 5, 8, 7, Color(0.20, 0.03, 0.03, 1))
+	_rect(img, 7, 6, 4, 5, Color(0.78, 0.74, 0.66, 1))
+	_rect(img, 8, 7, 2, 3, Color(0.62, 0.58, 0.50, 1))
+	_rect(img, 7, 12, 3, 3 + lv, Color(0.38, 0.04, 0.04, 0.92))
+	return img
+
+
+static func _draw_leg_stump_layers(lv: int) -> Image:
+	var img := Image.create(20, 18, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0, 0, 0, 0))
+	_rect(img, 3, 2, 14, 10, Color(0.42, 0.08, 0.06, 1))
+	_rect(img, 5, 4, 10, 7, Color(0.18, 0.03, 0.03, 1))
+	_rect(img, 7, 5, 6, 4, Color(0.80, 0.76, 0.68, 1))
+	_rect(img, 8, 6, 4, 3, Color(0.58, 0.54, 0.48, 1))
+	_rect(img, 8, 11, 3, 4 + lv, Color(0.36, 0.04, 0.04, 0.9))
+	return img
+
+
+static func gore_chunk_texture(zone: String = "torso") -> Texture2D:
+	var z := ZombieGore.canonicalize_zone(zone)
+	var key := "gore_chunk_%s" % z
+	if _fx_cache.has(key):
+		return _fx_cache[key]
+	var img := Image.create(10, 10, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0, 0, 0, 0))
+	_rect(img, 1, 2, 7, 6, Color(0.48, 0.10, 0.08, 1))
+	_rect(img, 2, 3, 4, 3, Color(0.18, 0.03, 0.03, 1))
+	if z == "arm" or z == "leg":
+		_rect(img, 3, 3, 3, 4, Color(0.76, 0.72, 0.64, 1))
+	var tex := ImageTexture.create_from_image(img)
+	_fx_cache[key] = tex
+	return tex
+
+
+static func zombie_leg_texture(type_id: String = "standard") -> Texture2D:
+	var key := "leg_gib_%s" % type_id
+	if _fx_cache.has(key):
+		return _fx_cache[key]
+	var cropped := _crop_zombie_leg_region(type_id)
+	if cropped == null:
+		cropped = _procedural_leg_for_type(type_id)
+	var tex := ImageTexture.create_from_image(cropped)
+	_fx_cache[key] = tex
+	return tex
+
+
+static func _crop_zombie_leg_region(type_id: String) -> Image:
+	var path := ZombieAnimationLibrary.sheet_path_for_type(type_id)
+	if path == "" or not ResourceLoader.exists(path):
+		return null
+	var sheet: Texture2D = load(path)
+	if sheet == null:
+		return null
+	var src: Image = sheet.get_image()
+	if src == null:
+		return null
+	var meta: Dictionary = ZombieAnimationLibrary.sheet_meta(ZombieAnimationLibrary.set_for_type(type_id))
+	var cell_w := int(meta.get("cell_width", 146))
+	var cell_h := int(meta.get("cell_height", 128))
+	var baseline := int(meta.get("baseline", cell_h - 8))
+	var packed: Dictionary = meta.get("animations", {})
+	var idle: Dictionary = packed.get("idle", packed.get("walk_left", {}))
+	var row := int(idle.get("row", 2))
+	var col := int(idle.get("col", 0))
+	var ox := col * cell_w + int(cell_w * 0.5) - 13
+	var oy := row * cell_h + baseline - 24
+	var region := Rect2i(ox, oy, 26, 24)
+	region = region.intersection(Rect2i(0, 0, src.get_width(), src.get_height()))
+	if region.size.x < 8 or region.size.y < 8:
+		return null
+	var cropped := src.get_region(region)
+	var vis: Dictionary = ZombieAnimationLibrary.visual_for_type(type_id)
+	var tint: Color = vis.get("tint", Color.WHITE)
+	if tint != Color.WHITE:
+		_tint_image(cropped, tint)
+	return cropped
+
+
+static func _procedural_leg_for_type(type_id: String) -> Image:
+	var img := Image.create(22, 28, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0, 0, 0, 0))
+	var vis: Dictionary = ZombieAnimationLibrary.visual_for_type(type_id)
+	var tint: Color = vis.get("tint", Color.WHITE)
+	var pants := Color(0.22, 0.24, 0.18) * tint
+	var skin := Color(0.38, 0.42, 0.30) * tint
+	var boot := Color(0.14, 0.12, 0.10) * tint
+	_rect(img, 6, 2, 10, 8, Color(0.50, 0.08, 0.06, 1))
+	_rect(img, 7, 4, 8, 5, Color(0.22, 0.04, 0.03, 1))
+	_rect(img, 6, 8, 10, 12, pants)
+	_rect(img, 7, 18, 8, 6, skin)
+	_rect(img, 6, 22, 10, 5, boot)
+	return img
+
+
+static func _tint_image(img: Image, tint: Color) -> void:
+	for y in range(img.get_height()):
+		for x in range(img.get_width()):
+			var p := img.get_pixel(x, y)
+			if p.a < 0.08:
+				continue
+			img.set_pixel(x, y, Color(p.r * tint.r, p.g * tint.g, p.b * tint.b, p.a))
 
 
 static func severed_arm_texture() -> Texture2D:
@@ -268,17 +433,11 @@ static func severed_arm_texture() -> Texture2D:
 
 
 static func arm_stump_texture() -> Texture2D:
-	if _fx_cache.has("arm_stump"):
-		return _fx_cache["arm_stump"]
-	var img := Image.create(16, 16, false, Image.FORMAT_RGBA8)
-	img.fill(Color(0, 0, 0, 0))
-	_rect(img, 3, 3, 10, 10, Color(0.5, 0.08, 0.06, 1))
-	_rect(img, 5, 5, 6, 6, Color(0.22, 0.03, 0.03, 1))
-	_rect(img, 6, 6, 4, 4, Color(0.68, 0.12, 0.08, 1))
-	_rect(img, 7, 11, 2, 4, Color(0.42, 0.05, 0.04, 0.9))
-	var tex := ImageTexture.create_from_image(img)
-	_fx_cache["arm_stump"] = tex
-	return tex
+	return anatomical_gore_texture("arm", 2)
+
+
+static func leg_stump_texture() -> Texture2D:
+	return anatomical_gore_texture("leg", 2)
 
 
 static func gore_texture_has_flesh_and_blood(tex: Texture2D) -> bool:

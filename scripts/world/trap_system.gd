@@ -28,7 +28,14 @@ const WIRE_LINGER := 0.8
 const WIRE_USES := 6
 const MINE_DAMAGE := 80.0
 const MINE_SPLASH := 42.0
-const MINE_RADIUS := 120.0
+const MINE_RADIUS := 78.0
+## Drawn size vs the 64×40 source. 2.35 filled a whole cell; ~0.92 sits
+## next to a 76px survivor without swallowing the 148×110 tile.
+const DISPLAY_SCALE := 0.92
+const TEX_SIZE := Vector2(64, 40)
+const BEAR_TRIGGER_RADIUS := 28.0
+const WIRE_TRIGGER_RADIUS := 40.0
+const MINE_TRIGGER_RADIUS := 30.0
 
 const STARTER_COUNTS := {
 	"bear_trap": 2,
@@ -119,6 +126,31 @@ static func all_cell_centers() -> Array:
 
 static func type_ids() -> Array:
 	return ["bear_trap", "barbed_wire", "landmine"]
+
+
+static func display_scale() -> float:
+	return DISPLAY_SCALE
+
+
+static func visual_size(_type_id: String = "") -> Vector2:
+	return TEX_SIZE * DISPLAY_SCALE
+
+
+static func visual_fits_cell(type_id: String = "") -> bool:
+	var sz := visual_size(type_id)
+	return sz.x <= CELL_WIDTH * 0.55 and sz.y <= CELL_HEIGHT * 0.55
+
+
+static func trigger_radius(type_id: String) -> float:
+	match type_id:
+		BEAR_TRAP:
+			return BEAR_TRIGGER_RADIUS
+		BARBED_WIRE:
+			return WIRE_TRIGGER_RADIUS
+		LANDMINE:
+			return MINE_TRIGGER_RADIUS
+		_:
+			return BEAR_TRIGGER_RADIUS
 
 
 static func is_trap_type(id: String) -> bool:
