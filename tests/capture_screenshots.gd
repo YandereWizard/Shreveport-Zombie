@@ -355,6 +355,7 @@ func _shot_trap_grid() -> void:
 	add_child(night)
 	await get_tree().process_frame
 	await get_tree().process_frame
+	GameState.phase = GameState.Phase.PREP
 	GameState.select_trap("bear_trap")
 	# Place on a visible diagonal in the street-approach grid (not under the HUD).
 	GameState.place_trap(4, "bear_trap")

@@ -508,7 +508,7 @@ func start_night() -> void:
 			p.downed = false
 			p.hp = 55.0
 		player_runtime[int(id)] = p
-	clear_placed_traps()
+	## Downtime placements persist into the night; zombies walk onto them.
 	set_phase(Phase.NIGHT, "night")
 	night_started.emit(night_index)
 	log_event("night_started", {"n": night_index, "location": location_id})
@@ -1674,9 +1674,13 @@ func is_trap_cell_occupied(cell: int) -> bool:
 
 
 func select_trap(type_id: String) -> String:
+	if type_id != "" and not can_place_traps_now():
+		selected_trap = ""
+		trap_selection_changed.emit()
+		return selected_trap
 	if type_id != "" and not TrapSystem.is_trap_type(type_id):
 		return selected_trap
-	if selected_trap == type_id:
+	if type_id == "" or selected_trap == type_id:
 		selected_trap = ""
 	else:
 		selected_trap = type_id
@@ -1699,7 +1703,13 @@ func clear_placed_traps() -> void:
 	_sync_traps()
 
 
+func can_place_traps_now() -> bool:
+	return phase != Phase.NIGHT and phase != Phase.GAME_OVER
+
+
 func request_place_trap(cell: int, type_id: String) -> Dictionary:
+	if not can_place_traps_now():
+		return {"ok": false, "reason": "night"}
 	if Net.has_peer(self) and not Net.is_server(self) and not test_mode:
 		rpc_id(1, "_rpc_request_place_trap", cell, type_id)
 		return {"ok": false, "reason": "pending_host"}
@@ -1713,6 +1723,8 @@ func _rpc_request_place_trap(cell: int, type_id: String) -> void:
 
 
 func place_trap(cell: int, type_id: String) -> Dictionary:
+	if not can_place_traps_now():
+		return {"ok": false, "reason": "night"}
 	var check := TrapSystem.can_place(placed_traps, trap_inventory, type_id, cell)
 	if not bool(check.get("ok", false)):
 		return check

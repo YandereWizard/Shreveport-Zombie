@@ -6,6 +6,7 @@ extends Node2D
 const GROUP := "zombie_gibs"
 const LEG_GROUP := "zombie_leg_gibs"
 const GRAVITY := 980.0
+const SLIDE_FRICTION := 240.0
 const BLOOD_COUNT := 7
 
 var velocity: Vector2 = Vector2.ZERO
@@ -99,15 +100,18 @@ func _process(delta: float) -> void:
 	if not grounded:
 		velocity.y += GRAVITY * delta
 		global_position += velocity * delta
-		rotation += angular_velocity * delta
+		rotation += angular_velocity * 0.35 * delta
 		if global_position.y >= ground_y:
 			global_position.y = ground_y
-			velocity = Vector2.ZERO
-			angular_velocity *= 0.15
+			velocity.y = 0.0
+			angular_velocity *= 0.2
 			grounded = true
-	elif absf(angular_velocity) > 0.05:
-		angular_velocity = move_toward(angular_velocity, 0.0, 18.0 * delta)
-		rotation += angular_velocity * delta
+	else:
+		velocity.x = move_toward(velocity.x, 0.0, SLIDE_FRICTION * delta)
+		global_position.x += velocity.x * delta
+		if absf(angular_velocity) > 0.05:
+			angular_velocity = move_toward(angular_velocity, 0.0, 18.0 * delta)
+			rotation += angular_velocity * delta
 	if _blood_root:
 		var kids := _blood_root.get_children()
 		for i in range(mini(kids.size(), _blood_vel.size())):

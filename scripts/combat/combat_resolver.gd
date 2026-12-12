@@ -22,6 +22,9 @@ const PHYSICS_LAYER_LEG := 128
 ## Player firearms (hitscan, pellets, tracers) hit zombie bodies/heads/legs.
 ## Barricade layer 8 stays for movement so intact sections still block walking.
 const FIREARM_RAY_MASK := PHYSICS_LAYER_ZOMBIE + PHYSICS_LAYER_HEAD + PHYSICS_LAYER_BODY + PHYSICS_LAYER_LEG
+## Zone Area2Ds only — used first so the fat movement capsule cannot steal a
+## thigh/head hit before the dedicated Head/Body/Leg areas.
+const FIREARM_ZONE_MASK := PHYSICS_LAYER_HEAD + PHYSICS_LAYER_BODY + PHYSICS_LAYER_LEG
 ## Melee never collides with the barricade — swings at the wall edge still connect.
 const MELEE_RAY_MASK := PHYSICS_LAYER_ZOMBIE + PHYSICS_LAYER_HEAD + PHYSICS_LAYER_BODY + PHYSICS_LAYER_LEG
 const DEFAULT_MELEE_ARC_DEGREES := 80.0
@@ -159,6 +162,57 @@ static func in_melee_arc(
 		facing = facing.normalized()
 	var half := deg_to_rad(maxf(arc_degrees, 1.0) * 0.5)
 	return absf(facing.angle_to(to)) <= half
+
+
+static func zombie_from_collider(collider: Object) -> Node:
+	var node: Node = collider as Node
+	while node and not node.is_in_group("zombies"):
+		node = node.get_parent()
+	return node
+
+
+static func zone_from_hit(collider: Object, hit_position: Vector2) -> String:
+	var zombie := zombie_from_collider(collider)
+	var zone := BODY_ZONE
+	if collider and collider.has_meta("hit_zone"):
+		zone = str(collider.get_meta("hit_zone"))
+	elif collider:
+		var n := str(collider.name).to_lower()
+		if n.contains("head"):
+			zone = HEAD_ZONE
+		elif n.contains("leg"):
+			zone = LEG_ZONE
+	## Dedicated Head/Leg areas are authoritative. A body-area or capsule hit
+	## can still be reclassified by geometry (thighs used to read as torso).
+	if zone == HEAD_ZONE or zone == LEG_ZONE:
+		return zone
+	if zombie and zombie.has_method("hit_zone_at"):
+		var classified := str(zombie.hit_zone_at(hit_position))
+		if classified == HEAD_ZONE or classified == LEG_ZONE or classified == BODY_ZONE:
+			return classified
+	return zone
+
+
+static func firearm_intersect(space: PhysicsDirectSpaceState2D, origin: Vector2, dest: Vector2, exclude: Array = []) -> Dictionary:
+	if space == null:
+		return {}
+	var query := PhysicsRayQueryParameters2D.create(origin, dest)
+	var rids: Array[RID] = []
+	for e in exclude:
+		if e is CollisionObject2D:
+			rids.append((e as CollisionObject2D).get_rid())
+		elif typeof(e) == TYPE_RID:
+			rids.append(e)
+	query.exclude = rids
+	query.collide_with_areas = true
+	query.collide_with_bodies = false
+	query.collision_mask = FIREARM_ZONE_MASK
+	var hit := space.intersect_ray(query)
+	if not hit.is_empty():
+		return hit
+	query.collide_with_bodies = true
+	query.collision_mask = FIREARM_RAY_MASK
+	return space.intersect_ray(query)
 
 
 static func consume_shot(mag: int, reserve: int, mag_size: int) -> Dictionary:

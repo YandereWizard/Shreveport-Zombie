@@ -9,13 +9,13 @@ size = Vector2(24, 64)
 size = Vector2(20, 24)
 
 [sub_resource type="RectangleShape2D" id="RectangleShape2D_torso"]
-size = Vector2(24, 36)
+size = Vector2(24, 28)
 
 [sub_resource type="RectangleShape2D" id="RectangleShape2D_arm"]
 size = Vector2(16, 22)
 
 [sub_resource type="RectangleShape2D" id="RectangleShape2D_leg"]
-size = Vector2(26, 24)
+size = Vector2(28, 42)
 
 [node name="Zombie" type="CharacterBody2D"]
 collision_layer = 4
@@ -44,7 +44,7 @@ collision_layer = 32
 collision_mask = 0
 
 [node name="CollisionShape2D" type="CollisionShape2D" parent="Body"]
-position = Vector2(0, -46)
+position = Vector2(0, -58)
 shape = SubResource("RectangleShape2D_torso")
 
 [node name="Arm" type="Area2D" parent="."]
@@ -60,5 +60,5 @@ collision_layer = 128
 collision_mask = 0
 
 [node name="CollisionShape2D" type="CollisionShape2D" parent="Leg"]
-position = Vector2(0, -12)
+position = Vector2(0, -21)
 shape = SubResource("RectangleShape2D_leg")
