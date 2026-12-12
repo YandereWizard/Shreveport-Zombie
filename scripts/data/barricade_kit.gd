@@ -30,6 +30,9 @@ extends Resource
 @export var hook: String = ""
 @export var dusk_modulate: bool = true
 @export var bright_palette: bool = false
+@export var fit_visual_width: bool = false
+@export var per_bay_layout: bool = false
+@export var bay_front_u: float = -1.0
 @export var intact_path: String = "res://assets/barricades/default_barricade_intact.png"
 @export var damaged_path: String = "res://assets/barricades/default_barricade_damaged.png"
 @export var collapsing_path: String = "res://assets/barricades/default_barricade_collapsing.png"
@@ -80,6 +83,9 @@ static func from_dict(d: Dictionary) -> BarricadeKit:
 	k.hook = str(d.get("hook", ""))
 	k.dusk_modulate = bool(d.get("dusk_modulate", true))
 	k.bright_palette = bool(d.get("bright_palette", false))
+	k.fit_visual_width = bool(d.get("fit_visual_width", false))
+	k.per_bay_layout = bool(d.get("per_bay_layout", k.fit_visual_width))
+	k.bay_front_u = float(d.get("bay_front_u", -1.0))
 	k.intact_path = _res_path(d.get("intact", k.line_dir + "/default_barricade_intact.png"))
 	k.damaged_path = _res_path(d.get("damaged", k.line_dir + "/default_barricade_damaged.png"))
 	k.collapsing_path = _res_path(d.get("collapsing", k.line_dir + "/default_barricade_collapsing.png"))

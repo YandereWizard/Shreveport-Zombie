@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""Riverfront casino plate: empty promenade + Red River water mask."""
+"""Riverfront casino plate: empty promenade + Red River water mask.
+
+Padding is a solid night-sky fill — never a stretched 8px edge strip, which
+ghosted the SHREVEPORT CASINO marquee and smeared the viewport rim.
+"""
 from __future__ import annotations
 
 import json
@@ -7,13 +11,14 @@ from pathlib import Path
 
 import cv2
 import numpy as np
-from PIL import Image, ImageDraw, ImageFilter
+from PIL import Image, ImageDraw
 
 ROOT = Path(__file__).resolve().parents[1]
 REF = ROOT / "tools" / "refs" / "casino_promenade_empty.jpg"
 WORLD = ROOT / "assets" / "sprites" / "world"
 SCENE_W, SCENE_H = 1280, 720
 PAD_X, PAD_Y = 240, 120
+NIGHT_SKY = (0, 5, 17, 255)
 
 
 def save(img: Image.Image, path: Path) -> None:
@@ -22,24 +27,22 @@ def save(img: Image.Image, path: Path) -> None:
     print("wrote", path, img.size)
 
 
-def _tileable_h(rgb: np.ndarray, blend: int = 48) -> np.ndarray:
-    """Cross-fade left/right so the river shader can wrap on X."""
-    w = rgb.shape[1]
-    b = min(blend, w // 4)
-    if b < 4:
-        return rgb
-    out = rgb.copy()
-    left = rgb[:, :b]
-    right = rgb[:, -b:]
-    t = np.linspace(0.0, 1.0, b, dtype=np.float32)[None, :, None]
-    mixed = right.astype(np.float32) * (1.0 - t) + left.astype(np.float32) * t
-    out[:, -b:] = mixed.astype(np.uint8)
-    out[:, :b] = mixed.astype(np.uint8)
-    return out
+def pad_clean(scene: Image.Image, pad_x: int, pad_y: int, fill=NIGHT_SKY) -> Image.Image:
+    """Letterbox the 1280×720 plate in night sky. No edge-pixel smearing."""
+    w, h = scene.size
+    canvas = Image.new("RGBA", (w + pad_x * 2, h + pad_y * 2), fill)
+    src = scene.convert("RGBA")
+    canvas.paste(src, (pad_x, pad_y), src)
+    return canvas
 
 
 def river_mask(im: Image.Image) -> Image.Image:
-    """Water around the empty pier — top, left, and bottom Red River strips."""
+    """Water around the empty pier — top, left, and bottom Red River strips.
+
+    Alpha is locked to the painted water silhouette. Promenade stone, red
+    carpet, awning, columns, stanchions, and the marquee stay at alpha 0 so
+    the flow shader cannot bleed onto the terrace or building.
+    """
     px = np.array(im.convert("RGB"))
     h, w = px.shape[:2]
     r, g, b = px[:, :, 0].astype(np.int16), px[:, :, 1].astype(np.int16), px[:, :, 2].astype(np.int16)
@@ -68,29 +71,27 @@ def river_mask(im: Image.Image) -> Image.Image:
     water = keep[labels] == 1
     k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7))
     water_u8 = cv2.erode(water.astype(np.uint8) * 255, k, iterations=2)
-    water_u8 = cv2.dilate(water_u8, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3)), iterations=1)
-    water_u8 = cv2.GaussianBlur(water_u8, (0, 0), 1.4)
+    ## Punch warm terrace / brass / carpet / building so the shader never
+    ## lights the promenade or awning.
+    warm = (r > g + 8) & (r > 35) & (b < r + 8)
+    stone = (np.abs(r - g) < 28) & (r > 38) & (r < 150) & (b < r + 4) & (lum > 36)
+    dry = (warm | stone | green) & ~navy
+    dry_u8 = cv2.dilate(
+        dry.astype(np.uint8) * 255,
+        cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5)),
+        iterations=2,
+    )
+    water_u8 = np.where(dry_u8 > 0, np.uint8(0), water_u8)
+    water_u8 = cv2.erode(water_u8, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3)), iterations=1)
+    ## Marquee / awning / column quadrant is never water.
+    water_u8[:300, 1000:] = 0
+    water_u8 = cv2.GaussianBlur(water_u8, (0, 0), 1.15)
     river_rgb = px.copy()
     river_rgb[:, :, 0] = np.clip(river_rgb[:, :, 0] * 0.82, 0, 255)
     river_rgb[:, :, 2] = np.clip(river_rgb[:, :, 2] * 1.10 + 10, 0, 255)
     out = Image.fromarray(river_rgb, "RGB").convert("RGBA")
     out.putalpha(Image.fromarray(water_u8, "L"))
     return out
-
-
-def extend_edges(scene: Image.Image, pad_x: int, pad_y: int) -> Image.Image:
-    w, h = scene.size
-    canvas = Image.new("RGBA", (w + pad_x * 2, h + pad_y * 2), (8, 12, 28, 255))
-    top = scene.crop((0, 0, w, 8)).resize((w + pad_x * 2, pad_y), Image.BILINEAR)
-    canvas.paste(top, (0, 0))
-    bot = scene.crop((0, h - 8, w, h)).resize((w + pad_x * 2, pad_y), Image.BILINEAR)
-    canvas.paste(bot, (0, h + pad_y))
-    left = scene.crop((0, 0, 8, h)).resize((pad_x, h), Image.BILINEAR)
-    right = scene.crop((w - 8, 0, w, h)).resize((pad_x, h), Image.BILINEAR)
-    canvas.paste(left, (0, pad_y))
-    canvas.paste(right, (w + pad_x, pad_y))
-    canvas.paste(scene, (pad_x, pad_y))
-    return canvas
 
 
 def make_reel_strip() -> Image.Image:
@@ -130,8 +131,10 @@ def emit_casino_world() -> dict:
         src = src.resize((SCENE_W, SCENE_H), Image.LANCZOS)
     scene = src
     save(scene, WORLD / "casino_scene.png")
-    save(extend_edges(scene, PAD_X, PAD_Y), WORLD / "casino_scene_padded.png")
+    save(pad_clean(scene, PAD_X, PAD_Y, NIGHT_SKY), WORLD / "casino_scene_padded.png")
 
+    ## These crops exist for the asset catalog. MapBuilder no longer spawns them
+    ## on casino — they used to duplicate the marquee as a ghosted sign.
     save(scene.crop((0, 0, SCENE_W, 140)).resize((1920, 260), Image.LANCZOS), WORLD / "casino_sky.png")
     save(scene.crop((0, 0, SCENE_W, 180)).resize((1920, 260), Image.LANCZOS), WORLD / "casino_backdrop.png")
     save(scene.crop((0, 70, 360, SCENE_H)).resize((800, 760), Image.LANCZOS), WORLD / "casino_terrace_left.png")
@@ -140,9 +143,8 @@ def emit_casino_world() -> dict:
 
     river = river_mask(scene)
     save(river, WORLD / "casino_river.png")
-    padded_river = extend_edges(river, PAD_X, PAD_Y)
-    # Keep a padded full-frame mask so the overlay matches CasinoScene 1:1.
-    save(padded_river, WORLD / "casino_river_band.png")
+    ## Transparent margin so a leftover padded overlay cannot smear water.
+    save(pad_clean(river, PAD_X, PAD_Y, (0, 0, 0, 0)), WORLD / "casino_river_band.png")
 
     strip = make_reel_strip()
     save(strip, ROOT / "assets" / "sprites" / "barricade_casino" / "reel_strip.png")
@@ -152,6 +154,7 @@ def emit_casino_world() -> dict:
         "river": "full_frame_water_mask",
         "promenade": "empty",
         "bright_palette": True,
+        "pad": "night_sky_fill",
     }
     (WORLD / "casino_art.json").write_text(json.dumps(info, indent=2))
     print("casino world", json.dumps(info))

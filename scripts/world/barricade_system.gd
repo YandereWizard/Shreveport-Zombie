@@ -377,10 +377,14 @@ static func layout_for(location_id: String, barricade_id: String) -> Dictionary:
 			"location_id": location_id,
 			"barricade_id": barricade_id,
 		}
+	var wall_x := BARRICADE_X
+	if location_id == "casino":
+		## Sit the slot wall on the terrace, left of the painted columns/awning.
+		wall_x = 828.0
 	return {
 		"top": PLAYABLE_TOP,
 		"section_h": span / float(SECTION_COUNT),
-		"x": BARRICADE_X,
+		"x": wall_x,
 		"location_id": location_id,
 		"barricade_id": barricade_id,
 	}

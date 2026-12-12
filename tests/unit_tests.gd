@@ -5506,6 +5506,11 @@ func _test_world_art_loads() -> void:
 func _test_casino_map() -> void:
 	var loc: LocationData = Catalog.get_location("casino")
 	_ok("casino_registered", loc != null and loc.id == "casino", str(loc.id if loc else "null"))
+	_ok(
+		"casino_scene_path_for",
+		MapBuilder.scene_path_for("casino").ends_with("casino_scene.png"),
+		MapBuilder.scene_path_for("casino")
+	)
 	_ok("casino_display_name", loc != null and loc.display_name.to_lower().contains("casino"))
 	_ok(
 		"casino_lane_6_2_bodies",
@@ -5527,6 +5532,7 @@ func _test_casino_map() -> void:
 	_ok("casino_kit_six_slots", kit != null and kit.resolved_segment_count() == 6 and kit.segments.size() == 6)
 	_ok("casino_kit_bright", kit != null and kit.bright_palette and not kit.dusk_modulate)
 	_ok("casino_kit_reel_hook", kit != null and kit.hook_ids_in_layout().has("spinning_reel"))
+	_ok("casino_kit_per_bay", kit != null and kit.per_bay_layout and kit.fit_visual_width)
 	_ok("casino_shoot_over", kit != null and kit.has_slot("shoot_over") and kit.shoot_over_height <= 58.0)
 	for i in range(6):
 		_ok("casino_stage1_%d" % i, ResourceLoader.exists(BarricadeSystem.section_sprite_path(i, 1, kit)))
@@ -5557,6 +5563,44 @@ func _test_casino_map() -> void:
 	await get_tree().process_frame
 	_ok("casino_map_info", str(night.map_info.get("location_id", "")) == "casino")
 	var world: Node = night.get_node_or_null("World")
+	if world:
+		var stray := PackedStringArray([
+			"Street", "FrontLawn", "Curb", "PorchYard", "HouseFacade",
+			"CasinoBackdrop", "NeighborhoodBackdrop",
+		])
+		for nm in stray:
+			var sn: Node = world.get_node_or_null(nm)
+			_ok("casino_no_stray_%s" % nm, sn == null, str(sn))
+		var lamps := 0
+		for child in world.get_children():
+			if child is PointLight2D:
+				lamps += 1
+		_ok("casino_no_extra_lamps", lamps == 0, "lights=%s" % lamps)
+		var scene_n: Sprite2D = world.get_node_or_null("CasinoScene")
+		_ok("casino_scene_present", scene_n != null and scene_n.texture != null)
+		_ok(
+			"casino_scene_unpadded",
+			scene_n != null and str(scene_n.texture.resource_path).ends_with("casino_scene.png"),
+			str(scene_n.texture.resource_path if scene_n and scene_n.texture else "missing")
+		)
+		_ok(
+			"casino_scene_native_xy",
+			scene_n != null and is_equal_approx(scene_n.position.x, 0.0) and is_equal_approx(scene_n.position.y, 0.0),
+			str(scene_n.position if scene_n else Vector2.ZERO)
+		)
+		_ok(
+			"casino_scene_native_scale",
+			scene_n != null and is_equal_approx(scene_n.scale.x, 1.0) and is_equal_approx(scene_n.scale.y, 1.0),
+			str(scene_n.scale if scene_n else Vector2.ZERO)
+		)
+		var fill: Node = world.get_node_or_null("Sky")
+		_ok("casino_margin_is_fill", fill is ColorRect, str(fill))
+		if fill is ColorRect:
+			_ok(
+				"casino_fill_behind_scene",
+				scene_n != null and (fill as ColorRect).z_index < scene_n.z_index
+			)
+			_ok("casino_fill_navy", (fill as ColorRect).color.b < 0.15 and (fill as ColorRect).color.r < 0.08)
 	var river: Node = null
 	if world:
 		river = world.get_node_or_null("RedRiverWater")
@@ -5579,6 +5623,25 @@ func _test_casino_map() -> void:
 		var rtex: Texture2D = river.get("texture") as Texture2D
 		if rtex:
 			_ok("casino_river_full_frame", rtex.get_height() > 200, "h=%s" % rtex.get_height())
+			_ok(
+				"casino_river_unpadded_tex",
+				not str(rtex.resource_path).contains("band"),
+				str(rtex.resource_path)
+			)
+			var rimg: Image = rtex.get_image()
+			if rimg:
+				_ok("casino_river_not_on_carpet", rimg.get_pixel(640, 360).a < 0.08, "a=%s" % rimg.get_pixel(640, 360).a)
+				_ok("casino_river_not_on_awning", rimg.get_pixel(980, 200).a < 0.08, "a=%s" % rimg.get_pixel(980, 200).a)
+				_ok("casino_river_not_on_marquee", rimg.get_pixel(1050, 90).a < 0.08, "a=%s" % rimg.get_pixel(1050, 90).a)
+				_ok("casino_river_not_on_column", rimg.get_pixel(920, 260).a < 0.08, "a=%s" % rimg.get_pixel(920, 260).a)
+				_ok("casino_river_has_water", rimg.get_pixel(40, 40).a > 0.4, "a=%s" % rimg.get_pixel(40, 40).a)
+		if river is Node2D:
+			_ok(
+				"casino_river_at_origin",
+				is_equal_approx((river as Node2D).position.x, 0.0) and is_equal_approx((river as Node2D).position.y, 0.0),
+				str((river as Node2D).position)
+			)
+			_ok("casino_river_over_scene", (river as Node2D).z_index > -12 and (river as Node2D).z_index < 0)
 	var mod: Node = world.get_node_or_null("NightModulate") if world else null
 	if mod is CanvasModulate:
 		var c: Color = (mod as CanvasModulate).color
@@ -5596,6 +5659,24 @@ func _test_casino_map() -> void:
 			_ok("casino_live_stage1_%d" % i, bar.section_stage(i) == 1)
 		var s0: Sprite2D = bar.get_node_or_null("Section0/Sprite")
 		_ok("casino_sprite_from_kit", s0 != null and s0.texture != null and str(s0.texture.resource_path).contains("barricade_casino"))
+		var title: Node = bar.get_node_or_null("Label")
+		_ok("casino_no_debug_title", title == null or not title.visible)
+		for i in range(6):
+			var lab_i: Node = bar.get_node_or_null("Section%d/Label" % i)
+			_ok("casino_no_section_label_%d" % i, lab_i == null or not lab_i.visible)
+			var box_i: CanvasItem = bar.get_node_or_null("Section%d/Box" % i) as CanvasItem
+			_ok("casino_no_fallback_box_%d" % i, box_i == null or not box_i.visible)
+			var spr_i: Sprite2D = bar.get_node_or_null("Section%d/Sprite" % i)
+			_ok("casino_bay_region_%d" % i, spr_i != null and spr_i.region_enabled)
+			if spr_i and spr_i.region_enabled:
+				var vis_w: float = spr_i.region_rect.size.x * absf(spr_i.scale.x)
+				_ok("casino_bay_width_%d" % i, vis_w >= 48.0 and vis_w <= 140.0, "w=%s" % vis_w)
+				var right_x: float = bar.position.x + spr_i.position.x + vis_w * 0.5
+				_ok(
+					"casino_bay_not_over_house_%d" % i,
+					right_x < BarricadeSystem.HOUSE_X + 8.0,
+					"right=%s house=%s" % [right_x, BarricadeSystem.HOUSE_X]
+				)
 		var s0h: Node = bar.get_node_or_null("Section0")
 		if s0h and s0h.has_meta("reel_placement"):
 			var rp: Dictionary = s0h.get_meta("reel_placement")
@@ -5653,7 +5734,14 @@ func _test_casino_map() -> void:
 		_ok("casino_rubble_texture", rubble_spr != null and rubble_spr.texture != null and str(rubble_spr.texture.resource_path).contains("rubble"))
 		_ok("casino_neighbors_stand", bar.section_stage(1) == 1 and bar.section_stage(3) == 1)
 	var p0 := BarricadeSystem.player_spawn(0)
-	_ok("casino_player_right_of_slots", p0.x > BarricadeSystem.BARRICADE_X)
+	var casino_wall_x := float(BarricadeSystem.layout_for("casino", "front").get("x", 0.0))
+	_ok("casino_wall_left_of_columns", casino_wall_x < 900.0, "x=%s" % casino_wall_x)
+	_ok("casino_player_right_of_slots", p0.x > casino_wall_x, "p=%s wall=%s" % [p0.x, casino_wall_x])
+	_ok(
+		"casino_lane_behind_wall",
+		loc != null and loc.player_min_x > casino_wall_x and loc.player_min_x < BarricadeSystem.HOUSE_X,
+		"min=%s wall=%s" % [loc.player_min_x if loc else -1, casino_wall_x]
+	)
 	_ok(
 		"casino_player_lane_width",
 		loc != null and is_equal_approx(loc.resolved_player_max_x() - loc.player_min_x, loc.defense_lane_width_px())
