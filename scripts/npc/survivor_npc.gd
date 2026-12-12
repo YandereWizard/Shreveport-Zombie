@@ -427,10 +427,10 @@ func _orient_weapon() -> void:
 		if w and w.reload_seconds > 0.001:
 			progress = clampf(1.0 - reload_left / w.reload_seconds, 0.0, 1.0)
 	muzzle.rotation = WeaponGrip.weapon_angle(pose, aim, left, progress)
-	if pose == WeaponGrip.POSE_RELOAD:
+	if anim_sm and anim_sm.uses_aim_arms():
+		muzzle.position = WeaponGrip.hand_local(pose, left, s, shoulder, aim, progress)
+	elif pose == WeaponGrip.POSE_RELOAD:
 		muzzle.position = WeaponGrip.reload_hand_at(progress, left, s, shoulder)
-	elif anim_sm and anim_sm.uses_aim_arms():
-		muzzle.position = WeaponGrip.hand_local(pose, left, s, shoulder, aim)
 	elif anim_sm:
 		muzzle.position = anim_sm.muzzle_local()
 	else:

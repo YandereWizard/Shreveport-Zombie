@@ -12,31 +12,22 @@ const POSE_LOWERED := "lowered"
 const POSES := [POSE_AIM, POSE_FIRE, POSE_RELOAD, POSE_LOWERED]
 
 const GRIP_TOLERANCE_PX := 8.0
-## Palm of the 96×56 left-pointing arm texture (paint_arm hand rect center)
-## relative to ARM_PIVOT_PX (72, 24). Distance ≈ 61 px.
-const ARM_PALM_PX := Vector2(14.0, 24.0)
+## Center of the painted fist on the 96×56 left-pointing arm (pivot 72, 24).
+## Skin of the fist occupies x=26..36. Seat on the wrist side of that range
+## so the fingers wrap the grip instead of stopping short of it.
+const ARM_PALM_PX := Vector2(34.0, 25.0)
 ## Distance from shoulder pivot to palm along the rotating aim-arm, in sheet
 ## pixels (before world scale). Matches the overlay arm texture.
-const ARM_HAND_REACH_PX := 58.0
-## Reload / lowered sit a short reach down-forward from the shoulder so the
-## barrel stays at chest-to-waist height — never at the feet.
+const ARM_HAND_REACH_PX := 38.0
 const RELOAD_FROM_SHOULDER := Vector2(16.0, 18.0)
 const LOWERED_FROM_SHOULDER := Vector2(14.0, 24.0)
 const RELOAD_HAND := Vector2(12.0, -78.0)
 const LOWERED_HAND := Vector2(10.0, -68.0)
 const FALLBACK_HAND := Vector2(10.0, -36.0)
-## ~30° muzzle dip during reload; walking-lowered is a bit more.
+## Reload dips the *whole overlay arm* (and the gun glued to its palm).
 const RELOAD_DIP := 0.52
 const LOWERED_DIP := 0.70
-## Four-frame reload (aim → drop → hip pouch → recover) in sheet pixels from
-## the shoulder. Matches SurvivorAnimationLibrary reload rows.
-const RELOAD_FRAME_FROM_SHOULDER := [
-	Vector2(28.0, 4.0),
-	Vector2(18.0, 16.0),
-	Vector2(14.0, 24.0),
-	Vector2(22.0, 10.0),
-]
-const RELOAD_FRAME_DIP := [0.18, 0.48, 0.70, 0.32]
+const RELOAD_FRAME_DIP := [0.22, 0.48, 0.72, 0.36]
 const WALK_BOB_PX := 2.4
 
 
@@ -78,20 +69,12 @@ static func reload_hand_at(
 	shoulder: Vector2 = Vector2.ZERO,
 	frame_index: int = -1
 ) -> Vector2:
-	var keys: Array = RELOAD_FRAME_FROM_SHOULDER
-	var idx := frame_index
-	if idx < 0:
-		idx = clampi(int(floor(clampf(progress, 0.0, 0.999) * float(keys.size()))), 0, keys.size() - 1)
-	else:
-		idx = clampi(idx, 0, keys.size() - 1)
-	var off: Vector2 = keys[idx] * scale
-	off.x = -absf(off.x) if facing_left else absf(off.x)
+	## Reload keeps the grip on the overlay palm. The arm rotates down by
+	## `reload_dip_at`; the gun follows that palm — never a separate chest slot.
+	var ang := weapon_angle(POSE_RELOAD, PI if facing_left else 0.0, facing_left, progress, frame_index)
 	if shoulder != Vector2.ZERO:
-		return shoulder + off
-	var h := RELOAD_HAND * scale
-	if facing_left:
-		return Vector2(-absf(h.x), h.y)
-	return Vector2(absf(h.x), h.y)
+		return shoulder + palm_local(ang, scale)
+	return fallback_hand(facing_left, scale)
 
 
 static func reload_dip_at(progress: float, frame_index: int = -1) -> float:
@@ -153,16 +136,11 @@ static func hand_local(
 	frame_index: int = -1,
 	walk_phase: float = 0.0
 ) -> Vector2:
-	match pose:
-		POSE_RELOAD:
-			return reload_hand_at(progress, facing_left, scale, shoulder, frame_index)
-		POSE_LOWERED:
-			return lowered_hand(facing_left, scale, shoulder)
-		_:
-			var bob := locomotion_bob(walk_phase, scale) if pose != POSE_FIRE else Vector2.ZERO
-			if shoulder != Vector2.ZERO:
-				return shoulder + palm_local(aim_angle, scale) + bob
-			return fallback_hand(facing_left, scale) + bob
+	var ang := weapon_angle(pose, aim_angle, facing_left, progress, frame_index)
+	var bob := locomotion_bob(walk_phase, scale) if pose == POSE_AIM else Vector2.ZERO
+	if shoulder != Vector2.ZERO:
+		return shoulder + palm_local(ang, scale) + bob
+	return fallback_hand(facing_left, scale) + bob
 
 
 static func aligned(hand: Vector2, grip: Vector2, tolerance: float = GRIP_TOLERANCE_PX) -> bool:

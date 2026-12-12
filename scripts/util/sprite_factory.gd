@@ -114,15 +114,15 @@ const AR_ON_SCREEN_MIN := 36.0
 const AR_ON_SCREEN_MAX := 42.0
 
 const WEAPON_SPEC := {
-	"pistol": {"size": Vector2i(56, 28), "grip": Vector2(10, 20), "barrel_tip": Vector2(54, 10), "on_screen_length": 19.0},
+	"pistol": {"size": Vector2i(56, 28), "grip": Vector2(12, 20), "barrel_tip": Vector2(54, 10), "on_screen_length": 19.0},
 	"hunting_rifle": {"size": Vector2i(108, 32), "grip": Vector2(22, 22), "barrel_tip": Vector2(104, 12), "on_screen_length": 41.0},
-	"revolver": {"size": Vector2i(58, 30), "grip": Vector2(8, 21), "barrel_tip": Vector2(54, 11), "on_screen_length": 21.0},
+	"revolver": {"size": Vector2i(58, 30), "grip": Vector2(10, 21), "barrel_tip": Vector2(54, 11), "on_screen_length": 21.0},
 	"shotgun": {"size": Vector2i(108, 32), "grip": Vector2(24, 22), "barrel_tip": Vector2(104, 12), "on_screen_length": 40.0},
 	"mp5": {"size": Vector2i(84, 28), "grip": Vector2(22, 22), "barrel_tip": Vector2(80, 10), "on_screen_length": 34.0},
 	"assault_rifle": {"size": Vector2i(96, 30), "grip": Vector2(22, 22), "barrel_tip": Vector2(92, 11), "on_screen_length": 38.0},
-	"baseball_bat": {"size": Vector2i(84, 24), "grip": Vector2(12, 12), "barrel_tip": Vector2(80, 12), "on_screen_length": 35.0},
-	"chainsaw": {"size": Vector2i(92, 34), "grip": Vector2(8, 22), "barrel_tip": Vector2(88, 14), "on_screen_length": 38.0},
-	"chainsaw_buzz": {"size": Vector2i(92, 34), "grip": Vector2(8, 22), "barrel_tip": Vector2(88, 14), "on_screen_length": 38.0},
+	"baseball_bat": {"size": Vector2i(84, 24), "grip": Vector2(16, 12), "barrel_tip": Vector2(80, 12), "on_screen_length": 35.0},
+	"chainsaw": {"size": Vector2i(92, 34), "grip": Vector2(10, 22), "barrel_tip": Vector2(88, 14), "on_screen_length": 38.0},
+	"chainsaw_buzz": {"size": Vector2i(92, 34), "grip": Vector2(10, 22), "barrel_tip": Vector2(88, 14), "on_screen_length": 38.0},
 }
 
 

@@ -338,7 +338,7 @@ const ARM_TEXTURES := {
 }
 const ARM_PIVOT_PX := Vector2(72, 24)
 const ARM_TEX_SIZE := Vector2(96, 56)
-const ARM_PALM_PX := Vector2(14, 24)
+const ARM_PALM_PX := Vector2(34, 25)
 
 
 static func uses_aim_arms(logical: String) -> bool:

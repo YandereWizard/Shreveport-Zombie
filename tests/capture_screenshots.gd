@@ -801,17 +801,27 @@ func _shot_player_guns_reload_check() -> void:
 		player.name_label.visible = false
 	if player.hp_bar:
 		player.hp_bar.visible = false
+	if player.ankle_light:
+		player.ankle_light.visible = false
+	if player.ankle_glow:
+		player.ankle_glow.visible = false
 	player.set_physics_process(false)
+	player.set_process(false)
+	for n in night.get_children():
+		if n is CanvasLayer:
+			n.visible = false
 	if cam:
-		cam.position = player.global_position + Vector2(-32.0, -34.0)
-		cam.zoom = Vector2(3.2, 3.2)
+		cam.set_process(false)
+		cam.position_smoothing_enabled = false
+		cam.position = player.global_position + Vector2(-24.0, -44.0)
+		cam.zoom = Vector2(4.1, 4.1)
 		cam.enabled = true
 		cam.make_current()
 	await get_tree().process_frame
 	await get_tree().process_frame
 	var ids: PackedStringArray = WeaponGrip.all_weapon_ids()
-	var cell_w := 240
-	var cell_h := 280
+	var cell_w := 300
+	var cell_h := 250
 	var cols := 4
 	var rows := int(ceil(float(ids.size() * 2) / float(cols)))
 	var composite := Image.create(cell_w * cols, cell_h * rows, false, Image.FORMAT_RGBA8)
@@ -839,8 +849,8 @@ func _shot_player_guns_reload_check() -> void:
 			player.muzzle_flash = float(pose["flash"])
 			if w and not w.is_melee:
 				player.reload_left = w.reload_seconds * float(pose["reload"])
-				if str(pose["force"]) == WeaponGrip.POSE_RELOAD and player.anim_sm:
-					player.anim_sm.notify_reload()
+				if player.anim_sm and str(pose["force"]) == WeaponGrip.POSE_RELOAD:
+					player.anim_sm.set_reloading(true)
 			else:
 				player.reload_left = 0.0
 				if player.anim_sm:
@@ -851,13 +861,29 @@ func _shot_player_guns_reload_check() -> void:
 				player._update_anim(0.0)
 			if player.has_method("_orient_weapon"):
 				player._orient_weapon()
-			if player.flash and str(pose["force"]) != WeaponGrip.POSE_FIRE:
-				player.flash.visible = false
-				player.muzzle_flash = 0.0
+			player.muzzle_flash = 0.0 if str(pose["force"]) != WeaponGrip.POSE_FIRE else player.muzzle_flash
+			if player.flash:
+				player.flash.visible = str(pose["force"]) == WeaponGrip.POSE_FIRE and player.muzzle_flash > 0.0
 			if cam:
-				cam.position = player.global_position + Vector2(-32.0, -34.0)
+				cam.set_process(false)
+				cam.zoom = Vector2(4.1, 4.1)
+				cam.position = player.global_position + Vector2(-24.0, -44.0)
+			if player.ankle_light:
+				player.ankle_light.visible = false
+			if player.ankle_glow:
+				player.ankle_glow.visible = false
 			await get_tree().process_frame
-			await get_tree().create_timer(0.12).timeout
+			await get_tree().create_timer(0.08).timeout
+			if player.has_method("_orient_weapon"):
+				player._orient_weapon()
+			if str(pose["force"]) != WeaponGrip.POSE_FIRE or (w and w.is_melee):
+				player.muzzle_flash = 0.0
+			if player.flash:
+				player.flash.visible = player.muzzle_flash > 0.0 and str(pose["force"]) == WeaponGrip.POSE_FIRE and not (w and w.is_melee)
+			if player.ankle_light:
+				player.ankle_light.visible = false
+			if player.ankle_glow:
+				player.ankle_glow.visible = false
 			var frame: Image = get_viewport().get_texture().get_image()
 			if frame:
 				var crop := _center_crop(frame, cell_w, cell_h)

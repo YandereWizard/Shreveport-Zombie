@@ -3765,11 +3765,11 @@ func _test_baseball_bat_melee() -> void:
 	player.facing = -1.0
 	player._orient_weapon()
 	if player.muzzle and player.anim_sm:
-		var hands: Vector2 = player.anim_sm.muzzle_local()
+		var palm: Vector2 = player._shoulder_local() + WeaponGrip.palm_local(player.aim_angle, player._arm_scale())
 		_ok(
 			"bat_grip_at_hands",
-			player.muzzle.position.distance_to(hands) < 8.0,
-			"muzzle=%s hands=%s" % [player.muzzle.position, hands]
+			player.muzzle.position.distance_to(palm) < 4.0,
+			"muzzle=%s palm=%s" % [player.muzzle.position, palm]
 		)
 
 	player.velocity = Vector2.ZERO
@@ -5488,11 +5488,19 @@ func _test_gun_to_hand_all_states() -> void:
 	GameState.reset_run_economy()
 	GameState.test_mode = true
 	GameState.ensure_player(1, "convict")
-	_ok("palm_reach_matches_arm", is_equal_approx(WeaponGrip.ARM_HAND_REACH_PX, 58.0))
+	_ok("palm_reach_matches_arm", is_equal_approx(WeaponGrip.ARM_HAND_REACH_PX, 38.0))
 	_ok(
 		"palm_offset_left",
-		WeaponGrip.palm_local(PI, 1.0).x < -50.0 and absf(WeaponGrip.palm_local(PI, 1.0).y) < 4.0,
+		WeaponGrip.palm_local(PI, 1.0).x < -35.0 and WeaponGrip.palm_local(PI, 1.0).x > -42.0 and absf(WeaponGrip.palm_local(PI, 1.0).y) < 5.0,
 		"off=%s" % WeaponGrip.palm_local(PI, 1.0)
+	)
+	_ok("palm_inside_painted_fist", WeaponGrip.ARM_PALM_PX.x >= 26.0 and WeaponGrip.ARM_PALM_PX.x <= 36.0)
+	var aim_reach := WeaponGrip.palm_local(PI, 1.0).length()
+	var reload_reach := WeaponGrip.palm_local(WeaponGrip.weapon_angle(WeaponGrip.POSE_RELOAD, PI, true, 0.5, 2), 1.0).length()
+	_ok(
+		"reload_palm_keeps_arm_reach",
+		reload_reach > aim_reach * 0.75,
+		"aim=%s reload=%s" % [aim_reach, reload_reach]
 	)
 	var ar_tex: Texture2D = SpriteFactory.weapon_texture("assault_rifle")
 	var pistol_tex: Texture2D = SpriteFactory.weapon_texture("pistol")
@@ -5611,6 +5619,44 @@ func _test_gun_to_hand_all_states() -> void:
 					p.muzzle != null and p.muzzle.position.y < -28.0,
 					"y=%s" % (p.muzzle.position.y if p.muzzle else 0.0)
 				)
+				_ok(
+					"reload_arm_visible_p%s_%s" % [str(int(step * 100.0)), wid],
+					p.shoulder_pivot != null and p.shoulder_pivot.visible and p.anim_sm.uses_aim_arms()
+				)
+				_ok(
+					"reload_arm_matches_gun_p%s_%s" % [str(int(step * 100.0)), wid],
+					p.shoulder_pivot != null
+					and absf(angle_difference(p.shoulder_pivot.rotation, SurvivorAnimationLibrary.arm_rotation_for_aim(p.muzzle.rotation))) < 0.08,
+					"arm=%s gun=%s" % [p.shoulder_pivot.rotation if p.shoulder_pivot else 0.0, p.muzzle.rotation if p.muzzle else 0.0]
+				)
+				var glued: Vector2 = p._shoulder_local() + WeaponGrip.palm_local(p.muzzle.rotation, p._arm_scale())
+				_ok(
+					"reload_glued_to_palm_p%s_%s" % [str(int(step * 100.0)), wid],
+					p.muzzle != null and p.muzzle.position.distance_to(glued) < 3.5,
+					"muzzle=%s palm=%s" % [p.muzzle.position if p.muzzle else Vector2.ZERO, glued]
+				)
+				_ok(
+					"reload_body_hides_baked_gun_p%s_%s" % [str(int(step * 100.0)), wid],
+					p.sprite == null or not str(p.sprite.animation).contains("reload"),
+					"clip=%s" % (p.sprite.animation if p.sprite else "")
+				)
+			p.aim_angle = 0.0
+			p.reload_left = dur * 0.45
+			p._update_anim(0.0)
+			p._orient_weapon()
+			var glued_r: Vector2 = p._shoulder_local() + WeaponGrip.palm_local(p.muzzle.rotation, p._arm_scale())
+			_ok(
+				"reload_glued_right_%s" % wid,
+				p.muzzle != null and p.muzzle.position.distance_to(glued_r) < 3.5,
+				"muzzle=%s palm=%s" % [p.muzzle.position if p.muzzle else Vector2.ZERO, glued_r]
+			)
+			_ok(
+				"reload_arm_matches_gun_right_%s" % wid,
+				p.shoulder_pivot != null
+				and p.shoulder_pivot.visible
+				and absf(angle_difference(p.shoulder_pivot.rotation, SurvivorAnimationLibrary.arm_rotation_for_aim(p.muzzle.rotation))) < 0.08,
+				"arm=%s gun=%s" % [p.shoulder_pivot.rotation if p.shoulder_pivot else 0.0, p.muzzle.rotation if p.muzzle else 0.0]
+			)
 			p.reload_left = 0.0
 			p.anim_sm.set_reloading(false)
 			p.anim_sm.tick(0.016)

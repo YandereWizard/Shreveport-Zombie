@@ -690,6 +690,7 @@ func _orient_weapon() -> void:
 	var pose := current_weapon_pose()
 	var pose_angle := WeaponGrip.weapon_angle(pose, aim_angle, left, progress, _reload_frame_index())
 	_apply_aim_arms()
+	_suppress_baked_reload_body()
 	if muzzle:
 		muzzle.rotation = pose_angle
 		## Seat the overlay *grip pixel* on the palm in every pose (aim, fire,
@@ -1157,6 +1158,25 @@ func _refresh_ankle_visual() -> void:
 		ankle_glow.scale = Vector2(1.6, 1.6) if blink_on else Vector2(1.0, 1.0)
 
 
+func _suppress_baked_reload_body() -> void:
+	## Overlay sleeve + gun own the reload pose. The sheet reload clip still
+	## paints a baked rifle and muzzle flash on a locked-out horizontal arm,
+	## which reads as a detached gun. Keep the body on idle/walk instead.
+	if sprite == null or anim_sm == null or sprite.sprite_frames == null:
+		return
+	if not anim_sm.uses_aim_arms():
+		return
+	if current_weapon_pose() != WeaponGrip.POSE_RELOAD and not anim_sm.reloading:
+		return
+	var idle := SurvivorAnimationLibrary.resolve_clip(
+		anim_sm.weapon_category, SurvivorAnimationLibrary.IDLE, sprite.sprite_frames
+	)
+	if idle == "" or not sprite.sprite_frames.has_animation(idle):
+		return
+	if str(sprite.animation) != idle:
+		sprite.play(idle)
+
+
 func _apply_aim_arms() -> void:
 	_ensure_arm_nodes()
 	if shoulder_pivot == null or arm_sprite == null:
@@ -1175,9 +1195,7 @@ func _apply_aim_arms() -> void:
 	shoulder_pivot.position = _shoulder_local()
 	var pose := current_weapon_pose()
 	var left := ShootingFeel.aiming_left(aim_angle)
-	var ang := aim_angle
-	if pose == WeaponGrip.POSE_RELOAD or pose == WeaponGrip.POSE_LOWERED:
-		ang = WeaponGrip.weapon_angle(pose, aim_angle, left, reload_progress(), _reload_frame_index())
+	var ang := WeaponGrip.weapon_angle(pose, aim_angle, left, reload_progress(), _reload_frame_index())
 	shoulder_pivot.rotation = SurvivorAnimationLibrary.arm_rotation_for_aim(ang)
 	shoulder_pivot.scale = Vector2(s, s)
 	arm_sprite.flip_h = false
