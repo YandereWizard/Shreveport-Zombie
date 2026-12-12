@@ -344,8 +344,8 @@ const ARM_PALM_PX := Vector2(34, 25)
 static func uses_aim_arms(logical: String) -> bool:
 	var state := canonicalize(logical)
 	## Overlay sleeve + equipped gun cover idle / walk / run / fire / reload /
-	## melee swing. Body rows are gunless; hurt / death hide the overlay.
-	return state == IDLE or state == WALK or state == RUN or state == ATTACK or state == RELOAD
+	## melee swing and NPC follow. Body rows are gunless; hurt / death hide it.
+	return state == IDLE or state == WALK or state == RUN or state == ATTACK or state == RELOAD or state == FOLLOWING
 
 
 static func shoulder_px(character_id: String, category: String = SMALL_WEAPON) -> Vector2:
@@ -380,12 +380,23 @@ static func arm_reach_px(character_id: String) -> float:
 	return float(meta.get("arm_reach_px", 46.0))
 
 
-static func arm_texture_path(category: String) -> String:
-	return str(ARM_TEXTURES.get(resolve_category(category), ARM_TEXTURES[SMALL_WEAPON]))
+static func arm_texture_path(category: String, character_id: String = "") -> String:
+	var cat := resolve_category(category)
+	if character_id != "":
+		var rec := profile_for(character_id)
+		var arms: Variant = rec.get("arm_textures", {})
+		if typeof(arms) == TYPE_DICTIONARY and (arms as Dictionary).has(cat):
+			return str((arms as Dictionary)[cat])
+		var prefix := str(rec.get("arm_prefix", ""))
+		if prefix != "" and prefix != "caleb":
+			var prefixed := "res://assets/sprites/survivors/%s_arm_%s.png" % [prefix, category_prefix(cat)]
+			if ResourceLoader.exists(prefixed):
+				return prefixed
+	return str(ARM_TEXTURES.get(cat, ARM_TEXTURES[SMALL_WEAPON]))
 
 
-static func arm_texture(category: String) -> Texture2D:
-	var path := arm_texture_path(category)
+static func arm_texture(category: String, character_id: String = "") -> Texture2D:
+	var path := arm_texture_path(category, character_id)
 	if ResourceLoader.exists(path):
 		return load(path) as Texture2D
 	return null

@@ -140,7 +140,7 @@ func is_weapon_tucked() -> bool:
 
 
 func is_convict() -> bool:
-	return character_id == "convict" or SurvivorRoster.resolve_id(character_id) == "convict"
+	return character_id == "convict"
 
 
 func current_weapon_pose() -> String:
@@ -1287,7 +1287,7 @@ func _apply_aim_arms() -> void:
 	if not show:
 		return
 	var cat := anim_sm.weapon_category
-	var tex := SurvivorAnimationLibrary.arm_texture(cat)
+	var tex := SurvivorAnimationLibrary.arm_texture(cat, anim_sm.profile_id if anim_sm else character_id)
 	if tex:
 		arm_sprite.texture = tex
 	arm_sprite.offset = SurvivorAnimationLibrary.arm_sprite_offset()
