@@ -866,14 +866,18 @@ func _shot_default_map_preview(filename: String) -> void:
 		cam.zoom = Vector2(1.0, 1.0)
 		cam.enabled = true
 		cam.make_current()
-	_preview_caption(night, "INTACT  —  six organic bays, one continuous wall")
+	_preview_caption(night, "INTACT  —  100% drawn wall, six organic bays")
 	await get_tree().process_frame
 	await get_tree().create_timer(0.18).timeout
 	var left: Image = get_viewport().get_texture().get_image()
+	## Battle-damaged panel: 100 / 60 / 30 / 0% rubble / 60 / 100 side-by-side.
+	GameState.damage_barricade_section("front", 1, 50.0)
+	GameState.damage_barricade_section("front", 2, 80.0)
 	GameState.damage_barricade_section("front", 3, 999.0)
+	GameState.damage_barricade_section("front", 4, 50.0)
 	await get_tree().process_frame
 	await get_tree().process_frame
-	_preview_caption(night, "MID BAY BREACHED  —  neighbors still standing")
+	_preview_caption(night, "DRAWN STAGES  —  100% / 60% / 30% / 0% rubble")
 	await get_tree().process_frame
 	await get_tree().create_timer(0.18).timeout
 	var right: Image = get_viewport().get_texture().get_image()

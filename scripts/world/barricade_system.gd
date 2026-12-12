@@ -37,7 +37,7 @@ const BARRICADE_STAGGER_X := [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
 ## Natural 3/4 perspective slant baked into the illustrated plate.
 const BARRICADE_SLANT_DEG := 7.0
 ## Normalized X of the zombie-facing plank edge in the illustrated PNG.
-const BARRICADE_FRONT_U := 0.247
+const BARRICADE_FRONT_U := 0.258
 
 
 static func kit_for(location_id: String = "") -> BarricadeKit:
@@ -101,10 +101,10 @@ const GAP_PASS_X := 14.0
 const SWITCH_EVERY_PX := 130.0
 const WEAVE_AMP := 22.0
 const CAMERA_CENTER := Vector2(PLAYFIELD_WIDTH * 0.5, PLAYFIELD_HEIGHT * 0.5)
-## Visual damage stages for household-furniture section sprites (hp / max_hp).
-## 1 = intact (>66%), 2 = damaged (>33%..66%], 3 = collapsing (>0%..33%], 0 = rubble/gap.
-const STAGE_HIGH := 0.66
-const STAGE_MID := 0.33
+## Visual damage stages from the four hand-illustrated plates (hp / max_hp).
+## 1 = 100% drawn (>60%), 2 = 60% drawn (30%..60%], 3 = 30% drawn (>0%..30%], 0 = rubble.
+const STAGE_HIGH := 0.60
+const STAGE_MID := 0.30
 
 
 static func damage_stage_for_ratio(ratio: float) -> int:

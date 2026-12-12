@@ -20,7 +20,7 @@ extends Resource
 @export var visual_width: float = 86.0
 @export var visual_overlap: float = 18.0
 @export var slant_deg: float = 7.0
-@export var front_u: float = 0.247
+@export var front_u: float = 0.258
 @export var stagger_x: Array = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
 @export var segment_count: int = 6
 @export var segments: Array = []

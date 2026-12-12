@@ -4494,11 +4494,11 @@ func _test_live_night_defense_melee_breaks_section() -> void:
 
 func _test_barricade_art_stages() -> void:
 	_ok("stage_full", BarricadeSystem.damage_stage_for_ratio(1.0) == 1)
-	_ok("stage_near_full", BarricadeSystem.damage_stage_for_ratio(0.67) == 1)
-	_ok("stage_at_high", BarricadeSystem.damage_stage_for_ratio(0.66) == 2)
+	_ok("stage_just_above_high", BarricadeSystem.damage_stage_for_ratio(0.61) == 1)
+	_ok("stage_at_high", BarricadeSystem.damage_stage_for_ratio(0.60) == 2)
 	_ok("stage_mid", BarricadeSystem.damage_stage_for_ratio(0.50) == 2)
-	_ok("stage_just_above_mid", BarricadeSystem.damage_stage_for_ratio(0.34) == 2)
-	_ok("stage_at_mid", BarricadeSystem.damage_stage_for_ratio(0.33) == 3)
+	_ok("stage_just_above_mid", BarricadeSystem.damage_stage_for_ratio(0.31) == 2)
+	_ok("stage_at_mid", BarricadeSystem.damage_stage_for_ratio(0.30) == 3)
 	_ok("stage_low", BarricadeSystem.damage_stage_for_ratio(0.10) == 3)
 	_ok("stage_just_alive", BarricadeSystem.damage_stage_for_ratio(0.001) == 3)
 	_ok("stage_broken", BarricadeSystem.damage_stage_for_ratio(0.0) == 0)
@@ -4507,7 +4507,44 @@ func _test_barricade_art_stages() -> void:
 	_ok("stage_from_hp_60", BarricadeSystem.section_stage_from_hp(60.0) == 2)
 	_ok("stage_from_hp_20", BarricadeSystem.section_stage_from_hp(20.0) == 3)
 	_ok("stage_from_hp_0", BarricadeSystem.section_stage_from_hp(0.0) == 0)
+	_ok("drawn_stage_thresholds", is_equal_approx(BarricadeSystem.STAGE_HIGH, 0.60) and is_equal_approx(BarricadeSystem.STAGE_MID, 0.30))
 	_ok("helper_on_barricade_script", load("res://scripts/world/barricade.gd") != null)
+	var s1: Texture2D = load(BarricadeSystem.section_sprite_path(3, 1)) as Texture2D
+	var s2: Texture2D = load(BarricadeSystem.section_sprite_path(3, 2)) as Texture2D
+	var s3: Texture2D = load(BarricadeSystem.section_sprite_path(3, 3)) as Texture2D
+	var s0: Texture2D = load(BarricadeSystem.section_sprite_path(3, 0)) as Texture2D
+	_ok("drawn_stage_textures_present", s1 != null and s2 != null and s3 != null and s0 != null)
+	if s1 and s2 and s3:
+		var i1: Image = s1.get_image()
+		var i2: Image = s2.get_image()
+		var i3: Image = s3.get_image()
+		var same12 := true
+		var same13 := true
+		if i1 and i2 and i3 and i1.get_width() == i2.get_width() and i1.get_height() == i2.get_height():
+			var probe := Vector2i(i1.get_width() / 2, i1.get_height() / 2)
+			same12 = i1.get_pixelv(probe).is_equal_approx(i2.get_pixelv(probe))
+			same13 = i1.get_pixelv(probe).is_equal_approx(i3.get_pixelv(probe))
+			## Walk a few opaque pixels — tinted copies would match almost everywhere.
+			var diffs12 := 0
+			var diffs13 := 0
+			var samples := 0
+			for yy in range(8, i1.get_height() - 8, 17):
+				for xx in range(8, i1.get_width() - 8, 13):
+					var c1 := i1.get_pixel(xx, yy)
+					if c1.a < 0.4:
+						continue
+					samples += 1
+					if not c1.is_equal_approx(i2.get_pixel(xx, yy)):
+						diffs12 += 1
+					if not c1.is_equal_approx(i3.get_pixel(xx, yy)):
+						diffs13 += 1
+			same12 = samples > 0 and diffs12 < samples / 20
+			same13 = samples > 0 and diffs13 < samples / 20
+			_ok("drawn_stage2_not_a_tint", diffs12 > samples / 8, "diffs=%s samples=%s" % [diffs12, samples])
+			_ok("drawn_stage3_not_a_tint", diffs13 > samples / 8, "diffs=%s samples=%s" % [diffs13, samples])
+		else:
+			_ok("drawn_stage2_not_a_tint", not same12)
+			_ok("drawn_stage3_not_a_tint", not same13)
 	for path in BarricadeSystem.all_section_sprite_paths():
 		var tex: Texture2D = load(path) as Texture2D
 		_ok("barricade_tex:" + path.get_file(), tex != null, path)
