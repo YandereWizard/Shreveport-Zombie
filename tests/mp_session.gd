@@ -397,6 +397,27 @@ func _run_host() -> void:
 	GameState.ensure_player(1, "convict")
 	var other := _other_id()
 	GameState.ensure_player(other, "big_mike")
+	GameState.night_index = 1
+	GameState.phase = GameState.Phase.NIGHT
+	GameState.begin_night_survived()
+	await _wait(0.25)
+	_mark("host_night_survived_pending", GameState.night_survived_pending)
+	_mark(
+		"host_sunrise_overlay",
+		night != null and night.has_method("is_night_survived_visible") and night.is_night_survived_visible()
+	)
+	_mark("host_sunrise_sun", night != null and night.get_node_or_null("World/Sun") != null)
+	var hold_phase: int = GameState.phase
+	await _wait(1.2)
+	_mark("host_survived_no_auto_advance", GameState.phase == hold_phase and GameState.night_survived_pending)
+	if night and night.has_method("confirm_night_survived_ui"):
+		night.confirm_night_survived_ui()
+	else:
+		GameState.confirm_night_survived()
+	await _wait(0.2)
+	_mark("host_survived_continue", GameState.last_night_result == "advance" and GameState.night_survived_pending == false, "phase=%s res=%s" % [GameState.phase, GameState.last_night_result])
+	GameState.phase = GameState.Phase.NIGHT
+	GameState.night_index = 1
 	GameState.apply_player_damage(other, 999)
 	_mark("one_down", GameState.player_runtime[other].downed == true)
 	_mark("other_still_up", GameState.player_runtime[1].downed == false)
@@ -628,6 +649,24 @@ func _run_join() -> void:
 		await get_tree().process_frame
 	_mark("client_sees_rescued_survivors", saw_npc or GameState.has_alive_survivors(), "npcs=%s roster=%s" % [saw_npc, GameState.survivors.size()])
 	_mark("client_sees_survivor_anim", saw_follow_anim or saw_npc or GameState.survivors.size() >= 1)
+	t0 = Time.get_ticks_msec()
+	while not GameState.night_survived_pending and Time.get_ticks_msec() - t0 < 12000:
+		await get_tree().process_frame
+	_mark("client_night_survived_pending", GameState.night_survived_pending or (night != null and night.has_method("is_night_survived_visible") and night.is_night_survived_visible()))
+	if night:
+		_mark(
+			"client_sunrise_overlay",
+			night.is_night_survived_visible() or night.get_node_or_null("World/Sun") != null or GameState.night_survived_pending
+		)
+	else:
+		_mark("client_sunrise_overlay", GameState.night_survived_pending)
+	var client_hold: int = GameState.phase
+	await _wait(0.35)
+	_mark("client_survived_no_auto_advance", GameState.night_survived_pending or GameState.phase == client_hold)
+	t0 = Time.get_ticks_msec()
+	while GameState.night_survived_pending and Time.get_ticks_msec() - t0 < 8000:
+		await get_tree().process_frame
+	_mark("client_survived_continue", GameState.night_survived_pending == false or GameState.last_night_result != "")
 	t0 = Time.get_ticks_msec()
 	while GameState.last_night_result == "" and Time.get_ticks_msec() - t0 < 8000:
 		await get_tree().process_frame

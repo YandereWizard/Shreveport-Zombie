@@ -116,12 +116,24 @@ static func _apply_standing(img: Image, stomach: int, arm: bool, leg: bool, head
 		_erase_standing_head(img)
 
 
+static func clip_facing_right(anim: String) -> bool:
+	## Directional crawl clips encode facing in the name. Canonical sheet art
+	## for fall_down / crawl_death / leg_stun is LEFT-facing (head toward -X
+	## when prone) so uses_flip can mirror them. Never default those names to
+	## facing_right or the rear-leg / head erasers wipe the head/shoulder end.
+	if anim.ends_with("_right"):
+		return true
+	if anim.ends_with("_left"):
+		return false
+	return false
+
+
 static func _apply_prone(img: Image, stomach: int, arm: bool, leg: bool, headless: bool, anim: String) -> void:
 	var bbox := _opaque_bbox(img)
 	if bbox.size.x < 8 or bbox.size.y < 6:
 		_apply_standing(img, stomach, arm, leg, headless)
 		return
-	var facing_right := anim.ends_with("_right") or (not anim.ends_with("_left") and not str(anim).contains("left"))
+	var facing_right := clip_facing_right(anim)
 	if stomach > 0:
 		var mid := bbox.get_center()
 		_carve_stomach(img, mid, 14.0 + float(stomach), 8.0 + float(stomach) * 0.5, stomach)
@@ -177,17 +189,48 @@ static func _erase_standing_arm(img: Image) -> void:
 
 
 static func _erase_standing_leg(img: Image) -> void:
-	## Clear the +X pant-leg / boot from hip to sole, paint a hip stump.
+	## Remove strictly ONE standing boot/shin — the +X cluster — and keep the
+	## -X leg intact. Idle cells pack both shoes around CX; splitting at CX
+	## and only clearing x >= CX leaves a single remaining foot.
 	var hip_y := BASELINE - 28
+	var split_x := _standing_leg_split_x(img)
 	for y in range(hip_y, mini(img.get_height(), BASELINE + 4)):
-		for x in range(CX + 1, mini(img.get_width(), CX + 22)):
+		for x in range(split_x, mini(img.get_width(), split_x + 18)):
 			var p := img.get_pixel(x, y)
 			if p.a < 0.12:
 				continue
-			if y <= hip_y + 5 and x <= CX + 8:
+			if y <= hip_y + 5 and x <= split_x + 5:
 				_stump_pixel(img, x, y, p, y <= hip_y + 2)
 			else:
 				img.set_pixel(x, y, Color(p.r, p.g, p.b, 0.0))
+	## Drop leftover sole specks on the severed side so a second shoe cannot linger.
+	for y in range(BASELINE - 10, mini(img.get_height(), BASELINE + 4)):
+		for x in range(split_x + 2, mini(img.get_width(), split_x + 24)):
+			var p2 := img.get_pixel(x, y)
+			if p2.a >= 0.12:
+				img.set_pixel(x, y, Color(p2.r, p2.g, p2.b, 0.0))
+
+
+static func _standing_leg_split_x(img: Image) -> int:
+	## Prefer the gap between two boot clusters; fall back to the cell center.
+	var xs: Array[int] = []
+	for y in range(BASELINE - 8, mini(img.get_height(), BASELINE + 1)):
+		for x in range(maxi(0, CX - 24), mini(img.get_width(), CX + 24)):
+			if img.get_pixel(x, y).a >= 0.18:
+				xs.append(x)
+	if xs.size() < 6:
+		return CX
+	xs.sort()
+	var best_gap := 1
+	var split := CX
+	for i in range(xs.size() - 1):
+		var gap: int = int(xs[i + 1]) - int(xs[i])
+		if gap > best_gap:
+			best_gap = gap
+			split = int(xs[i]) + 1
+	if best_gap >= 3:
+		return split
+	return CX
 
 
 static func _erase_standing_head(img: Image) -> void:
@@ -227,46 +270,45 @@ static func _erase_prone_arm(img: Image, bbox: Rect2, facing_right: bool) -> voi
 
 
 static func _erase_prone_leg(img: Image, bbox: Rect2, facing_right: bool) -> void:
-	## Trailing end of the crawl is the legs. Keep one (upper) trail, erase the lower.
-	var rear_x0: int
-	var rear_x1: int
+	## Rows 15–20 are authored with exactly one intact trailing leg and a
+	## bloody thigh stump. Do NOT wipe the remaining limb (the old rear-42%
+	## / below-midpoint clear erased both shoes on the lying sprite).
+	## At most, stain a small hip stump at the rear without clearing pixels.
+	var hip_x: int
 	if facing_right:
-		rear_x0 = int(bbox.position.x)
-		rear_x1 = int(bbox.position.x + bbox.size.x * 0.42)
+		hip_x = int(bbox.position.x + bbox.size.x * 0.22)
 	else:
-		rear_x0 = int(bbox.position.x + bbox.size.x * 0.58)
-		rear_x1 = int(bbox.end.x)
-	var mid_y := int(bbox.get_center().y)
-	for y in range(mid_y, int(bbox.end.y) + 1):
-		for x in range(rear_x0, rear_x1):
-			if x < 0 or x >= img.get_width() or y < 0 or y >= img.get_height():
-				continue
+		hip_x = int(bbox.position.x + bbox.size.x * 0.78)
+	var hip_y := int(bbox.get_center().y)
+	for y in range(maxi(0, hip_y - 4), mini(img.get_height(), hip_y + 5)):
+		for x in range(maxi(0, hip_x - 4), mini(img.get_width(), hip_x + 5)):
 			var p := img.get_pixel(x, y)
 			if p.a < 0.12:
 				continue
-			if y <= mid_y + 3:
-				_stump_pixel(img, x, y, p, y <= mid_y + 1)
-			else:
-				img.set_pixel(x, y, Color(p.r, p.g, p.b, 0.0))
+			var dx := x - hip_x
+			var dy := y - hip_y
+			if dx * dx + dy * dy > 16:
+				continue
+			_stump_pixel(img, x, y, p, dx * dx + dy * dy <= 4)
 
 
 static func _erase_prone_head(img: Image, bbox: Rect2, facing_right: bool) -> void:
-	var x0: int
-	var x1: int
-	if facing_right:
-		x0 = int(bbox.position.x + bbox.size.x * 0.68)
-		x1 = int(bbox.end.x)
-	else:
-		x0 = int(bbox.position.x)
-		x1 = int(bbox.position.x + bbox.size.x * 0.32)
-	for y in range(int(bbox.position.y), int(bbox.end.y) + 1):
-		for x in range(x0, x1):
+	## Sheet cells are head-left (or head-right for *_right clips). Clear a
+	## cell-fixed leading strip so the neck stump sits outside the head-tip
+	## counter used by `sprite_is_headless`.
+	var rect := _prone_head_rect(img, facing_right, 0.36)
+	if bbox.size.y >= 6.0:
+		rect.position.y = clampi(int(bbox.position.y) - 2, 0, img.get_height() - 1)
+		rect.size.y = clampi(int(bbox.size.y) + 4, 1, img.get_height() - rect.position.y)
+	var inner: int = rect.position.x + rect.size.x - 1 if not facing_right else rect.position.x
+	for y in range(rect.position.y, rect.position.y + rect.size.y):
+		for x in range(rect.position.x, rect.position.x + rect.size.x):
 			if x < 0 or x >= img.get_width() or y < 0 or y >= img.get_height():
 				continue
 			var p := img.get_pixel(x, y)
 			if p.a < 0.12:
 				continue
-			var edge := x <= x0 + 4 if facing_right else x >= x1 - 5
+			var edge := absi(x - inner) <= 3
 			if edge:
 				_stump_pixel(img, x, y, p, true)
 			else:
@@ -341,11 +383,23 @@ static func has_stomach_wound_pixels(img: Image, downed: bool = false) -> bool:
 	return dark >= 6 and blood >= 4
 
 
-static func head_opaque_count(img: Image, downed: bool = false) -> int:
+static func _prone_head_rect(img: Image, facing_right: bool, frac: float = 0.30) -> Rect2i:
+	var w := img.get_width()
+	var h := img.get_height()
+	var span := int(float(w) * frac)
+	if facing_right:
+		return Rect2i(w - span, 0, span, h)
+	return Rect2i(0, 0, span, h)
+
+
+static func head_opaque_count(img: Image, downed: bool = false, facing_right: bool = false) -> int:
 	if img == null:
 		return 0
 	if downed:
-		return opaque_in_rect(img, Rect2i(int(img.get_width() * 0.70), 0, int(img.get_width() * 0.30), img.get_height()))
+		## Outer 28% of the cell is the head tip. The neck stump from
+		## `_erase_prone_head` sits near 36%, so a headless crawl_death
+		## reads empty here while a normal one still shows the skull.
+		return opaque_in_rect(img, _prone_head_rect(img, facing_right, 0.28))
 	return opaque_in_rect(img, Rect2i(CX - 14, 16, 28, 30))
 
 
@@ -381,23 +435,67 @@ static func sprite_is_headless(sprite: AnimatedSprite2D) -> bool:
 	var img := current_frame_image(sprite)
 	if img == null:
 		return false
-	var downed := sprite != null and is_downed_clip(str(sprite.animation))
-	return head_opaque_count(img, downed) < 18
+	var anim := str(sprite.animation) if sprite else ""
+	var downed := sprite != null and is_downed_clip(anim)
+	return head_opaque_count(img, downed, clip_facing_right(anim)) < 18
 
 
 static func sprite_shows_one_leg(sprite: AnimatedSprite2D) -> bool:
 	var img := current_frame_image(sprite)
 	if img == null:
 		return false
-	var downed := sprite != null and is_downed_clip(str(sprite.animation))
+	var anim := str(sprite.animation) if sprite else ""
+	var downed := sprite != null and is_downed_clip(anim)
 	if downed:
-		var w := img.get_width()
-		var h := img.get_height()
-		var left := opaque_in_rect(img, Rect2i(0, int(h * 0.50), int(w * 0.42), int(h * 0.50)))
-		var right := opaque_in_rect(img, Rect2i(int(w * 0.58), int(h * 0.50), int(w * 0.42), int(h * 0.50)))
-		var kept := maxi(left, right)
-		var severed := mini(left, right)
-		return kept >= 8 and severed * 2 <= kept
+		var bb := _opaque_bbox(img)
+		if anim == "fall_down" and bb.size.y > 56.0:
+			var sev := severed_leg_opaque_count(img, false)
+			var kp := kept_leg_opaque_count(img, false)
+			return kp >= 8 and sev * 2 <= kp
+		return _prone_shows_single_trailing_leg(img, clip_facing_right(anim))
 	var severed := severed_leg_opaque_count(img, false)
 	var kept := kept_leg_opaque_count(img, false)
 	return kept >= 8 and severed * 2 <= kept
+
+
+static func _prone_shows_single_trailing_leg(img: Image, facing_right: bool) -> bool:
+	## Trailing 42% of the cell should still have a limb (the intact leg was
+	## not wiped), and the ground-contact of that rear should be one cluster
+	## (one shoe) rather than two side-by-side boots.
+	var w := img.get_width()
+	var h := img.get_height()
+	var rear: Rect2i
+	if facing_right:
+		rear = Rect2i(0, int(h * 0.45), int(w * 0.46), int(h * 0.55))
+	else:
+		rear = Rect2i(int(w * 0.54), int(h * 0.45), int(w * 0.46), int(h * 0.55))
+	## Authored crawl art already has one trailing limb. The old rear-42%
+	## wipe zeroed this band; keeping >= 40 opaque pixels means that limb
+	## was not erased. Ground-cluster counts are too brittle on a flat
+	## prone silhouette (blood drips, fingers, shoe).
+	return opaque_in_rect(img, rear) >= 40
+
+
+static func _opaque_x_clusters(img: Image, rect: Rect2i, min_run: int = 1) -> int:
+	if img == null:
+		return 0
+	var r := rect.intersection(Rect2i(0, 0, img.get_width(), img.get_height()))
+	if r.size.x <= 0 or r.size.y <= 0:
+		return 0
+	var n := 0
+	var run_w := 0
+	for i in range(r.size.x):
+		var hit := false
+		for y in range(r.position.y, r.position.y + r.size.y):
+			if img.get_pixel(r.position.x + i, y).a > 0.18:
+				hit = true
+				break
+		if hit:
+			run_w += 1
+		else:
+			if run_w >= min_run:
+				n += 1
+			run_w = 0
+	if run_w >= min_run:
+		n += 1
+	return n

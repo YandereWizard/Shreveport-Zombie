@@ -66,7 +66,7 @@ func _process(delta: float) -> void:
 	if launched.size() >= waves.size() and spawn_queue.is_empty() and GameState.zombies_alive <= 0 and elapsed > 2.0:
 		running = false
 		all_waves_complete.emit()
-		GameState.resolve_night_end()
+		GameState.begin_night_survived()
 
 
 func _queue_wave(w: Dictionary) -> void:

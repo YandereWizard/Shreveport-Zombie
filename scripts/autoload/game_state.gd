@@ -4,6 +4,7 @@ signal phase_changed(phase: String)
 signal inventory_changed
 signal barricade_changed(id: String, hp: float, pct: float, visual: String)
 signal night_started(n: int)
+signal night_survived_started(n: int)
 signal night_resolved(result: String)
 signal player_downed(peer_id: int)
 signal player_restored(peer_id: int)
@@ -80,6 +81,7 @@ var wave_index: int = 0
 var zombies_alive: int = 0
 var zombies_spawned_total: int = 0
 var night_active: bool = false
+var night_survived_pending: bool = false
 var pending_location_select: bool = false
 var seed_value: int = 1
 var events: Array = []
@@ -157,6 +159,7 @@ func reset_run_economy() -> void:
 	zombies_spawned_total = 0
 	wave_index = 0
 	night_active = false
+	night_survived_pending = false
 	inventory_changed.emit()
 	trap_inventory_changed.emit()
 	traps_changed.emit()
@@ -493,6 +496,7 @@ func try_reload(peer_id: int) -> Dictionary:
 
 func start_night() -> void:
 	night_active = true
+	night_survived_pending = false
 	wave_index = 0
 	zombies_alive = 0
 	zombies_spawned_total = 0
@@ -515,7 +519,50 @@ func start_night() -> void:
 	_sync_full()
 
 
+func begin_night_survived() -> void:
+	## Hold the night-defense scene on a sunrise / "Night Survived" gate.
+	## Does not change phase — confirm_night_survived() calls resolve_night_end().
+	if all_players_downed() and not player_runtime.is_empty():
+		resolve_night_end()
+		return
+	if night_survived_pending:
+		night_survived_started.emit(night_index)
+		return
+	night_survived_pending = true
+	night_active = false
+	night_survived_started.emit(night_index)
+	log_event("night_survived", {"n": night_index})
+	if Net.is_server(self):
+		rpc("_rpc_night_survived", night_index)
+		_sync_full()
+
+
+@rpc("authority", "call_remote", "reliable")
+func _rpc_night_survived(n: int) -> void:
+	night_survived_pending = true
+	night_active = false
+	night_survived_started.emit(n)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func request_confirm_night_survived() -> void:
+	if not Net.is_server(self):
+		return
+	confirm_night_survived()
+
+
+func confirm_night_survived() -> String:
+	if not night_survived_pending:
+		return last_night_result
+	night_survived_pending = false
+	if Net.is_server(self) or not Net.has_peer(self):
+		return resolve_night_end()
+	rpc_id(1, "request_confirm_night_survived")
+	return last_night_result
+
+
 func resolve_night_end() -> String:
+	night_survived_pending = false
 	settle_survival()
 	night_active = false
 	if all_players_downed() and not player_runtime.is_empty():
@@ -1576,6 +1623,7 @@ func _snapshot() -> Dictionary:
 		"game_over_reason": game_over_reason,
 		"zombies_alive": zombies_alive,
 		"night_active": night_active,
+		"night_survived_pending": night_survived_pending,
 		"xp_total": xp_total,
 		"total_survival_seconds": total_survival_seconds,
 		"current_survival_seconds": current_survival_seconds,
@@ -1629,6 +1677,12 @@ func _apply_snapshot(data: Dictionary) -> void:
 	game_over_reason = str(data.get("game_over_reason", game_over_reason))
 	zombies_alive = int(data.get("zombies_alive", zombies_alive))
 	night_active = bool(data.get("night_active", night_active))
+	var survived := bool(data.get("night_survived_pending", night_survived_pending))
+	if survived and not night_survived_pending:
+		night_survived_pending = true
+		night_survived_started.emit(night_index)
+	else:
+		night_survived_pending = survived
 	xp_total = int(data.get("xp_total", xp_total))
 	total_survival_seconds = float(data.get("total_seconds", data.get("total_survival_seconds", total_survival_seconds)))
 	current_survival_seconds = float(data.get("current_survival_seconds", current_survival_seconds))
