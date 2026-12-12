@@ -13,6 +13,8 @@ extends Resource
 @export var pellet_count: int = 1
 @export var is_melee: bool = false
 @export var melee_range: float = 0.0
+@export var melee_arc_degrees: float = 80.0
+@export var knockback: float = 0.0
 @export var max_range: float = 900.0
 @export var ammo_key: String = "ammo_pistol"
 @export var tracer_color: Color = Color(1.0, 0.82, 0.35, 0.85)

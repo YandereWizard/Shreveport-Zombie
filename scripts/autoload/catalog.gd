@@ -101,8 +101,10 @@ func _build_defaults() -> void:
 	weapons["hunting_rifle"] = _wpn("hunting_rifle", "Hunting Rifle", "Borrowed from a deer lease. One clean headshot drops them.", 68, 3.6, 60, 5, 2.4, 0.22, 1, false, 0, 1600, "ammo_rifle", Color(0.95, 0.9, 0.55), 1.7)
 	weapons["shotgun"] = _wpn("shotgun", "Shotgun", "Porch-clearer. Six pellets, short conversation.", 13, 1.7, 58, 5, 3.1, 9.0, 6, false, 0, 420, "ammo_shotgun", Color(1.0, 0.75, 0.3), 1.6)
 	weapons["assault_rifle"] = _wpn("assault_rifle", "Assault Rifle", "Full auto. Sounds like hope until the mag runs dry.", 16, 1.85, 620, 30, 1.85, 4.2, 1, false, 0, 900, "ammo_assault", Color(1.0, 0.78, 0.32), 1.1)
-	weapons["baseball_bat"] = _wpn("baseball_bat", "Baseball Bat", "Emergency swing. When the cylinder clicks empty.", 34, 1.15, 0, 1, 0.0, 0.0, 1, true, 78, 78, "", Color(0.85, 0.8, 0.7), 0.2)
-	weapons["baseball_bat"].swing_seconds = 0.62
+	weapons["baseball_bat"] = _wpn("baseball_bat", "Baseball Bat", "Emergency swing. When the cylinder clicks empty.", 38, 1.15, 0, 1, 0.0, 0.0, 1, true, 92, 92, "", Color(0.85, 0.8, 0.7), 0.2)
+	weapons["baseball_bat"].swing_seconds = 0.55
+	weapons["baseball_bat"].melee_arc_degrees = 80.0
+	weapons["baseball_bat"].knockback = 110.0
 	weapons["pistol"].recoil_degrees = 2.8
 	weapons["pistol"].projectile_speed = 900.0
 	weapons["revolver"].recoil_degrees = 5.5

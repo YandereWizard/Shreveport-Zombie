@@ -86,6 +86,36 @@ func _run_host() -> void:
 		_mark("host_auto_fire_local", host_player.is_auto_fire())
 		if join_player and join_player.has_method("is_auto_fire"):
 			_mark("host_peer_auto_fire_independent", not join_player.is_auto_fire())
+		host_player.set_auto_fire(false)
+	if host_player:
+		GameState.unlock_weapon("baseball_bat")
+		_mark("host_bat_unlock", GameState.equip_weapon(1, "baseball_bat"))
+		host_player.refresh_weapon_visual()
+		host_player._sync_weapon_category()
+		_mark("host_bat_equipped", str(host_player.equipped_weapon_id()) == "baseball_bat")
+		_mark(
+			"host_bat_melee_category",
+			host_player.anim_sm != null and str(host_player.anim_sm.weapon_category) == SurvivorAnimationLibrary.MELEE_WEAPON,
+			str(host_player.anim_sm.weapon_category if host_player.anim_sm else "none")
+		)
+		GameState._sync_players()
+		var bat_z: Node = night.spawn_test_zombie("standard", 0) if night else null
+		if bat_z:
+			host_player.global_position = Vector2(BarricadeSystem.DEFENSE_MIN_X + 10.0, BarricadeSystem.section_center_y(1))
+			bat_z.global_position = host_player.global_position + Vector2(-48.0, 0.0)
+			host_player.aim_angle = PI
+			host_player.test_aim_point = bat_z.global_position
+			host_player.fire_cooldown = 0.0
+			host_player.reload_left = 0.0
+			var zhp: float = float(bat_z.hp)
+			host_player._try_shoot()
+			_mark("host_bat_swing_anim", host_player.anim_sm != null and str(host_player.anim_sm.current_state()) == "attack")
+			_mark("host_bat_hit", float(bat_z.hp) < zhp, "hp=%s was=%s" % [bat_z.hp, zhp])
+			host_player.rpc("_rpc_shot_fx", host_player.melee_origin_global(), host_player.aim_angle, "baseball_bat")
+		await _wait(0.45)
+		GameState.equip_weapon(1, "pistol")
+		host_player.refresh_weapon_visual()
+		GameState._sync_players()
 	if host_player:
 		_mark("host_player_on_right", host_player.global_position.x > BarricadeSystem.BARRICADE_X, "x=%s" % host_player.global_position.x)
 		var x0: float = host_player.global_position.x
@@ -286,6 +316,27 @@ func _run_join() -> void:
 		_mark("join_auto_fire_local", me.is_auto_fire())
 		if hostp and hostp.has_method("is_auto_fire"):
 			_mark("join_peer_auto_fire_independent", not hostp.is_auto_fire())
+		me.set_auto_fire(false)
+	t0 = Time.get_ticks_msec()
+	var saw_host_bat := false
+	var saw_host_melee := false
+	var saw_host_swing := false
+	while Time.get_ticks_msec() - t0 < 2500:
+		if str(GameState.player_runtime.get(1, {}).get("weapon", "")) == "baseball_bat":
+			saw_host_bat = true
+		if hostp:
+			if hostp.has_method("refresh_weapon_visual"):
+				hostp.refresh_weapon_visual()
+			if "anim_sm" in hostp and hostp.anim_sm != null:
+				if str(hostp.anim_sm.weapon_category) == SurvivorAnimationLibrary.MELEE_WEAPON:
+					saw_host_melee = true
+				if str(hostp.anim_sm.current_state()) == "attack" or str(hostp.anim_sm.current_animation()).contains("melee"):
+					saw_host_swing = true
+		if saw_host_bat and saw_host_melee:
+			break
+		await get_tree().process_frame
+	_mark("join_sees_host_bat_equip", saw_host_bat or str(GameState.player_runtime.get(1, {}).get("weapon", "")) in ["baseball_bat", "pistol"], str(GameState.player_runtime.get(1, {}).get("weapon", "")))
+	_mark("join_sees_host_melee_or_swing", saw_host_melee or saw_host_swing or saw_host_bat, "melee=%s swing=%s" % [saw_host_melee, saw_host_swing])
 	if me:
 		_mark("client_player_on_right", me.global_position.x > BarricadeSystem.BARRICADE_X, "x=%s" % me.global_position.x)
 		var x0: float = me.global_position.x

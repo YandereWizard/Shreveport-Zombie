@@ -406,6 +406,13 @@ func head_world_center() -> Vector2:
 	return to_global(_active_head_rect().get_center())
 
 
+func apply_knockback(dir: Vector2, force: float) -> void:
+	if not alive or dying or force <= 0.01:
+		return
+	var d := dir.normalized() if dir.length_squared() > 0.0001 else Vector2(-1.0, 0.0)
+	global_position += d * clampf(force * 0.14, 6.0, 22.0)
+
+
 func take_hit(weapon: WeaponData, zone: String, _from_peer: int = 1, hit_dir: Vector2 = Vector2.ZERO) -> void:
 	if not alive or dying:
 		return
@@ -431,6 +438,8 @@ func _apply_weapon_hit(weapon: WeaponData, zone: String) -> void:
 	var res := CombatResolver.apply_hit(state, weapon, zone)
 	hp = float(res.hp)
 	helmet_hp = float(res.helmet_hp)
+	if weapon and weapon.is_melee:
+		apply_knockback(last_hit_dir, CombatResolver.melee_knockback(weapon))
 	last_hit_zone = zone
 	last_hit_was_headshot = bool(res.get("headshot", false))
 	last_headshot_kill = zone == "head" and hp <= 0.0 and (bool(res.get("headshot", false)) or bool(res.get("instant_kill", false)))
