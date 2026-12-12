@@ -39,6 +39,10 @@ func get_character(id: String) -> CharacterData:
 	return characters.get(id)
 
 
+func hotkey_weapon_ids() -> PackedStringArray:
+	return PackedStringArray(["pistol", "hunting_rifle", "revolver", "shotgun", "assault_rifle", "baseball_bat"])
+
+
 func all_weapon_ids() -> PackedStringArray:
 	var ids: PackedStringArray = PackedStringArray()
 	for k in weapons.keys():
@@ -80,18 +84,25 @@ func _merge_dir(path: String, into: Dictionary) -> void:
 func _build_defaults() -> void:
 	weapons["pistol"] = _wpn("pistol", "Pistol", "Reliable 9mm. Won't win the war, but it won't jam on you either.", 18, 2.4, 180, 12, 1.15, 3.0, 1, false, 0, 780, "ammo_pistol", Color(1.0, 0.82, 0.4), 1.0)
 	weapons["revolver"] = _wpn("revolver", "Revolver", "Heavy cylinder, heavier punch. Six shots, then you're praying.", 42, 2.1, 85, 6, 2.55, 2.0, 1, false, 0, 820, "ammo_revolver", Color(1.0, 0.7, 0.28), 1.2)
-	weapons["hunting_rifle"] = _wpn("hunting_rifle", "Hunting Rifle", "Borrowed from a deer lease. Headshots are the whole point.", 55, 3.6, 48, 5, 2.9, 0.35, 1, false, 0, 1400, "ammo_rifle", Color(0.95, 0.9, 0.55), 1.35)
+	weapons["hunting_rifle"] = _wpn("hunting_rifle", "Hunting Rifle", "Borrowed from a deer lease. One clean headshot drops them.", 68, 3.6, 60, 5, 2.4, 0.22, 1, false, 0, 1600, "ammo_rifle", Color(0.95, 0.9, 0.55), 1.7)
 	weapons["shotgun"] = _wpn("shotgun", "Shotgun", "Porch-clearer. Six pellets, short conversation.", 13, 1.7, 58, 5, 3.1, 9.0, 6, false, 0, 420, "ammo_shotgun", Color(1.0, 0.75, 0.3), 1.6)
 	weapons["assault_rifle"] = _wpn("assault_rifle", "Assault Rifle", "Full auto. Sounds like hope until the mag runs dry.", 16, 1.85, 620, 30, 1.85, 4.2, 1, false, 0, 900, "ammo_assault", Color(1.0, 0.78, 0.32), 1.1)
 	weapons["baseball_bat"] = _wpn("baseball_bat", "Baseball Bat", "Emergency swing. When the cylinder clicks empty.", 34, 1.15, 0, 1, 0.0, 0.0, 1, true, 78, 78, "", Color(0.85, 0.8, 0.7), 0.2)
 	weapons["baseball_bat"].swing_seconds = 0.62
 	weapons["pistol"].recoil_degrees = 2.8
+	weapons["pistol"].projectile_speed = 900.0
 	weapons["revolver"].recoil_degrees = 5.5
-	weapons["hunting_rifle"].recoil_degrees = 4.1
+	weapons["revolver"].projectile_speed = 780.0
+	weapons["hunting_rifle"].recoil_degrees = 6.2
+	weapons["hunting_rifle"].instant_headshot = true
+	weapons["hunting_rifle"].projectile_speed = 2400.0
 	weapons["shotgun"].recoil_degrees = 7.2
+	weapons["shotgun"].projectile_speed = 620.0
 	weapons["assault_rifle"].recoil_degrees = 1.55
 	weapons["assault_rifle"].automatic = true
+	weapons["assault_rifle"].projectile_speed = 1100.0
 	weapons["baseball_bat"].recoil_degrees = 0.0
+	weapons["baseball_bat"].projectile_speed = 0.0
 
 	zombies["standard"] = _zom("standard", "Standard Zombie", 40.0, 90.0, false, 0.0, false, 8.0, 1.2, 12.0, 20.0, Color(0.2, 0.24, 0.16), Color(0.7, 0.12, 0.08))
 	zombies["armored"] = _zom("armored", "Armored Zombie", 34.0, 130.0, true, 46.0, false, 10.0, 1.3, 14.0, 24.0, Color(0.18, 0.2, 0.22), Color(0.55, 0.1, 0.08))

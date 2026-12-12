@@ -87,11 +87,268 @@ static func survivor_texture(id: String) -> Texture2D:
 	return ImageTexture.create_from_image(img)
 
 
+static var _weapon_cache: Dictionary = {}
+static var _fx_cache: Dictionary = {}
+
+## Grip is the hand attach point in texture pixels. Barrel tip is the muzzle.
+const WEAPON_SPEC := {
+	"pistol": {"size": Vector2i(56, 28), "grip": Vector2(12, 20), "barrel_tip": Vector2(54, 10)},
+	"hunting_rifle": {"size": Vector2i(108, 32), "grip": Vector2(26, 22), "barrel_tip": Vector2(104, 12)},
+	"revolver": {"size": Vector2i(56, 28), "grip": Vector2(12, 20), "barrel_tip": Vector2(52, 10)},
+	"shotgun": {"size": Vector2i(96, 28), "grip": Vector2(20, 20), "barrel_tip": Vector2(92, 12)},
+	"assault_rifle": {"size": Vector2i(88, 28), "grip": Vector2(22, 20), "barrel_tip": Vector2(84, 11)},
+	"baseball_bat": {"size": Vector2i(72, 20), "grip": Vector2(8, 10), "barrel_tip": Vector2(68, 10)},
+}
+
+
+static func weapon_spec(id: String) -> Dictionary:
+	if WEAPON_SPEC.has(id):
+		return WEAPON_SPEC[id]
+	return WEAPON_SPEC["pistol"]
+
+
+static func weapon_barrel_length(id: String) -> float:
+	var spec := weapon_spec(id)
+	return float((spec["barrel_tip"] as Vector2).x - (spec["grip"] as Vector2).x)
+
+
+static func weapon_texture(id: String) -> Texture2D:
+	if _weapon_cache.has(id):
+		return _weapon_cache[id]
+	var spec := weapon_spec(id)
+	var sz: Vector2i = spec["size"]
+	var img := Image.create(sz.x, sz.y, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0, 0, 0, 0))
+	match id:
+		"hunting_rifle":
+			_draw_hunting_rifle(img)
+		"revolver":
+			_draw_pistol(img)
+			_rect(img, 22, 8, 10, 8, Color(0.28, 0.22, 0.16))
+		"shotgun":
+			_draw_hunting_rifle(img)
+		"assault_rifle":
+			_draw_pistol(img)
+			_rect(img, 28, 6, 40, 5, Color(0.18, 0.2, 0.18))
+		"baseball_bat":
+			_rect(img, 4, 7, 62, 6, Color(0.55, 0.38, 0.2))
+			_rect(img, 4, 8, 14, 4, Color(0.32, 0.22, 0.14))
+		_:
+			_draw_pistol(img)
+	var tex := ImageTexture.create_from_image(img)
+	_weapon_cache[id] = tex
+	return tex
+
+
+static func muzzle_flash_texture() -> Texture2D:
+	if _fx_cache.has("muzzle"):
+		return _fx_cache["muzzle"]
+	var img := Image.create(28, 16, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0, 0, 0, 0))
+	_rect(img, 0, 6, 10, 4, Color(1.0, 0.92, 0.45, 0.95))
+	_rect(img, 8, 4, 12, 8, Color(1.0, 0.72, 0.22, 0.9))
+	_rect(img, 16, 2, 8, 12, Color(1.0, 0.55, 0.12, 0.75))
+	_rect(img, 22, 5, 6, 6, Color(1.0, 0.95, 0.7, 0.55))
+	_rect(img, 4, 1, 3, 3, Color(1.0, 0.85, 0.3, 0.7))
+	_rect(img, 4, 12, 3, 3, Color(1.0, 0.85, 0.3, 0.7))
+	var tex := ImageTexture.create_from_image(img)
+	_fx_cache["muzzle"] = tex
+	return tex
+
+
+static func blood_burst_texture() -> Texture2D:
+	if _fx_cache.has("blood"):
+		return _fx_cache["blood"]
+	var img := Image.create(22, 22, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0, 0, 0, 0))
+	_rect(img, 8, 8, 6, 6, Color(0.55, 0.08, 0.07, 0.95))
+	_rect(img, 4, 9, 4, 3, Color(0.42, 0.06, 0.05, 0.85))
+	_rect(img, 14, 7, 5, 4, Color(0.48, 0.07, 0.06, 0.8))
+	_rect(img, 9, 3, 3, 5, Color(0.38, 0.05, 0.05, 0.75))
+	_rect(img, 6, 14, 4, 4, Color(0.32, 0.04, 0.04, 0.7))
+	_rect(img, 15, 13, 3, 3, Color(0.45, 0.08, 0.06, 0.65))
+	var tex := ImageTexture.create_from_image(img)
+	_fx_cache["blood"] = tex
+	return tex
+
+
+static func blood_spray_frames() -> SpriteFrames:
+	if _fx_cache.has("spray_frames"):
+		return _fx_cache["spray_frames"]
+	var sf := SpriteFrames.new()
+	sf.add_animation("spray")
+	sf.set_animation_speed("spray", 16.0)
+	sf.set_animation_loop("spray", false)
+	for i in range(6):
+		sf.add_frame("spray", _blood_spray_frame(i))
+	_fx_cache["spray_frames"] = sf
+	return sf
+
+
+static func _blood_spray_frame(frame: int) -> Texture2D:
+	var img := Image.create(96, 48, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0, 0, 0, 0))
+	var reach := 22 + frame * 12
+	var fan := 4 + frame * 2
+	var core := Color(0.68, 0.07, 0.06, 0.97 - float(frame) * 0.07)
+	var mid := Color(0.5, 0.05, 0.05, 0.85 - float(frame) * 0.07)
+	var mist := Color(0.4, 0.04, 0.04, 0.5)
+	_rect(img, 0, 20, reach, 6, core)
+	_rect(img, 6, 16, reach - 2, 14, mid)
+	_rect(img, 12, 12, maxi(reach - 10, 6), 22, mist)
+	for k in range(6):
+		var y: int = 10 + k * 5 + (frame % 3)
+		var len: int = reach - 8 - k * 4
+		if len > 5:
+			_rect(img, 14 + k * 2, y, len, 3, Color(0.58, 0.06, 0.05, 0.78))
+	_rect(img, reach - 6, 16 - fan, 10, 4 + fan * 2, Color(0.52, 0.05, 0.04, 0.6))
+	_rect(img, 2, 18, 10, 10, Color(0.78, 0.1, 0.08, 0.98))
+	_rect(img, reach - 12, 14, 8, 4, Color(0.45, 0.04, 0.04, 0.45))
+	return ImageTexture.create_from_image(img)
+
+
+static func blood_mist_texture() -> Texture2D:
+	if _fx_cache.has("mist"):
+		return _fx_cache["mist"]
+	var img := Image.create(64, 64, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0, 0, 0, 0))
+	_rect(img, 20, 20, 24, 24, Color(0.58, 0.07, 0.06, 0.58))
+	_rect(img, 14, 16, 36, 30, Color(0.44, 0.05, 0.05, 0.36))
+	_rect(img, 8, 12, 48, 40, Color(0.32, 0.04, 0.04, 0.18))
+	_rect(img, 22, 22, 16, 16, Color(0.74, 0.1, 0.08, 0.75))
+	var tex := ImageTexture.create_from_image(img)
+	_fx_cache["mist"] = tex
+	return tex
+
+
+static func blood_droplet_texture() -> Texture2D:
+	if _fx_cache.has("droplet"):
+		return _fx_cache["droplet"]
+	var img := Image.create(10, 14, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0, 0, 0, 0))
+	_rect(img, 4, 0, 3, 4, Color(0.68, 0.08, 0.06, 0.98))
+	_rect(img, 2, 4, 6, 7, Color(0.52, 0.06, 0.05, 0.95))
+	_rect(img, 4, 11, 3, 3, Color(0.38, 0.04, 0.04, 0.88))
+	var tex := ImageTexture.create_from_image(img)
+	_fx_cache["droplet"] = tex
+	return tex
+
+
+static func blood_ground_decal_texture() -> Texture2D:
+	if _fx_cache.has("decal"):
+		return _fx_cache["decal"]
+	var img := Image.create(72, 28, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0, 0, 0, 0))
+	_rect(img, 10, 8, 52, 12, Color(0.26, 0.03, 0.03, 0.92))
+	_rect(img, 16, 4, 38, 18, Color(0.32, 0.04, 0.04, 0.8))
+	_rect(img, 4, 10, 14, 8, Color(0.2, 0.02, 0.02, 0.72))
+	_rect(img, 52, 9, 14, 10, Color(0.22, 0.03, 0.03, 0.68))
+	_rect(img, 26, 2, 16, 6, Color(0.4, 0.05, 0.04, 0.58))
+	var tex := ImageTexture.create_from_image(img)
+	_fx_cache["decal"] = tex
+	return tex
+
+
+static func _draw_pistol(img: Image) -> void:
+	var outline := Color(0.07, 0.06, 0.05, 1)
+	var steel := Color(0.42, 0.44, 0.48, 1)
+	var steel_d := Color(0.22, 0.23, 0.26, 1)
+	var steel_h := Color(0.72, 0.74, 0.78, 1)
+	var slide := Color(0.36, 0.38, 0.42, 1)
+	var grip := Color(0.32, 0.2, 0.12, 1)
+	var grip_h := Color(0.46, 0.3, 0.16, 1)
+	var guard := Color(0.16, 0.16, 0.18, 1)
+	# Outline silhouette.
+	_rect(img, 9, 3, 38, 12, outline)
+	_rect(img, 44, 6, 11, 8, outline)
+	_rect(img, 3, 11, 16, 16, outline)
+	_rect(img, 13, 12, 14, 12, outline)
+	# Metallic slide with rear serrations and top highlight.
+	_rect(img, 10, 4, 36, 10, slide)
+	_rect(img, 10, 4, 36, 3, steel_h)
+	_rect(img, 10, 12, 36, 2, steel_d)
+	for i in range(6):
+		_rect(img, 12 + i * 2, 6, 1, 6, steel_d)
+	# Barrel + front sight.
+	_rect(img, 45, 7, 9, 6, steel_d)
+	_rect(img, 45, 7, 9, 2, steel)
+	_rect(img, 51, 5, 3, 3, steel_h)
+	_rect(img, 52, 8, 2, 3, Color(0.1, 0.1, 0.12, 1))
+	# Rear sight.
+	_rect(img, 12, 3, 5, 3, steel_d)
+	_rect(img, 13, 3, 3, 2, steel_h)
+	# Frame / trigger guard / trigger.
+	_rect(img, 16, 13, 16, 3, steel)
+	_rect(img, 15, 14, 13, 9, outline)
+	_rect(img, 16, 15, 11, 7, guard)
+	_rect(img, 18, 16, 7, 5, Color(0, 0, 0, 0))
+	_rect(img, 20, 16, 2, 5, steel_d)
+	# Angled polymer / wood grip.
+	_rect(img, 4, 12, 13, 4, grip_h)
+	_rect(img, 5, 15, 12, 4, grip)
+	_rect(img, 6, 18, 11, 4, grip.darkened(0.08))
+	_rect(img, 7, 21, 10, 5, grip.darkened(0.16))
+	_rect(img, 6, 14, 2, 11, grip_h)
+	_rect(img, 8, 24, 8, 2, outline)
+
+
+static func _draw_hunting_rifle(img: Image) -> void:
+	var outline := Color(0.08, 0.05, 0.03, 1)
+	var wood := Color(0.48, 0.3, 0.14, 1)
+	var wood_d := Color(0.32, 0.18, 0.08, 1)
+	var wood_h := Color(0.62, 0.42, 0.2, 1)
+	var steel := Color(0.22, 0.23, 0.26, 1)
+	var steel_h := Color(0.55, 0.56, 0.6, 1)
+	var steel_d := Color(0.12, 0.12, 0.14, 1)
+	# Stock + forend silhouette.
+	_rect(img, 1, 12, 30, 18, outline)
+	_rect(img, 46, 13, 34, 10, outline)
+	_rect(img, 24, 8, 28, 12, outline)
+	_rect(img, 48, 8, 57, 9, outline)
+	# Warm wooden stock and recoil pad.
+	_rect(img, 2, 13, 12, 16, wood_d)
+	_rect(img, 2, 13, 3, 16, Color(0.18, 0.1, 0.08, 1))
+	_rect(img, 12, 12, 16, 10, wood)
+	_rect(img, 14, 14, 12, 3, wood_h)
+	_rect(img, 18, 18, 12, 11, wood_d)
+	_rect(img, 20, 20, 8, 8, wood)
+	# Receiver / bolt.
+	_rect(img, 28, 9, 22, 8, steel)
+	_rect(img, 28, 9, 22, 2, steel_h)
+	_rect(img, 34, 7, 10, 3, steel_d)
+	_rect(img, 42, 6, 4, 4, steel_h)
+	# Mounted scope.
+	_rect(img, 38, 2, 24, 6, outline)
+	_rect(img, 39, 3, 22, 4, steel_d)
+	_rect(img, 40, 3, 5, 4, Color(0.18, 0.32, 0.28, 1))
+	_rect(img, 55, 3, 5, 4, Color(0.16, 0.3, 0.26, 1))
+	_rect(img, 46, 2, 8, 2, steel_h)
+	_rect(img, 48, 8, 3, 2, steel)
+	# Trigger guard.
+	_rect(img, 27, 16, 12, 8, outline)
+	_rect(img, 28, 17, 10, 6, steel_d)
+	_rect(img, 30, 18, 6, 4, Color(0, 0, 0, 0))
+	_rect(img, 32, 17, 2, 5, steel)
+	# Forend wood under the barrel.
+	_rect(img, 48, 14, 30, 8, wood)
+	_rect(img, 50, 15, 24, 2, wood_h)
+	_rect(img, 52, 18, 20, 3, wood_d)
+	# Long dark steel barrel.
+	_rect(img, 48, 9, 56, 5, steel_d)
+	_rect(img, 48, 9, 56, 2, steel)
+	_rect(img, 100, 8, 6, 6, steel_d)
+	_rect(img, 102, 10, 3, 3, Color(0.08, 0.08, 0.1, 1))
+	_rect(img, 96, 8, 2, 2, steel_h)
+
+
 static func _rect(img: Image, x: int, y: int, w: int, h: int, c: Color) -> void:
 	for iy in range(h):
 		for ix in range(w):
 			var px := x + ix
 			var py := y + iy
 			if px >= 0 and py >= 0 and px < img.get_width() and py < img.get_height():
+				if c.a <= 0.001:
+					img.set_pixel(px, py, Color(0, 0, 0, 0))
+					continue
 				var dirt := 0.92 + 0.08 * float((px * 13 + py * 7) % 5) / 5.0
 				img.set_pixel(px, py, Color(c.r * dirt, c.g * dirt, c.b * dirt, c.a))

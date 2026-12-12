@@ -19,6 +19,7 @@ func run(args: PackedStringArray) -> void:
 	_test_weapons_and_combat()
 	_test_movement_feel()
 	_test_shooting_feel()
+	await _test_pistol_visual_and_hunting_rifle()
 	_test_barricade_states()
 	_test_barricade_sections()
 	_test_barricade_art_stages()
@@ -203,7 +204,8 @@ func _test_weapons_and_combat() -> void:
 	GameState.reset_run_economy()
 	GameState.ensure_player(1, "convict")
 	_ok("starts_with_pistol", GameState.has_weapon("pistol"))
-	_ok("not_all_unlocked_at_start", GameState.unlocked_weapons.size() == 1)
+	_ok("starts_with_hunting_rifle", GameState.has_weapon("hunting_rifle"))
+	_ok("not_all_unlocked_at_start", GameState.unlocked_weapons.size() == 2)
 	for id in ids:
 		_ok("weapon_obtainable:" + id, GameState.weapon_in_any_loot_table(id))
 	var pistol: WeaponData = Catalog.get_weapon("pistol")
@@ -240,6 +242,23 @@ func _test_weapons_and_combat() -> void:
 	_ok("helmet_absorbs", float(armored.hp) >= 129.0)
 	_ok("helmet_took_hit", float(h1.helmet_hp) < 46.0)
 	var rifle: WeaponData = Catalog.get_weapon("hunting_rifle")
+	_ok("rifle_body_damage_band", rifle.damage >= 60.0 and rifle.damage <= 75.0, "dmg=%s" % rifle.damage)
+	_ok("rifle_mag_five", rifle.mag_size == 5)
+	_ok("rifle_cadence_bolt", rifle.fire_interval() >= 0.9 and rifle.fire_interval() <= 1.1, "iv=%s" % rifle.fire_interval())
+	_ok("rifle_tight_spread", rifle.spread_degrees <= 0.5)
+	_ok("rifle_high_projectile_speed", rifle.projectile_speed >= 1800.0)
+	_ok("rifle_instant_headshot_flag", CombatResolver.is_instant_headshot_weapon(rifle))
+	var full_hp := {"hp": 90.0, "helmet_hp": 0.0, "helmet_absorb": 0.85}
+	var rifle_head := CombatResolver.apply_hit(full_hp, rifle, "head")
+	_ok("rifle_headshot_oneshot_full_hp", bool(rifle_head.killed) and bool(rifle_head.instant_kill) and float(full_hp.hp) <= 0.0, str(rifle_head))
+	_ok("rifle_headshot_feedback_flag", bool(rifle_head.headshot))
+	var tank := {"hp": 200.0, "helmet_hp": 0.0, "helmet_absorb": 0.85}
+	var rifle_body := CombatResolver.apply_hit(tank, rifle, "body")
+	_ok(
+		"rifle_body_not_oneshot_high_hp",
+		(not bool(rifle_body.killed)) and absf(float(tank.hp) - (200.0 - rifle.damage)) < 0.05,
+		str(rifle_body)
+	)
 	var broke := false
 	for i in range(8):
 		var r := CombatResolver.apply_hit(armored, rifle, "head")
@@ -248,7 +267,7 @@ func _test_weapons_and_combat() -> void:
 			break
 	_ok("helmet_can_break", broke or float(armored.helmet_hp) <= 0.0)
 	var after := CombatResolver.apply_hit(armored, rifle, "head")
-	_ok("headshot_after_helmet", float(after.damage) >= rifle.damage * rifle.headshot_multiplier * 0.9)
+	_ok("headshot_after_helmet", bool(after.get("killed", false)) and bool(after.get("instant_kill", false)), str(after))
 
 
 func _test_movement_feel() -> void:
@@ -315,6 +334,308 @@ func _test_shooting_feel() -> void:
 	_ok("mouse_aim_right", absf(ShootingFeel.mouse_aim(Vector2.ZERO, Vector2(10, 0))) < 0.001)
 	_ok("pistol_recoil_present", ShootingFeel.recoil_degrees(pistol) > 1.0)
 	_ok("fire_interval_positive", ShootingFeel.fire_interval(pistol) > 0.0)
+
+
+func _test_pistol_visual_and_hunting_rifle() -> void:
+	var pistol_tex: Texture2D = SpriteFactory.weapon_texture("pistol")
+	var rifle_tex: Texture2D = SpriteFactory.weapon_texture("hunting_rifle")
+	_ok("pistol_model_texture", pistol_tex != null)
+	_ok("rifle_model_texture", rifle_tex != null)
+	_ok(
+		"pistol_model_not_placeholder",
+		pistol_tex != null and pistol_tex.get_width() >= 48 and pistol_tex.get_height() >= 24,
+		"size=%sx%s" % [pistol_tex.get_width() if pistol_tex else 0, pistol_tex.get_height() if pistol_tex else 0]
+	)
+	_ok(
+		"rifle_model_longer_than_pistol",
+		rifle_tex != null and pistol_tex != null and rifle_tex.get_width() > pistol_tex.get_width() + 20,
+		"pistol=%s rifle=%s" % [pistol_tex.get_width() if pistol_tex else 0, rifle_tex.get_width() if rifle_tex else 0]
+	)
+	var pistol_stats := _weapon_tex_stats(pistol_tex)
+	var rifle_stats := _weapon_tex_stats(rifle_tex)
+	_ok("pistol_has_crisp_detail", int(pistol_stats.get("colors", 0)) >= 8, str(pistol_stats))
+	_ok("pistol_has_outline", bool(pistol_stats.get("dark", false)))
+	_ok("pistol_has_metal", bool(pistol_stats.get("metal", false)))
+	_ok("pistol_points_right", float(pistol_stats.get("cx", 0.0)) > float(pistol_tex.get_width()) * 0.42, str(pistol_stats))
+	_ok("rifle_has_wood", bool(rifle_stats.get("wood", false)), str(rifle_stats))
+	_ok("rifle_has_metal", bool(rifle_stats.get("metal", false)))
+	_ok(
+		"rifle_points_right",
+		float(rifle_stats.get("cx", 0.0)) > float(rifle_tex.get_width()) * 0.38
+		and SpriteFactory.weapon_spec("hunting_rifle")["barrel_tip"].x
+		> SpriteFactory.weapon_spec("hunting_rifle")["grip"].x + 40.0,
+		str(rifle_stats)
+	)
+	_ok("flash_texture_ready", SpriteFactory.muzzle_flash_texture() != null)
+	_ok(
+		"pistol_barrel_ahead_of_grip",
+		SpriteFactory.weapon_barrel_length("pistol") >= 28.0,
+		"len=%s" % SpriteFactory.weapon_barrel_length("pistol")
+	)
+	_ok(
+		"rifle_barrel_long",
+		SpriteFactory.weapon_barrel_length("hunting_rifle") > SpriteFactory.weapon_barrel_length("pistol") + 20.0
+	)
+
+	GameState.reset_run_economy()
+	GameState.ensure_player(1, "convict")
+	_ok("loadout_starts_pistol_equipped", str(GameState.ensure_player(1).weapon) == "pistol")
+	_ok("hotkey_1_pistol", str(Catalog.hotkey_weapon_ids()[0]) == "pistol")
+	_ok("hotkey_2_hunting_rifle", str(Catalog.hotkey_weapon_ids()[1]) == "hunting_rifle")
+	_ok("q_cycle_owns_both", GameState.has_weapon("pistol") and GameState.has_weapon("hunting_rifle"))
+
+	var player_scn: PackedScene = load("res://scenes/entities/player.tscn")
+	var player: Node = player_scn.instantiate()
+	player.name = "1"
+	add_child(player)
+	await get_tree().process_frame
+	player.refresh_weapon_visual()
+	_ok("player_weapon_sprite_present", player.weapon_sprite != null and player.weapon_sprite.texture != null)
+	_ok("player_starts_pistol_visual", str(player.equipped_weapon_id()) == "pistol")
+	player.aim_angle = 0.0
+	player.recoil_kick = 0.0
+	player._orient_weapon()
+	_ok("pistol_aim_right_upright", player.weapon_sprite != null and player.weapon_sprite.scale.y > 0.0)
+	_ok("pistol_aim_right_not_left", player.is_weapon_aiming_left() == false)
+	_ok("pistol_sprite_no_local_spin", player.weapon_sprite != null and is_equal_approx(player.weapon_sprite.rotation, 0.0))
+	player.aim_angle = PI
+	player._orient_weapon()
+	_ok("pistol_aim_left_flips_y", player.weapon_sprite != null and player.weapon_sprite.scale.y < 0.0)
+	_ok("pistol_aim_left_flag", player.is_weapon_aiming_left())
+	_ok("pistol_aim_left_not_upside_down", player.weapon_sprite != null and player.weapon_sprite.scale.x > 0.0 and player.weapon_sprite.scale.y < 0.0)
+	if player.flash:
+		_ok("muzzle_flash_at_barrel_tip", player.flash.position.x >= SpriteFactory.weapon_barrel_length("pistol") - 4.0, "fx=%s" % player.flash.position)
+	_ok("select_slot_2_rifle", player.select_loadout_slot(2) and str(player.equipped_weapon_id()) == "hunting_rifle")
+	player.refresh_weapon_visual()
+	_ok("rifle_visual_after_switch", player.weapon_sprite != null and player.weapon_sprite.texture == SpriteFactory.weapon_texture("hunting_rifle"))
+	player.aim_angle = 0.0
+	player._orient_weapon()
+	_ok("rifle_aim_right_upright", player.weapon_sprite.scale.y > 0.0)
+	player.aim_angle = PI
+	player._orient_weapon()
+	_ok("rifle_aim_left_not_upside_down", player.weapon_sprite.scale.y < 0.0 and player.weapon_sprite.scale.x > 0.0)
+	_ok("cycle_back_to_pistol", player.cycle_weapon(1) == "pistol" or player.cycle_weapon(-1) == "pistol")
+	GameState.equip_weapon(1, "pistol")
+	player.refresh_weapon_visual()
+	player.aim_angle = 0.0
+	player.recoil_kick = 0.0
+	player._orient_weapon()
+	var kick0: float = player.recoil_kick
+	GameState.ensure_player(1).mag = Catalog.get_weapon("pistol").mag_size
+	player.reload_left = 0.0
+	player.fire_cooldown = 0.0
+	player.test_aim_point = player.barrel_tip_global() + Vector2(80, 0)
+	_ok("pistol_fires_for_kick", player._try_shoot())
+	_ok("pistol_recoil_kickback", player.recoil_kick > kick0, "kick=%s" % player.recoil_kick)
+	_ok("pistol_flash_on_fire", player.muzzle_flash > 0.0 and player.flash != null and player.flash.visible)
+	player.queue_free()
+	await get_tree().process_frame
+
+	var hud: CanvasLayer = load("res://scenes/ui/hud.tscn").instantiate()
+	add_child(hud)
+	await get_tree().process_frame
+	if hud.has_method("bind"):
+		hud.bind()
+	var pbtn: Button = hud.find_child("EquipPistolButton", true, false)
+	var rbtn: Button = hud.find_child("EquipRifleButton", true, false)
+	_ok("hud_pistol_switch", pbtn != null)
+	_ok("hud_rifle_switch", rbtn != null)
+	if hud.has_method("equip_weapon_id"):
+		hud.equip_weapon_id("hunting_rifle")
+	elif rbtn:
+		rbtn.pressed.emit()
+	_ok("hud_equips_hunting_rifle", str(GameState.ensure_player(Net.local_id()).weapon) == "hunting_rifle")
+	if hud.has_method("equip_weapon_id"):
+		hud.equip_weapon_id("pistol")
+	_ok("hud_equips_pistol", str(GameState.ensure_player(Net.local_id()).weapon) == "pistol")
+	hud.queue_free()
+	await get_tree().process_frame
+
+	var zsc: PackedScene = load("res://scenes/entities/zombie.tscn")
+	var z: Node = zsc.instantiate()
+	add_child(z)
+	await get_tree().process_frame
+	_ok(
+		"head_zone_matches_skinny_sheet",
+		z.HEAD_LOCAL_RECT.position.y <= -80.0 and z.HEAD_LOCAL_RECT.size.y >= 18.0,
+		str(z.HEAD_LOCAL_RECT)
+	)
+	_ok("head_zone_at_visual_head", str(z.hit_zone_at(z.to_global(Vector2(0, -84)))) == "head")
+	_ok("body_zone_at_torso", str(z.hit_zone_at(z.to_global(Vector2(0, -30)))) == "body")
+	if z.head:
+		var hs: Node2D = z.head.get_node_or_null("CollisionShape2D")
+		_ok("head_area_high_on_sprite", hs != null and hs.position.y <= -70.0, "y=%s" % (hs.position.y if hs else 0))
+	z.hp = 90.0
+	z.helmet_hp = 0.0
+	z.take_hit(Catalog.get_weapon("hunting_rifle"), "head", 1, Vector2(-1.0, -0.1))
+	_ok("live_rifle_headshot_oneshot", z.hp <= 0.0 and z.alive == false)
+	_ok("live_rifle_headshot_flag", bool(z.last_headshot_kill) and bool(z.last_hit_was_headshot))
+	_ok("live_rifle_headshot_popup", z.get_node_or_null("HeadshotPopup") != null)
+	var splat: Node = z.get_node_or_null("HeadshotSplatter")
+	_ok("headshot_kill_spawns_splatter", splat != null)
+	if splat:
+		await get_tree().process_frame
+		splat._process(0.05)
+		var spray_n: Node = splat.get_node_or_null("Spray")
+		var mist_n: Node = splat.get_node_or_null("Mist")
+		var drops_n: Node = splat.get_node_or_null("Droplets")
+		var decal_n: Node = splat.get_node_or_null("GroundDecal")
+		_ok("headshot_splatter_has_spray", spray_n != null)
+		_ok(
+			"headshot_splatter_spray_multiframe",
+			spray_n is AnimatedSprite2D
+			and (spray_n as AnimatedSprite2D).sprite_frames != null
+			and (spray_n as AnimatedSprite2D).sprite_frames.get_frame_count("spray") >= 4,
+			"frames=%s" % ((spray_n as AnimatedSprite2D).sprite_frames.get_frame_count("spray") if spray_n is AnimatedSprite2D and (spray_n as AnimatedSprite2D).sprite_frames else 0)
+		)
+		_ok("headshot_splatter_has_mist", mist_n != null)
+		_ok(
+			"headshot_splatter_has_droplets",
+			drops_n != null and drops_n.get_child_count() >= 4,
+			"n=%s" % (drops_n.get_child_count() if drops_n else 0)
+		)
+		_ok("headshot_splatter_has_ground_decal", decal_n != null)
+		_ok("headshot_splatter_directional", splat.shot_dir.x < 0.0, "dir=%s" % splat.shot_dir)
+	z.queue_free()
+	await get_tree().process_frame
+	var tank_z: Node = zsc.instantiate()
+	add_child(tank_z)
+	await get_tree().process_frame
+	tank_z.hp = 200.0
+	tank_z.helmet_hp = 0.0
+	tank_z.take_hit(Catalog.get_weapon("hunting_rifle"), "body", 1)
+	_ok(
+		"live_rifle_body_not_oneshot",
+		tank_z.alive and tank_z.hp > 100.0 and tank_z.last_headshot_kill == false,
+		"hp=%s" % tank_z.hp
+	)
+	_ok("body_shot_no_splatter", tank_z.get_node_or_null("HeadshotSplatter") == null)
+	tank_z.queue_free()
+	await get_tree().process_frame
+	var body_kill: Node = zsc.instantiate()
+	add_child(body_kill)
+	await get_tree().process_frame
+	body_kill.hp = 1.0
+	body_kill.helmet_hp = 0.0
+	body_kill.take_hit(Catalog.get_weapon("pistol"), "body", 1)
+	_ok("body_kill_drops_zombie", body_kill.hp <= 0.0 and body_kill.alive == false)
+	_ok(
+		"body_kill_no_headshot_splatter",
+		body_kill.get_node_or_null("HeadshotSplatter") == null and body_kill.last_headshot_kill == false
+	)
+	body_kill.queue_free()
+	await get_tree().process_frame
+
+	GameState.test_mode = true
+	GameState.location_id = "residential"
+	GameState.night_index = 1
+	GameState.reset_run_economy()
+	GameState.ensure_player(1, "convict")
+	var night: Node = load("res://scenes/world/night_defense.tscn").instantiate()
+	add_child(night)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var np: Node = null
+	for n in night.get_tree().get_nodes_in_group("players"):
+		np = n
+		break
+	_ok("rifle_autofire_player", np != null)
+	if np == null:
+		night.queue_free()
+		await get_tree().process_frame
+		return
+	_ok("night_select_rifle", np.select_loadout_slot(2) and str(np.equipped_weapon_id()) == "hunting_rifle")
+	np.refresh_weapon_visual()
+	_ok("night_rifle_visual", np.weapon_sprite != null and np.weapon_sprite.texture != null)
+	var rifle: WeaponData = Catalog.get_weapon("hunting_rifle")
+	GameState.ensure_player(int(np.peer_id)).mag = rifle.mag_size
+	np.reload_left = 0.0
+	np.fire_cooldown = 0.0
+	np.set_auto_fire(true)
+	var muzzle_pos: Vector2 = np.barrel_tip_global()
+	np.test_aim_point = muzzle_pos + Vector2(220.0, -8.0)
+	var shots0: int = int(np.shots_fired)
+	var mag0: int = int(GameState.ensure_player(int(np.peer_id)).mag)
+	for i in range(90):
+		await get_tree().physics_frame
+		if int(np.shots_fired) > shots0:
+			break
+	_ok("rifle_auto_fire_cursor", int(np.shots_fired) > shots0, "shots=%s" % np.shots_fired)
+	_ok(
+		"rifle_auto_fire_consumes_mag",
+		int(GameState.ensure_player(int(np.peer_id)).mag) < mag0,
+		"mag=%s was=%s" % [GameState.ensure_player(int(np.peer_id)).mag, mag0]
+	)
+	if np.muzzle:
+		var desired: float = ShootingFeel.mouse_aim(np.muzzle.global_position, np.test_aim_point)
+		var ad: float = absf(angle_difference(np.aim_angle, desired))
+		_ok("rifle_auto_fire_aimed_at_cursor", ad < 0.9, "d=%s" % ad)
+	GameState.ensure_player(int(np.peer_id)).mag = 0
+	np.reload_left = 0.0
+	np.fire_cooldown = 0.0
+	for i in range(20):
+		await get_tree().physics_frame
+		if np.reload_left > 0.0:
+			break
+	_ok(
+		"rifle_empty_auto_reloads",
+		np.reload_left > 0.0 and int(GameState.ensure_player(int(np.peer_id)).mag) == 0,
+		"reload_left=%s mag=%s" % [np.reload_left, GameState.ensure_player(int(np.peer_id)).mag]
+	)
+	var wait_r := 0
+	while np.reload_left > 0.0 and wait_r < 200:
+		await get_tree().physics_frame
+		wait_r += 1
+	var mag_after_rifle_reload: int = int(GameState.ensure_player(int(np.peer_id)).mag)
+	_ok(
+		"rifle_infinite_reserve_refill",
+		np.reload_left <= 0.0 and mag_after_rifle_reload > 0 and mag_after_rifle_reload >= rifle.mag_size - 1,
+		"mag=%s size=%s" % [mag_after_rifle_reload, rifle.mag_size]
+	)
+	var shots_r: int = int(np.shots_fired)
+	for i in range(90):
+		await get_tree().physics_frame
+		if int(np.shots_fired) > shots_r:
+			break
+	_ok("rifle_auto_fire_resumes", int(np.shots_fired) > shots_r, "shots=%s was=%s" % [np.shots_fired, shots_r])
+	np.set_auto_fire(false)
+	night.queue_free()
+	await get_tree().process_frame
+
+
+func _weapon_tex_stats(tex: Texture2D) -> Dictionary:
+	var out := {"colors": 0, "dark": false, "metal": false, "wood": false, "cx": 0.0, "cy": 0.0}
+	if tex == null:
+		return out
+	var img: Image = tex.get_image()
+	if img == null:
+		return out
+	var colors: Dictionary = {}
+	var sx := 0.0
+	var sy := 0.0
+	var n := 0
+	for y in range(0, img.get_height(), 1):
+		for x in range(0, img.get_width(), 1):
+			var c: Color = img.get_pixel(x, y)
+			if c.a < 0.4:
+				continue
+			n += 1
+			sx += float(x)
+			sy += float(y)
+			var key := "%d_%d_%d" % [int(c.r * 8.0), int(c.g * 8.0), int(c.b * 8.0)]
+			colors[key] = true
+			var lum := (c.r + c.g + c.b) / 3.0
+			if lum < 0.14:
+				out["dark"] = true
+			if lum > 0.35 and absf(c.r - c.g) < 0.12 and absf(c.g - c.b) < 0.12:
+				out["metal"] = true
+			if c.r > c.g + 0.05 and c.g > c.b + 0.02 and c.r > 0.28:
+				out["wood"] = true
+	out["colors"] = colors.size()
+	if n > 0:
+		out["cx"] = sx / float(n)
+		out["cy"] = sy / float(n)
+	return out
 
 
 func _test_barricade_states() -> void:

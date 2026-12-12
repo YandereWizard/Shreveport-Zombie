@@ -20,6 +20,8 @@ extends Resource
 @export var swing_seconds: float = 0.55
 @export var automatic: bool = false
 @export var recoil_degrees: float = 0.0
+@export var instant_headshot: bool = false
+@export var projectile_speed: float = 900.0
 
 
 func shots_per_second() -> float:

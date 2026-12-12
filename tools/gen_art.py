@@ -177,6 +177,48 @@ def barricade_sheet() -> Image.Image:
     return img
 
 
+def draw_pistol_icon(steel=(110, 114, 122), long_barrel: bool = False) -> Image.Image:
+    w, h = (72, 32) if long_barrel else (56, 28)
+    img = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    hi = tuple(min(255, c + 70) for c in steel)
+    lo = tuple(max(0, c - 50) for c in steel)
+    d.rectangle([10, 4, w - 8, 14], fill=steel + (255,))
+    d.rectangle([10, 4, w - 8, 7], fill=hi + (255,))
+    d.rectangle([w - 12, 7, w - 4, 13], fill=lo + (255,))
+    d.rectangle([w - 7, 5, w - 4, 8], fill=hi + (255,))
+    d.rectangle([4, 12, 18, 26], fill=(82, 50, 30, 255))
+    d.rectangle([6, 14, 10, 24], fill=(118, 76, 42, 255))
+    d.rectangle([16, 14, 28, 22], outline=(28, 28, 32, 255))
+    d.rectangle([20, 16, 22, 21], fill=lo + (255,))
+    return img
+
+
+def draw_hunting_rifle_icon(short: bool = False) -> Image.Image:
+    w = 88 if short else 108
+    img = Image.new("RGBA", (w, 32), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    d.rectangle([2, 13, 28, 28], fill=(82, 48, 20, 255))
+    d.rectangle([2, 13, 5, 28], fill=(46, 26, 16, 255))
+    d.rectangle([14, 14, 26, 17], fill=(150, 96, 48, 255))
+    d.rectangle([28, 9, 50, 17], fill=(56, 58, 64, 255))
+    d.rectangle([38, 2, 62, 8], fill=(32, 34, 38, 255))
+    d.rectangle([40, 3, 45, 7], fill=(40, 80, 70, 255))
+    d.rectangle([55, 3, 60, 7], fill=(36, 74, 66, 255))
+    d.rectangle([48, 9, w - 4, 14], fill=(28, 30, 34, 255))
+    d.rectangle([48, 14, 78, 21], fill=(122, 76, 36, 255))
+    d.rectangle([w - 8, 8, w - 3, 15], fill=(20, 20, 24, 255))
+    return img
+
+
+def draw_bat_icon() -> Image.Image:
+    img = Image.new("RGBA", (72, 20), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    d.rectangle([4, 7, 66, 13], fill=(140, 96, 50, 255))
+    d.rectangle([4, 8, 18, 12], fill=(82, 56, 34, 255))
+    return img
+
+
 def main() -> None:
     save(night_bg("res"), "world/neighborhood_night.png")
     save(night_bg("com", True), "world/commercial_night.png")
@@ -189,20 +231,12 @@ def main() -> None:
     save(char_sheet("z_armored"), "zombies/armored.png")
     save(char_sheet("z_armed"), "zombies/armed.png")
     save(barricade_sheet(), "world/barricade_states.png")
-    # simple weapon icons
-    for name, col in [
-        ("pistol", (180, 160, 90)),
-        ("revolver", (160, 120, 70)),
-        ("hunting_rifle", (120, 110, 80)),
-        ("shotgun", (90, 80, 70)),
-        ("assault_rifle", (70, 74, 68)),
-        ("baseball_bat", (150, 110, 70)),
-    ]:
-        im = Image.new("RGBA", (48, 16), (0, 0, 0, 0))
-        d = ImageDraw.Draw(im)
-        d.rectangle([2, 6, 40, 12], fill=col + (255,))
-        d.rectangle([8, 2, 14, 14], fill=(30, 30, 30, 255))
-        save(im, f"weapons/{name}.png")
+    save(draw_pistol_icon(), "weapons/pistol.png")
+    save(draw_hunting_rifle_icon(), "weapons/hunting_rifle.png")
+    save(draw_pistol_icon((160, 120, 70)), "weapons/revolver.png")
+    save(draw_hunting_rifle_icon(short=True), "weapons/shotgun.png")
+    save(draw_pistol_icon((70, 74, 68), long_barrel=True), "weapons/assault_rifle.png")
+    save(draw_bat_icon(), "weapons/baseball_bat.png")
 
 
 if __name__ == "__main__":
