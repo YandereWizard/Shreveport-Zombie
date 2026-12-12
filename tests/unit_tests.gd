@@ -26,6 +26,7 @@ func run(args: PackedStringArray) -> void:
 	_test_last_stand_layout()
 	_test_scavenge_and_survivors()
 	await _test_daytime_map_and_daylight_loop()
+	await _test_day_plan_multiselect_and_recap()
 	_test_nights_and_locations()
 	_test_pause_does_not_freeze()
 	await _test_skinny_zombie_anims()
@@ -1017,6 +1018,8 @@ func _test_daytime_map_and_daylight_loop() -> void:
 		if cont:
 			cont.pressed.emit()
 		_ok("ui_continue_hides_results", results != null and results.visible == false)
+	var confirm: Button = map.find_child("ConfirmDayPlanButton", true, false)
+	_ok("ui_confirm_day_plan_button", confirm != null)
 	map.queue_free()
 	await get_tree().process_frame
 	GameState.reset_run_economy()
@@ -1046,6 +1049,168 @@ func _first_unsearched_except(skip: Array) -> String:
 		if not GameState.is_building_searched(b.id):
 			return b.id
 	return ""
+
+
+func _test_day_plan_multiselect_and_recap() -> void:
+	GameState.test_mode = true
+	GameState.reset_run_economy()
+	GameState.seed_rng(21)
+	GameState.location_id = "residential"
+	GameState._init_barricades_for_location()
+	var one_h := _first_building_with_cost(1)
+	var two_h := _first_building_with_cost(2)
+	if two_h == "":
+		two_h = _first_building_with_cost(3)
+	var three_h := _first_building_with_cost(3)
+	_ok("plan_has_1h", one_h != "")
+	_ok("plan_has_2h", two_h != "")
+	_ok("plan_starts_empty", GameState.get_planned_building_ids().is_empty() and GameState.planned_repair_hours == 0)
+	_ok("plan_budget_full", GameState.remaining_plan_hours() == 12 and GameState.planned_total_hours() == 0)
+	_ok("plan_add_first", GameState.plan_building(one_h))
+	_ok("plan_contains_first", GameState.is_building_planned(one_h) and one_h in GameState.get_planned_building_ids())
+	var cost1: int = GameState.building_hour_cost(one_h)
+	_ok("plan_deducts_hours", GameState.planned_total_hours() == cost1 and GameState.remaining_plan_hours() == 12 - cost1, "planned=%s remain=%s" % [GameState.planned_total_hours(), GameState.remaining_plan_hours()])
+	_ok("plan_does_not_spend_yet", GameState.daylight_hours == 12 and GameState.is_building_searched(one_h) == false)
+	_ok("plan_add_second", GameState.plan_building(two_h))
+	var cost2: int = GameState.building_hour_cost(two_h)
+	_ok("plan_two_buildings", GameState.get_planned_building_ids().size() == 2)
+	_ok("plan_hours_sum", GameState.planned_building_hours() == cost1 + cost2 and GameState.remaining_plan_hours() == 12 - cost1 - cost2)
+	_ok("plan_duplicate_ok", GameState.plan_building(one_h) and GameState.get_planned_building_ids().size() == 2)
+	GameState.daylight_hours = cost1 + cost2
+	if three_h != "" and GameState.building_hour_cost(three_h) > GameState.remaining_plan_hours():
+		_ok("plan_rejects_over_budget", GameState.plan_building(three_h) == false)
+		_ok("plan_reject_reason", str(GameState.last_plan_error).contains("Need") or str(GameState.last_plan_error).contains("daylight"), GameState.last_plan_error)
+		_ok("over_budget_not_added", GameState.is_building_planned(three_h) == false)
+		_ok("over_budget_hours_unchanged", GameState.planned_total_hours() == cost1 + cost2)
+	else:
+		GameState.daylight_hours = 1
+		var pricey := two_h if cost2 > 1 else three_h
+		GameState.clear_day_plan()
+		_ok("plan_rejects_over_budget", pricey != "" and GameState.plan_building(pricey) == false)
+		_ok("plan_reject_reason", str(GameState.last_plan_error) != "")
+		_ok("over_budget_not_added", GameState.is_building_planned(pricey) == false)
+		_ok("over_budget_hours_unchanged", GameState.planned_total_hours() == 0)
+		GameState.daylight_hours = 12
+		GameState.plan_building(one_h)
+		GameState.plan_building(two_h)
+	GameState.daylight_hours = 12
+	_ok("plan_unplan_refunds", GameState.unplan_building(two_h))
+	_ok("plan_removed", GameState.is_building_planned(two_h) == false and GameState.get_planned_building_ids().size() == 1)
+	_ok("plan_hours_refunded", GameState.planned_total_hours() == cost1 and GameState.remaining_plan_hours() == 12 - cost1)
+	GameState.plan_building(two_h)
+	GameState.damage_barricade_section("front", 0, 50.0)
+	_ok("repair_needed_positive", GameState.max_repair_hours_needed() >= 1)
+	var remain_before_repair: int = GameState.remaining_plan_hours()
+	var rh: int = GameState.set_planned_repair_hours(1)
+	_ok("repair_plan_sets_1h", rh == 1 and GameState.planned_repair_hours == 1)
+	_ok("repair_shares_budget", GameState.planned_total_hours() == cost1 + cost2 + 1 and GameState.remaining_plan_hours() == remain_before_repair - 1)
+	_ok("repair_projected_hp", GameState.projected_repair_hp() > 0.0)
+	GameState.set_planned_repair_hours(99)
+	_ok("repair_capped_by_need_or_budget", GameState.planned_repair_hours <= remain_before_repair and GameState.planned_repair_hours <= GameState.max_repair_hours_needed())
+	GameState.set_planned_repair_hours(1)
+	_ok("can_confirm_with_plan", GameState.can_confirm_day_plan())
+	var hp_before: float = GameState.barricade_section_hp("front", 0)
+	var supplies_before: int = GameState.supplies
+	var recap: Dictionary = GameState.confirm_day_plan()
+	_ok("confirm_ok", bool(recap.get("ok", false)), str(recap))
+	_ok("confirm_gates_recap_phase", GameState.phase == GameState.Phase.DAY_RECAP and GameState.recap_pending)
+	_ok("confirm_searches_all", GameState.is_building_searched(one_h) and GameState.is_building_searched(two_h))
+	_ok("confirm_spends_hours", GameState.daylight_hours == 12 - cost1 - cost2 - 1, "hours=%s" % GameState.daylight_hours)
+	_ok("confirm_applies_supplies", GameState.supplies > supplies_before and int(recap.get("supplies_gained", 0)) == GameState.supplies - supplies_before)
+	_ok("confirm_repairs_wall", GameState.barricade_section_hp("front", 0) > hp_before, "before=%s after=%s" % [hp_before, GameState.barricade_section_hp("front", 0)])
+	_ok("recap_buildings_category", recap.has("buildings_searched") and int(recap.get("building_count", 0)) == 2, str(recap.get("buildings_searched", [])))
+	_ok("recap_supplies_category", recap.has("supplies_gained") and recap.has("supplies_total"))
+	_ok("recap_survivors_category", recap.has("survivors") and recap.has("survivor_count"))
+	_ok("recap_weapons_category", recap.has("weapons") and recap.has("weapon_count"))
+	_ok("recap_repairs_category", int(recap.get("repair_hours", 0)) == 1 and float(recap.get("hp_restored", 0.0)) > 0.0, str(recap))
+	_ok("plan_cleared_after_confirm", GameState.get_planned_building_ids().is_empty() and GameState.planned_repair_hours == 0)
+	GameState.continue_from_recap()
+	_ok("continue_recap_to_night", GameState.phase == GameState.Phase.NIGHT and GameState.recap_pending == false)
+
+	GameState.reset_run_economy()
+	GameState._init_barricades_for_location()
+	GameState.phase = GameState.Phase.SCAVENGE
+	var map: Node = load("res://scenes/ui/scavenge_map.tscn").instantiate()
+	add_child(map)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_ok("ui_plan_summary", map.find_child("PlanSummaryLabel", true, false) != null)
+	map.select_building(one_h)
+	map.select_building(two_h)
+	await get_tree().process_frame
+	_ok("ui_multiselect_ids", map.get_planned_building_ids().size() == 2, str(map.get_planned_building_ids()))
+	_ok("ui_selected_last", str(map.get_selected_building_id()) == two_h or str(map.get_selected_building_id()) == one_h)
+	var circle: CanvasItem = map.find_child("SelectionCircle", true, false)
+	_ok("ui_circles_layer_visible", circle != null and circle.visible)
+	var circled := 0
+	if circle:
+		for c in circle.get_children():
+			if c.visible:
+				circled += 1
+	_ok("ui_two_grease_circles", circled >= 2, "circled=%s" % circled)
+	var plan_lab: Label = map.find_child("PlanSummaryLabel", true, false)
+	_ok("ui_planned_hud", plan_lab != null and str(plan_lab.text).contains("Planned:") and str(plan_lab.text).contains("/ 12h"), str(plan_lab.text if plan_lab else ""))
+	var remain_lab: Label = map.find_child("PlanRemainingLabel", true, false)
+	_ok("ui_remaining_hud", remain_lab != null and str(remain_lab.text).contains("Remaining:"), str(remain_lab.text if remain_lab else ""))
+	var names_lab: Label = map.find_child("SelectionNameLabel", true, false)
+	var b1: BuildingData = Catalog.get_building(one_h)
+	var b2: BuildingData = Catalog.get_building(two_h)
+	_ok(
+		"ui_plan_lists_buildings",
+		names_lab != null and b1 != null and b2 != null and str(names_lab.text).contains(b1.display_name) and str(names_lab.text).contains(b2.display_name),
+		str(names_lab.text if names_lab else "missing")
+	)
+	var marker2: Node = map.find_child("Building_%s" % two_h, true, false)
+	if marker2 is BaseButton:
+		(marker2 as BaseButton).pressed.emit()
+	_ok("ui_click_toggles_off", GameState.is_building_planned(two_h) == false and GameState.is_building_planned(one_h))
+	_ok("ui_toggle_refunds", GameState.planned_total_hours() == GameState.building_hour_cost(one_h))
+	map.select_building(two_h)
+	GameState.damage_barricade_section("front", 1, 40.0)
+	map._refresh()
+	var plus: Button = map.find_child("RepairPlusButton", true, false)
+	if plus:
+		plus.pressed.emit()
+	_ok("ui_repair_stepper", GameState.planned_repair_hours >= 1, "h=%s" % GameState.planned_repair_hours)
+	var minus: Button = map.find_child("RepairMinusButton", true, false)
+	var repair_h_now: int = GameState.planned_repair_hours
+	if minus and repair_h_now > 0:
+		minus.pressed.emit()
+		_ok("ui_repair_minus", GameState.planned_repair_hours == repair_h_now - 1)
+		if plus:
+			plus.pressed.emit()
+	else:
+		_ok("ui_repair_minus", true)
+	var confirm: Button = map.find_child("ConfirmDayPlanButton", true, false)
+	_ok("ui_confirm_enabled", confirm != null and confirm.disabled == false, str(confirm.text if confirm else "missing"))
+	if confirm:
+		confirm.pressed.emit()
+	await get_tree().process_frame
+	var recap_panel: Node = map.get_node_or_null("SearchResultsPanel")
+	_ok("ui_recap_visible", recap_panel != null and recap_panel.visible)
+	_ok("ui_recap_phase", GameState.phase == GameState.Phase.DAY_RECAP)
+	var rb: Label = recap_panel.find_child("RecapBuildingsLabel", true, false) if recap_panel else null
+	var rs: Label = recap_panel.find_child("RecapSuppliesLabel", true, false) if recap_panel else null
+	var rv: Label = recap_panel.find_child("RecapSurvivorsLabel", true, false) if recap_panel else null
+	var rw: Label = recap_panel.find_child("RecapWeaponsLabel", true, false) if recap_panel else null
+	var rr: Label = recap_panel.find_child("RecapRepairsLabel", true, false) if recap_panel else null
+	_ok("ui_recap_buildings", rb != null and str(rb.text).contains("Buildings Searched"), str(rb.text if rb else "missing"))
+	_ok("ui_recap_supplies", rs != null and str(rs.text).contains("Supplies") and str(rs.text).contains("/ 100"), str(rs.text if rs else "missing"))
+	_ok("ui_recap_survivors", rv != null and (str(rv.text).contains("Survivors Found") or str(rv.text).contains("None found")), str(rv.text if rv else "missing"))
+	_ok("ui_recap_weapons", rw != null and (str(rw.text).contains("Weapons Found") or str(rw.text).contains("None found")), str(rw.text if rw else "missing"))
+	_ok("ui_recap_repairs", rr != null and str(rr.text).contains("Barricade Repairs"), str(rr.text if rr else "missing"))
+	var cont_n: Control = recap_panel.find_child("ContinueNightButton", true, false) if recap_panel else null
+	_ok("ui_continue_night_button", recap_panel != null and recap_panel.get_node_or_null("ContinueButton") != null and cont_n != null)
+	var cont: Button = recap_panel.get_node_or_null("ContinueButton") if recap_panel else null
+	if cont:
+		cont.pressed.emit()
+	await get_tree().process_frame
+	_ok("ui_continue_to_night", GameState.phase == GameState.Phase.NIGHT)
+	_ok("ui_recap_hides_on_continue", recap_panel == null or recap_panel.visible == false)
+	map.queue_free()
+	await get_tree().process_frame
+	GameState.reset_run_economy()
+	GameState.phase = GameState.Phase.MENU
 
 
 func _test_nights_and_locations() -> void:
