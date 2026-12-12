@@ -34,6 +34,8 @@ Mirror used: [buddingmonkey/FreeFirearmsSFXLibrary](https://github.com/buddingmo
 | `hunting_rifle` | bolt cycle | insert loaded mag + full bolt cycle | `Master Tracks/Tikka/W_4.wav`, `W_16.wav` |
 | `mp5` | tight 9mm SMG pop | Carl Gustav M45 / Swedish K, 9mm SMG (same class as MP5) | `Prepared SFX/Carl Gustav M45/G_31P.wav` |
 | `mp5` | mag reload | detach mag + insert mag + lock bolt | `Master Tracks/Carl Gustav M45_Swedish K/G_9.wav`, `G_8.wav`, `G_2.wav` |
+| `luger_p08` | crisp 9mm Parabellum crack | original CC0 synthesis (`tools/gen_audio.py` `luger_gun`) — brighter/shorter than the Walther PPQ porch pistol | (procedural, public domain) |
+| `luger_p08` | magazine + toggle-lock reload | original CC0 synthesis (`luger_reload`) — mag drop, insert, toggle clack | (procedural, public domain) |
 | generic `reload.wav` | fallback | same as pistol magazine reload | (copy of pistol reload master) |
 
 ## Baseball bat

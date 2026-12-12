@@ -45,7 +45,7 @@ static func apply_run(levels: Dictionary, key: String, seconds: float) -> Dictio
 	}
 
 
-static func save(path: String, xp_total: int, total_seconds: float, levels: Dictionary) -> Error:
+static func save(path: String, xp_total: int, total_seconds: float, levels: Dictionary, upgrades: Dictionary = {}) -> Error:
 	var cfg := ConfigFile.new()
 	cfg.set_value("career", "xp_total", xp_total)
 	cfg.set_value("career", "total_seconds", total_seconds)
@@ -56,26 +56,38 @@ static func save(path: String, xp_total: int, total_seconds: float, levels: Dict
 		cfg.set_value(section, "best_seconds", float(rec.get("best_seconds", 0.0)))
 		cfg.set_value(section, "xp", int(rec.get("xp", 0)))
 		cfg.set_value(section, "runs", int(rec.get("runs", 0)))
+	for wid in upgrades.keys():
+		var ranks: Dictionary = WeaponUpgrades.normalize_ranks(upgrades[wid])
+		var section := "upgrade.%s" % wid
+		cfg.set_value(section, "artillery", int(ranks.get(WeaponUpgrades.PATH_ARTILLERY, 0)))
+		cfg.set_value(section, "snail", int(ranks.get(WeaponUpgrades.PATH_SNAIL, 0)))
 	return cfg.save(path)
 
 
 static func load_from(path: String) -> Dictionary:
 	var cfg := ConfigFile.new()
-	var out := {"xp_total": 0, "total_seconds": 0.0, "levels": {}}
+	var out := {"xp_total": 0, "total_seconds": 0.0, "levels": {}, "upgrades": {}}
 	if cfg.load(path) != OK:
 		return out
 	out.xp_total = int(cfg.get_value("career", "xp_total", 0))
 	out.total_seconds = float(cfg.get_value("career", "total_seconds", 0.0))
 	var levels: Dictionary = {}
+	var upgrades: Dictionary = {}
 	for section in cfg.get_sections():
-		if not str(section).begins_with("level."):
-			continue
-		var key := str(section).substr(6)
-		levels[key] = {
-			"seconds": float(cfg.get_value(section, "seconds", 0.0)),
-			"best_seconds": float(cfg.get_value(section, "best_seconds", 0.0)),
-			"xp": int(cfg.get_value(section, "xp", 0)),
-			"runs": int(cfg.get_value(section, "runs", 0)),
-		}
+		if str(section).begins_with("level."):
+			var key := str(section).substr(6)
+			levels[key] = {
+				"seconds": float(cfg.get_value(section, "seconds", 0.0)),
+				"best_seconds": float(cfg.get_value(section, "best_seconds", 0.0)),
+				"xp": int(cfg.get_value(section, "xp", 0)),
+				"runs": int(cfg.get_value(section, "runs", 0)),
+			}
+		elif str(section).begins_with("upgrade."):
+			var wid := str(section).substr(8)
+			upgrades[wid] = WeaponUpgrades.normalize_ranks({
+				"artillery": int(cfg.get_value(section, "artillery", 0)),
+				"snail": int(cfg.get_value(section, "snail", 0)),
+			})
 	out.levels = levels
+	out.upgrades = upgrades
 	return out

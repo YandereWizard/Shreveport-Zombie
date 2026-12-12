@@ -21,6 +21,7 @@ var revolver_button: Button
 var shotgun_button: Button
 var mp5_button: Button
 var chainsaw_button: Button
+var luger_button: Button
 var auto_fire_fallback: bool = false
 var _auto_fire_button_lit: int = -1
 
@@ -72,6 +73,7 @@ func bind() -> void:
 	mp5_button = _equip_btn(root, "5  MP5", "EquipMp5Button", Vector2(400, 688), "mp5")
 	bat_button = _equip_btn(root, "6  BAT", "EquipBatButton", Vector2(494, 688), "baseball_bat")
 	chainsaw_button = _equip_btn(root, "7  SAW", "EquipChainsawButton", Vector2(588, 688), "chainsaw")
+	luger_button = _equip_btn(root, "8  P08", "EquipLugerButton", Vector2(682, 688), "luger_p08")
 	mag_bar_bg = ColorRect.new()
 	mag_bar_bg.name = "MagBarBg"
 	mag_bar_bg.position = Vector2(24, 662)

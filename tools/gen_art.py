@@ -231,6 +231,18 @@ def draw_shotgun_icon() -> Image.Image:
     return img
 
 
+def draw_luger_icon() -> Image.Image:
+    img = Image.new("RGBA", (64, 32), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    d.rectangle([2, 14, 16, 30], fill=(96, 54, 24, 255))
+    d.rectangle([4, 16, 10, 28], fill=(140, 86, 42, 255))
+    d.rectangle([16, 4, 30, 16], fill=(48, 54, 64, 255))
+    d.rectangle([18, 5, 28, 9], fill=(150, 164, 176, 255))
+    d.rectangle([30, 8, 60, 14], fill=(36, 42, 50, 255))
+    d.rectangle([56, 6, 62, 12], fill=(72, 80, 88, 255))
+    return img
+
+
 def draw_revolver_icon() -> Image.Image:
     img = Image.new("RGBA", (58, 30), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
@@ -278,6 +290,7 @@ def main() -> None:
     save(char_sheet("z_armed"), "zombies/armed.png")
     save(barricade_sheet(), "world/barricade_states.png")
     save(draw_pistol_icon(), "weapons/pistol.png")
+    save(draw_luger_icon(), "weapons/luger_p08.png")
     save(draw_hunting_rifle_icon(), "weapons/hunting_rifle.png")
     save(draw_revolver_icon(), "weapons/revolver.png")
     save(draw_shotgun_icon(), "weapons/shotgun.png")

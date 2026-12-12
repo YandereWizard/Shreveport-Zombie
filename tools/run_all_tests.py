@@ -191,6 +191,10 @@ def capture_screenshots() -> None:
     except Exception as e:
         print("integrated smoke stills error", e)
     try:
+        run([sys.executable, str(ROOT / "tools" / "render_luger_p08.py")], cwd=ROOT, timeout=20)
+    except Exception as e:
+        print("luger p08 still error", e)
+    try:
         from PIL import Image
 
         sys.path.insert(0, str(ROOT / "tools"))

@@ -5,7 +5,7 @@ extends RefCounted
 ## Sprite sets (Caleb today, Characters #2–#4 later) plug in a 6×12
 ## sheet (7-row masters still fall back cleanly). Three weapon categories swap on the same rig:
 ##   large_weapon  — shotgun, assault_rifle, hunting_rifle, mp5
-##   small_weapon  — pistol, revolver
+##   small_weapon  — pistol, revolver, luger_p08
 ##   melee_weapon  — baseball_bat, chainsaw
 ## Walk / run / hurt / death are ONE shared unarmed set (no baked guns).
 ## Overlay SpriteFactory guns are the only per-weapon visual.
@@ -85,7 +85,7 @@ const CLIP_SPEC := {
 	"rescued": {"frames": 4, "fps": 6.0, "loop": true, "row": 0, "logical": FOLLOWING, "shared": true, "source": "idle"},
 }
 
-const SMALL_WEAPON_IDS := ["pistol", "revolver", "handgun"]
+const SMALL_WEAPON_IDS := ["pistol", "revolver", "handgun", "luger_p08", "luger"]
 const LARGE_WEAPON_IDS := ["hunting_rifle", "shotgun", "assault_rifle", "rifle", "carbine", "mp5"]
 const MELEE_WEAPON_IDS := ["baseball_bat", "bat", "crowbar", "machete", "melee", "chainsaw"]
 
@@ -162,7 +162,7 @@ static func category_for_weapon_id(weapon_id: String, is_melee: bool = false) ->
 		return LARGE_WEAPON
 	if id.contains("bat") or id.contains("crow") or id.contains("machete") or id.contains("melee") or id.contains("chainsaw") or id.contains("saw"):
 		return MELEE_WEAPON
-	if id.contains("pistol") or id.contains("revolver") or id.contains("handgun"):
+	if id.contains("pistol") or id.contains("revolver") or id.contains("handgun") or id.contains("luger"):
 		return SMALL_WEAPON
 	if id.contains("rifle") or id.contains("shot") or id.contains("carbine") or id.contains("mp5") or id.contains("smg"):
 		return LARGE_WEAPON
