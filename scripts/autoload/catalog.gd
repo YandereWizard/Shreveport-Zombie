@@ -158,14 +158,16 @@ func _build_defaults() -> void:
 	buildings["hardware"] = _bldg("hardware", "Shreveport Hardware", "Lumber, nails, a wall of hammers. The porch could use all of it.", 2, 0.12, {
 		"food": 0.5, "materials": 4.0, "misc": 1.4, "ammo_pistol": 0.4, "weapon": 0.35
 	}, PackedStringArray(["baseball_bat", "chainsaw"]), Vector2(412, 118), {
-		"hour_cost": 2, "building_type": "Hardware", "loot_hint": "Boards, nails, hand tools",
+		"hour_cost": 2, "building_type": "Hardware", "loot_hint": "Boards, nails, hand tools, traps",
 		"gun_chance": 0.14, "supplies_min": 8, "supplies_max": 16,
+		"trap_chance": 0.55,
 	})
 	buildings["garage"] = _bldg("garage", "Auto Repair", "Mike's cousin kept tools and a locked cabinet. Something in there still rattles.", 3, 0.12, {
 		"food": 0.6, "ammo_shotgun": 1.8, "ammo_rifle": 1.4, "ammo_assault": 0.9, "materials": 3.2, "misc": 1.0, "weapon": 0.7
 	}, PackedStringArray(["shotgun", "assault_rifle", "hunting_rifle", "chainsaw"]), Vector2(600, 118), {
-		"hour_cost": 2, "building_type": "Garage", "loot_hint": "Tools, batteries, long guns",
+		"hour_cost": 2, "building_type": "Garage", "loot_hint": "Tools, batteries, long guns, wire",
 		"gun_chance": 0.20, "supplies_min": 8, "supplies_max": 16,
+		"trap_chance": 0.42,
 	})
 	buildings["pharmacy"] = _bldg("pharmacy", "Corner Pharmacy", "The gate is half-rolled. Meds if you're quiet about it.", 2, 0.18, {
 		"food": 0.8, "meds": 3.4, "misc": 1.1, "ammo_pistol": 0.5, "weapon": 0.2
@@ -188,8 +190,9 @@ func _build_defaults() -> void:
 	buildings["firehouse"] = _bldg("firehouse", "Firehouse Annex", "The engines rolled and never came back. Lockers, axes, a radio.", 3, 0.17, {
 		"food": 1.2, "meds": 2.0, "materials": 2.2, "ammo_pistol": 1.0, "weapon": 0.4
 	}, PackedStringArray(["shotgun", "baseball_bat", "chainsaw"]), Vector2(412, 210), {
-		"hour_cost": 2, "building_type": "Civic", "loot_hint": "Axes, med kits, turnout gear",
+		"hour_cost": 2, "building_type": "Civic", "loot_hint": "Axes, med kits, turnout gear, mines",
 		"gun_chance": 0.18, "supplies_min": 8, "supplies_max": 16,
+		"trap_chance": 0.40,
 	})
 	buildings["houses"] = _bldg("houses", "Highland Duplexes", "Neighbors who didn't make it. Kitchens, closets, a kid's bat in the hall.", 1, 0.22, {
 		"food": 2.2, "ammo_pistol": 1.1, "meds": 1.6, "materials": 2.4, "misc": 1.8, "weapon": 0.45
@@ -264,12 +267,12 @@ func _build_defaults() -> void:
 		"gun_chance": 0.22, "supplies_min": 12, "supplies_max": 24,
 	})
 
-	survivors["dee"] = _surv("dee", "Dee", "Night-shift nurse. Still wearing the badge.", 55, 0.8, 15)
-	survivors["roland"] = _surv("roland", "Roland", "Retired millwright. Hands don't shake.", 48, 0.95, 16)
-	survivors["kay"] = _surv("kay", "Kay", "Runs her mouth. Shoots straighter than she talks.", 42, 0.7, 14)
-	survivors["tasha"] = _surv("tasha", "Tasha", "Parish dispatcher. Knows every street that still answers.", 46, 0.75, 14)
-	survivors["calvin"] = _surv("calvin", "Calvin", "Ex-Caddo deputy. Keeps the cylinder loaded out of habit.", 52, 0.9, 17)
-	survivors["june"] = _surv("june", "June", "Creswell teacher. Quieter than the rifle she found.", 44, 0.85, 15)
+	survivors["dee"] = _surv("dee", "Dee", "Night-shift nurse. Still wearing the badge.", 55, 0.8, 15, "pistol", "rescued_dee")
+	survivors["roland"] = _surv("roland", "Roland", "Retired millwright. Hands don't shake.", 48, 0.95, 16, "hunting_rifle", "rescued_roland")
+	survivors["kay"] = _surv("kay", "Kay", "Runs her mouth. Shoots straighter than she talks.", 42, 0.7, 14, "pistol", "rescued_dee")
+	survivors["tasha"] = _surv("tasha", "Tasha", "Parish dispatcher. Knows every street that still answers.", 46, 0.75, 14, "pistol", "rescued_dee")
+	survivors["calvin"] = _surv("calvin", "Calvin", "Ex-Caddo deputy. Keeps the cylinder loaded out of habit.", 52, 0.9, 17, "revolver", "rescued_roland")
+	survivors["june"] = _surv("june", "June", "Creswell teacher. Quieter than the rifle she found.", 44, 0.85, 15, "hunting_rifle", "rescued_dee")
 
 	nights[1] = _night(1, "Night 1 — First Watch", "They found the street. Not many. Enough.", 3.2, 1.0, [
 		{"delay": 1.5, "spawns": [{"type": "standard", "count": 2, "interval": 1.3, "lane": 0}, {"type": "standard", "count": 2, "interval": 1.4, "lane": 2}]},
@@ -384,10 +387,18 @@ func _bldg(id, name, flavor, danger, surv, loot, pool, pos, extra: Dictionary = 
 	var hours: int = maxi(1, b.hour_cost)
 	b.supplies_min = int(extra.get("supplies_min", hours * 4))
 	b.supplies_max = int(extra.get("supplies_max", hours * 8))
+	b.trap_chance = float(extra.get("trap_chance", 0.22))
+	var trap_ids = extra.get("trap_pool", null)
+	if trap_ids is PackedStringArray:
+		b.trap_pool = trap_ids
+	elif trap_ids is Array:
+		b.trap_pool = PackedStringArray(trap_ids)
+	else:
+		b.trap_pool = PackedStringArray(["bear_trap", "barbed_wire", "landmine"])
 	return b
 
 
-func _surv(id, name, flavor, hp, fi, dmg) -> SurvivorData:
+func _surv(id, name, flavor, hp, fi, dmg, weapon := "pistol", variant := "") -> SurvivorData:
 	var s := SurvivorData.new()
 	s.id = id
 	s.display_name = name
@@ -395,6 +406,8 @@ func _surv(id, name, flavor, hp, fi, dmg) -> SurvivorData:
 	s.max_hp = hp
 	s.fire_interval = fi
 	s.damage = dmg
+	s.weapon_id = weapon
+	s.variant_id = variant if variant != "" else SurvivorRoster.variant_for(id)
 	return s
 
 

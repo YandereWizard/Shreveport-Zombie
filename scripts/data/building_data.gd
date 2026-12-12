@@ -16,4 +16,6 @@ extends Resource
 @export var supplies_max: int = 8
 @export var loot_weights: Dictionary = {}
 @export var weapon_pool: PackedStringArray = PackedStringArray()
+@export var trap_chance: float = 0.22
+@export var trap_pool: PackedStringArray = PackedStringArray()
 @export var map_position: Vector2 = Vector2.ZERO

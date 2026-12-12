@@ -48,6 +48,10 @@ var _arm_gib_spawned: bool = false
 var gore_overlay: Sprite2D
 var stump_overlay: Sprite2D
 var posture: String = CombatResolver.POSTURE_STANDING
+var snagged: bool = false
+var snag_timer: float = 0.0
+var trap_slow_mult: float = 1.0
+var trap_slow_timer: float = 0.0
 
 
 func _ready() -> void:
@@ -132,6 +136,14 @@ func _physics_process(delta: float) -> void:
 		if Net.is_server(self):
 			_broadcast_sync()
 		return
+	_tick_trap_status(delta)
+	if is_snagged():
+		velocity = Vector2.ZERO
+		move_and_slide()
+		_update_anim(delta)
+		if Net.is_server(self):
+			_broadcast_sync()
+		return
 	walk_frame += delta * 5.0
 	groan_cd -= delta
 	if groan_cd <= 0.0:
@@ -208,6 +220,7 @@ func _physics_process(delta: float) -> void:
 			else:
 				velocity = Vector2.ZERO
 			_maybe_attack_survivor()
+	_maybe_melee_survivor()
 	_update_anim(delta)
 	if Net.is_server(self):
 		_broadcast_sync()
@@ -241,8 +254,55 @@ func current_move_speed() -> float:
 	if is_falling():
 		return 0.0
 	if is_crawling():
-		return ZombiePacing.crawl_speed(base)
-	return ZombiePacing.move_speed(base, is_running) * ZombieGore.movement_multiplier(stomach_gore_level, arm_severed)
+		return ZombiePacing.crawl_speed(base) * trap_slow_mult
+	if is_snagged():
+		return 0.0
+	return ZombiePacing.move_speed(base, is_running) * ZombieGore.movement_multiplier(stomach_gore_level, arm_severed) * trap_slow_mult
+
+
+func is_snagged() -> bool:
+	return snagged and snag_timer > 0.0
+
+
+func apply_snag(duration: float, damage: float) -> void:
+	snagged = true
+	snag_timer = maxf(snag_timer, duration)
+	velocity = Vector2.ZERO
+	apply_trap_damage(damage)
+
+
+func apply_slow(mult: float, linger: float) -> void:
+	if linger <= 0.0:
+		return
+	trap_slow_mult = minf(trap_slow_mult, mult)
+	trap_slow_timer = maxf(trap_slow_timer, linger)
+	if Net.is_server(self):
+		_broadcast_sync()
+
+
+func apply_trap_damage(amount: float) -> void:
+	if not alive or dying or amount <= 0.0:
+		return
+	if Net.has_peer(self) and not Net.is_server(self) and not GameState.test_mode:
+		return
+	hp = maxf(0.0, hp - amount)
+	if hp <= 0.0:
+		_die()
+	elif anim_sm:
+		anim_sm.notify_hit("body")
+	if Net.is_server(self):
+		_broadcast_sync()
+
+
+func _tick_trap_status(delta: float) -> void:
+	if snag_timer > 0.0:
+		snag_timer = maxf(0.0, snag_timer - delta)
+		if snag_timer <= 0.0:
+			snagged = false
+	if trap_slow_timer > 0.0:
+		trap_slow_timer = maxf(0.0, trap_slow_timer - delta)
+		if trap_slow_timer <= 0.0:
+			trap_slow_mult = 1.0
 
 
 func is_crawling() -> bool:
@@ -354,14 +414,52 @@ func _maybe_attack_survivor() -> void:
 		return
 	if attack_cd > 0.0:
 		return
-	for s in GameState.survivors:
-		if s.get("alive", true) and str(s.get("post", "")) != "":
-			GameState.damage_survivor(str(s.id), data.survivor_attack_damage)
-			attack_cd = data.attack_interval * 1.4
-			AudioDirector.play("gun_pistol")
-			if anim_sm:
-				anim_sm.notify_attack()
-			return
+	if _strike_nearest_survivor(data.survivor_attack_damage, data.attack_interval * 1.4):
+		AudioDirector.play("gun_pistol")
+
+
+func _maybe_melee_survivor() -> void:
+	if dying or not alive or is_falling():
+		return
+	if attack_cd > 0.0:
+		return
+	_strike_nearest_survivor(data.survivor_attack_damage if data else 18.0, data.attack_interval if data else 1.2, SurvivorPosts.MELEE_THREAT)
+
+
+func _strike_nearest_survivor(amount: float, cooldown: float, max_range: float = 220.0) -> bool:
+	var npc := _nearest_survivor_npc(max_range)
+	if npc == null:
+		return false
+	var sid := str(npc.get("survivor_id"))
+	GameState.damage_survivor(sid, amount)
+	attack_cd = cooldown
+	if anim_sm:
+		anim_sm.notify_attack()
+	if Net.is_server(self):
+		rpc("_net_attack")
+	return true
+
+
+func _nearest_survivor_npc(max_range: float) -> Node2D:
+	if not is_inside_tree():
+		return null
+	var best: Node2D = null
+	var best_d := max_range
+	for n in get_tree().get_nodes_in_group("survivor_npcs"):
+		if not (n is Node2D):
+			continue
+		if n.get("dying") != null and bool(n.dying):
+			continue
+		var rec: Dictionary = {}
+		if n.has_method("_record"):
+			rec = n._record()
+		if rec.is_empty() or not rec.get("alive", true):
+			continue
+		var d: float = global_position.distance_to((n as Node2D).global_position)
+		if d < best_d:
+			best_d = d
+			best = n
+	return best
 
 
 func hit_zone_at(world_point: Vector2) -> String:
@@ -592,7 +690,11 @@ func _broadcast_sync() -> void:
 		posture,
 		stomach_gore_level,
 		arm_severed,
-		torso_firearm_hits
+		torso_firearm_hits,
+		snagged,
+		snag_timer,
+		trap_slow_mult,
+		trap_slow_timer
 	)
 
 
@@ -783,7 +885,11 @@ func _sync_z(
 	p_posture: String = "standing",
 	p_gore: int = 0,
 	p_arm_severed: bool = false,
-	p_torso_hits: int = 0
+	p_torso_hits: int = 0,
+	p_snagged: bool = false,
+	p_snag_timer: float = 0.0,
+	p_slow: float = 1.0,
+	p_slow_timer: float = 0.0
 ) -> void:
 	if not is_inside_tree() or dying or _death_started:
 		return
@@ -791,6 +897,10 @@ func _sync_z(
 	hp = p_hp
 	helmet_hp = p_helm
 	velocity.x = vx
+	snagged = p_snagged
+	snag_timer = p_snag_timer
+	trap_slow_mult = p_slow
+	trap_slow_timer = p_slow_timer
 	is_running = (p_running or is_sprinter or starts_running) and p_posture == CombatResolver.POSTURE_STANDING
 	_apply_remote_posture(p_posture)
 	torso_firearm_hits = maxi(torso_firearm_hits, p_torso_hits)

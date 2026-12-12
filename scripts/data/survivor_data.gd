@@ -8,3 +8,4 @@ extends Resource
 @export var fire_interval: float = 0.85
 @export var damage: float = 14.0
 @export var weapon_id: String = "pistol"
+@export var variant_id: String = ""

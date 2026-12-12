@@ -165,6 +165,14 @@ def capture_screenshots() -> None:
         run([sys.executable, str(ROOT / "tools" / "render_zombie_gore_shots.py")], cwd=ROOT, timeout=30)
     except Exception as e:
         print("gore stills error", e)
+    try:
+        run([sys.executable, str(ROOT / "tools" / "render_trap_grid_proof.py")], cwd=ROOT, timeout=20)
+    except Exception as e:
+        print("trap grid proof error", e)
+    try:
+        run([sys.executable, str(ROOT / "tools" / "render_rescued_survivor_shots.py")], cwd=ROOT, timeout=30)
+    except Exception as e:
+        print("rescued survivor stills error", e)
     # Always write atmospheric fallback/key art so PR has images
     try:
         from PIL import Image
@@ -190,12 +198,24 @@ def capture_screenshots() -> None:
         print("fallback art failed", e)
 
 
+def _mp_checks_ok(blob) -> bool:
+    if not blob:
+        return False
+    checks = blob.get("checks", {})
+    if not checks:
+        return False
+    return all(bool(v.get("ok")) for v in checks.values())
+
+
 def summarize(unit: dict, mp: dict) -> int:
     failed = int(unit.get("failed", 0) or 0)
     if unit.get("exit", 1) not in (0,):
         failed += 1
-    host_ok = mp.get("host_exit", 1) == 0
-    join_ok = mp.get("join_exit", 1) == 0
+    if "passed" not in unit or "failed" not in unit:
+        print("unit json missing passed/failed — treating as failure")
+        failed += 1
+    host_ok = mp.get("host_exit", 1) == 0 and _mp_checks_ok(mp.get("host"))
+    join_ok = mp.get("join_exit", 1) == 0 and _mp_checks_ok(mp.get("join"))
     if not host_ok or not join_ok:
         failed += 1
     print("\n==== SUMMARY ====")
@@ -216,7 +236,9 @@ def main() -> int:
     run([sys.executable, str(ROOT / "tools" / "gen_art.py")], check=False)
     run([sys.executable, str(ROOT / "tools" / "gen_night_art.py")], check=False)
     run([sys.executable, str(ROOT / "tools" / "extend_skinny_zombie_crawl.py")], check=False)
+    run([sys.executable, str(ROOT / "tools" / "build_rescued_survivor_sheets.py")], check=False)
     run([sys.executable, str(ROOT / "tools" / "render_crawl_proof.py")], check=False)
+    run([sys.executable, str(ROOT / "tools" / "render_rescued_survivor_shots.py")], check=False)
     import_project()
     unit = unit_tests()
     mp = mp_tests()

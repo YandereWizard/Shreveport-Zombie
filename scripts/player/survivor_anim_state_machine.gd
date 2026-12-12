@@ -216,11 +216,18 @@ func apply_remote(anim: String, p_moving: bool, p_running: bool, category: Strin
 		SurvivorAnimationLibrary.ATTACK:
 			if state != SurvivorAnimationLibrary.ATTACK:
 				notify_attack()
-		SurvivorAnimationLibrary.IDLE, SurvivorAnimationLibrary.WALK, SurvivorAnimationLibrary.RUN:
+		SurvivorAnimationLibrary.IDLE, SurvivorAnimationLibrary.WALK, SurvivorAnimationLibrary.RUN, SurvivorAnimationLibrary.FOLLOWING:
 			reloading = false
 			one_shot = ""
-			state = logical
-			_play(logical)
+			if logical == SurvivorAnimationLibrary.FOLLOWING:
+				if moving:
+					state = SurvivorAnimationLibrary.RUN if running else SurvivorAnimationLibrary.WALK
+				else:
+					state = SurvivorAnimationLibrary.IDLE
+				_play(state)
+			else:
+				state = logical
+				_play(logical)
 
 
 func tick(delta: float) -> void:

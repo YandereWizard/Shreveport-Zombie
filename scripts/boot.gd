@@ -7,7 +7,12 @@ func _ready() -> void:
 	_ensure_default_inputs()
 	var args := OS.get_cmdline_user_args()
 	if "--run-tests" in args:
-		var t = load("res://tests/unit_tests.gd").new()
+		var script: Script = load("res://tests/unit_tests.gd")
+		if script == null:
+			push_error("unit_tests.gd failed to load")
+			get_tree().quit(1)
+			return
+		var t: Node = script.new()
 		t.name = "UnitTests"
 		add_child(t)
 		await t.run(args)
@@ -54,6 +59,10 @@ func _ensure_default_inputs() -> void:
 		InputMap.action_add_event("fire", m)
 	for i in range(8):
 		_act("weapon_%d" % (i + 1), [KEY_1 + i])
+	_act("trap_bear", [KEY_B])
+	_act("trap_wire", [KEY_V])
+	_act("trap_mine", [KEY_M])
+	_act("trap_cancel", [KEY_X])
 
 
 func _act(name: String, keys: Array) -> void:

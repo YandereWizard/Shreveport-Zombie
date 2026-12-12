@@ -41,6 +41,36 @@ const CHARACTER_PROFILES := {
 		"scale": 1.0,
 		"default_weapon_category": "small_weapon",
 	},
+	## Rescued NPCs reuse the same 12-row clip layout via dedicated sheets
+	## (palette + silhouette stamps) so they stay distinct from Caleb.
+	"rescued_dee": {
+		"id": "rescued_dee",
+		"display_name": "Dee",
+		"title": "Rescued Survivor",
+		"bio": "Night-shift nurse. Teal jacket, ponytail, badge still clipped on.",
+		"sheet": "res://assets/sprites/survivors/survivor_dee_sheet.png",
+		"meta": META,
+		"inherits": "survivor_1",
+		"canonical_facing": "left",
+		"tint": Color(1, 1, 1, 1),
+		"scale": 1.0,
+		"npc": true,
+		"default_weapon_category": "small_weapon",
+	},
+	"rescued_roland": {
+		"id": "rescued_roland",
+		"display_name": "Roland",
+		"title": "Rescued Survivor",
+		"bio": "Retired millwright. Olive work jacket, cap, and a packed rucksack.",
+		"sheet": "res://assets/sprites/survivors/survivor_roland_sheet.png",
+		"meta": META,
+		"inherits": "survivor_1",
+		"canonical_facing": "left",
+		"tint": Color(1, 1, 1, 1),
+		"scale": 1.0,
+		"npc": true,
+		"default_weapon_category": "large_weapon",
+	},
 }
 
 ## Lobby / Net character ids map onto a visual profile until those
@@ -51,6 +81,14 @@ const ALIASES := {
 	"convict": "survivor_1",
 	"default": "survivor_1",
 	"big_mike": "survivor_1",
+	"rescued_dee": "rescued_dee",
+	"dee": "rescued_dee",
+	"kay": "rescued_dee",
+	"tasha": "rescued_dee",
+	"june": "rescued_dee",
+	"rescued_roland": "rescued_roland",
+	"roland": "rescued_roland",
+	"calvin": "rescued_roland",
 }
 
 ## Reserved ids for upcoming playable survivors. Register a sheet with
@@ -126,3 +164,28 @@ static func unregister(character_id: String) -> void:
 
 static func add_alias(character_id: String, profile_id: String) -> void:
 	_alias_extra[character_id] = profile_id
+
+
+static func npc_profile_ids() -> PackedStringArray:
+	var ids: PackedStringArray = PackedStringArray()
+	for key in profile_ids():
+		var rec := profile_for(str(key))
+		if bool(rec.get("npc", false)):
+			ids.append(str(key))
+	return ids
+
+
+static func variant_for(survivor_id: String) -> String:
+	var id := resolve_id(survivor_id)
+	var rec := profile_for(id)
+	if bool(rec.get("npc", false)):
+		return id
+	if ALIASES.has(survivor_id):
+		var mapped := str(ALIASES[survivor_id])
+		if mapped != DEFAULT_ID:
+			return mapped
+	return "rescued_dee"
+
+
+static func is_playable(character_id: String) -> bool:
+	return not bool(profile_for(character_id).get("npc", false))

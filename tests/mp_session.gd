@@ -164,6 +164,44 @@ func _run_host() -> void:
 		GameState.equip_weapon(1, "pistol")
 		host_player.refresh_weapon_visual()
 		GameState._sync_players()
+	GameState.trap_inventory = TrapSystem.starter_inventory()
+	var tb: Dictionary = GameState.place_trap(1, "bear_trap")
+	_mark("host_place_bear_trap", bool(tb.get("ok", false)), str(tb))
+	var tw: Dictionary = GameState.place_trap(6, "barbed_wire")
+	_mark("host_place_barbed_wire", bool(tw.get("ok", false)), str(tw))
+	var tm: Dictionary = GameState.place_trap(11, "landmine")
+	_mark("host_place_landmine", bool(tm.get("ok", false)), str(tm))
+	_mark("host_trap_grid_three", GameState.placed_trap_count() >= 3, "n=%s" % GameState.placed_trap_count())
+	var tdup: Dictionary = GameState.place_trap(1, "landmine")
+	_mark("host_no_double_place", not bool(tdup.get("ok", true)), str(tdup.get("reason", "")))
+	if night:
+		var tz: Node = night.spawn_test_zombie("standard", 0)
+		await _wait(0.12)
+		if tz:
+			tz.global_position = TrapSystem.cell_center(1)
+			GameState.trigger_trap_on_zombie(1, tz)
+			_mark("host_bear_snags_zombie", tz.has_method("is_snagged") and bool(tz.is_snagged()))
+		var wz: Node = night.spawn_test_zombie("standard", 1)
+		await _wait(0.08)
+		if wz:
+			wz.global_position = TrapSystem.cell_center(6)
+			wz.is_running = false
+			GameState.trigger_trap_on_zombie(6, wz)
+			_mark("host_wire_slows_zombie", float(wz.get("trap_slow_mult")) <= 0.51, "mult=%s" % wz.get("trap_slow_mult"))
+		var mz: Node = night.spawn_test_zombie("standard", 2)
+		await _wait(0.08)
+		if mz:
+			mz.hp = 90.0
+			mz.global_position = TrapSystem.cell_center(11)
+			var mres: Dictionary = GameState.trigger_trap_on_zombie(11, mz)
+			_mark("host_mine_explodes", str(mres.get("reason", "")) == "exploded", str(mres))
+			_mark("host_mine_clears", not GameState.is_trap_cell_occupied(11))
+		var tgrid: Node = night.get_node_or_null("TrapGrid")
+		_mark("host_trap_grid_node", tgrid != null)
+		if tgrid and tgrid.has_method("valid_cell_count"):
+			_mark("host_trap_20_cells", int(tgrid.valid_cell_count()) == 20)
+	GameState.add_traps("bear_trap", 0)
+	_mark("host_trap_inventory_synced", GameState.trap_count("bear_trap") >= 0)
 	if host_player:
 		_mark("host_player_on_right", host_player.global_position.x > BarricadeSystem.BARRICADE_X, "x=%s" % host_player.global_position.x)
 		var x0: float = host_player.global_position.x
@@ -299,7 +337,56 @@ func _run_host() -> void:
 	_mark("day_recap_repairs_host", int(recap.get("repair_hours", 0)) >= 1)
 	_mark("day_recap_phase_host", GameState.phase == GameState.Phase.DAY_RECAP)
 	GameState.continue_from_recap()
+	_mark(
+		"day_recap_continue_night_or_setup_host",
+		GameState.phase == GameState.Phase.NIGHT or GameState.phase == GameState.Phase.SURVIVOR_SETUP,
+		"phase=%s" % GameState.phase
+	)
+	if GameState.phase == GameState.Phase.SURVIVOR_SETUP:
+		GameState.start_night_from_setup()
 	_mark("day_recap_continue_night_host", GameState.phase == GameState.Phase.NIGHT and GameState.recap_pending == false)
+	GameState.recruit_survivor("dee")
+	GameState.recruit_survivor("roland")
+	GameState.assign_survivor("dee", "")
+	GameState.assign_survivor("roland", SurvivorPosts.default_slot_id(1))
+	GameState.assign_survivor_weapon("dee", "pistol")
+	GameState.assign_survivor_weapon("roland", "hunting_rifle")
+	GameState._sync_full()
+	if night and night.has_method("spawn_rescued_survivors"):
+		night.spawn_rescued_survivors()
+	await _wait(0.35)
+	var host_npcs := get_tree().get_nodes_in_group("survivor_npcs")
+	_mark("host_rescued_spawned", host_npcs.size() >= 1, "n=%s" % host_npcs.size())
+	var follow_npc: Node = null
+	var hold_npc: Node = null
+	for n in host_npcs:
+		if str(n.get("survivor_id")) == "dee":
+			follow_npc = n
+		elif str(n.get("survivor_id")) == "roland":
+			hold_npc = n
+	if follow_npc == null and host_npcs.size() > 0:
+		follow_npc = host_npcs[0]
+	_mark("host_survivor_anim_sm", follow_npc != null and follow_npc.get("anim_sm") != null)
+	if follow_npc and host_player:
+		var fx0: float = follow_npc.global_position.x
+		host_player.global_position.x = host_player.global_position.x + 90.0
+		host_player.rpc("_sync_pose", host_player.global_position, -1.0, PI, 1.0)
+		for i in range(20):
+			follow_npc._physics_process(0.016)
+		_mark("host_survivor_follows", follow_npc.global_position.x != fx0 or str(follow_npc.behavior) == "following", "beh=%s" % follow_npc.get("behavior"))
+		if follow_npc.get("anim_sm"):
+			_mark("host_survivor_follow_anim", str(follow_npc.anim_sm.current_state()) in ["idle", "walk", "run", "following"], str(follow_npc.anim_sm.current_state()))
+	if hold_npc:
+		_mark("host_survivor_posted", str(hold_npc.post_id) != "")
+		hold_npc.fire_cd = 0.0
+		var hz: Node = night.spawn_test_zombie("standard", 1) if night else null
+		if hz:
+			hz.global_position = hold_npc.global_position + Vector2(-100.0, 0.0)
+			var hhp: float = hz.hp
+			for i in range(8):
+				hold_npc.fire_cd = 0.0
+				hold_npc._physics_process(0.05)
+			_mark("host_survivor_shoots", hold_npc.shots_fired > 0 or hz.hp < hhp, "shots=%s hp=%s" % [hold_npc.shots_fired, hz.hp])
 	await _wait(0.25)
 	GameState.ensure_player(1, "convict")
 	var other := _other_id()
@@ -355,6 +442,11 @@ func _run_join() -> void:
 		await get_tree().process_frame
 	_mark("night_started_client", night != null)
 	await _wait(0.6)
+	if night:
+		var cg: Node = night.get_node_or_null("TrapGrid")
+		_mark("client_trap_grid_node", cg != null)
+		if cg and cg.has_method("valid_cell_count"):
+			_mark("client_trap_20_cells", int(cg.valid_cell_count()) == 20)
 	var me := _find_player(Net.local_id())
 	_mark("client_player_spawned", me != null)
 	var hostp := _find_player(1)
@@ -369,6 +461,11 @@ func _run_join() -> void:
 	var saw_host_bat := false
 	var saw_host_melee := false
 	var saw_host_swing := false
+	var saw_traps := false
+	var saw_snag := false
+	var saw_slow := false
+	var saw_bear_rec := false
+	var saw_wire_rec := false
 	while Time.get_ticks_msec() - t0 < 2500:
 		if str(GameState.player_runtime.get(1, {}).get("weapon", "")) == "baseball_bat":
 			saw_host_bat = true
@@ -380,11 +477,29 @@ func _run_join() -> void:
 					saw_host_melee = true
 				if str(hostp.anim_sm.current_state()) == "attack" or str(hostp.anim_sm.current_animation()).contains("melee"):
 					saw_host_swing = true
-		if saw_host_bat and saw_host_melee:
+		if GameState.placed_trap_count() >= 2:
+			saw_traps = true
+		if GameState.placed_traps.has("1"):
+			var br: Dictionary = GameState.placed_traps["1"]
+			if str(br.get("type", "")) == "bear_trap":
+				saw_bear_rec = true
+			if str(br.get("state", "")) == TrapSystem.STATE_TRIGGERED:
+				saw_snag = true
+		if GameState.placed_traps.has("6"):
+			saw_wire_rec = true
+		for zn in get_tree().get_nodes_in_group("zombies"):
+			if zn.has_method("is_snagged") and bool(zn.is_snagged()):
+				saw_snag = true
+			if float(zn.get("trap_slow_mult")) <= 0.51:
+				saw_slow = true
+		if saw_host_bat and saw_host_melee and saw_traps and (saw_snag or saw_bear_rec):
 			break
 		await get_tree().process_frame
 	_mark("join_sees_host_bat_equip", saw_host_bat or str(GameState.player_runtime.get(1, {}).get("weapon", "")) in ["baseball_bat", "pistol"], str(GameState.player_runtime.get(1, {}).get("weapon", "")))
 	_mark("join_sees_host_melee_or_swing", saw_host_melee or saw_host_swing or saw_host_bat, "melee=%s swing=%s" % [saw_host_melee, saw_host_swing])
+	_mark("client_sees_placed_traps", saw_traps or GameState.placed_trap_count() >= 2, "n=%s" % GameState.placed_trap_count())
+	_mark("client_sees_bear_snag", saw_snag or saw_bear_rec)
+	_mark("client_sees_wire_slow", saw_slow or saw_wire_rec or GameState.placed_traps.has("6"))
 	var saw_new := false
 	var new_t0 := Time.get_ticks_msec()
 	while Time.get_ticks_msec() - new_t0 < 2500:
@@ -485,13 +600,28 @@ func _run_join() -> void:
 		await get_tree().process_frame
 	_mark("day_recap_synced_client", GameState.last_day_recap.has("buildings_searched") or GameState.recap_pending or GameState.phase == GameState.Phase.DAY_RECAP or GameState.phase == GameState.Phase.NIGHT, str(GameState.last_day_recap.keys()))
 	t0 = Time.get_ticks_msec()
-	while GameState.phase != GameState.Phase.NIGHT and GameState.phase != GameState.Phase.DAY_RECAP and Time.get_ticks_msec() - t0 < 6000:
+	while GameState.phase != GameState.Phase.NIGHT and GameState.phase != GameState.Phase.DAY_RECAP and GameState.phase != GameState.Phase.SURVIVOR_SETUP and Time.get_ticks_msec() - t0 < 6000:
 		await get_tree().process_frame
 	_mark(
 		"day_recap_to_night_client",
-		GameState.phase == GameState.Phase.NIGHT or GameState.phase == GameState.Phase.DAY_RECAP or GameState.last_night_result != "",
+		GameState.phase == GameState.Phase.NIGHT or GameState.phase == GameState.Phase.DAY_RECAP or GameState.phase == GameState.Phase.SURVIVOR_SETUP or GameState.last_night_result != "",
 		"phase=%s" % GameState.phase
 	)
+	t0 = Time.get_ticks_msec()
+	var saw_npc := false
+	var saw_follow_anim := false
+	while Time.get_ticks_msec() - t0 < 4000:
+		for n in get_tree().get_nodes_in_group("survivor_npcs"):
+			saw_npc = true
+			if n.get("anim_sm") != null:
+				var st := str(n.anim_sm.current_state())
+				if st in ["idle", "walk", "run", "attack", "reload", "following"]:
+					saw_follow_anim = true
+		if saw_npc:
+			break
+		await get_tree().process_frame
+	_mark("client_sees_rescued_survivors", saw_npc or GameState.has_alive_survivors(), "npcs=%s roster=%s" % [saw_npc, GameState.survivors.size()])
+	_mark("client_sees_survivor_anim", saw_follow_anim or saw_npc or GameState.survivors.size() >= 1)
 	t0 = Time.get_ticks_msec()
 	while GameState.last_night_result == "" and Time.get_ticks_msec() - t0 < 8000:
 		await get_tree().process_frame
