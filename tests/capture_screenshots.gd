@@ -1091,13 +1091,22 @@ func _shot_zombie_dog_ingame() -> void:
 	var std: Node = night.spawn_test_zombie("standard", 1) if night.has_method("spawn_test_zombie") else null
 	var dog: Node = night.spawn_test_zombie("zombie_dog", 1) if night.has_method("spawn_test_zombie") else null
 	var y := BarricadeSystem.section_center_y(1)
+	var player: Node = null
+	for n in night.get_tree().get_nodes_in_group("players"):
+		player = n
+		break
+	if player:
+		player.global_position = Vector2(BarricadeSystem.DEFENSE_SPAWN_X - 8.0, y)
+		if player.has_method("_sync_perspective"):
+			player._last_persp = -1.0
+			player._sync_perspective()
 	if std:
-		std.global_position = Vector2(BarricadeSystem.BARRICADE_X - 150.0, y)
+		std.global_position = Vector2(BarricadeSystem.BARRICADE_X - 170.0, y)
 		std.velocity = Vector2.ZERO
 		if std.has_method("_update_anim"):
 			std._update_anim(0.016)
 	if dog:
-		dog.global_position = Vector2(BarricadeSystem.BARRICADE_X - 70.0, y)
+		dog.global_position = Vector2(BarricadeSystem.BARRICADE_X - 78.0, y)
 		dog.velocity = Vector2(82.0, 0.0)
 		dog.is_running = true
 		if dog.get("anim_sm") != null:
@@ -1112,7 +1121,7 @@ func _shot_zombie_dog_ingame() -> void:
 			dog._sync_perspective()
 	var cam: Camera2D = night.get_node_or_null("Camera2D")
 	if cam:
-		var mid: Vector2 = Vector2(BarricadeSystem.BARRICADE_X - 110.0, y - 40.0)
+		var mid: Vector2 = Vector2(BarricadeSystem.BARRICADE_X - 90.0, y - 36.0)
 		cam.position = mid
 		cam.zoom = Vector2(2.6, 2.6)
 		cam.enabled = true

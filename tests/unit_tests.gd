@@ -4868,7 +4868,7 @@ func _test_zombie_dog() -> void:
 		dog._sync_perspective()
 		var hpt: Vector2 = dog._active_head_rect().get_center()
 		_ok("dog_standing_head_zone", str(dog.hit_zone_at(dog.to_global(hpt))) == "head", "pt=%s" % hpt)
-		var body_pt: Vector2 = Vector2(0.0, -22.0) * float(dog.world_scale())
+		var body_pt: Vector2 = Vector2(0.0, -float(dog.display_standing_height()) * 0.50)
 		_ok("dog_body_zone", str(dog.hit_zone_at(dog.to_global(body_pt))) == "body", "pt=%s zone=%s" % [body_pt, dog.hit_zone_at(dog.to_global(body_pt))])
 		var bar: ColorRect = dog.get_node_or_null("HpBar") as ColorRect
 		_ok("dog_hp_bar_above_back", bar != null and bar.position.y < -float(dog.display_standing_height()) + 2.0, "y=%s h=%s" % [bar.position.y if bar else 0.0, dog.display_standing_height() if dog else 0.0])

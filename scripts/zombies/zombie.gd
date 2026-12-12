@@ -696,6 +696,12 @@ func display_standing_height() -> float:
 	return world_standing_height() * PerspectiveScale.map_character_scale()
 
 
+func _quad_h() -> float:
+	## Quadruped hitboxes track painted withers in on-screen pixels so a high-res
+	## sheet (world_scale << 1) does not collapse the boxes to a few pixels.
+	return maxf(display_standing_height(), 8.0)
+
+
 func _scaled_rect(r: Rect2) -> Rect2:
 	var s := world_scale()
 	return Rect2(r.position * s, r.size * s)
@@ -707,13 +713,19 @@ func _active_head_rect() -> Rect2:
 	var size := Vector2(20, 24) * hs
 	if is_crawling() or is_falling():
 		var facing := -1.0 if (anim_sm and anim_sm.facing_left) else 1.0
+		if is_quadruped():
+			var h := _quad_h()
+			var snout := Vector2(0.55 * h * facing, -0.22 * h)
+			size = Vector2(0.40 * h, 0.28 * h)
+			return Rect2(snout - size * 0.5, size)
 		var center_down := Vector2((8.0 * facing - 10.0 + 11.0) * s, (-20.0 + 9.0) * s)
 		size = Vector2(22, 18) * hs
 		return Rect2(center_down - size * 0.5, size)
 	if is_quadruped():
 		var facing := -1.0 if (anim_sm and anim_sm.facing_left) else 1.0
-		var snout := Vector2(28.0 * facing, -40.0) * s
-		size = Vector2(16, 14) * s
+		var h := _quad_h()
+		var snout := Vector2(0.78 * h * facing, -0.86 * h)
+		size = Vector2(0.44 * h, 0.38 * h)
 		return Rect2(snout - size * 0.5, size)
 	var center := Vector2(0.0, -82.0) * s
 	return Rect2(center - size * 0.5, size)
@@ -722,12 +734,17 @@ func _active_head_rect() -> Rect2:
 func _active_leg_rect() -> Rect2:
 	if is_crawling() or is_falling():
 		var facing := -1.0 if (anim_sm and anim_sm.facing_left) else 1.0
+		if is_quadruped():
+			var h := _quad_h()
+			var size := Vector2(0.50 * h, 0.22 * h)
+			var center := Vector2(-0.40 * h * facing, -0.12 * h)
+			return Rect2(center - size * 0.5, size)
 		return _scaled_rect(Rect2(Vector2(-22.0 * facing - 10.0, -14.0), Vector2(22, 16)))
 	if is_quadruped():
-		var s := world_scale()
 		var facing := -1.0 if (anim_sm and anim_sm.facing_left) else 1.0
-		var size := Vector2(40, 16) * s
-		var center := Vector2(-2.0 * facing, -10.0) * s
+		var h := _quad_h()
+		var size := Vector2(1.05 * h, 0.36 * h)
+		var center := Vector2(-0.08 * h * facing, -0.22 * h)
 		return Rect2(center - size * 0.5, size)
 	return _scaled_rect(LEG_LOCAL_RECT)
 
@@ -1292,17 +1309,26 @@ func _apply_posture_hitboxes() -> void:
 	var dog := is_quadruped()
 	var phys := get_node_or_null("CollisionShape2D") as CollisionShape2D
 	if is_crawling() or is_falling():
-		_set_rect(head, Vector2(18.0 * facing, -12.0) * s, Vector2(16, 14) * hs)
-		_set_rect(body, Vector2(2.0 * facing, -8.0) * s, Vector2(32 if tank else 28, 14) * s)
-		_set_rect(arm, Vector2(10.0 * facing, -10.0) * s, Vector2(14, 12) * s)
-		_set_rect(legs, Vector2(-16.0 * facing, -6.0) * s, Vector2(20, 12) * s)
-		_set_rect_node(phys, Vector2(0.0, -8.0) * s, Vector2(44 if tank else 40, 16) * s)
+		if dog:
+			var h := _quad_h()
+			_set_rect(head, Vector2(0.55 * h * facing, -0.22 * h), Vector2(0.40 * h, 0.28 * h))
+			_set_rect(body, Vector2(0.04 * h * facing, -0.16 * h), Vector2(1.20 * h, 0.28 * h))
+			_set_rect(arm, Vector2(0.30 * h * facing, -0.20 * h), Vector2(0.32 * h, 0.22 * h))
+			_set_rect(legs, Vector2(-0.40 * h * facing, -0.12 * h), Vector2(0.50 * h, 0.22 * h))
+			_set_rect_node(phys, Vector2(0.0, -0.14 * h), Vector2(1.30 * h, 0.28 * h))
+		else:
+			_set_rect(head, Vector2(18.0 * facing, -12.0) * s, Vector2(16, 14) * hs)
+			_set_rect(body, Vector2(2.0 * facing, -8.0) * s, Vector2(32 if tank else 28, 14) * s)
+			_set_rect(arm, Vector2(10.0 * facing, -10.0) * s, Vector2(14, 12) * s)
+			_set_rect(legs, Vector2(-16.0 * facing, -6.0) * s, Vector2(20, 12) * s)
+			_set_rect_node(phys, Vector2(0.0, -8.0) * s, Vector2(44 if tank else 40, 16) * s)
 	elif dog:
-		_set_rect(head, Vector2(28.0 * facing, -40.0) * s, Vector2(16, 14) * s)
-		_set_rect(body, Vector2(2.0 * facing, -22.0) * s, Vector2(44, 20) * s)
-		_set_rect(arm, Vector2(16.0 * facing, -26.0) * s, Vector2(14, 12) * s)
-		_set_rect(legs, Vector2(-2.0 * facing, -10.0) * s, Vector2(40, 16) * s)
-		_set_rect_node(phys, Vector2(0.0, -16.0) * s, Vector2(48, 28) * s)
+		var h := _quad_h()
+		_set_rect(head, Vector2(0.78 * h * facing, -0.86 * h), Vector2(0.44 * h, 0.38 * h))
+		_set_rect(body, Vector2(0.04 * h * facing, -0.50 * h), Vector2(1.18 * h, 0.48 * h))
+		_set_rect(arm, Vector2(0.38 * h * facing, -0.62 * h), Vector2(0.36 * h, 0.32 * h))
+		_set_rect(legs, Vector2(-0.08 * h * facing, -0.22 * h), Vector2(1.05 * h, 0.36 * h))
+		_set_rect_node(phys, Vector2(0.0, -0.40 * h), Vector2(1.28 * h, 0.64 * h))
 	else:
 		_set_rect(head, Vector2(0.0, -82.0) * s, Vector2(20, 24) * hs)
 		_set_rect(body, Vector2(0.0, -52.0 if tank else -58.0) * s, Vector2(32 if tank else 24, 34 if tank else 28) * s)

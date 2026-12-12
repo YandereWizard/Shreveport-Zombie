@@ -1,13 +1,17 @@
 {
   "set_id": "zombie_dog",
   "sheet": "res://assets/sprites/zombies/zombie_dog_sheet.png",
-  "cell_width": 160,
-  "cell_height": 128,
+  "cell_width": 384,
+  "cell_height": 288,
   "columns": 6,
   "rows": 27,
-  "baseline": 120,
-  "target_standing": 52,
+  "baseline": 264,
+  "target_standing": 222,
   "quadruped": true,
+  "source": {
+    "sprint": "tools/refs/zombie_dog_sprint_chroma.jpg",
+    "poses": "tools/refs/zombie_dog_poses_chroma.jpg"
+  },
   "animations": {
     "walk_left": {
       "row": 0,

@@ -60,6 +60,10 @@ def hp_bar(draw: ImageDraw.ImageDraw, x: int, y: int, w: int, hp: float, max_hp:
     draw.text((x, y - 16), label, fill=(230, 210, 170, 255), font=font)
 
 
+def fit(im: Image.Image, w: int, h: int) -> Image.Image:
+    return im.resize((w, h), Image.Resampling.LANCZOS)
+
+
 def main() -> int:
     skinny_sheet = Image.open(SKINNY_PNG).convert("RGBA")
     dog_sheet = Image.open(DOG_PNG).convert("RGBA")
@@ -67,14 +71,14 @@ def main() -> int:
     dog_meta = json.loads(DOG_JSON.read_text())
 
     cols = len(CLIPS)
-    cell_w, cell_h = 160, 128
-    pad_x = 14
+    cell_w, cell_h = 168, 126
+    pad_x = 12
     header = 92
     footer = 36
     col_w = cell_w + pad_x
-    row_h = cell_h + 28
-    stand_h = 230
-    W = max(1180, 40 + cols * col_w)
+    row_h = cell_h + 24
+    stand_h = 250
+    W = max(1280, 40 + cols * col_w)
     H = header + stand_h + 24 + 2 * row_h + footer
     bg = Image.new("RGBA", (W, H), (16, 12, 14, 255))
     draw = ImageDraw.Draw(bg)
@@ -86,7 +90,7 @@ def main() -> int:
     draw.text((24, 16), "Shreveport Zombie Survival  —  Zombie Dog vs Standard", fill=(236, 214, 160, 255), font=title)
     draw.text(
         (24, 52),
-        "Fastest roster threat  |  HP 48  |  Speed 82  |  Exposed flank ribs  |  Bark / sprint / bite",
+        "Hand-illustrated plates  |  HP 48  |  Speed 82  |  Knee-to-mid-thigh vs human  |  Bark / sprint / bite",
         fill=(170, 150, 120, 255),
         font=sub,
     )
@@ -94,37 +98,49 @@ def main() -> int:
     skinny_idle = cell(skinny_sheet, skinny_meta, "idle", 0)
     dog_idle = cell(dog_sheet, dog_meta, "idle", 0)
     dog_bark = cell(dog_sheet, dog_meta, "bark_right", 1)
-    scale = 1.45
-    skinny_big = skinny_idle.resize(
-        (int(int(skinny_meta["cell_width"]) * scale), int(int(skinny_meta["cell_height"]) * scale)),
-        Image.Resampling.NEAREST,
+    # Identity: human 96 px, dog 0.38× ≈ 36 px. Preview uses 2.2× that.
+    skinny_big = fit(
+        skinny_idle,
+        int(int(skinny_meta["cell_width"]) * 1.55),
+        int(int(skinny_meta["cell_height"]) * 1.55),
     )
-    dog_big = dog_idle.resize((int(cell_w * scale * 0.9), int(cell_h * scale * 0.9)), Image.Resampling.NEAREST)
-    bark_big = dog_bark.resize((int(cell_w * scale * 0.9), int(cell_h * scale * 0.9)), Image.Resampling.NEAREST)
+    dog_stand = int(dog_meta.get("target_standing", 96))
+    dog_rel = 36.5 / max(dog_stand, 1)
+    dog_big = fit(
+        dog_idle,
+        max(8, int(round(dog_idle.size[0] * dog_rel * 2.2))),
+        max(8, int(round(dog_idle.size[1] * dog_rel * 2.2))),
+    )
+    bark_big = fit(
+        dog_bark,
+        max(8, int(round(dog_bark.size[0] * dog_rel * 2.2))),
+        max(8, int(round(dog_bark.size[1] * dog_rel * 2.2))),
+    )
     stand_y = header
+    baseline = stand_y + skinny_big.size[1] - 8
     sx = 50
-    hx = 50 + skinny_big.size[0] + 36
-    bx = hx + dog_big.size[0] + 28
-    paste_on(bg, skinny_big, sx, stand_y)
-    paste_on(bg, dog_big, hx, stand_y + 36)
-    paste_on(bg, bark_big, bx, stand_y + 36)
-    hp_bar(draw, sx + 28, stand_y + 14, 90, 90, 90, "Standard  HP 90", small)
-    hp_bar(draw, hx + 36, stand_y + 22, 86, 48, 48, "Dog  HP 48  (above withers)", small)
-    hp_bar(draw, bx + 36, stand_y + 22, 86, 48, 48, "Bark (open jaw)", small)
-    draw.text((sx + 24, stand_y + skinny_big.size[1] - 6), "Standard / skinny", fill=(200, 190, 170, 255), font=small)
-    draw.text((hx + 28, stand_y + dog_big.size[1] + 30), "Zombie dog  (0.56×, quadruped)", fill=(220, 180, 140, 255), font=small)
-    draw.text((bx + 28, stand_y + bark_big.size[1] + 30), "Head-back bark", fill=(220, 160, 120, 255), font=small)
+    hx = 50 + skinny_big.size[0] + 48
+    bx = hx + max(dog_big.size[0], 120) + 36
+    paste_on(bg, skinny_big, sx, baseline - skinny_big.size[1])
+    paste_on(bg, dog_big, hx, baseline - dog_big.size[1])
+    paste_on(bg, bark_big, bx, baseline - bark_big.size[1])
+    hp_bar(draw, sx + 28, stand_y + 8, 90, 90, 90, "Standard  HP 90", small)
+    hp_bar(draw, hx + 8, baseline - dog_big.size[1] - 22, 86, 48, 48, "Dog  HP 48  (above withers)", small)
+    hp_bar(draw, bx + 8, baseline - bark_big.size[1] - 22, 86, 48, 48, "Bark (open jaw)", small)
+    draw.text((sx + 24, baseline + 6), "Standard / skinny", fill=(200, 190, 170, 255), font=small)
+    draw.text((hx + 4, baseline + 6), "Zombie dog  (0.38×, quadruped)", fill=(220, 180, 140, 255), font=small)
+    draw.text((bx + 4, baseline + 6), "Head-back bark", fill=(220, 160, 120, 255), font=small)
 
     strip_y = header + stand_h + 12
-    draw.text((24, strip_y - 4), "Clips (skinny top where present, dog bottom — ribs on every frame)", fill=(200, 180, 140, 255), font=sub)
+    draw.text((24, strip_y - 4), "Clips (skinny top where present, illustrated dog bottom)", fill=(200, 180, 140, 255), font=sub)
     for i, (anim, frame, label) in enumerate(CLIPS):
         x = 16 + i * col_w
         y0 = strip_y + 18
         y1 = y0 + row_h
         sk = cell(skinny_sheet, skinny_meta, anim if anim != "bark_right" else "idle", frame if anim != "bark_right" else 0)
         dg = cell(dog_sheet, dog_meta, anim, frame)
-        paste_on(bg, sk.resize((cell_w, cell_h), Image.Resampling.NEAREST) if sk.size != (cell_w, cell_h) else sk, x, y0)
-        paste_on(bg, dg, x, y1)
+        paste_on(bg, fit(sk, cell_w, cell_h), x, y0)
+        paste_on(bg, fit(dg, cell_w, cell_h), x, y1)
         draw.text((x + 8, y0 - 2), label, fill=(210, 195, 150, 255), font=tiny)
 
     draw.text(
