@@ -95,13 +95,19 @@ static var _weapon_cache: Dictionary = {}
 static var _fx_cache: Dictionary = {}
 
 ## Grip is the hand attach point in texture pixels. Barrel tip is the muzzle.
+## `on_screen_length` is the drawn width in world pixels next to Caleb (~76 px tall).
+const PISTOL_ON_SCREEN_MIN := 16.0
+const PISTOL_ON_SCREEN_MAX := 22.0
+const RIFLE_ON_SCREEN_MIN := 36.0
+const RIFLE_ON_SCREEN_MAX := 46.0
+
 const WEAPON_SPEC := {
-	"pistol": {"size": Vector2i(56, 28), "grip": Vector2(12, 20), "barrel_tip": Vector2(54, 10)},
-	"hunting_rifle": {"size": Vector2i(108, 32), "grip": Vector2(26, 22), "barrel_tip": Vector2(104, 12)},
-	"revolver": {"size": Vector2i(56, 28), "grip": Vector2(12, 20), "barrel_tip": Vector2(52, 10)},
-	"shotgun": {"size": Vector2i(96, 28), "grip": Vector2(20, 20), "barrel_tip": Vector2(92, 12)},
-	"assault_rifle": {"size": Vector2i(88, 28), "grip": Vector2(22, 20), "barrel_tip": Vector2(84, 11)},
-	"baseball_bat": {"size": Vector2i(72, 20), "grip": Vector2(8, 10), "barrel_tip": Vector2(68, 10)},
+	"pistol": {"size": Vector2i(56, 28), "grip": Vector2(12, 20), "barrel_tip": Vector2(54, 10), "on_screen_length": 19.0},
+	"hunting_rifle": {"size": Vector2i(108, 32), "grip": Vector2(26, 22), "barrel_tip": Vector2(104, 12), "on_screen_length": 41.0},
+	"revolver": {"size": Vector2i(56, 28), "grip": Vector2(12, 20), "barrel_tip": Vector2(52, 10), "on_screen_length": 20.0},
+	"shotgun": {"size": Vector2i(96, 28), "grip": Vector2(20, 20), "barrel_tip": Vector2(92, 12), "on_screen_length": 40.0},
+	"assault_rifle": {"size": Vector2i(88, 28), "grip": Vector2(22, 20), "barrel_tip": Vector2(84, 11), "on_screen_length": 38.0},
+	"baseball_bat": {"size": Vector2i(72, 20), "grip": Vector2(8, 10), "barrel_tip": Vector2(68, 10), "on_screen_length": 40.0},
 }
 
 
@@ -114,6 +120,27 @@ static func weapon_spec(id: String) -> Dictionary:
 static func weapon_barrel_length(id: String) -> float:
 	var spec := weapon_spec(id)
 	return float((spec["barrel_tip"] as Vector2).x - (spec["grip"] as Vector2).x)
+
+
+static func weapon_on_screen_length(id: String) -> float:
+	var spec := weapon_spec(id)
+	var sz: Vector2i = spec["size"]
+	return float(spec.get("on_screen_length", float(sz.x)))
+
+
+static func weapon_display_scale(id: String) -> float:
+	var spec := weapon_spec(id)
+	var sz: Vector2i = spec["size"]
+	if sz.x <= 0:
+		return 1.0
+	return weapon_on_screen_length(id) / float(sz.x)
+
+
+static func weapon_drawn_size(id: String) -> Vector2:
+	var spec := weapon_spec(id)
+	var sz: Vector2i = spec["size"]
+	var s := weapon_display_scale(id)
+	return Vector2(float(sz.x) * s, float(sz.y) * s)
 
 
 static func weapon_texture(id: String) -> Texture2D:

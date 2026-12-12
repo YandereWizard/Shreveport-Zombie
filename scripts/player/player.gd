@@ -353,8 +353,14 @@ func barrel_tip_global() -> Vector2:
 	if flash and is_instance_valid(flash):
 		return flash.global_position
 	if muzzle:
-		return muzzle.global_position + Vector2.from_angle(aim_angle) * SpriteFactory.weapon_barrel_length(equipped_weapon_id())
+		return muzzle.global_position + Vector2.from_angle(aim_angle) * SpriteFactory.weapon_barrel_length(equipped_weapon_id()) * SpriteFactory.weapon_display_scale(equipped_weapon_id())
 	return global_position
+
+
+func weapon_on_screen_length() -> float:
+	if weapon_sprite and weapon_sprite.texture:
+		return absf(weapon_sprite.scale.x) * float(weapon_sprite.texture.get_width())
+	return SpriteFactory.weapon_on_screen_length(equipped_weapon_id())
 
 
 func select_loadout_slot(slot: int) -> bool:
@@ -433,21 +439,26 @@ func _orient_weapon() -> void:
 	var grip: Vector2 = spec["grip"]
 	var tip: Vector2 = spec["barrel_tip"]
 	var sz: Vector2i = spec["size"]
+	var vis := SpriteFactory.weapon_display_scale(wid)
 	var left := ShootingFeel.aiming_left(aim_angle)
 	var aim_face := ShootingFeel.aim_facing(aim_angle)
 	if muzzle:
 		muzzle.rotation = aim_angle
-		var base := Vector2(aim_face * 18.0, -38.0)
+		var barrel_tip_local := Vector2(aim_face * 18.0, -38.0)
 		if anim_sm:
-			base = anim_sm.muzzle_local()
-		muzzle.position = base
+			barrel_tip_local = anim_sm.muzzle_local()
+		## Seat the overlay grip in the hands so the scaled barrel tip lands on
+		## the sheet muzzle instead of hanging a second, giant gun off it.
+		var barrel_world := SpriteFactory.weapon_barrel_length(wid) * vis
+		muzzle.position = barrel_tip_local - Vector2.from_angle(aim_angle) * barrel_world
 	if weapon_sprite:
 		weapon_sprite.centered = true
 		weapon_sprite.offset = Vector2(float(sz.x) * 0.5, float(sz.y) * 0.5) - grip
 		weapon_sprite.position = Vector2(-recoil_kick, 0.0)
-		weapon_sprite.scale = Vector2(1.0, -1.0 if left else 1.0)
+		weapon_sprite.scale = Vector2(vis, -vis if left else vis)
 		weapon_sprite.flip_h = false
 		weapon_sprite.flip_v = false
+		weapon_sprite.z_index = 1
 	if flash:
 		flash.position = tip - grip
 		flash.visible = muzzle_flash > 0.0
@@ -506,7 +517,7 @@ func _local_shot_fx(origin: Vector2, angle: float, w: WeaponData) -> void:
 func _hitscan(origin: Vector2, dir: Vector2, w: WeaponData) -> void:
 	var space := get_world_2d().direct_space_state
 	var query := PhysicsRayQueryParameters2D.create(origin, origin + dir * w.max_range)
-	query.collision_mask = 32 + 16 + 8 + 4
+	query.collision_mask = CombatResolver.FIREARM_RAY_MASK
 	query.collide_with_areas = true
 	query.collide_with_bodies = true
 	query.exclude = [self]
@@ -533,7 +544,7 @@ func _hitscan(origin: Vector2, dir: Vector2, w: WeaponData) -> void:
 func _melee(origin: Vector2, dir: Vector2, w: WeaponData) -> void:
 	var space := get_world_2d().direct_space_state
 	var query := PhysicsRayQueryParameters2D.create(origin, origin + dir * w.melee_range)
-	query.collision_mask = 4 + 16 + 32
+	query.collision_mask = CombatResolver.MELEE_RAY_MASK
 	query.exclude = [self]
 	var hit := space.intersect_ray(query)
 	if hit.is_empty():
