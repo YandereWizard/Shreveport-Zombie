@@ -1025,6 +1025,36 @@ func _test_last_stand_layout() -> void:
 		"furniture_stagger_breaks_column",
 		absf(BarricadeSystem.section_stagger_x(0) - BarricadeSystem.section_stagger_x(1)) >= 8.0
 	)
+	var kit: BarricadeKit = BarricadeSystem.kit_for("residential")
+	_ok("residential_kit_loaded", kit != null and kit.id == "residential", str(kit.id if kit else "null"))
+	_ok("location_uses_kit", loc.barricade_kit_id == "residential")
+	_ok("kit_has_anchor_north", kit.has_slot("anchor_north"))
+	_ok("kit_has_anchor_south", kit.has_slot("anchor_south"))
+	_ok("kit_has_shoot_over", kit.has_slot("shoot_over"))
+	var mid_hs: Array = kit.shoot_over_heights()
+	var mid_ok := true
+	for h in mid_hs:
+		if float(h) > 62.0:
+			mid_ok = false
+			break
+	_ok("kit_shoot_over_chest_band", mid_ok and mid_hs.size() >= 8, "n=%s" % mid_hs.size())
+	_ok(
+		"kit_paths_match_system",
+		BarricadeSystem.section_sprite_path(0, 1, kit) == kit.section_sprite_path(0, 1)
+	)
+	_ok("hook_api_present", load("res://scripts/world/barricade_hooks.gd") != null)
+	_ok("kit_documents_reel_hook", kit.hooks.has("spinning_reel"))
+	_ok("catalog_has_residential_kit", Catalog.barricade_kits.has("residential"))
+	_ok("kit_has_four_sections", kit.sections.size() == 4, "n=%s" % kit.sections.size())
+	_ok("kit_has_twelve_props", kit.props.size() >= 12, "n=%s" % kit.props.size())
+	_ok(
+		"kit_middle_matches_system",
+		is_equal_approx(kit.middle_prop_height, BarricadeSystem.BARRICADE_MIDDLE_PROP_HEIGHT)
+	)
+	_ok(
+		"kit_overlap_matches_system",
+		is_equal_approx(kit.visual_overlap, BarricadeSystem.BARRICADE_VISUAL_OVERLAP)
+	)
 	_ok(
 		"residential_lane_4_to_7_bodies",
 		loc.defense_lane_body_widths >= 4.0 and loc.defense_lane_body_widths <= 7.0,
@@ -1036,6 +1066,7 @@ func _test_last_stand_layout() -> void:
 		"px=%s" % loc.defense_lane_width_px()
 	)
 	var comm: LocationData = Catalog.get_location("commercial")
+	_ok("commercial_uses_kit_system", comm != null and comm.barricade_kit_id != "")
 	_ok(
 		"commercial_lane_configurable_wider",
 		comm != null and comm.defense_lane_body_widths > loc.defense_lane_body_widths,

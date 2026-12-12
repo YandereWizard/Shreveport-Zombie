@@ -5,6 +5,7 @@ var zombies: Dictionary = {}
 var buildings: Dictionary = {}
 var nights: Dictionary = {}
 var locations: Dictionary = {}
+var barricade_kits: Dictionary = {}
 var characters: Dictionary = {}
 var survivors: Dictionary = {}
 var radio_lines: Array = []
@@ -13,6 +14,7 @@ var radio_lines: Array = []
 func _ready() -> void:
 	_build_defaults()
 	_try_load_tres()
+	_load_barricade_kits()
 
 
 func get_weapon(id: String) -> WeaponData:
@@ -49,6 +51,12 @@ func get_location(id: String) -> LocationData:
 	return locations.get(id, locations.get("residential"))
 
 
+func get_barricade_kit(id: String) -> BarricadeKit:
+	if id != "" and barricade_kits.has(id):
+		return barricade_kits[id]
+	return barricade_kits.get("residential")
+
+
 func get_character(id: String) -> CharacterData:
 	return characters.get(id)
 
@@ -74,6 +82,27 @@ func _try_load_tres() -> void:
 	_merge_dir("res://data/locations", locations)
 	_merge_dir("res://data/characters", characters)
 	_merge_dir("res://data/survivors", survivors)
+
+
+func _load_barricade_kits() -> void:
+	var dir_path := "res://data/barricade_kits"
+	var da := DirAccess.open(dir_path)
+	if da == null:
+		if not barricade_kits.has("residential"):
+			barricade_kits["residential"] = BarricadeKit.fallback_residential()
+		return
+	da.list_dir_begin()
+	var fname := da.get_next()
+	while fname != "":
+		var clean := fname.replace(".remap", "")
+		if clean.ends_with(".json"):
+			var raw := FileAccess.get_file_as_string(dir_path.path_join(clean))
+			var kit := BarricadeKit.from_json_text(raw)
+			if kit and kit.id != "":
+				barricade_kits[kit.id] = kit
+		fname = da.get_next()
+	if not barricade_kits.has("residential"):
+		barricade_kits["residential"] = BarricadeKit.fallback_residential()
 
 
 func _merge_dir(path: String, into: Dictionary) -> void:
@@ -368,6 +397,7 @@ func _loc(id, name, desc, bids, lanes, gy, pmin, pmax, bmax, pminy := 88.0, pmax
 	l.breach_max_x = bmax
 	l.barricade_x = BarricadeSystem.BARRICADE_X
 	l.defense_lane_body_widths = lane_bodies
+	l.barricade_kit_id = "residential"
 	if lane_bodies > 0.01:
 		l.player_max_x = l.player_min_x + l.defense_lane_width_px()
 	return l

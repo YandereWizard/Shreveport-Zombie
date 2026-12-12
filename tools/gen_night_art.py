@@ -2,6 +2,7 @@
 """Last Stand–style night-defense art: household furniture barricades + Shreveport street/lawn/house plate."""
 from __future__ import annotations
 
+import json
 import math
 import os
 import random
@@ -20,9 +21,11 @@ SHADOW = (8, 6, 5, 100)
 
 W, H = 176, 190  # one section: interlocking props fill lane + overlap
 REF_SCENE = ROOT / "tools" / "refs" / "last_stand_neighborhood.png"
+KIT_DIR = ROOT / "data" / "barricade_kits"
 PROP_DIR = ROOT / "tools" / "refs" / "props"
 PAD_X, PAD_Y = 240, 120
 SCENE_W, SCENE_H = 1280, 720
+CURRENT_KIT: dict | None = None
 
 
 def save(img: Image.Image, path: Path) -> None:
@@ -234,74 +237,38 @@ def add_ground_shadow(img: Image.Image) -> Image.Image:
     return Image.alpha_composite(sh, img)
 
 
-PROP_FILES = {
-    "wardrobe": "wardrobe.jpg",
-    "dresser": "dresser.jpg",
-    "sofa_low": "sofa_low.jpg",
-    "couch": "couch.jpg",
-    "armchair": "armchair.jpg",
-    "table": "table.jpg",
-    "chairs": "chairs.jpg",
-    "coffee": "coffee.jpg",
-    "boxes": "boxes.jpg",
-    "crates": "crates.jpg",
-    "door": "door.jpg",
-    "sideboard": "sideboard.jpg",
-}
-
-# Dense overlapping placements so opaque silhouettes jam with no Y-gap.
-# (name, standing_h, x, y, angle, flip)
-SECTION_LAYOUTS = [
-    [  # 0 north — wardrobe anchor at the top
-        ("wardrobe", 90, 8, -16, -3, False),
-        ("dresser", 62, -14, 14, 4, False),
-        ("sofa_low", 56, 10, 32, -6, True),
-        ("armchair", 56, -8, 50, 5, False),
-        ("chairs", 52, 8, 68, 8, True),
-        ("door", 50, -10, 88, -4, False),
-        ("boxes", 52, 8, 110, 3, False),
-        ("crates", 50, -6, 134, -5, True),
-    ],
-    [  # 1 middle — waist-to-chest shoot-over
-        ("couch", 56, -6, -8, 3, False),
-        ("armchair", 54, 10, 12, -5, True),
-        ("coffee", 48, -10, 30, 6, False),
-        ("chairs", 52, 8, 48, -4, False),
-        ("door", 48, -8, 66, 5, True),
-        ("crates", 52, 6, 86, -3, False),
-        ("sideboard", 52, -4, 108, 4, False),
-        ("boxes", 50, 8, 132, -6, True),
-    ],
-    [  # 2 middle — waist-to-chest shoot-over
-        ("sofa_low", 56, 8, -10, -7, False),
-        ("table", 52, -12, 10, 5, True),
-        ("coffee", 48, 10, 28, -5, False),
-        ("chairs", 52, -8, 46, 6, True),
-        ("door", 50, 8, 66, -4, False),
-        ("sideboard", 52, -6, 86, 5, False),
-        ("crates", 52, 8, 108, -3, True),
-        ("boxes", 50, -8, 132, 4, False),
-    ],
-    [  # 3 south — wardrobe anchor at the bottom
-        ("chairs", 52, -8, -6, 6, False),
-        ("coffee", 48, 10, 14, -5, True),
-        ("sofa_low", 56, -6, 32, 4, False),
-        ("dresser", 62, 8, 52, -3, False),
-        ("door", 50, -10, 74, 5, True),
-        ("crates", 52, 8, 94, -4, False),
-        ("boxes", 50, -6, 114, 3, False),
-        ("wardrobe", 90, 4, 108, 2, True),
-    ],
-]
-
-
 _PROP_CACHE: dict[str, Image.Image] = {}
+
+
+def load_kit_files() -> list[dict]:
+    kits: list[dict] = []
+    if KIT_DIR.exists():
+        for p in sorted(KIT_DIR.glob("*.json")):
+            kits.append(json.loads(p.read_text()))
+    return kits
+
+
+def set_kit(kit: dict) -> None:
+    global CURRENT_KIT, W, H, PROP_DIR, _PROP_CACHE
+    CURRENT_KIT = kit
+    W = int(kit.get("canvas_w", 176))
+    H = int(kit.get("canvas_h", 190))
+    PROP_DIR = ROOT / str(kit.get("prop_dir", "tools/refs/props"))
+    _PROP_CACHE = {}
+
+
+def kit_prop_files() -> dict:
+    return dict(CURRENT_KIT.get("props", {})) if CURRENT_KIT else {}
+
+
+def kit_layouts() -> list:
+    return list(CURRENT_KIT.get("sections", [])) if CURRENT_KIT else []
 
 
 def load_prop(name: str) -> Image.Image:
     if name in _PROP_CACHE:
         return _PROP_CACHE[name]
-    path = PROP_DIR / PROP_FILES[name]
+    path = PROP_DIR / kit_prop_files()[name]
     im = Image.open(path)
     im = key_white_studio(im)
     im = defringe(im)
@@ -361,8 +328,15 @@ def _prop_shadow(src: Image.Image) -> Image.Image:
 def compose_stack(index: int) -> Image.Image:
     """Many overlapping transparent props filling one section with no Y-gap."""
     canvas = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    layout = SECTION_LAYOUTS[index % 4]
-    for name, th, x, y, ang, flip in layout:
+    layouts = kit_layouts()
+    layout = layouts[index % max(1, len(layouts))] if layouts else []
+    for p in layout:
+        name = str(p["prop"])
+        th = int(p.get("h", 54))
+        x = int(p.get("x", 0))
+        y = int(p.get("y", 0))
+        ang = float(p.get("angle", 0))
+        flip = bool(p.get("flip", False))
         prop = sized_prop(name, th, ang, flip)
         px = (W - prop.width) // 2 + x
         paste_prop(canvas, _prop_shadow(prop), px, y + 2)
@@ -686,8 +660,9 @@ def layout_preview(scene: Image.Image) -> Image.Image:
     play = scene.copy()
     span = 656.0 - 72.0
     sh = span / 4.0
-    stagger = (-8, 10, -6, 12)
-    overlap = 44
+    kit = CURRENT_KIT or {}
+    stagger = tuple(kit.get("stagger_x", (-8, 10, -6, 12)))
+    overlap = int(kit.get("visual_overlap", 44))
     target_h = int(sh + overlap)
     for i in range(4):
         spr = compose_section(i, 1)
@@ -702,14 +677,26 @@ def layout_preview(scene: Image.Image) -> Image.Image:
     return play
 
 
-def main() -> None:
-    BAR_DIR.mkdir(parents=True, exist_ok=True)
-    WORLD_DIR.mkdir(parents=True, exist_ok=True)
+def emit_kit_sprites(kit: dict) -> Path:
+    set_kit(kit)
+    out = ROOT / str(kit.get("sprite_dir", "assets/sprites/barricade"))
+    out.mkdir(parents=True, exist_ok=True)
     for i in range(4):
         for stage in (1, 2, 3):
-            save(compose_section(i, stage), BAR_DIR / f"section_{i}_stage_{stage}.png")
-        save(compose_section(i, 0), BAR_DIR / f"section_{i}_rubble.png")
-    save(contact_sheet(), BAR_DIR / "preview.png")
+            save(compose_section(i, stage), out / f"section_{i}_stage_{stage}.png")
+        save(compose_section(i, 0), out / f"section_{i}_rubble.png")
+    save(contact_sheet(), out / "preview.png")
+    return out
+
+
+def main() -> None:
+    WORLD_DIR.mkdir(parents=True, exist_ok=True)
+    kits = load_kit_files()
+    if not kits:
+        raise SystemExit("no barricade kits in data/barricade_kits")
+    for kit in kits:
+        emit_kit_sprites(kit)
+    set_kit(next(k for k in kits if k.get("id") == "residential") if any(k.get("id") == "residential" for k in kits) else kits[0])
     scene = load_playfield_scene()
     save(_extend_edges(scene, PAD_X, PAD_Y), WORLD_DIR / "neighborhood_scene.png")
     save(sky_img(scene), WORLD_DIR / "sky_dusk.png")

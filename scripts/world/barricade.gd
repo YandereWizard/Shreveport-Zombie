@@ -4,6 +4,7 @@ extends Node2D
 @export var lane: int = 0
 @export var line_top: float = BarricadeSystem.PLAYABLE_TOP
 @export var section_h: float = BarricadeSystem.SECTION_HEIGHT
+@export var kit_id: String = ""
 
 var visual: String = "intact"
 var pct: float = 100.0
@@ -26,6 +27,14 @@ func _ready() -> void:
 	GameState.barricade_changed.connect(_on_changed)
 	GameState.snapshot_applied.connect(_refresh_from_state)
 	_refresh_from_state()
+
+
+func _kit() -> BarricadeKit:
+	if kit_id != "" and Catalog:
+		var named: BarricadeKit = Catalog.get_barricade_kit(kit_id)
+		if named:
+			return named
+	return BarricadeSystem.kit_for()
 
 
 func damage_stage_for_ratio(ratio: float) -> int:
@@ -115,6 +124,7 @@ func _apply_sections() -> void:
 		var body: StaticBody2D = holder.get_node_or_null("Body")
 		DepthSort.apply(holder, -1)
 		_apply_section_sprite(spr, i, stage)
+		_apply_kit_hooks(holder, i, stage)
 		if box:
 			box.color = BOX_COLORS.get(vis, BOX_COLORS["intact"])
 			box.visible = spr == null or spr.texture == null
@@ -140,7 +150,8 @@ func _apply_sections() -> void:
 func _apply_section_sprite(spr: Sprite2D, index: int, stage: int) -> void:
 	if spr == null:
 		return
-	var path := BarricadeSystem.section_sprite_path(index, stage)
+	var kit := _kit()
+	var path := BarricadeSystem.section_sprite_path(index, stage, kit)
 	var tex: Texture2D = load(path) as Texture2D
 	spr.texture = tex
 	spr.visible = tex != null
@@ -151,12 +162,26 @@ func _apply_section_sprite(spr: Sprite2D, index: int, stage: int) -> void:
 	if tw < 1.0 or th < 1.0:
 		return
 	## Uniform scale so the interlocking stack fills the section and overlaps neighbors.
-	var target_h := section_h + BarricadeSystem.BARRICADE_VISUAL_OVERLAP
+	var overlap := kit.visual_overlap if kit else BarricadeSystem.BARRICADE_VISUAL_OVERLAP
+	var target_h := section_h + overlap
 	var s := target_h / th
 	var holder := spr.get_parent() as Node2D
 	if holder:
 		s *= PerspectiveScale.at_y(holder.global_position.y)
 	spr.scale = Vector2(s, s)
-	spr.position.x = BarricadeSystem.section_stagger_x(index)
+	spr.position.x = BarricadeSystem.section_stagger_x(index, kit)
 	spr.position.y = 0.0
 	spr.modulate = Color(1, 1, 1, 1)
+
+
+func _apply_kit_hooks(holder: Node2D, index: int, stage: int) -> void:
+	var kit := _kit()
+	if kit == null or holder == null:
+		return
+	for p in kit.placements_for_section(index):
+		if typeof(p) != TYPE_DICTIONARY:
+			continue
+		var hook := str(p.get("hook", ""))
+		if hook == "":
+			continue
+		BarricadeHooks.attach(holder, hook, p, stage)

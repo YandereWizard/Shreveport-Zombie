@@ -36,6 +36,8 @@ If at least one player is still standing when the night ends, **both** advance. 
 
 Each barricade line is **four independent box sections**. The first section whose HP hits zero breaks open a gap; zombies path through that hole. Remaining boxes keep their own health. A destroyed line is **not** an instant game over — they come into the yard. You keep shooting.
 
+Barricades are a **shared, data-driven system**: maps plug in a themed prop kit (`data/barricade_kits/`) instead of forking the wall. See [docs/barricade_system.md](docs/barricade_system.md).
+
 ## Loop
 
 1. **Night** — hold the barricade(s). Standard, armored (helmet), and armed zombies (Night 2+).
@@ -52,11 +54,12 @@ Survival time is tracked per night/location (**10 XP per minute**). Main Menu �
 ```
 scenes/     UI, night defense, entities
 scripts/    Autoloads, combat, world, UI (one system per script)
-data/       Configurable .tres for weapons, zombies, buildings, locations
+data/       Configurable .tres for weapons, zombies, buildings, locations; barricade kits in data/barricade_kits/
 art/        Original generated environment / character sheets
 audio/sfx/  Procedural WAV (tools/gen_audio.py)
 tools/      Asset generators + headless test runner
 tests/      Unit + two-process ENet session
+docs/       Design notes (barricade_system.md)
 ```
 
 ## Tests (Linux headless)

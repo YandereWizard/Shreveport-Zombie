@@ -379,6 +379,9 @@ static func _add_barricade(parent: Node2D, id: String, location_id: String) -> v
 	b.set("lane", 0 if id == "front" else 1)
 	b.set("line_top", float(lay.top))
 	b.set("section_h", float(lay.section_h))
+	var loc: LocationData = Catalog.get_location(location_id)
+	if loc:
+		b.set("kit_id", loc.barricade_kit_id)
 	var title := Label.new()
 	title.name = "Label"
 	title.position = Vector2(-40, float(lay.top) - 22.0)

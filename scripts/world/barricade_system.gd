@@ -36,7 +36,25 @@ const BARRICADE_VISUAL_OVERLAP := 44.0
 const BARRICADE_STAGGER_X := [-8.0, 10.0, -6.0, 12.0]
 
 
-static func section_stagger_x(index: int) -> float:
+static func kit_for(location_id: String = "") -> BarricadeKit:
+	var kid := "residential"
+	if Catalog:
+		var loc_id := location_id
+		if loc_id == "" and GameState:
+			loc_id = str(GameState.location_id)
+		var loc: LocationData = Catalog.get_location(loc_id) if loc_id != "" else null
+		if loc and str(loc.barricade_kit_id) != "":
+			kid = loc.barricade_kit_id
+		var k: BarricadeKit = Catalog.get_barricade_kit(kid)
+		if k:
+			return k
+	return BarricadeKit.fallback_residential()
+
+
+static func section_stagger_x(index: int, kit: BarricadeKit = null) -> float:
+	var k: BarricadeKit = kit if kit else kit_for()
+	if k:
+		return k.stagger_at(index)
 	var xs: Array = BARRICADE_STAGGER_X
 	return float(xs[posmod(index, xs.size())])
 
@@ -73,7 +91,10 @@ static func section_stage_from_hp(hp: float, max_hp: float = SECTION_MAX_HP) -> 
 	return damage_stage_for_ratio(hp / maxf(max_hp, 0.0001))
 
 
-static func section_sprite_path(section_index: int, stage: int) -> String:
+static func section_sprite_path(section_index: int, stage: int, kit: BarricadeKit = null) -> String:
+	var k: BarricadeKit = kit if kit else kit_for()
+	if k:
+		return k.section_sprite_path(section_index, stage)
 	var i := posmod(section_index, SECTION_COUNT)
 	if stage <= 0:
 		return "res://assets/sprites/barricade/section_%d_rubble.png" % i
@@ -82,10 +103,21 @@ static func section_sprite_path(section_index: int, stage: int) -> String:
 
 static func all_section_sprite_paths() -> PackedStringArray:
 	var paths := PackedStringArray()
-	for i in range(SECTION_COUNT):
-		for stage in range(1, 4):
-			paths.append(section_sprite_path(i, stage))
-		paths.append(section_sprite_path(i, 0))
+	var seen: Dictionary = {}
+	var kits: Array = []
+	if Catalog:
+		for v in Catalog.barricade_kits.values():
+			kits.append(v)
+	if kits.is_empty():
+		kits.append(kit_for("residential"))
+	for k in kits:
+		if k == null:
+			continue
+		for p in k.all_section_sprite_paths():
+			if seen.has(p):
+				continue
+			seen[p] = true
+			paths.append(p)
 	return paths
 
 
