@@ -20,6 +20,7 @@ func _ready() -> void:
 	_setup_camera()
 	_setup_inputs()
 	_setup_trap_grid()
+	_retarget_spawners()
 	if pause_menu and pause_menu.has_method("set_local_only"):
 		pause_menu.set_local_only(true)
 	if Net.is_server(self) or not Net.has_peer(self):
@@ -71,6 +72,32 @@ func _setup_inputs() -> void:
 	_ensure_key("trap_wire", [KEY_V])
 	_ensure_key("trap_mine", [KEY_M])
 	_ensure_key("trap_cancel", [KEY_X])
+
+
+func _retarget_spawners() -> void:
+	## Join peers instantiate this scene independently of the host. Re-bind
+	## MultiplayerSpawner paths so riot_police (same zombie.tscn, custom type_id)
+	## replicates into Entities/Zombies instead of a stale default path.
+	_bind_spawner("PlayerSpawner", NodePath("../Entities/Players"), "res://scenes/entities/player.tscn")
+	_bind_spawner("ZombieSpawner", NodePath("../Entities/Zombies"), "res://scenes/entities/zombie.tscn")
+	_bind_spawner("SurvivorSpawner", NodePath("../Entities/Survivors"), "res://scenes/entities/survivor_npc.tscn")
+
+
+func _bind_spawner(node_name: String, path: NodePath, scene_path: String) -> void:
+	var sp: MultiplayerSpawner = get_node_or_null(node_name) as MultiplayerSpawner
+	if sp == null:
+		return
+	sp.spawn_path = path
+	var found := false
+	if sp.has_method("get_spawnable_scene_count") and sp.has_method("get_spawnable_scene"):
+		for i in range(int(sp.get_spawnable_scene_count())):
+			if str(sp.get_spawnable_scene(i)) == scene_path:
+				found = true
+				break
+	else:
+		found = true
+	if not found and sp.has_method("add_spawnable_scene"):
+		sp.add_spawnable_scene(scene_path)
 
 
 func _setup_trap_grid() -> void:

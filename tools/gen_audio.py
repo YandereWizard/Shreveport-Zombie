@@ -186,6 +186,21 @@ def helmet() -> list[float]:
     return out
 
 
+def vest_ricochet() -> list[float]:
+    """Metallic / kevlar thud with a bright spark click — no wet flesh."""
+    n = int(SR * 0.14)
+    rng = random.Random(11)
+    s = noise(n, 0.55, rng)
+    out = []
+    for i, v in enumerate(s):
+        t = i / SR
+        ping = math.sin(2 * math.pi * 1840 * t) * math.exp(-t * 38)
+        thud = math.sin(2 * math.pi * 140 * t) * math.exp(-t * 22)
+        out.append((v * 0.35 + ping * 0.55 + thud * 0.45) * 0.8)
+    peak = max(1e-6, max(abs(v) for v in out))
+    return [v / peak * 0.72 for v in out]
+
+
 def breach() -> list[float]:
     n = int(SR * 0.7)
     rng = random.Random(9)
@@ -242,6 +257,7 @@ def main() -> None:
         "hit_body": hit(False),
         "hit_head": hit(True),
         "helmet_break": helmet(),
+        "vest_ricochet": vest_ricochet(),
         "breach": breach(),
         "night_ambience": ambience(),
         "reel_spin": reel_spin(),

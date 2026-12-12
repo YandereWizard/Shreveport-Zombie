@@ -1,0 +1,21 @@
+[gd_resource type="Resource" script_class="ZombieData" format=3]
+
+[ext_resource type="Script" path="res://scripts/data/zombie_data.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+id = "riot_police"
+display_name = "Armored Riot Police Zombie"
+move_speed = 32.0
+max_hp = 120.0
+has_helmet = true
+helmet_hp = 1.0
+helmet_absorb = 1.0
+body_armor = true
+is_armed = false
+attack_damage = 11.0
+attack_interval = 1.35
+player_attack_damage = 16.0
+survivor_attack_damage = 26.0
+silhouette_color = Color(0.14, 0.16, 0.2, 1)
+eye_color = Color(0.58, 0.1, 0.08, 1)

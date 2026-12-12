@@ -40,7 +40,7 @@ Barricades are a **shared, data-driven illustrated wall**: maps plug in a chroma
 
 ## Loop
 
-1. **Night** — hold the barricade(s). Standard, armored (helmet), and armed zombies (Night 2+).
+1. **Night** — hold the barricade(s). Standard, armored (helmet), armed, **Heavy** (Night 2+: 250 HP tank), and **Armored Riot Police** (Night 3+: vest blocks torso, first headshot knocks the helmet off).
 2. **Prep** — repair with materials, heal, equip scavenged guns, assign survivor NPCs.
 3. **Daylight map** — shared search budget, pick a building (grocery, houses, garage, tax office). Loot and occasional recruits sync for both players.
 4. After **Night 3**, pick the next hole: **Residential House** (one lane), **Rural Farm** (hay-and-tire wall, 6.0 body-width porch), **Riverfront Casino** (slot-machine wall, 6.2 body-width terrace), or **Small Commercial Property** (front + alley).

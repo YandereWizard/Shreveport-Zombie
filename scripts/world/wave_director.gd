@@ -131,7 +131,8 @@ func _spawn(type_id: String, lane: int, force_sprinter: bool = false) -> void:
 			z.name,
 			z.position,
 			z.target_barricade,
-			z.target_section
+			z.target_section,
+			bool(z.get("has_helmet"))
 		)
 
 
@@ -143,7 +144,8 @@ func _net_spawn_zombie(
 	node_name: String,
 	pos: Vector2,
 	bid: String,
-	section: int
+	section: int,
+	p_has_helmet: bool = true
 ) -> void:
 	if Net.is_server(self):
 		return
@@ -151,24 +153,14 @@ func _net_spawn_zombie(
 	if host == null:
 		host = get_parent()
 	var existing: Node = host.get_node_or_null(node_name) if host else null
-	if existing != null:
-		## MultiplayerSpawner already instantiated zombie.tscn (defaults to
-		## standard). Apply the real type so join peers see heavy/armored/armed.
-		if existing.has_method("apply_replicated_spawn"):
-			existing.apply_replicated_spawn(type_id, lane, sprinter, bid, section, pos)
-		else:
-			existing.set("type_id", type_id)
-			existing.set("lane", lane)
-			existing.set("is_sprinter", sprinter)
-			existing.set("starts_running", sprinter)
-			existing.set("target_barricade", bid)
-			existing.set("target_section", section)
-			existing.position = pos
+	if existing:
+		_retarget_spawned_zombie(existing, type_id, lane, sprinter, pos, bid, section, p_has_helmet)
 		return
 	var scene: PackedScene = load("res://scenes/entities/zombie.tscn")
 	if scene == null:
 		return
 	var z: Node2D = scene.instantiate()
+	z.name = node_name
 	z.type_id = type_id
 	z.lane = lane
 	z.is_sprinter = sprinter
@@ -176,9 +168,38 @@ func _net_spawn_zombie(
 	z.target_barricade = bid
 	z.target_section = section
 	z.position = pos
-	z.name = node_name
+	if "has_helmet" in z:
+		z.has_helmet = p_has_helmet
 	if host:
 		host.add_child(z, true)
+	if z.has_method("apply_network_spawn"):
+		z.apply_network_spawn(type_id, lane, sprinter, pos, bid, section, p_has_helmet)
+
+
+func _retarget_spawned_zombie(
+	z: Node,
+	type_id: String,
+	lane: int,
+	sprinter: bool,
+	pos: Vector2,
+	bid: String,
+	section: int,
+	p_has_helmet: bool
+) -> void:
+	## MultiplayerSpawner clones zombie.tscn with default type_id="standard".
+	## Apply the host's type_id + has_helmet so join peers match riot_police.
+	if z.has_method("apply_network_spawn"):
+		z.apply_network_spawn(type_id, lane, sprinter, pos, bid, section, p_has_helmet)
+		return
+	z.set("type_id", type_id)
+	z.set("lane", lane)
+	z.set("is_sprinter", sprinter)
+	z.set("starts_running", sprinter)
+	z.set("target_barricade", bid)
+	z.set("target_section", section)
+	if z is Node2D:
+		(z as Node2D).position = pos
+	z.set("has_helmet", p_has_helmet)
 
 
 func spawn_one(type_id: String, lane: int = 0, force_sprinter: bool = false) -> Node:
