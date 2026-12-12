@@ -6,6 +6,10 @@ const ZOOM_DEFAULT := 1.0
 const ZOOM_STEP := 0.15
 const DRAG_THRESHOLD := 6.0
 const MAP_SIZE := Vector2(960, 620)
+const PAPER := Color("F2F1EC")
+const PAPER_SHADE := Color("EAE8E1")
+const INK := Color("1C1C1C")
+const INK_SOFT := Color("3A3A38")
 
 var daylight_label: Label
 var day_label: Label
@@ -25,9 +29,11 @@ var selection_name: Label
 var selection_meta: Label
 var selection_hint: Label
 var search_btn: Button
+var deselect_btn: Button
 var map_clip: Control
 var map_world: Control
 var zoom_label: Label
+var selection_circle: Control
 var map_zoom: float = ZOOM_DEFAULT
 var _panning: bool = false
 var _drag_from: Vector2 = Vector2.ZERO
@@ -106,13 +112,20 @@ func set_map_zoom(z: float) -> float:
 
 func select_building(id: String) -> bool:
 	if id == "":
-		selected_id = ""
-		_refresh()
-		return true
+		return deselect_building() or true
 	var b: BuildingData = Catalog.get_building(id)
 	if b == null:
 		return false
 	selected_id = id
+	_refresh()
+	return true
+
+
+func deselect_building() -> bool:
+	if selected_id == "":
+		_refresh()
+		return false
+	selected_id = ""
 	_refresh()
 	return true
 
@@ -126,6 +139,12 @@ func _draw_map_viewport() -> void:
 	map_clip.mouse_filter = Control.MOUSE_FILTER_STOP
 	map_clip.gui_input.connect(_on_map_gui_input)
 	add_child(map_clip)
+	var pad := ColorRect.new()
+	pad.name = "MapPad"
+	pad.color = PAPER
+	pad.set_anchors_preset(Control.PRESET_FULL_RECT)
+	pad.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	map_clip.add_child(pad)
 	map_world = Control.new()
 	map_world.name = "MapWorld"
 	map_world.position = Vector2.ZERO
@@ -139,67 +158,70 @@ func _draw_neighborhood() -> void:
 	ground.name = "MapGround"
 	ground.position = Vector2.ZERO
 	ground.size = MAP_SIZE
-	ground.color = Color(0.13, 0.15, 0.11, 1)
+	ground.color = PAPER
 	ground.mouse_filter = Control.MOUSE_FILTER_STOP
 	ground.gui_input.connect(_on_ground_gui_input)
 	map_world.add_child(ground)
-	_lot(Color(0.16, 0.18, 0.13, 1), Rect2(12, 12, 200, 68), "HighlandPark")
-	_lot(Color(0.15, 0.19, 0.12, 1), Rect2(230, 12, 300, 68), "NorthLawn")
-	_lot(Color(0.14, 0.17, 0.12, 1), Rect2(12, 568, 936, 44), "BayouStrip")
-	_street("Street_KingsHwy", Rect2(0, 84, 960, 30), Color(0.17, 0.16, 0.15, 1), true)
-	_street("Street_HighlandAve", Rect2(0, 268, 960, 26), Color(0.18, 0.17, 0.15, 1), true)
-	_street("Street_CaddoSt", Rect2(0, 452, 960, 20), Color(0.16, 0.15, 0.14, 1), true)
-	_street("Street_LineAve", Rect2(556, 0, 36, 568), Color(0.19, 0.17, 0.15, 1), false)
-	_street("Street_Creswell", Rect2(180, 84, 16, 388), Color(0.16, 0.15, 0.14, 1), false)
-	_street("Street_Egan", Rect2(376, 84, 16, 388), Color(0.16, 0.15, 0.14, 1), false)
-	_street("Street_Gilbert", Rect2(792, 268, 14, 204), Color(0.16, 0.15, 0.14, 1), false)
-	_road_label("KINGS HWY", Vector2(360, 88), 12, false)
-	_road_label("HIGHLAND AVE", Vector2(40, 270), 12, false)
-	_road_label("CADDO ST", Vector2(40, 454), 11, false)
-	_road_label("LINE AVE", Vector2(562, 140), 12, true)
-	_road_label("CRESWELL", Vector2(182, 150), 10, true)
-	var park_lab := ThemeUtil.label(map_world, "HIGHLAND PARK", Vector2(240, 32), 12, Color(0.42, 0.55, 0.32, 0.95))
+	var paper := Control.new()
+	paper.name = "MapPaper"
+	paper.set_script(load("res://scripts/ui/map_paper.gd"))
+	paper.position = Vector2.ZERO
+	paper.size = MAP_SIZE
+	paper.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	map_world.add_child(paper)
+	_named_street("Street_KingsHwy", Rect2(0, 84, 960, 30))
+	_named_street("Street_HighlandAve", Rect2(0, 268, 960, 26))
+	_named_street("Street_CaddoSt", Rect2(0, 452, 960, 20))
+	_named_street("Street_LineAve", Rect2(556, 0, 36, 568))
+	_named_street("Street_Creswell", Rect2(180, 84, 16, 388))
+	_named_street("Street_Egan", Rect2(376, 84, 16, 388))
+	_named_street("Street_Gilbert", Rect2(792, 268, 14, 204))
+	_road_label("KINGS HWY", Vector2(360, 90), 11, false)
+	_road_label("HIGHLAND AVE", Vector2(40, 272), 11, false)
+	_road_label("CADDO ST", Vector2(40, 454), 10, false)
+	_road_label("LINE AVE", Vector2(564, 148), 11, true)
+	_road_label("CRESWELL", Vector2(184, 158), 9, true)
+	var park_lab := _paper_chip(map_world, "HIGHLAND PARK", Vector2(248, 30), 11)
 	park_lab.name = "ParkLabel"
-	var bayou_lab := ThemeUtil.label(map_world, "BAYOU DRAIN  /  CADDO DITCH", Vector2(28, 578), 11, Color(0.35, 0.48, 0.36, 0.9))
+	var bayou_lab := _paper_chip(map_world, "BAYOU DRAIN  /  CADDO DITCH", Vector2(28, 578), 10)
 	bayou_lab.name = "BayouLabel"
 	_draw_safe_house()
+	selection_circle = Control.new()
+	selection_circle.name = "SelectionCircle"
+	selection_circle.set_script(load("res://scripts/ui/hand_drawn_circle.gd"))
+	selection_circle.visible = false
+	selection_circle.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	map_world.add_child(selection_circle)
 
 
-func _lot(color: Color, rect: Rect2, name: String) -> void:
-	var r := ColorRect.new()
+func _named_street(name: String, rect: Rect2) -> void:
+	var r := Control.new()
 	r.name = name
 	r.position = rect.position
 	r.size = rect.size
-	r.color = color
 	r.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	map_world.add_child(r)
-
-
-func _street(name: String, rect: Rect2, color: Color, horizontal: bool) -> void:
-	var r := ColorRect.new()
-	r.name = name
-	r.position = rect.position
-	r.size = rect.size
-	r.color = color
-	r.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	map_world.add_child(r)
-	var paint := ColorRect.new()
-	paint.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	paint.color = Color(0.46, 0.38, 0.18, 0.55)
-	if horizontal:
-		paint.position = Vector2(rect.position.x + 8, rect.position.y + rect.size.y * 0.5 - 1)
-		paint.size = Vector2(rect.size.x - 16, 2)
-	else:
-		paint.position = Vector2(rect.position.x + rect.size.x * 0.5 - 1, rect.position.y + 8)
-		paint.size = Vector2(2, rect.size.y - 16)
-	map_world.add_child(paint)
 
 
 func _road_label(text: String, pos: Vector2, px: int, vertical: bool) -> void:
-	var lab := ThemeUtil.label(map_world, text, pos, px, Color(0.62, 0.54, 0.36, 0.85))
-	lab.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var lab := _paper_chip(map_world, text, pos, px)
 	if vertical:
 		lab.rotation = -PI / 2.0
+
+
+func _paper_chip(parent: Node, text: String, pos: Vector2, px: int) -> Label:
+	var lab := Label.new()
+	lab.text = text
+	lab.position = pos
+	lab.add_theme_font_size_override("font_size", px)
+	lab.add_theme_color_override("font_color", INK)
+	lab.add_theme_color_override("font_shadow_color", PAPER)
+	lab.add_theme_constant_override("shadow_offset_x", 1)
+	lab.add_theme_constant_override("shadow_offset_y", 0)
+	lab.add_theme_constant_override("shadow_outline_size", 4)
+	lab.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(lab)
+	return lab
 
 
 func _draw_safe_house() -> void:
@@ -212,19 +234,20 @@ func _draw_safe_house() -> void:
 	var roof := ColorRect.new()
 	roof.position = Vector2.ZERO
 	roof.size = wrap.size
-	roof.color = Color(0.28, 0.18, 0.10, 1)
+	roof.color = Color("D8D6D0")
 	roof.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	wrap.add_child(roof)
-	var trim := ColorRect.new()
-	trim.position = Vector2(0, 0)
-	trim.size = Vector2(wrap.size.x, 4)
-	trim.color = ThemeUtil.AMBER
-	trim.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	wrap.add_child(trim)
-	var lab := ThemeUtil.label(wrap, "SAFE HOUSE", Vector2(10, 10), 13, ThemeUtil.AMBER)
-	lab.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var sub := ThemeUtil.label(wrap, "Porch  •  Base", Vector2(10, 32), 11, ThemeUtil.TEXT)
-	sub.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var frame := ReferenceRect.new()
+	frame.position = Vector2.ZERO
+	frame.size = wrap.size
+	frame.border_color = INK
+	frame.editor_only = false
+	frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	wrap.add_child(frame)
+	var lab := _paper_chip(wrap, "SAFE HOUSE", Vector2(10, 10), 12)
+	lab.add_theme_color_override("font_color", INK)
+	var sub := _paper_chip(wrap, "Porch  •  Base", Vector2(10, 32), 10)
+	sub.add_theme_color_override("font_color", INK_SOFT)
 
 
 func _building_layout() -> Dictionary:
@@ -255,25 +278,25 @@ func _building_layout() -> Dictionary:
 func _roof_color(kind: String) -> Color:
 	match kind:
 		"Grocery", "Diner", "Liquor":
-			return Color(0.46, 0.22, 0.16, 1)
+			return Color("D4D2CC")
 		"Hardware", "Garage", "Warehouse", "Storage":
-			return Color(0.30, 0.28, 0.26, 1)
+			return Color("C8C6C0")
 		"Residences", "Lodging":
-			return Color(0.40, 0.28, 0.18, 1)
+			return Color("DDDBD5")
 		"Medical", "Pharmacy":
-			return Color(0.20, 0.32, 0.30, 1)
+			return Color("D2D1CC")
 		"Civic", "School":
-			return Color(0.42, 0.24, 0.20, 1)
+			return Color("D0CEC8")
 		"Pawn", "Sporting":
-			return Color(0.28, 0.24, 0.34, 1)
+			return Color("CECCC6")
 		"Fuel":
-			return Color(0.32, 0.28, 0.14, 1)
+			return Color("D6D4CE")
 		"Office":
-			return Color(0.22, 0.24, 0.28, 1)
+			return Color("C9C8C3")
 		"Laundry":
-			return Color(0.26, 0.30, 0.32, 1)
+			return Color("D5D4CF")
 		_:
-			return Color(0.28, 0.22, 0.16, 1)
+			return Color("D2D0CA")
 
 
 func _draw_buildings() -> void:
@@ -290,6 +313,7 @@ func _draw_buildings() -> void:
 		btn.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		btn.focus_mode = Control.FOCUS_NONE
 		btn.add_theme_font_size_override("font_size", 11)
+		btn.add_theme_color_override("font_color", INK)
 		btn.mouse_filter = Control.MOUSE_FILTER_STOP
 		var id: String = b.id
 		btn.pressed.connect(func(): _on_building_clicked(id))
@@ -301,15 +325,17 @@ func _draw_buildings() -> void:
 		badge.size = Vector2(28, 16)
 		badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		badge.add_theme_font_size_override("font_size", 10)
-		badge.add_theme_color_override("font_color", ThemeUtil.AMBER)
+		badge.add_theme_color_override("font_color", INK)
+		badge.add_theme_color_override("font_shadow_color", PAPER)
+		badge.add_theme_constant_override("shadow_outline_size", 3)
 		badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		btn.add_child(badge)
-		var mark := Label.new()
+		var mark := Control.new()
 		mark.name = "DepletedMark"
-		mark.text = ""
-		mark.position = Vector2(4, 2)
-		mark.add_theme_font_size_override("font_size", 11)
-		mark.add_theme_color_override("font_color", Color(0.55, 0.75, 0.45, 1))
+		mark.set_script(load("res://scripts/ui/hand_drawn_x.gd"))
+		mark.position = Vector2.ZERO
+		mark.size = rect.size
+		mark.visible = false
 		mark.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		btn.add_child(mark)
 		building_buttons[b.id] = btn
@@ -318,36 +344,37 @@ func _draw_buildings() -> void:
 
 func _style_building_button(btn: Button, b: BuildingData, depleted: bool, selected: bool) -> void:
 	var n := StyleBoxFlat.new()
-	n.set_border_width_all(2 if selected else 1)
-	n.set_corner_radius_all(2)
+	n.set_border_width_all(1)
+	n.set_corner_radius_all(0)
 	n.content_margin_left = 8
 	n.content_margin_right = 8
 	n.content_margin_top = 16
 	n.content_margin_bottom = 6
 	var roof: Color = _roof_color(b.building_type)
 	if depleted:
-		roof = roof.darkened(0.45)
-		n.border_color = Color(0.28, 0.24, 0.18, 0.8)
-		btn.add_theme_color_override("font_color", Color(0.55, 0.5, 0.42, 1))
-	elif selected:
-		n.border_color = ThemeUtil.AMBER
-		btn.add_theme_color_override("font_color", Color(0.96, 0.9, 0.72, 1))
+		roof = Color("EDECE7")
+		n.border_color = Color("6A6A66")
+		btn.add_theme_color_override("font_color", Color("4A4A48"))
 	else:
-		n.border_color = Color(0.50, 0.38, 0.20, 0.95)
-		btn.add_theme_color_override("font_color", Color(0.92, 0.86, 0.72, 1))
+		n.border_color = INK
+		btn.add_theme_color_override("font_color", INK)
+	if selected:
+		n.set_border_width_all(2)
 	n.bg_color = roof
 	var h := n.duplicate()
-	h.bg_color = roof.lightened(0.12)
+	h.bg_color = roof.lightened(0.06)
 	btn.add_theme_stylebox_override("normal", n)
 	btn.add_theme_stylebox_override("hover", h)
 	btn.add_theme_stylebox_override("pressed", h)
 	btn.add_theme_stylebox_override("disabled", n)
-	var mark: Label = btn.get_node_or_null("DepletedMark")
+	var mark: Control = btn.get_node_or_null("DepletedMark")
 	if mark:
-		mark.text = "✓ DEPLETED" if depleted else ""
+		mark.visible = depleted
+		mark.queue_redraw()
 	var badge: Label = btn.get_node_or_null("HourBadge")
 	if badge:
 		badge.text = "%dh" % b.hour_cost
+		badge.add_theme_color_override("font_color", INK if not depleted else Color("5A5A58"))
 
 
 func _draw_zoom_hud() -> void:
@@ -360,20 +387,46 @@ func _draw_zoom_hud() -> void:
 	var bg := ColorRect.new()
 	bg.position = Vector2.ZERO
 	bg.size = hud.size
-	bg.color = Color(0.05, 0.04, 0.03, 0.78)
+	bg.color = Color(PAPER, 0.94)
 	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hud.add_child(bg)
-	var minus := ThemeUtil.button(hud, "−", Vector2(4, 2), Vector2(34, 30))
+	var minus := _ink_button(hud, "−", Vector2(4, 2), Vector2(34, 30))
 	minus.name = "ZoomOutButton"
 	minus.pressed.connect(func(): zoom_out())
-	var plus := ThemeUtil.button(hud, "+", Vector2(42, 2), Vector2(34, 30))
+	var plus := _ink_button(hud, "+", Vector2(42, 2), Vector2(34, 30))
 	plus.name = "ZoomInButton"
 	plus.pressed.connect(func(): zoom_in())
-	var reset := ThemeUtil.button(hud, "Reset", Vector2(80, 2), Vector2(72, 30))
+	var reset := _ink_button(hud, "Reset", Vector2(80, 2), Vector2(72, 30))
 	reset.name = "ZoomResetButton"
 	reset.pressed.connect(func(): reset_zoom())
-	zoom_label = ThemeUtil.label(hud, "1.00x", Vector2(158, 8), 13, ThemeUtil.TEXT)
+	zoom_label = Label.new()
 	zoom_label.name = "ZoomLabel"
+	zoom_label.text = "1.00x"
+	zoom_label.position = Vector2(158, 8)
+	zoom_label.add_theme_font_size_override("font_size", 13)
+	zoom_label.add_theme_color_override("font_color", INK)
+	hud.add_child(zoom_label)
+
+
+func _ink_button(parent: Node, text: String, pos: Vector2, size: Vector2) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.position = pos
+	b.size = size
+	var n := StyleBoxFlat.new()
+	n.bg_color = PAPER
+	n.border_color = INK
+	n.set_border_width_all(1)
+	n.set_corner_radius_all(0)
+	var h := n.duplicate()
+	h.bg_color = PAPER_SHADE
+	b.add_theme_stylebox_override("normal", n)
+	b.add_theme_stylebox_override("hover", h)
+	b.add_theme_stylebox_override("pressed", h)
+	b.add_theme_color_override("font_color", INK)
+	b.add_theme_font_size_override("font_size", 14)
+	parent.add_child(b)
+	return b
 
 
 func _draw_side_panel() -> void:
@@ -389,40 +442,43 @@ func _draw_side_panel() -> void:
 	selection_hint.name = "SelectionHintLabel"
 	selection_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	selection_hint.size = Vector2(240, 48)
-	search_btn = ThemeUtil.button(panel, "Search Building", Vector2(12, 148), Vector2(240, 42))
+	deselect_btn = ThemeUtil.button(panel, "Deselect", Vector2(12, 148), Vector2(240, 28))
+	deselect_btn.name = "DeselectButton"
+	deselect_btn.pressed.connect(func(): deselect_building())
+	search_btn = ThemeUtil.button(panel, "Search Building", Vector2(12, 180), Vector2(240, 42))
 	search_btn.name = "SearchBuildingButton"
 	search_btn.pressed.connect(_search_selected)
-	ThemeUtil.label(panel, "DAYLIGHT HUD", Vector2(12, 206), 12, ThemeUtil.AMBER)
-	supplies_label = ThemeUtil.label(panel, "", Vector2(12, 228), 13, ThemeUtil.TEXT)
+	ThemeUtil.label(panel, "DAYLIGHT HUD", Vector2(12, 232), 12, ThemeUtil.AMBER)
+	supplies_label = ThemeUtil.label(panel, "", Vector2(12, 254), 13, ThemeUtil.TEXT)
 	supplies_label.name = "SuppliesLabel"
 	var track := ColorRect.new()
 	track.name = "SuppliesTrack"
-	track.position = Vector2(12, 256)
+	track.position = Vector2(12, 282)
 	track.size = Vector2(240, 12)
 	track.color = Color(0.08, 0.07, 0.06, 1)
 	panel.add_child(track)
 	supplies_fill = ColorRect.new()
 	supplies_fill.name = "SuppliesBar"
-	supplies_fill.position = Vector2(12, 256)
+	supplies_fill.position = Vector2(12, 282)
 	supplies_fill.size = Vector2(0, 12)
 	supplies_fill.color = Color(0.72, 0.52, 0.22, 1)
 	panel.add_child(supplies_fill)
-	repair_btn = ThemeUtil.button(panel, "Repair Wall (1h)", Vector2(12, 280), Vector2(240, 40))
+	repair_btn = ThemeUtil.button(panel, "Repair Wall (1h)", Vector2(12, 306), Vector2(240, 40))
 	repair_btn.name = "RepairWallButton"
 	repair_btn.pressed.connect(_repair_wall)
-	start_night_btn = ThemeUtil.button(panel, "Start Night", Vector2(12, 328), Vector2(240, 44))
+	start_night_btn = ThemeUtil.button(panel, "Start Night", Vector2(12, 354), Vector2(240, 44))
 	start_night_btn.name = "StartNightButton"
 	start_night_btn.pressed.connect(_start_night)
-	move_btn = ThemeUtil.button(panel, "Move to Next Location", Vector2(12, 380), Vector2(240, 42))
+	move_btn = ThemeUtil.button(panel, "Move to Next Location", Vector2(12, 406), Vector2(240, 42))
 	move_btn.name = "MoveLocationButton"
 	move_btn.pressed.connect(_move_location)
-	var prep := ThemeUtil.button(panel, "Prepare / Equip", Vector2(12, 430), Vector2(240, 38))
+	var prep := ThemeUtil.button(panel, "Prepare / Equip", Vector2(12, 456), Vector2(240, 38))
 	prep.name = "PrepButton"
 	prep.pressed.connect(func(): get_tree().change_scene_to_file("res://scenes/ui/prep.tscn"))
-	relocation_label = ThemeUtil.label(panel, "", Vector2(12, 478), 12, Color(0.75, 0.85, 0.55))
+	relocation_label = ThemeUtil.label(panel, "", Vector2(12, 504), 12, Color(0.75, 0.85, 0.55))
 	relocation_label.name = "RelocationLabel"
 	relocation_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	relocation_label.size = Vector2(240, 130)
+	relocation_label.size = Vector2(240, 110)
 
 
 func _draw_results_panel() -> void:
@@ -442,7 +498,10 @@ func _draw_results_panel() -> void:
 func _on_building_clicked(id: String) -> void:
 	if results_panel != null and results_panel.visible:
 		return
-	select_building(id)
+	if selected_id == id:
+		deselect_building()
+	else:
+		select_building(id)
 
 
 func _search_selected() -> void:
@@ -579,6 +638,8 @@ func _on_ground_gui_input(event: InputEvent) -> void:
 				_pan_origin = map_world.position
 			else:
 				_panning = false
+				if not _dragged:
+					deselect_building()
 		elif mb.button_index == MOUSE_BUTTON_MIDDLE:
 			_middle_panning = mb.pressed
 			_drag_from = mb.position
@@ -593,10 +654,31 @@ func _on_ground_gui_input(event: InputEvent) -> void:
 				_clamp_pan()
 
 
-func _input(event: InputEvent) -> void:
-	if map_clip == null or not map_clip.get_global_rect().has_point(get_global_mouse_position()):
+func _place_selection_circle() -> void:
+	if selection_circle == null:
 		return
+	if selected_id == "" or not building_buttons.has(selected_id):
+		selection_circle.visible = false
+		return
+	var btn: Control = building_buttons[selected_id]
+	var pad := Vector2(18, 16)
+	selection_circle.position = btn.position - pad
+	selection_circle.size = btn.size + pad * 2.0
+	selection_circle.visible = true
+	selection_circle.queue_redraw()
+	map_world.move_child(selection_circle, map_world.get_child_count() - 1)
+
+
+func _input(event: InputEvent) -> void:
 	if results_panel != null and results_panel.visible:
+		return
+	if event is InputEventKey and event.pressed and not event.echo:
+		if event.keycode == KEY_ESCAPE or event.physical_keycode == KEY_ESCAPE:
+			if selected_id != "":
+				deselect_building()
+				get_viewport().set_input_as_handled()
+			return
+	if map_clip == null or not map_clip.get_global_rect().has_point(get_global_mouse_position()):
 		return
 	if event is InputEventMouseButton:
 		var mb: InputEventMouseButton = event
@@ -656,6 +738,8 @@ func _refresh() -> void:
 				selection_meta.text = ""
 			if selection_hint:
 				selection_hint.text = "Pick a rooftop on the map."
+			if deselect_btn:
+				deselect_btn.disabled = true
 		else:
 			var sb: BuildingData = Catalog.get_building(selected_id)
 			if sb:
@@ -665,6 +749,8 @@ func _refresh() -> void:
 					selection_meta.text = "%s  ·  %dh  ·  %s" % [sb.building_type, sb.hour_cost, st]
 				if selection_hint:
 					selection_hint.text = sb.loot_hint
+			if deselect_btn:
+				deselect_btn.disabled = false
 	if search_btn:
 		search_btn.disabled = selected_id == "" or not GameState.can_loot_building(selected_id)
 		if selected_id != "" and GameState.is_building_searched(selected_id):
@@ -692,6 +778,7 @@ func _refresh() -> void:
 	if relocation_label and GameState.next_location_ready:
 		relocation_label.text = GameState.RELOCATION_READY_MESSAGE
 	_update_zoom_label()
+	_place_selection_circle()
 
 
 func _start_night() -> void:

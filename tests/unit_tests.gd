@@ -649,6 +649,38 @@ func _test_daytime_map_and_daylight_loop() -> void:
 		map.select_building("")
 		(marker as BaseButton).pressed.emit()
 		_ok("click_selects_named_building", str(map.get_selected_building_id()) == pick, "sel=%s" % map.get_selected_building_id())
+		var circle: CanvasItem = map.find_child("SelectionCircle", true, false)
+		_ok("selection_circle_visible", circle != null and circle.visible)
+		(marker as BaseButton).pressed.emit()
+		_ok("click_selected_deselects", str(map.get_selected_building_id()) == "", "sel=%s" % map.get_selected_building_id())
+		_ok("selection_circle_hidden_after_deselect", circle == null or circle.visible == false)
+	map.select_building(pick)
+	_ok("deselect_building_method", map.deselect_building() and str(map.get_selected_building_id()) == "")
+	map.select_building(pick)
+	var clr: Button = map.find_child("DeselectButton", true, false)
+	_ok("deselect_button_present", clr != null)
+	if clr:
+		clr.pressed.emit()
+		_ok("deselect_button_clears", str(map.get_selected_building_id()) == "")
+	map.select_building(pick)
+	var press := InputEventMouseButton.new()
+	press.button_index = MOUSE_BUTTON_LEFT
+	press.pressed = true
+	press.position = Vector2(50, 20)
+	map._on_ground_gui_input(press)
+	var rel := InputEventMouseButton.new()
+	rel.button_index = MOUSE_BUTTON_LEFT
+	rel.pressed = false
+	rel.position = Vector2(50, 20)
+	map._on_ground_gui_input(rel)
+	_ok("empty_map_click_deselects", str(map.get_selected_building_id()) == "", "sel=%s" % map.get_selected_building_id())
+	map.select_building(pick)
+	var esc := InputEventKey.new()
+	esc.keycode = KEY_ESCAPE
+	esc.pressed = true
+	map._input(esc)
+	_ok("escape_deselects", str(map.get_selected_building_id()) == "")
+	_ok("ui_paper_map", map.find_child("MapPaper", true, false) != null)
 	if map.has_method("_search") and one_h != "":
 		GameState.reset_run_economy()
 		GameState._init_barricades_for_location()
