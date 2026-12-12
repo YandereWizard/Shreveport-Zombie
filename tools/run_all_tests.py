@@ -173,6 +173,8 @@ def capture_screenshots() -> None:
             "02_lobby.png": gen_art.location_art(),
             "03_night_defense.png": gen_art.night_bg("res"),
             "04_scavenge_map.png": gen_art.scavenge_map(),
+            "04_scavenge_map_multiselect.png": gen_art.scavenge_map(),
+            "05_day_recap.png": gen_art.scavenge_map(),
             "05_location_select.png": gen_art.location_art(),
         }
         for name, img in mapping.items():
