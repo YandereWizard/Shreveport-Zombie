@@ -8,6 +8,8 @@ extends Resource
 @export var has_helmet: bool = false
 @export var helmet_hp: float = 0.0
 @export var helmet_absorb: float = 0.85
+## Bulletproof vest: body/torso shots deal 0 damage (riot police).
+@export var body_armor: bool = false
 @export var is_armed: bool = false
 @export var attack_damage: float = 8.0
 @export var attack_interval: float = 1.15

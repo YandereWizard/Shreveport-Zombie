@@ -43,6 +43,8 @@ func setup(origin: Vector2, impulse: Vector2, spin: float, p_ground_y: float) ->
 	spr.texture = SpriteFactory.gore_chunk_texture(zone)
 	spr.centered = true
 	spr.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	var ps := PerspectiveScale.at_y(ground_y)
+	spr.scale = Vector2(ps, ps)
 	add_child(spr)
 	set_process(true)
 

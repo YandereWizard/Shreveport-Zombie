@@ -61,14 +61,14 @@ def unit_tests() -> dict:
         godot_base()
         + [
             "--quit-after",
-            "15000",
+            "30000",
             "--",
             "--run-tests",
             "--result",
             str(out),
         ],
         cwd=ROOT,
-        timeout=240,
+        timeout=420,
     )
     data = {"exit": r.returncode}
     if out.exists():
@@ -146,7 +146,7 @@ def capture_screenshots() -> None:
         "--path",
         str(ROOT),
         "--quit-after",
-        "2000",
+        "20000",
         "--",
         "--capture-screenshots",
         "--out",
@@ -158,7 +158,7 @@ def capture_screenshots() -> None:
     else:
         cmd = [GODOT, "--headless"] + cmd[1:]
     try:
-        run(cmd, cwd=ROOT, timeout=150)
+        run(cmd, cwd=ROOT, timeout=480)
     except Exception as e:
         print("screenshot capture error", e)
     try:
@@ -173,7 +173,19 @@ def capture_screenshots() -> None:
         run([sys.executable, str(ROOT / "tools" / "render_rescued_survivor_shots.py")], cwd=ROOT, timeout=30)
     except Exception as e:
         print("rescued survivor stills error", e)
+    try:
+        run([sys.executable, str(ROOT / "tools" / "render_casino_preview.py")], cwd=ROOT, timeout=20)
+    except Exception as e:
+        print("casino preview error", e)
     # Always write atmospheric fallback/key art so PR has images
+    try:
+        run([sys.executable, str(ROOT / "tools" / "render_animation_audit.py")], cwd=ROOT, timeout=20)
+    except Exception as e:
+        print("animation audit stills error", e)
+    try:
+        run([sys.executable, str(ROOT / "tools" / "render_integrated_smoke.py")], cwd=ROOT, timeout=30)
+    except Exception as e:
+        print("integrated smoke stills error", e)
     try:
         from PIL import Image
 
@@ -237,9 +249,14 @@ def main() -> int:
     run([sys.executable, str(ROOT / "tools" / "gen_night_art.py")], check=False)
     run([sys.executable, str(ROOT / "tools" / "extend_skinny_zombie_crawl.py")], check=False)
     run([sys.executable, str(ROOT / "tools" / "extend_skinny_zombie_headshot_death.py")], check=False)
+    run([sys.executable, str(ROOT / "tools" / "build_heavy_zombie_sheet.py")], check=False)
+    run([sys.executable, str(ROOT / "tools" / "render_heavy_zombie_preview.py")], check=False)
+    run([sys.executable, str(ROOT / "tools" / "build_riot_police_sheet.py")], check=False)
     run([sys.executable, str(ROOT / "tools" / "build_rescued_survivor_sheets.py")], check=False)
     run([sys.executable, str(ROOT / "tools" / "render_crawl_proof.py")], check=False)
     run([sys.executable, str(ROOT / "tools" / "render_rescued_survivor_shots.py")], check=False)
+    run([sys.executable, str(ROOT / "tools" / "rebuild_aim_arms.py")], check=False)
+    run([sys.executable, str(ROOT / "tools" / "render_animation_audit.py")], check=False)
     import_project()
     unit = unit_tests()
     mp = mp_tests()

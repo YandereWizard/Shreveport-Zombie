@@ -72,6 +72,8 @@ static func apply_hit(zombie: Dictionary, weapon: WeaponData, zone: String) -> D
 		"damage": 0.0,
 		"zone": zone,
 		"helmet_broke": false,
+		"vest_blocked": false,
+		"has_helmet": bool(zombie.get("has_helmet", false)) or float(zombie.get("helmet_hp", 0.0)) > 0.0,
 		"killed": false,
 		"headshot": false,
 		"instant_kill": false,
@@ -83,16 +85,30 @@ static func apply_hit(zombie: Dictionary, weapon: WeaponData, zone: String) -> D
 	if weapon == null:
 		return result
 	var base := weapon.damage
+	var body_armor := bool(zombie.get("body_armor", false))
+	if body_armor and zone in [BODY_ZONE, "torso", "stomach", "gut"]:
+		result["vest_blocked"] = true
+		result["damage"] = 0.0
+		zombie["hp"] = remaining_hp
+		zombie["helmet_hp"] = result["helmet_hp"]
+		zombie["has_helmet"] = result["has_helmet"]
+		return result
 	if zone == HEAD_ZONE:
 		var helmet: float = result["helmet_hp"]
-		if helmet > 0.0:
+		var wearing := helmet > 0.0 or bool(zombie.get("has_helmet", false))
+		if wearing:
+			if helmet <= 0.0:
+				helmet = 1.0
 			var absorbed: float = base * float(zombie.get("helmet_absorb", 0.85))
 			helmet = max(0.0, helmet - absorbed)
 			result["helmet_hp"] = helmet
-			result["damage"] = absorbed
+			result["damage"] = 0.0
+			result["has_helmet"] = helmet > 0.0
 			if helmet <= 0.0:
 				result["helmet_broke"] = true
+				result["has_helmet"] = false
 			zombie["helmet_hp"] = helmet
+			zombie["has_helmet"] = result["has_helmet"]
 			zombie["hp"] = result["hp"]
 			return result
 		result["headshot"] = true
@@ -119,6 +135,8 @@ static func apply_hit(zombie: Dictionary, weapon: WeaponData, zone: String) -> D
 		result["high_overkill"] = is_high_overkill_headshot(base, remaining_hp)
 	zombie["hp"] = hp
 	zombie["helmet_hp"] = result["helmet_hp"]
+	zombie["has_helmet"] = bool(result["has_helmet"]) and float(result["helmet_hp"]) > 0.0
+	result["has_helmet"] = bool(zombie["has_helmet"])
 	return result
 
 

@@ -1,0 +1,9 @@
+{
+  "scene": [
+    1280,
+    720
+  ],
+  "river": "full_frame_water_mask",
+  "promenade": "empty",
+  "bright_palette": true
+}

@@ -7,6 +7,7 @@ extends CharacterBody2D
 var data: ZombieData
 var hp: float = 90.0
 var helmet_hp: float = 0.0
+var has_helmet: bool = false
 var attack_cd: float = 0.0
 var groan_cd: float = 2.0
 var walk_frame: float = 0.0
@@ -41,6 +42,9 @@ var last_hit_zone: String = ""
 var last_hit_was_headshot: bool = false
 var last_headshot_kill: bool = false
 var last_headshot_obliterate: bool = false
+var last_vest_blocked: bool = false
+var last_helmet_broke: bool = false
+var _helmet_prop_spawned: bool = false
 var last_hit_dir: Vector2 = Vector2(-1.0, 0.0)
 var stomach_gore_level: int = 0
 var torso_firearm_hits: int = 0
@@ -51,6 +55,8 @@ var gore_overlay: Sprite2D
 var stump_overlay: Sprite2D
 var leg_stump_overlay: Sprite2D
 var head_wound_overlay: Sprite2D
+var hp_bar: ColorRect
+var hp_bar_bg: ColorRect
 var posture: String = CombatResolver.POSTURE_STANDING
 var _leg_gib_spawned: bool = false
 var leg_severed: bool = false
@@ -58,13 +64,15 @@ var snagged: bool = false
 var snag_timer: float = 0.0
 var trap_slow_mult: float = 1.0
 var trap_slow_timer: float = 0.0
+var ground_shadow: Sprite2D
 
 
 func _ready() -> void:
 	add_to_group("zombies")
 	data = Catalog.get_zombie(type_id)
 	hp = data.max_hp
-	helmet_hp = data.helmet_hp if data.has_helmet else 0.0
+	has_helmet = data.has_helmet
+	helmet_hp = data.helmet_hp if has_helmet else 0.0
 	collision_layer = 4
 	collision_mask = 1 + 8
 	motion_mode = MOTION_MODE_FLOATING
@@ -92,6 +100,7 @@ func _ready() -> void:
 		starts_running = true
 		is_running = true
 	_setup_animation()
+	_ensure_hp_bar()
 	if Net.has_peer(self) and not Net.is_server(self):
 		set_physics_process(true)
 	groan_cd = randf_range(data.groan_interval_min, data.groan_interval_max)
@@ -101,8 +110,84 @@ func _exit_tree() -> void:
 	set_physics_process(false)
 
 
+func _active_sprite_set() -> String:
+	return ZombieAnimationLibrary.set_for_helmet_state(type_id, has_helmet)
+
+
+## Re-bind catalog data / sprites after MultiplayerSpawner instantiates the
+## default zombie.tscn (type_id = "standard") on a join peer. Spawn RPC and
+## _sync_z both call this so heavy / riot_police / armored identities survive.
+func apply_replicated_type(p_type_id: String, reset_vitals: bool = false) -> void:
+	if p_type_id == "":
+		return
+	var already := (
+		str(type_id) == p_type_id
+		and data != null
+		and str(data.id) == p_type_id
+		and str(sprite_set_id) == _active_sprite_set()
+	)
+	if already and not reset_vitals:
+		return
+	type_id = p_type_id
+	data = Catalog.get_zombie(type_id)
+	if data == null:
+		return
+	if reset_vitals:
+		hp = data.max_hp
+		has_helmet = data.has_helmet
+		helmet_hp = data.helmet_hp if data.has_helmet else 0.0
+	if not is_inside_tree():
+		return
+	_setup_animation()
+	_ensure_hp_bar()
+
+
+func apply_network_spawn(
+	p_type_id: String,
+	p_lane: int,
+	p_sprinter: bool,
+	p_pos: Vector2,
+	p_bid: String,
+	p_section: int,
+	p_has_helmet: bool = true
+) -> void:
+	var type_changed := type_id != p_type_id
+	type_id = p_type_id
+	lane = p_lane
+	is_sprinter = p_sprinter
+	starts_running = p_sprinter
+	if p_sprinter:
+		is_running = true
+	target_barricade = p_bid
+	target_section = p_section
+	global_position = p_pos
+	data = Catalog.get_zombie(type_id)
+	if data:
+		if type_changed:
+			hp = data.max_hp
+		has_helmet = p_has_helmet and data.has_helmet
+		helmet_hp = data.helmet_hp if has_helmet else 0.0
+	else:
+		has_helmet = p_has_helmet
+		if not has_helmet:
+			helmet_hp = 0.0
+	_setup_animation()
+	_ensure_hp_bar()
+
+
+func apply_replicated_spawn(
+	p_type_id: String,
+	p_lane: int,
+	p_sprinter: bool,
+	p_bid: String,
+	p_section: int,
+	p_pos: Vector2
+) -> void:
+	apply_network_spawn(p_type_id, p_lane, p_sprinter, p_pos, p_bid, p_section, true)
+
+
 func _setup_animation() -> void:
-	sprite_set_id = ZombieAnimationLibrary.set_for_type(type_id)
+	sprite_set_id = _active_sprite_set()
 	if sprite:
 		sprite.sprite_frames = SpriteFactory.zombie_sprite_frames(sprite_set_id)
 		sprite.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
@@ -116,7 +201,8 @@ func _setup_animation() -> void:
 		else:
 			sprite.centered = true
 			sprite.position = Vector2(0.0, -40.0 * sc)
-	anim_sm = ZombieAnimStateMachine.new()
+	if anim_sm == null:
+		anim_sm = ZombieAnimStateMachine.new()
 	anim_sm.bind(sprite)
 	anim_sm.set_facing_x(1.0)
 	anim_sm.set_running(is_running)
@@ -125,12 +211,26 @@ func _setup_animation() -> void:
 	if not anim_sm.knockdown_finished.is_connected(_enter_crawl):
 		anim_sm.knockdown_finished.connect(_enter_crawl)
 	_ensure_gore_nodes()
+	_ensure_ground_shadow()
+	_apply_archetype_visual()
+
+
+var _last_persp: float = -1.0
+
+
+func _sync_perspective() -> void:
+	var p := PerspectiveScale.at_y(global_position.y)
+	if absf(p - _last_persp) < 0.006:
+		return
+	_last_persp = p
 	_apply_archetype_visual()
 
 
 func _physics_process(delta: float) -> void:
 	if not is_inside_tree():
 		return
+	DepthSort.apply(self)
+	_sync_perspective()
 	if dying or not alive:
 		_tick_death(delta)
 		return
@@ -253,6 +353,7 @@ func _update_anim(delta: float) -> void:
 	if is_crawling():
 		anim_sm.set_crawling(true)
 	anim_sm.tick(delta)
+	_refresh_ground_shadow()
 	_sync_gore_overlay_flip()
 	if stomach_gore_level > 0 or arm_severed or leg_severed or last_headshot_kill:
 		_refresh_wounded_sprite()
@@ -295,6 +396,7 @@ func apply_trap_damage(amount: float) -> void:
 	if Net.has_peer(self) and not Net.is_server(self) and not GameState.test_mode:
 		return
 	hp = maxf(0.0, hp - amount)
+	_update_hp_bar()
 	if hp <= 0.0:
 		_die()
 	elif anim_sm:
@@ -495,8 +597,19 @@ func _shape_contains(area: Area2D, local: Vector2) -> bool:
 	return r.has_point(local)
 
 
-func world_scale() -> float:
+func base_world_scale() -> float:
 	return ZombieAnimationLibrary.world_scale_for(type_id)
+
+
+func world_scale() -> float:
+	return PerspectiveScale.combined(base_world_scale(), global_position.y)
+
+
+func head_hitbox_scale() -> float:
+	## Head box size stays locked to the standard skinny zombie so headshots
+	## remain the same precision target on tanky archetypes. Y-perspective
+	## still applies so far/near lanes match the drawn sprite.
+	return PerspectiveScale.combined(ZombieAnimationLibrary.world_scale_for("standard"), global_position.y)
 
 
 func rendered_standing_height() -> float:
@@ -509,10 +622,16 @@ func _scaled_rect(r: Rect2) -> Rect2:
 
 
 func _active_head_rect() -> Rect2:
+	var hs := head_hitbox_scale()
+	var s := world_scale()
+	var size := Vector2(20, 24) * hs
 	if is_crawling() or is_falling():
 		var facing := -1.0 if (anim_sm and anim_sm.facing_left) else 1.0
-		return _scaled_rect(Rect2(Vector2(8.0 * facing - 10.0, -20.0), Vector2(22, 18)))
-	return _scaled_rect(HEAD_LOCAL_RECT)
+		var center_down := Vector2((8.0 * facing - 10.0 + 11.0) * s, (-20.0 + 9.0) * s)
+		size = Vector2(22, 18) * hs
+		return Rect2(center_down - size * 0.5, size)
+	var center := Vector2(0.0, -82.0) * s
+	return Rect2(center - size * 0.5, size)
 
 
 func _active_leg_rect() -> Rect2:
@@ -554,24 +673,51 @@ func server_hit(weapon_id: String, zone: String, dir_x: float = 0.0, dir_y: floa
 
 
 func _apply_weapon_hit(weapon: WeaponData, zone: String) -> void:
-	var state := {"hp": hp, "helmet_hp": helmet_hp, "helmet_absorb": data.helmet_absorb if data else 0.85}
+	var state := {
+		"hp": hp,
+		"helmet_hp": helmet_hp,
+		"helmet_absorb": data.helmet_absorb if data else 0.85,
+		"has_helmet": has_helmet,
+		"body_armor": data.body_armor if data else false,
+	}
 	var res := CombatResolver.apply_hit(state, weapon, zone)
 	hp = float(res.hp)
 	helmet_hp = float(res.helmet_hp)
+	has_helmet = bool(res.get("has_helmet", helmet_hp > 0.0))
+	_update_hp_bar()
 	if weapon and weapon.is_melee:
 		apply_knockback(last_hit_dir, CombatResolver.melee_knockback(weapon))
 	last_hit_zone = zone
+	last_vest_blocked = bool(res.get("vest_blocked", false))
+	last_helmet_broke = bool(res.get("helmet_broke", false))
 	last_hit_was_headshot = bool(res.get("headshot", false))
 	last_headshot_kill = zone == "head" and hp <= 0.0 and (bool(res.get("headshot", false)) or bool(res.get("instant_kill", false)))
 	last_headshot_obliterate = last_headshot_kill and bool(res.get("high_overkill", false))
-	AudioDirector.play("hit_head" if zone == "head" else "hit_body")
+	if last_vest_blocked:
+		AudioDirector.play("vest_ricochet")
+		_spawn_vest_spark()
+		if anim_sm:
+			anim_sm.notify_hit(zone)
+		if Net.is_server(self):
+			rpc("_net_vest_spark", last_hit_dir.x, last_hit_dir.y)
+			_broadcast_sync()
+		return
+	if last_helmet_broke:
+		AudioDirector.play("helmet_break")
+		if type_id == "riot_police":
+			_knock_helmet_off(true)
+			if Net.is_server(self):
+				rpc("_net_helmet_knock", last_hit_dir.x, last_hit_dir.y)
+		else:
+			_apply_archetype_visual()
+	elif zone == "head":
+		AudioDirector.play("hit_head")
+	else:
+		AudioDirector.play("hit_body")
 	if last_headshot_kill:
 		_spawn_headshot_feedback()
 		if Net.is_server(self):
 			rpc("_net_headshot_fx", last_hit_dir.x, last_hit_dir.y, last_headshot_obliterate)
-	if res.get("helmet_broke", false):
-		AudioDirector.play("helmet_break")
-		_apply_archetype_visual()
 	var gore_changed := false
 	var just_severed := false
 	var sever_impulse := Vector2.ZERO
@@ -620,6 +766,12 @@ func _begin_death() -> void:
 	dying = true
 	alive = false
 	velocity = Vector2.ZERO
+	if type_id == "riot_police" and last_headshot_kill:
+		## Headshot deaths (high or low overkill) must never show a helmet on a
+		## blown-off / wounded head. Swap to the helmet-off sheet first.
+		has_helmet = false
+		_apply_helmet_visuals()
+	_update_hp_bar()
 	collision_layer = 0
 	collision_mask = 0
 	if head:
@@ -649,9 +801,38 @@ func _begin_death() -> void:
 		_corpse_linger = HEADSHOT_CORPSE_LINGER if last_headshot_kill else CORPSE_LINGER
 
 
+func _ensure_ground_shadow() -> void:
+	if ground_shadow == null:
+		ground_shadow = get_node_or_null("GroundShadow") as Sprite2D
+	if ground_shadow == null:
+		ground_shadow = Sprite2D.new()
+		ground_shadow.name = "GroundShadow"
+		ground_shadow.centered = true
+		ground_shadow.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+		ground_shadow.z_index = -2
+		add_child(ground_shadow)
+	if ground_shadow.texture == null:
+		ground_shadow.texture = SpriteFactory.contact_shadow_texture()
+
+
+func _refresh_ground_shadow() -> void:
+	_ensure_ground_shadow()
+	if ground_shadow == null:
+		return
+	var crawl := is_crawling() or is_falling()
+	ground_shadow.visible = true
+	ground_shadow.position = Vector2(0.0, 2.0)
+	var s := 1.15 if crawl else 0.95
+	if dying:
+		s = 1.4
+	ground_shadow.scale = Vector2(s, 0.5 * s)
+	ground_shadow.modulate = Color(0.05, 0.04, 0.03, 0.4 if not dying else 0.22)
+
+
 func _tick_death(delta: float) -> void:
 	if anim_sm:
 		anim_sm.tick(delta)
+	_refresh_ground_shadow()
 	if _corpse_linger >= 0.0:
 		_corpse_linger -= delta
 		if _corpse_linger <= 0.0:
@@ -684,6 +865,7 @@ func _apply_archetype_visual() -> void:
 	if type_id == "armored" and helmet_hp <= 0.0:
 		tint = tint.lightened(0.12)
 	sprite.modulate = tint
+	_apply_helmet_visuals(false)
 	var meta := ZombieAnimationLibrary.sheet_meta(sprite_set_id)
 	if not meta.is_empty():
 		var cell_h := float(meta.get("cell_height", 128.0))
@@ -693,6 +875,7 @@ func _apply_archetype_visual() -> void:
 	_apply_posture_hitboxes()
 	_refresh_wounded_sprite()
 	_sync_gore_overlay_flip()
+	_update_hp_bar()
 
 
 func has_stomach_gore() -> bool:
@@ -751,8 +934,51 @@ func _broadcast_sync() -> void:
 		trap_slow_timer,
 		leg_severed,
 		last_headshot_kill,
-		last_headshot_obliterate
+		last_headshot_obliterate,
+		type_id,
+		has_helmet
 	)
+
+
+func _ensure_hp_bar() -> void:
+	if hp_bar_bg == null:
+		hp_bar_bg = get_node_or_null("HpBarBg") as ColorRect
+	if hp_bar_bg == null:
+		hp_bar_bg = ColorRect.new()
+		hp_bar_bg.name = "HpBarBg"
+		add_child(hp_bar_bg)
+	if hp_bar == null:
+		hp_bar = get_node_or_null("HpBar") as ColorRect
+	if hp_bar == null:
+		hp_bar = ColorRect.new()
+		hp_bar.name = "HpBar"
+		add_child(hp_bar)
+	_update_hp_bar()
+
+
+func _update_hp_bar() -> void:
+	if hp_bar == null or hp_bar_bg == null:
+		return
+	var mx := data.max_hp if data else 90.0
+	var pct := clampf(hp / maxf(mx, 1.0), 0.0, 1.0)
+	var width := 28.0 if type_id != "heavy" else 40.0
+	var y := -rendered_standing_height() - 10.0
+	hp_bar_bg.position = Vector2(-width * 0.5, y)
+	hp_bar_bg.size = Vector2(width, 4.0)
+	hp_bar_bg.color = Color(0.08, 0.06, 0.06, 0.85)
+	hp_bar_bg.z_index = 20
+	hp_bar.position = Vector2(-width * 0.5, y)
+	hp_bar.size = Vector2(width * pct, 4.0)
+	hp_bar.z_index = 21
+	if pct > 0.55:
+		hp_bar.color = Color(0.62, 0.18, 0.14, 1.0) if type_id == "heavy" else Color(0.42, 0.16, 0.12, 1.0)
+	elif pct > 0.28:
+		hp_bar.color = Color(0.72, 0.42, 0.12, 1.0)
+	else:
+		hp_bar.color = Color(0.55, 0.12, 0.10, 1.0)
+	var show := alive and not dying and mx > 0.0
+	hp_bar.visible = show
+	hp_bar_bg.visible = show
 
 
 func _ensure_gore_nodes() -> void:
@@ -960,19 +1186,21 @@ func _apply_remote_posture(p_posture: String) -> void:
 func _apply_posture_hitboxes() -> void:
 	var facing := -1.0 if (anim_sm and anim_sm.facing_left) else 1.0
 	var s := world_scale()
+	var hs := head_hitbox_scale()
+	var tank := type_id == "heavy"
 	var phys := get_node_or_null("CollisionShape2D") as CollisionShape2D
 	if is_crawling() or is_falling():
-		_set_rect(head, Vector2(18.0 * facing, -12.0) * s, Vector2(16, 14) * s)
-		_set_rect(body, Vector2(2.0 * facing, -8.0) * s, Vector2(28, 14) * s)
+		_set_rect(head, Vector2(18.0 * facing, -12.0) * s, Vector2(16, 14) * hs)
+		_set_rect(body, Vector2(2.0 * facing, -8.0) * s, Vector2(32 if tank else 28, 14) * s)
 		_set_rect(arm, Vector2(10.0 * facing, -10.0) * s, Vector2(14, 12) * s)
 		_set_rect(legs, Vector2(-16.0 * facing, -6.0) * s, Vector2(20, 12) * s)
-		_set_rect_node(phys, Vector2(0.0, -8.0) * s, Vector2(40, 16) * s)
+		_set_rect_node(phys, Vector2(0.0, -8.0) * s, Vector2(44 if tank else 40, 16) * s)
 	else:
-		_set_rect(head, Vector2(0.0, -82.0) * s, Vector2(20, 24) * s)
-		_set_rect(body, Vector2(0.0, -58.0) * s, Vector2(24, 28) * s)
+		_set_rect(head, Vector2(0.0, -82.0) * s, Vector2(20, 24) * hs)
+		_set_rect(body, Vector2(0.0, -52.0 if tank else -58.0) * s, Vector2(32 if tank else 24, 34 if tank else 28) * s)
 		_set_rect(arm, Vector2(8.0, -52.0) * s, Vector2(16, 22) * s)
-		_set_rect(legs, Vector2(0.0, -21.0) * s, Vector2(28, 42) * s)
-		_set_rect_node(phys, Vector2(0.0, -34.0) * s, Vector2(24, 64) * s)
+		_set_rect(legs, Vector2(0.0, -21.0) * s, Vector2(32 if tank else 28, 42) * s)
+		_set_rect_node(phys, Vector2(0.0, -34.0) * s, Vector2(30 if tank else 24, 64) * s)
 
 
 func _set_rect(area: Area2D, pos: Vector2, size: Vector2) -> void:
@@ -1009,10 +1237,14 @@ func _sync_z(
 	p_slow_timer: float = 0.0,
 	p_leg_severed: bool = false,
 	p_headless: bool = false,
-	p_high_overkill: bool = false
+	p_high_overkill: bool = false,
+	p_type_id: String = "",
+	p_has_helmet: bool = true
 ) -> void:
 	if not is_inside_tree():
 		return
+	if p_type_id != "":
+		apply_replicated_type(p_type_id, false)
 	if p_headless:
 		last_headshot_kill = true
 		last_hit_was_headshot = true
@@ -1021,9 +1253,20 @@ func _sync_z(
 		if p_headless and anim_sm:
 			_retarget_headshot_death(p_high_overkill)
 		return
+	var type_changed := p_type_id != "" and p_type_id != type_id
+	if type_changed:
+		type_id = p_type_id
+		data = Catalog.get_zombie(type_id)
 	global_position = pos
 	hp = p_hp
 	helmet_hp = p_helm
+	var helmet_was := has_helmet
+	has_helmet = bool(p_has_helmet) and helmet_hp > 0.0
+	_update_hp_bar()
+	if type_changed:
+		_setup_animation()
+	if helmet_was and not has_helmet and type_id == "riot_police":
+		_knock_helmet_off(not _helmet_prop_spawned)
 	velocity.x = vx
 	snagged = p_snagged
 	snag_timer = p_snag_timer
@@ -1175,3 +1418,85 @@ func _net_attack() -> void:
 		return
 	if anim_sm and alive and not dying:
 		anim_sm.notify_attack()
+
+
+func _apply_helmet_visuals(_spawn_prop: bool = false) -> void:
+	if sprite == null:
+		return
+	var want := _active_sprite_set()
+	if sprite_set_id == want and sprite.sprite_frames != null:
+		return
+	var anim := str(sprite.animation)
+	var frame := sprite.frame
+	var playing := sprite.is_playing()
+	sprite_set_id = want
+	sprite.sprite_frames = SpriteFactory.zombie_sprite_frames(want)
+	if sprite.sprite_frames and sprite.sprite_frames.has_animation(anim):
+		sprite.animation = anim
+		var n := sprite.sprite_frames.get_frame_count(anim)
+		if n > 0:
+			sprite.frame = clampi(frame, 0, n - 1)
+		if playing:
+			sprite.play(anim)
+	if anim_sm:
+		anim_sm.bind(sprite)
+	_refresh_wounded_sprite()
+
+
+func _knock_helmet_off(spawn_prop: bool) -> void:
+	has_helmet = false
+	helmet_hp = 0.0
+	_apply_helmet_visuals()
+	if spawn_prop:
+		_spawn_helmet_prop()
+
+
+func _spawn_helmet_prop() -> void:
+	if _helmet_prop_spawned or type_id != "riot_police":
+		return
+	_helmet_prop_spawned = true
+	if not is_inside_tree():
+		return
+	var origin := head_world_center()
+	var away := -1.0 if _facing_left() else 1.0
+	if last_hit_dir.length_squared() > 0.0001:
+		away = signf(last_hit_dir.x) if absf(last_hit_dir.x) > 0.05 else away
+	var impulse := Vector2(away * (118.0 if GameState.test_mode else randf_range(90.0, 150.0)), -92.0 if GameState.test_mode else randf_range(-120.0, -70.0))
+	var spin := (4.8 if GameState.test_mode else randf_range(3.2, 7.5)) * away
+	var tex: Texture2D = SpriteFactory.riot_helmet_texture()
+	var tex_h := float(tex.get_height()) if tex else 40.0
+	## Visor helmet is slightly larger than the 24px local head box, not a torso-sized prop.
+	var want_h := 22.0 * world_scale()
+	var vis := want_h / maxf(tex_h, 1.0)
+	RiotHelmetProp.spawn(self, origin, impulse, spin, global_position.y + 2.0, vis)
+
+
+func _spawn_vest_spark() -> void:
+	if not is_inside_tree():
+		return
+	var origin := ZombieGore.anchor_local("torso", world_scale(), is_crawling() or is_falling(), _facing_left())
+	VestSpark.spawn_on(self, origin, last_hit_dir)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _net_helmet_knock(dir_x: float = -1.0, dir_y: float = 0.0) -> void:
+	if not is_inside_tree():
+		return
+	if absf(dir_x) + absf(dir_y) > 0.001:
+		last_hit_dir = Vector2(dir_x, dir_y).normalized()
+	last_helmet_broke = true
+	AudioDirector.play("helmet_break")
+	_knock_helmet_off(true)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _net_vest_spark(dir_x: float = -1.0, dir_y: float = 0.0) -> void:
+	if not is_inside_tree():
+		return
+	if absf(dir_x) + absf(dir_y) > 0.001:
+		last_hit_dir = Vector2(dir_x, dir_y).normalized()
+	last_vest_blocked = true
+	AudioDirector.play("vest_ricochet")
+	_spawn_vest_spark()
+	if anim_sm and alive and not dying:
+		anim_sm.notify_hit(CombatResolver.BODY_ZONE)

@@ -6,9 +6,9 @@
 script = ExtResource("1")
 id = "commercial"
 display_name = "Small Commercial Property"
-description = "Line Ave storefront. Front lot (upper) and side alley (lower) — two vertical 4-section barricades."
+description = "Line Ave storefront. Front lot (upper) and side alley (lower) — two vertical 6-segment barricades."
 barricade_ids = PackedStringArray("front", "alley")
-lane_count = 4
+lane_count = 6
 ground_y = 656.0
 player_min_x = 1044.0
 player_max_x = 1256.0
@@ -17,3 +17,5 @@ player_max_y = 640.0
 breach_min_x = 40.0
 breach_max_x = 1256.0
 barricade_x = 1008.0
+defense_lane_body_widths = 8.8
+barricade_kit_id = "residential"

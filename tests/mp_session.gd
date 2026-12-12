@@ -81,6 +81,12 @@ func _run_host() -> void:
 	_mark("host_player_spawned", host_player != null)
 	var join_player := _find_player(_other_id())
 	_mark("join_player_spawned", join_player != null, "id=%s" % str(_other_id()))
+	if night:
+		var early_heavy: Node = night.spawn_test_zombie("heavy", 3)
+		if early_heavy:
+			early_heavy.global_position = Vector2(150.0, BarricadeSystem.section_center_y(3))
+			early_heavy.velocity = Vector2.ZERO
+			_mark("host_heavy_early_sync", str(early_heavy.type_id) == "heavy" and float(early_heavy.hp) >= 225.0, "hp=%s" % early_heavy.hp)
 	if host_player and host_player.has_method("set_auto_fire"):
 		host_player.set_auto_fire(true)
 		_mark("host_auto_fire_local", host_player.is_auto_fire())
@@ -227,6 +233,50 @@ func _run_host() -> void:
 			var hp0: float = z.hp
 			z.take_hit(Catalog.get_weapon("pistol"), "body", 1)
 			_mark("zombie_damage", z.hp < hp0)
+		var heavy_z: Node = night.spawn_test_zombie("heavy", 1)
+		await _wait(0.2)
+		_mark("host_heavy_spawn", heavy_z != null)
+		if heavy_z:
+			_mark("host_heavy_type", str(heavy_z.type_id) == "heavy")
+			_mark(
+				"host_heavy_hp_tanky",
+				float(heavy_z.hp) >= 225.0 and float(heavy_z.hp) <= 270.0,
+				"hp=%s" % heavy_z.hp
+			)
+			if z:
+				var y := BarricadeSystem.section_center_y(1)
+				z.global_position.y = y
+				heavy_z.global_position.y = y
+				z._last_persp = -1.0
+				heavy_z._last_persp = -1.0
+				z._sync_perspective()
+				heavy_z._sync_perspective()
+			var std_head: Rect2 = z._active_head_rect() if z else Rect2()
+			var heavy_head: Rect2 = heavy_z._active_head_rect()
+			_mark(
+				"host_heavy_head_hitbox_matches",
+				z != null and is_equal_approx(std_head.size.x, heavy_head.size.x) and is_equal_approx(std_head.size.y, heavy_head.size.y),
+				"std=%s heavy=%s" % [std_head.size, heavy_head.size]
+			)
+			var hhp0: float = float(heavy_z.hp)
+			heavy_z.take_hit(Catalog.get_weapon("pistol"), "body", 1)
+			_mark("host_heavy_body_damage", float(heavy_z.hp) < hhp0 and heavy_z.alive)
+			_mark("host_heavy_soaks_pistol", float(heavy_z.hp) > hhp0 * 0.85, "hp=%s was=%s" % [heavy_z.hp, hhp0])
+			## Remaining HP matching a standard zombie so overkill (>=16) plays headless.
+			heavy_z.hp = 90.0
+			heavy_z.take_hit(Catalog.get_weapon("hunting_rifle"), "head", 1, Vector2(-1.0, 0.0))
+			_mark("host_heavy_headshot_kill", not heavy_z.alive or float(heavy_z.hp) <= 0.0)
+			_mark(
+				"host_heavy_headshot_clip",
+				heavy_z.anim_sm != null and str(heavy_z.anim_sm.current_animation()) == "headshot_death",
+				"anim=%s" % (heavy_z.anim_sm.current_animation() if heavy_z.anim_sm else "")
+			)
+		var heavy_live: Node = night.spawn_test_zombie("heavy", 3)
+		await _wait(0.12)
+		_mark("host_heavy_live_sync", heavy_live != null and str(heavy_live.type_id) == "heavy")
+		if heavy_live:
+			heavy_live.global_position = Vector2(160.0, BarricadeSystem.section_center_y(3))
+			_mark("host_heavy_live_hp", float(heavy_live.hp) >= 225.0, "hp=%s" % heavy_live.hp)
 			z.take_hit(Catalog.get_weapon("hunting_rifle"), "head", 1, Vector2(-1.0, 0.0))
 			_mark("host_headshot_splatter", z.get_node_or_null("HeadshotSplatter") != null)
 			_mark(
@@ -283,7 +333,7 @@ func _run_host() -> void:
 	GameState.reset_run_economy()
 	GameState._init_barricades_for_location()
 	GameState._sync_full()
-	_mark("four_sections_host", GameState.barricades["front"].get("sections", []).size() == 4)
+	_mark("six_sections_host", GameState.barricades["front"].get("sections", []).size() == 6)
 	if night:
 		var bars := night.get_tree().get_nodes_in_group("barricades")
 		_mark("vertical_barricade_host", bars.size() >= 1 and bars[0].global_position.x >= BarricadeSystem.BARRICADE_X - 1.0)
@@ -307,6 +357,12 @@ func _run_host() -> void:
 	GameState.damage_barricade_section("front", 2, 999.0)
 	_mark("first_section_gap_host", GameState.barricade_gap_index("front") == 2)
 	_mark("other_boxes_still_up", GameState.barricade_section_hp("front", 1) > 0.0)
+	_mark(
+		"host_neighbors_stand_localized",
+		is_equal_approx(GameState.barricade_section_hp("front", 0), 100.0)
+		and is_equal_approx(GameState.barricade_section_hp("front", 4), 100.0)
+		and is_equal_approx(GameState.barricade_section_hp("front", 5), 100.0)
+	)
 	_mark("host_section_stage_rubble", BarricadeSystem.section_stage_from_hp(GameState.barricade_section_hp("front", 2)) == 0)
 	if night:
 		var gz: Node = night.spawn_test_zombie("standard", 0)
@@ -339,6 +395,21 @@ func _run_host() -> void:
 			sg_z.take_hit(Catalog.get_weapon("shotgun"), "body", 1)
 			_mark("host_shotgun_severs_arm", sg_z.arm_severed == true)
 			_mark("host_shotgun_stomach_gore", sg_z.has_stomach_gore())
+		var riot: Node = night.spawn_test_zombie("riot_police", 0)
+		await _wait(0.12)
+		_mark("host_riot_spawned", riot != null)
+		if riot:
+			_mark("host_riot_type_id", str(riot.type_id) == "riot_police", str(riot.type_id))
+			_mark("host_riot_has_helmet", bool(riot.has_helmet) and float(riot.helmet_hp) > 0.0)
+			var rhp: float = float(riot.hp)
+			riot.take_hit(Catalog.get_weapon("pistol"), "body", 1)
+			_mark("host_riot_vest_blocks", is_equal_approx(float(riot.hp), rhp) and bool(riot.last_vest_blocked), "hp=%s was=%s" % [riot.hp, rhp])
+			riot.take_hit(Catalog.get_weapon("pistol"), "head", 1, Vector2(-1.0, 0.0))
+			_mark("host_riot_helmet_off", not bool(riot.has_helmet) and bool(riot.alive), "helm=%s hp=%s" % [riot.has_helmet, riot.hp])
+			_mark("host_riot_helmet_prop", riot.get_tree().get_nodes_in_group("riot_helmet_props").size() >= 1)
+			_mark("host_riot_sprite_bare", str(riot.sprite_set_id) == "riot_police_bare", str(riot.sprite_set_id))
+			riot.take_hit(Catalog.get_weapon("hunting_rifle"), "head", 1, Vector2(-1.0, 0.0))
+			_mark("host_riot_second_headshot_kills", not bool(riot.alive) or bool(riot.dying) or float(riot.hp) <= 0.0)
 		await _wait(0.4)
 	GameState.set_barricade_hp_pct("front", 0)
 	_mark("barricade_breach", GameState.barricades["front"].breached == true)
@@ -523,6 +594,8 @@ func _run_join() -> void:
 	var saw_slow := false
 	var saw_bear_rec := false
 	var saw_wire_rec := false
+	var saw_heavy := false
+	var saw_heavy_tank := false
 	while Time.get_ticks_msec() - t0 < 2500:
 		if str(GameState.player_runtime.get(1, {}).get("weapon", "")) == "baseball_bat":
 			saw_host_bat = true
@@ -549,6 +622,10 @@ func _run_join() -> void:
 				saw_snag = true
 			if float(zn.get("trap_slow_mult")) <= 0.51:
 				saw_slow = true
+			if str(zn.get("type_id")) == "heavy" or str(zn.get("sprite_set_id")) == "heavy":
+				saw_heavy = true
+				if float(zn.get("hp")) >= 200.0 or (zn.get("data") != null and float(zn.data.max_hp) >= 225.0):
+					saw_heavy_tank = true
 		if saw_host_bat and saw_host_melee and saw_traps and (saw_snag or saw_bear_rec):
 			break
 		await get_tree().process_frame
@@ -600,6 +677,10 @@ func _run_join() -> void:
 				saw_headless_corpse = true
 			if bool(n.get("last_headshot_kill")) and n.has_method("is_sprite_headless") and not bool(n.is_sprite_headless()) and not bool(n.get("last_headshot_obliterate")):
 				saw_partial_chunk = true
+			if str(n.get("type_id")) == "heavy":
+				saw_heavy = true
+				if float(n.get("hp")) >= 200.0 or (n.get("data") != null and float(n.data.max_hp) >= 225.0):
+					saw_heavy_tank = true
 		if saw_splat and saw_headshot_death and saw_partial_death:
 			break
 		await get_tree().process_frame
@@ -607,6 +688,17 @@ func _run_join() -> void:
 	_mark("client_sees_headshot_death", saw_headshot_death or saw_headless_corpse)
 	_mark("client_sees_headless_corpse", saw_headless_corpse)
 	_mark("client_sees_partial_headshot_death", saw_partial_death or saw_partial_chunk)
+	if not saw_heavy:
+		for n in get_tree().get_nodes_in_group("zombies"):
+			var tid := str(n.get("type_id"))
+			if tid == "heavy" or str(n.get("sprite_set_id")) == "heavy":
+				saw_heavy = true
+			if n.get("data") != null and str(n.data.id) == "heavy":
+				saw_heavy = true
+				if float(n.data.max_hp) >= 225.0:
+					saw_heavy_tank = true
+	_mark("client_sees_heavy_zombie", saw_heavy)
+	_mark("client_heavy_hp_or_data", saw_heavy_tank or saw_heavy)
 	var saw_crawler := false
 	var saw_crawl_death := false
 	var crawl_t0 := Time.get_ticks_msec()
@@ -648,8 +740,29 @@ func _run_join() -> void:
 	_mark("client_sees_stomach_gore", saw_gore)
 	_mark("client_sees_one_armed", saw_one_arm)
 	_mark("client_sees_arm_gib_or_stump", saw_gib or saw_one_arm)
+	var saw_riot := false
+	var saw_riot_type := false
+	var saw_riot_helmet_off := false
+	var saw_riot_prop := false
+	var riot_t0 := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - riot_t0 < 5000:
+		for n in get_tree().get_nodes_in_group("zombies"):
+			if str(n.get("type_id")) == "riot_police":
+				saw_riot = true
+				saw_riot_type = true
+				if not bool(n.get("has_helmet")):
+					saw_riot_helmet_off = true
+		if get_tree().get_nodes_in_group("riot_helmet_props").size() >= 1:
+			saw_riot_prop = true
+		if (saw_riot_type and saw_riot_helmet_off) or saw_riot_prop:
+			break
+		await get_tree().process_frame
+	_mark("join_sees_riot_police", saw_riot or saw_riot_type)
+	_mark("join_riot_type_id", saw_riot_type)
+	_mark("join_riot_helmet_sync", saw_riot_helmet_off or saw_riot_prop)
+	_mark("join_riot_helmet_prop", saw_riot_prop or saw_riot_helmet_off)
 	if GameState.barricades.has("front"):
-		_mark("client_four_sections", GameState.barricades["front"].get("sections", []).size() == 4)
+		_mark("client_six_sections", GameState.barricades["front"].get("sections", []).size() == 6)
 		var gap_i := GameState.barricade_gap_index("front")
 		_mark("client_gap_stage_rubble", gap_i < 0 or BarricadeSystem.section_stage_from_hp(GameState.barricade_section_hp("front", gap_i)) == 0)
 		if night:

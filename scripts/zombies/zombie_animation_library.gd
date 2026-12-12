@@ -10,6 +10,14 @@ const DEFAULT_SET := "skinny"
 
 const SKINNY_SHEET := "res://assets/sprites/zombies/skinny_zombie_sheet.png"
 const SKINNY_META := "res://assets/sprites/zombies/skinny_zombie_sheet.json"
+const HEAVY_SHEET := "res://assets/sprites/zombies/heavy_zombie_sheet.png"
+const HEAVY_META := "res://assets/sprites/zombies/heavy_zombie_sheet.json"
+const RIOT_SHEET := "res://assets/sprites/zombies/riot_police_sheet.png"
+const RIOT_META := "res://assets/sprites/zombies/riot_police_sheet.json"
+const RIOT_BARE_SHEET := "res://assets/sprites/zombies/riot_police_bare_sheet.png"
+const RIOT_BARE_META := "res://assets/sprites/zombies/riot_police_bare_sheet.json"
+const RIOT_SET := "riot_police"
+const RIOT_BARE_SET := "riot_police_bare"
 
 ## On-screen standing height. Matches Caleb / rescued survivors (~76 px).
 const TARGET_STANDING_PX := 76.0
@@ -33,6 +41,9 @@ const TYPE_ALIASES := {
 	"brute": DEFAULT_SET,
 	"spitter": DEFAULT_SET,
 	"fat": DEFAULT_SET,
+	"tank": "heavy",
+	"tanky": "heavy",
+	"riot_police": RIOT_SET,
 }
 
 ## Subtle scale/tint so Wave 2+ archetypes read as variants of the same rig.
@@ -49,6 +60,11 @@ const TYPE_VISUAL := {
 	"brute": {"scale": 1.12, "tint": Color(0.78, 0.70, 0.62, 1)},
 	"spitter": {"scale": 0.96, "tint": Color(0.70, 0.88, 0.62, 1)},
 	"fat": {"scale": 1.10, "tint": Color(0.82, 0.74, 0.64, 1)},
+	"heavy": {"scale": 1.10, "tint": Color(1, 1, 1, 1)},
+	"tank": {"scale": 1.10, "tint": Color(1, 1, 1, 1)},
+	"tanky": {"scale": 1.10, "tint": Color(1, 1, 1, 1)},
+	"riot_police": {"scale": 1.08, "tint": Color(1, 1, 1, 1)},
+	"riot_police_bare": {"scale": 1.08, "tint": Color(1, 1, 1, 1)},
 }
 
 ## Playback scale applied by ZombieAnimStateMachine on top of clip fps.
@@ -96,6 +112,9 @@ static func _ensure() -> void:
 		return
 	_inited = true
 	register_set("skinny", SKINNY_SHEET, SKINNY_META)
+	register_set("heavy", HEAVY_SHEET, HEAVY_META)
+	register_set(RIOT_SET, RIOT_SHEET, RIOT_META)
+	register_set(RIOT_BARE_SET, RIOT_BARE_SHEET, RIOT_BARE_META)
 
 
 static func register_set(set_id: String, sheet_path: String, meta_path: String) -> void:
@@ -135,6 +154,18 @@ static func set_for_type(type_id: String) -> String:
 	if _sets.has(mapped):
 		return mapped
 	return DEFAULT_SET
+
+
+static func set_for_helmet_state(type_id: String, wearing_helmet: bool) -> String:
+	if type_id.to_lower() == "riot_police":
+		_ensure()
+		if wearing_helmet and has_set(RIOT_SET):
+			return RIOT_SET
+		if has_set(RIOT_BARE_SET):
+			return RIOT_BARE_SET
+		if has_set(RIOT_SET):
+			return RIOT_SET
+	return set_for_type(type_id)
 
 
 static func visual_for_type(type_id: String) -> Dictionary:
@@ -205,7 +236,13 @@ static func frames_use_updated_sheet(frames: SpriteFrames, anim: String = "walk_
 	var path := str(atlas.resource_path)
 	if path.contains("art/zombies/"):
 		return false
-	return path.contains("skinny_zombie_sheet") or path.contains("assets/sprites/zombies") or path == ""
+	return (
+		path.contains("skinny_zombie_sheet")
+		or path.contains("heavy_zombie_sheet")
+		or path.contains("riot_police")
+		or path.contains("assets/sprites/zombies")
+		or path == ""
+	)
 
 
 static func animation_names() -> PackedStringArray:

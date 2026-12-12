@@ -2,15 +2,45 @@ class_name MapBuilder
 extends RefCounted
 
 const ART_MARGIN := 240.0
+const ART_MARGIN_Y := 120.0
 const SKY_PATH := "res://assets/sprites/world/sky_dusk.png"
 const BACKDROP_PATH := "res://assets/sprites/world/neighborhood_backdrop.png"
 const STREET_PATH := "res://assets/sprites/world/street.png"
 const LAWN_PATH := "res://assets/sprites/world/front_lawn.png"
 const CURB_PATH := "res://assets/sprites/world/curb.png"
+const SCENE_PATH := "res://assets/sprites/world/neighborhood_scene.png"
+const FARM_SCENE_PATH := "res://assets/sprites/world/farm_scene.png"
+const HOUSE_PATH := "res://assets/sprites/world/house_facade.png"
+const PORCH_PATH := "res://assets/sprites/world/porch_yard.png"
+const CASINO_SCENE_PATH := "res://assets/sprites/world/casino_scene_padded.png"
+const CASINO_SCENE_SRC_PATH := "res://assets/sprites/world/casino_scene.png"
+const CASINO_SKY_PATH := "res://assets/sprites/world/casino_sky.png"
+const CASINO_BACKDROP_PATH := "res://assets/sprites/world/casino_backdrop.png"
+const CASINO_TERRACE_PATH := "res://assets/sprites/world/casino_terrace.png"
+const CASINO_ENTRANCE_PATH := "res://assets/sprites/world/casino_entrance.png"
+const CASINO_RIVER_PATH := "res://assets/sprites/world/casino_river_band.png"
+const CASINO_RIVER_FULL_PATH := "res://assets/sprites/world/casino_river.png"
 
 
 static func world_texture_paths() -> PackedStringArray:
-	return PackedStringArray([SKY_PATH, BACKDROP_PATH, STREET_PATH, LAWN_PATH, CURB_PATH])
+	return PackedStringArray([
+		SKY_PATH, BACKDROP_PATH, STREET_PATH, LAWN_PATH, CURB_PATH,
+		SCENE_PATH, FARM_SCENE_PATH, HOUSE_PATH, PORCH_PATH,
+		CASINO_SCENE_PATH, CASINO_SCENE_SRC_PATH, CASINO_SKY_PATH, CASINO_BACKDROP_PATH,
+		CASINO_TERRACE_PATH, CASINO_ENTRANCE_PATH, CASINO_RIVER_PATH,
+		CASINO_RIVER_FULL_PATH,
+	])
+
+
+static func scene_path_for(location_id: String) -> String:
+	var loc: LocationData = Catalog.get_location(location_id) if Catalog else null
+	if loc and str(loc.scene_path) != "" and ResourceLoader.exists(loc.scene_path):
+		return loc.scene_path
+	if location_id == "farm":
+		return FARM_SCENE_PATH
+	if location_id == "casino":
+		return CASINO_SCENE_PATH
+	return SCENE_PATH
 
 
 static func build(parent: Node2D, location_id: String) -> Dictionary:
@@ -28,7 +58,11 @@ static func build(parent: Node2D, location_id: String) -> Dictionary:
 		"posts": [],
 	}
 	_sky(parent, location_id)
+	_scene(parent, location_id)
 	_field(parent, location_id)
+	_house_sprite(parent, location_id)
+	if location_id == "casino":
+		_red_river(parent)
 	_bounds(parent)
 	_lights(parent, location_id)
 	info.player_spawns = [BarricadeSystem.player_spawn(0), BarricadeSystem.player_spawn(1)]
@@ -46,7 +80,14 @@ static func build(parent: Node2D, location_id: String) -> Dictionary:
 	else:
 		info.posts = [{"id": "front", "pos": Vector2(BarricadeSystem.DEFENSE_MIN_X + 40.0, BarricadeSystem.section_center_y(1)), "facing": -1.0}]
 		_add_barricade(parent, "front", location_id)
-		_label(parent, Vector2(24, 18), "HIGHLAND — SHREVEPORT  •  hold the right-side porch")
+		var caption := "HIGHLAND — SHREVEPORT  •  hold the illustrated wall"
+		if loc and str(loc.map_label) != "":
+			caption = loc.map_label
+		elif location_id == "farm":
+			caption = "CADDO PARISH FARM  •  hold the hay-and-tire wall"
+		elif location_id == "casino":
+			caption = "RIVERFRONT CASINO — SHREVEPORT  •  hold the slot-machine wall"
+		_label(parent, Vector2(24, 18), caption)
 	info.spawn_points = []
 	for i in range(BarricadeSystem.SECTION_COUNT):
 		var bid: String = str(bids[posmod(i, bids.size())])
@@ -72,7 +113,7 @@ static func _place_sprite(parent: Node2D, path: String, pos: Vector2, size: Vect
 	spr.centered = false
 	spr.position = pos
 	spr.z_index = z
-	spr.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	spr.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	var tex: Texture2D = load(path) as Texture2D
 	spr.texture = tex
 	if tex:
@@ -86,66 +127,131 @@ static func _place_sprite(parent: Node2D, path: String, pos: Vector2, size: Vect
 
 
 static func _sky(parent: Node2D, location_id: String) -> void:
-	var cover := Vector2(BarricadeSystem.PLAYFIELD_WIDTH + ART_MARGIN * 2.0, BarricadeSystem.PLAYFIELD_HEIGHT + ART_MARGIN * 1.5)
-	var sky := _place_sprite(parent, SKY_PATH, Vector2(-ART_MARGIN, -ART_MARGIN * 0.75), cover, -20, "Sky")
-	sky.modulate = Color(0.78, 0.76, 0.82, 1) if location_id == "residential" else Color(0.72, 0.70, 0.78, 1)
-	var back_h := BarricadeSystem.PLAYABLE_TOP + 24.0 + ART_MARGIN * 0.75
+	var cover := Vector2(BarricadeSystem.PLAYFIELD_WIDTH + ART_MARGIN * 2.0, BarricadeSystem.PLAYFIELD_HEIGHT + ART_MARGIN_Y * 2.0)
+	var sky_path := CASINO_SKY_PATH if location_id == "casino" else SKY_PATH
+	var sky := _place_sprite(parent, sky_path, Vector2(-ART_MARGIN, -ART_MARGIN_Y), cover, -22, "Sky")
+	sky.modulate = Color(1, 1, 1, 1)
+	var back_h := BarricadeSystem.PLAYABLE_TOP + 48.0 + ART_MARGIN_Y
+	var back_path := CASINO_BACKDROP_PATH if location_id == "casino" else BACKDROP_PATH
 	var backdrop := _place_sprite(
 		parent,
-		BACKDROP_PATH,
-		Vector2(-ART_MARGIN, -ART_MARGIN * 0.75),
+		back_path,
+		Vector2(-ART_MARGIN, -ART_MARGIN_Y),
 		Vector2(cover.x, back_h),
-		-18,
-		"NeighborhoodBackdrop"
+		-21,
+		"NeighborhoodBackdrop" if location_id != "casino" else "CasinoBackdrop"
 	)
-	backdrop.modulate = Color(0.72, 0.70, 0.74, 1)
-	var haze := ColorRect.new()
-	haze.name = "Haze"
-	haze.size = Vector2(cover.x, 160)
-	haze.position = Vector2(-ART_MARGIN, 40)
-	haze.color = Color(0.16, 0.12, 0.10, 0.10)
-	haze.z_index = -17
-	_tag(haze)
-	parent.add_child(haze)
+	backdrop.modulate = Color(1, 1, 1, 1)
 	var mod := CanvasModulate.new()
-	mod.color = Color(0.50, 0.48, 0.56, 1)
+	## Scene plates are already painted — keep a light wash only. Casino stays bright neon/brass.
+	if location_id == "casino":
+		mod.color = Color(1, 1, 1, 1)
+	elif location_id == "residential":
+		mod.color = Color(0.94, 0.92, 0.97, 1)
+	elif location_id == "farm":
+		mod.color = Color(0.93, 0.90, 0.86, 1)
+	else:
+		mod.color = Color(0.90, 0.88, 0.94, 1)
 	mod.name = "NightModulate"
 	_tag(mod)
 	parent.add_child(mod)
 
 
+static func _scene(parent: Node2D, location_id: String = "residential") -> void:
+	var size := Vector2(
+		BarricadeSystem.PLAYFIELD_WIDTH + ART_MARGIN * 2.0,
+		BarricadeSystem.PLAYFIELD_HEIGHT + ART_MARGIN_Y * 2.0
+	)
+	var scene := _place_sprite(
+		parent,
+		scene_path_for(location_id),
+		Vector2(-ART_MARGIN, -ART_MARGIN_Y),
+		size,
+		-12,
+		"CasinoScene" if location_id == "casino" else "NeighborhoodScene"
+	)
+	scene.modulate = Color(1, 1, 1, 1)
+
+
+static func _red_river(parent: Node2D) -> void:
+	var river: Sprite2D = load("res://scripts/world/red_river_water.gd").new()
+	river.name = "RedRiverWater"
+	river.centered = false
+	## Same transform as CasinoScene so the water mask sits on the painted river.
+	var size := Vector2(
+		BarricadeSystem.PLAYFIELD_WIDTH + ART_MARGIN * 2.0,
+		BarricadeSystem.PLAYFIELD_HEIGHT + ART_MARGIN_Y * 2.0
+	)
+	river.position = Vector2(-ART_MARGIN, -ART_MARGIN_Y)
+	river.z_index = -11
+	river.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	var tex: Texture2D = load(CASINO_RIVER_PATH) as Texture2D
+	if tex == null:
+		tex = load(CASINO_RIVER_FULL_PATH) as Texture2D
+	river.texture = tex
+	if tex:
+		var tw := float(tex.get_width())
+		var th := float(tex.get_height())
+		if tw > 0.0 and th > 0.0:
+			river.scale = Vector2(size.x / tw, size.y / th)
+	var sh: Shader = load("res://shaders/red_river_flow.gdshader") as Shader
+	if sh:
+		var mat := ShaderMaterial.new()
+		mat.shader = sh
+		mat.set_shader_parameter("flow_speed", 0.055)
+		mat.set_shader_parameter("ripple_amp", 0.008)
+		mat.set_shader_parameter("shimmer", 0.14)
+		river.material = mat
+	_tag(river)
+	parent.add_child(river)
+
+
 static func _field(parent: Node2D, location_id: String) -> void:
-	var top := BarricadeSystem.PLAYABLE_TOP - 12.0
-	var bottom := BarricadeSystem.PLAYABLE_BOTTOM + 80.0
-	var field_h := bottom - top
+	var top := 70.0
+	var field_h := BarricadeSystem.PLAYFIELD_HEIGHT - top
 	var bx := BarricadeSystem.BARRICADE_X
+	var curb_x := BarricadeSystem.CURB_X
+	## Named ground slices sit behind the painted scene so tests can find them
+	## without covering the Last Stand plate.
+	var street_path := CASINO_TERRACE_PATH if location_id == "casino" else STREET_PATH
+	var lawn_path := CASINO_TERRACE_PATH if location_id == "casino" else LAWN_PATH
 	var street := _place_sprite(
 		parent,
-		STREET_PATH,
+		street_path,
 		Vector2(-ART_MARGIN, top),
-		Vector2(bx + ART_MARGIN - 6.0, field_h),
-		-6,
+		Vector2(curb_x + ART_MARGIN, field_h),
+		-16,
 		"Street"
 	)
-	street.modulate = Color(0.82, 0.80, 0.84, 1)
+	street.modulate = Color(1, 1, 1, 1)
 	var lawn := _place_sprite(
 		parent,
-		LAWN_PATH,
-		Vector2(bx + 6.0, top),
-		Vector2(BarricadeSystem.PLAYFIELD_WIDTH - bx + ART_MARGIN, field_h),
-		-6,
+		lawn_path,
+		Vector2(curb_x, top),
+		Vector2(bx - curb_x, field_h),
+		-16,
 		"FrontLawn"
 	)
-	lawn.modulate = Color(0.80, 0.82, 0.78, 1)
+	lawn.modulate = Color(1, 1, 1, 1)
 	var curb := _place_sprite(
 		parent,
 		CURB_PATH,
-		Vector2(bx - 10.0, top),
-		Vector2(16.0, field_h),
-		-4,
+		Vector2(curb_x - 10.0, top),
+		Vector2(20.0, field_h),
+		-15,
 		"Curb"
 	)
-	curb.modulate = Color(0.86, 0.84, 0.82, 1)
+	curb.modulate = Color(1, 1, 1, 1)
+	var porch_path := CASINO_ENTRANCE_PATH if location_id == "casino" else PORCH_PATH
+	var porch := _place_sprite(
+		parent,
+		porch_path,
+		Vector2(bx, top),
+		Vector2(BarricadeSystem.PLAYFIELD_WIDTH - bx + ART_MARGIN, field_h),
+		-16,
+		"PorchYard"
+	)
+	porch.modulate = Color(1, 1, 1, 1)
 	if location_id == "commercial":
 		var mid := BarricadeSystem.PLAYABLE_TOP + BarricadeSystem.playable_span() * 0.5
 		var split := ColorRect.new()
@@ -157,6 +263,22 @@ static func _field(parent: Node2D, location_id: String) -> void:
 		parent.add_child(split)
 		_label(parent, Vector2(20, BarricadeSystem.PLAYABLE_TOP + 8.0), "FRONT LOT")
 		_label(parent, Vector2(20, mid + 8.0), "ALLEY")
+
+
+static func _house_sprite(parent: Node2D, location_id: String) -> void:
+	if location_id == "casino" or location_id == "farm":
+		## Full-plate maps already paint the building. Don't overlay the Highland house.
+		return
+	var hx := BarricadeSystem.HOUSE_X
+	var house := _place_sprite(
+		parent,
+		HOUSE_PATH,
+		Vector2(hx, 8.0),
+		Vector2(BarricadeSystem.PLAYFIELD_WIDTH - hx + ART_MARGIN * 0.35, BarricadeSystem.PLAYFIELD_HEIGHT - 16.0),
+		-14,
+		"HouseFacade"
+	)
+	house.modulate = Color(1, 1, 1, 1) if location_id == "residential" else Color(0.86, 0.84, 0.88, 1)
 
 
 static func _bounds(parent: Node2D) -> void:
@@ -297,32 +419,38 @@ static func _fences(parent: Node2D) -> void:
 
 
 static func _lights(parent: Node2D, location_id: String) -> void:
-	var spots: Array = [Vector2(140, 90), Vector2(460, 90), Vector2(780, 90), Vector2(1100, 90)]
+	## Distant poles live in the painted plate. One dim porch lamp keeps the
+	## defender lane readable without washing out the dusk neighborhood.
+	var porch := Vector2(BarricadeSystem.HOUSE_X + 24.0, 120.0)
+	var spots: Array = [porch]
+	var colors: Array = [Color(1.0, 0.78, 0.48, 1)]
 	if location_id == "commercial":
-		spots.append(Vector2(780, 380))
+		spots.append(Vector2(BarricadeSystem.CURB_X + 40.0, 96.0))
+		colors.append(Color(1.0, 0.78, 0.48, 1))
+	elif location_id == "casino":
+		spots = [
+			Vector2(BarricadeSystem.HOUSE_X + 18.0, 96.0),
+			Vector2(BarricadeSystem.HOUSE_X + 8.0, 280.0),
+			Vector2(220.0, 88.0),
+		]
+		colors = [
+			Color(1.0, 0.55, 0.92, 1),
+			Color(1.0, 0.78, 0.42, 1),
+			Color(1.0, 0.82, 0.48, 1),
+		]
 	for i in range(spots.size()):
-		var pole := ColorRect.new()
-		pole.size = Vector2(4, 80)
-		pole.position = spots[i]
-		pole.color = Color(0.12, 0.12, 0.1, 1)
-		_tag(pole)
-		parent.add_child(pole)
 		var light := PointLight2D.new()
-		light.position = spots[i] + Vector2(2, 40)
-		light.color = Color(1.0, 0.72, 0.38, 1) if i == 0 else Color(1.0, 0.78, 0.45, 1)
-		light.energy = 1.15 if i == 0 else 0.85
-		light.texture_scale = 2.4
+		light.position = spots[i]
+		light.color = colors[i] if i < colors.size() else Color(1.0, 0.78, 0.48, 1)
+		var energy := 0.42 if i == 0 else 0.28
+		if location_id == "casino":
+			energy = 0.55 if i == 0 else 0.36
+		light.energy = energy
+		light.texture_scale = 1.6
 		light.z_index = 8
 		light.texture = _light_tex()
 		_tag(light)
 		parent.add_child(light)
-		var glow := ColorRect.new()
-		glow.size = Vector2(90, 70)
-		glow.position = spots[i] + Vector2(-44, 20)
-		glow.color = Color(1.0, 0.7, 0.3, 0.07)
-		glow.z_index = -3
-		_tag(glow)
-		parent.add_child(glow)
 
 
 static func _light_tex() -> Texture2D:
@@ -347,12 +475,15 @@ static func _add_barricade(parent: Node2D, id: String, location_id: String) -> v
 	b.set("lane", 0 if id == "front" else 1)
 	b.set("line_top", float(lay.top))
 	b.set("section_h", float(lay.section_h))
+	var loc: LocationData = Catalog.get_location(location_id)
+	if loc:
+		b.set("kit_id", loc.barricade_kit_id)
 	var title := Label.new()
 	title.name = "Label"
 	title.position = Vector2(-40, float(lay.top) - 22.0)
 	title.add_theme_font_size_override("font_size", 12)
 	title.add_theme_color_override("font_color", Color(0.9, 0.78, 0.5))
-	title.text = "%s  4-box" % id.capitalize()
+	title.text = "%s  %d-seg" % [id.capitalize(), BarricadeSystem.SECTION_COUNT]
 	b.add_child(title)
 	_tag(b)
 	parent.add_child(b)

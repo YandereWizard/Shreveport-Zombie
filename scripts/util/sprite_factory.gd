@@ -51,22 +51,28 @@ static func zombie_texture(kind: String, frame: int = 0) -> Texture2D:
 	var img := Image.create(w, h, false, Image.FORMAT_RGBA8)
 	img.fill(Color(0, 0, 0, 0))
 	var body := Color(0.2, 0.24, 0.16)
-	if kind == "armored":
-		body = Color(0.18, 0.2, 0.22)
+	if kind == "armored" or kind == "riot_police" or kind == "riot_police_bare":
+		body = Color(0.16, 0.18, 0.22)
 	elif kind == "armed":
 		body = Color(0.24, 0.2, 0.14)
+	elif kind == "heavy":
+		body = Color(0.28, 0.16, 0.14)
 	var skin := Color(0.32, 0.38, 0.28)
+	if kind == "heavy":
+		skin = Color(0.42, 0.34, 0.28)
 	var lean := (frame % 4) - 1
 	var cx := w / 2 + lean
-	_rect(img, cx - 8, 26, 16, 32, body)
+	var bw := 22 if kind == "heavy" else 16
+	_rect(img, cx - bw / 2, 26, bw, 32, body)
 	_rect(img, cx - 14, 30, 8, 6, skin.darkened(0.2))
 	_rect(img, cx + 6, 32, 12, 5, skin.darkened(0.25))
 	_rect(img, cx - 7, 54, 6, 24, body.darkened(0.2))
 	_rect(img, cx + 2, 56, 6, 22, body.darkened(0.3))
 	_rect(img, cx - 6, 12, 13, 16, skin)
-	if kind == "armored":
+	if kind == "armored" or kind == "riot_police":
 		_rect(img, cx - 8, 10, 16, 10, Color(0.12, 0.13, 0.14))
 		_rect(img, cx - 7, 14, 14, 4, Color(0.08, 0.08, 0.09))
+		_rect(img, cx - 9, 26, 18, 12, Color(0.10, 0.11, 0.13))
 	_rect(img, cx - 3, 18, 2, 2, Color(0.7, 0.12, 0.08))
 	_rect(img, cx + 2, 18, 2, 2, Color(0.65, 0.1, 0.07))
 	if kind == "armed":
@@ -110,17 +116,19 @@ const REVOLVER_ON_SCREEN_MIN := 20.0
 const REVOLVER_ON_SCREEN_MAX := 22.0
 const CHAINSAW_ON_SCREEN_MIN := 36.0
 const CHAINSAW_ON_SCREEN_MAX := 40.0
+const AR_ON_SCREEN_MIN := 36.0
+const AR_ON_SCREEN_MAX := 42.0
 
 const WEAPON_SPEC := {
 	"pistol": {"size": Vector2i(56, 28), "grip": Vector2(12, 20), "barrel_tip": Vector2(54, 10), "on_screen_length": 19.0},
-	"hunting_rifle": {"size": Vector2i(108, 32), "grip": Vector2(26, 22), "barrel_tip": Vector2(104, 12), "on_screen_length": 41.0},
-	"revolver": {"size": Vector2i(58, 30), "grip": Vector2(12, 22), "barrel_tip": Vector2(54, 11), "on_screen_length": 21.0},
-	"shotgun": {"size": Vector2i(108, 32), "grip": Vector2(22, 24), "barrel_tip": Vector2(104, 12), "on_screen_length": 40.0},
-	"mp5": {"size": Vector2i(84, 28), "grip": Vector2(20, 20), "barrel_tip": Vector2(80, 10), "on_screen_length": 34.0},
-	"assault_rifle": {"size": Vector2i(88, 28), "grip": Vector2(22, 20), "barrel_tip": Vector2(84, 11), "on_screen_length": 38.0},
-	"baseball_bat": {"size": Vector2i(84, 24), "grip": Vector2(10, 12), "barrel_tip": Vector2(80, 12), "on_screen_length": 35.0},
-	"chainsaw": {"size": Vector2i(92, 34), "grip": Vector2(18, 24), "barrel_tip": Vector2(88, 14), "on_screen_length": 38.0},
-	"chainsaw_buzz": {"size": Vector2i(92, 34), "grip": Vector2(18, 24), "barrel_tip": Vector2(88, 14), "on_screen_length": 38.0},
+	"hunting_rifle": {"size": Vector2i(108, 32), "grip": Vector2(22, 22), "barrel_tip": Vector2(104, 12), "on_screen_length": 41.0},
+	"revolver": {"size": Vector2i(58, 30), "grip": Vector2(10, 21), "barrel_tip": Vector2(54, 11), "on_screen_length": 21.0},
+	"shotgun": {"size": Vector2i(108, 32), "grip": Vector2(24, 22), "barrel_tip": Vector2(104, 12), "on_screen_length": 40.0},
+	"mp5": {"size": Vector2i(84, 28), "grip": Vector2(22, 22), "barrel_tip": Vector2(80, 10), "on_screen_length": 34.0},
+	"assault_rifle": {"size": Vector2i(96, 30), "grip": Vector2(22, 22), "barrel_tip": Vector2(92, 11), "on_screen_length": 38.0},
+	"baseball_bat": {"size": Vector2i(84, 24), "grip": Vector2(16, 12), "barrel_tip": Vector2(80, 12), "on_screen_length": 35.0},
+	"chainsaw": {"size": Vector2i(92, 34), "grip": Vector2(10, 22), "barrel_tip": Vector2(88, 14), "on_screen_length": 38.0},
+	"chainsaw_buzz": {"size": Vector2i(92, 34), "grip": Vector2(10, 22), "barrel_tip": Vector2(88, 14), "on_screen_length": 38.0},
 }
 
 
@@ -178,8 +186,7 @@ static func weapon_texture(id: String, buzzing: bool = false) -> Texture2D:
 		"mp5":
 			_draw_mp5(img)
 		"assault_rifle":
-			_draw_pistol(img)
-			_rect(img, 28, 6, 40, 5, Color(0.18, 0.2, 0.18))
+			_draw_assault_rifle(img)
 		"baseball_bat":
 			_draw_baseball_bat(img)
 		"chainsaw":
@@ -190,6 +197,39 @@ static func weapon_texture(id: String, buzzing: bool = false) -> Texture2D:
 			_draw_pistol(img)
 	var tex := ImageTexture.create_from_image(img)
 	_weapon_cache[key] = tex
+	return tex
+
+
+static func riot_helmet_texture() -> Texture2D:
+	if _fx_cache.has("riot_helmet"):
+		return _fx_cache["riot_helmet"]
+	var path := "res://assets/sprites/zombies/riot_helmet_prop.png"
+	var tex: Texture2D = null
+	if ResourceLoader.exists(path):
+		tex = load(path)
+	if tex == null:
+		var img := Image.create(28, 22, false, Image.FORMAT_RGBA8)
+		img.fill(Color(0, 0, 0, 0))
+		_rect(img, 4, 2, 20, 12, Color(0.16, 0.18, 0.20, 1.0))
+		_rect(img, 6, 10, 16, 8, Color(0.55, 0.62, 0.66, 0.7))
+		_rect(img, 8, 12, 12, 2, Color(0.75, 0.78, 0.80, 0.85))
+		tex = ImageTexture.create_from_image(img)
+	_fx_cache["riot_helmet"] = tex
+	return tex
+
+
+static func vest_spark_texture() -> Texture2D:
+	if _fx_cache.has("vest_spark"):
+		return _fx_cache["vest_spark"]
+	var img := Image.create(22, 14, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0, 0, 0, 0))
+	_rect(img, 0, 5, 8, 4, Color(1.0, 0.95, 0.55, 0.95))
+	_rect(img, 6, 3, 8, 8, Color(1.0, 0.82, 0.28, 0.9))
+	_rect(img, 12, 5, 8, 4, Color(1.0, 0.95, 0.7, 0.75))
+	_rect(img, 8, 0, 3, 3, Color(1.0, 0.98, 0.8, 0.7))
+	_rect(img, 8, 11, 3, 3, Color(1.0, 0.9, 0.4, 0.65))
+	var tex := ImageTexture.create_from_image(img)
+	_fx_cache["vest_spark"] = tex
 	return tex
 
 
@@ -657,6 +697,77 @@ static func blood_ground_decal_texture() -> Texture2D:
 	var tex := ImageTexture.create_from_image(img)
 	_fx_cache["decal"] = tex
 	return tex
+
+
+static func contact_shadow_texture() -> Texture2D:
+	if _fx_cache.has("contact_shadow"):
+		return _fx_cache["contact_shadow"]
+	var img := Image.create(48, 16, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0, 0, 0, 0))
+	for y in range(16):
+		for x in range(48):
+			var nx := (float(x) - 23.5) / 22.0
+			var ny := (float(y) - 7.5) / 6.0
+			var d := nx * nx + ny * ny
+			if d > 1.0:
+				continue
+			var a := (1.0 - d) * 0.55
+			img.set_pixel(x, y, Color(0.04, 0.03, 0.02, a))
+	var tex := ImageTexture.create_from_image(img)
+	_fx_cache["contact_shadow"] = tex
+	return tex
+
+
+static func _draw_assault_rifle(img: Image) -> void:
+	var outline := Color(0.06, 0.07, 0.06, 1)
+	var poly := Color(0.18, 0.22, 0.16, 1)
+	var poly_h := Color(0.32, 0.38, 0.28, 1)
+	var poly_d := Color(0.10, 0.12, 0.09, 1)
+	var steel := Color(0.22, 0.24, 0.22, 1)
+	var steel_h := Color(0.48, 0.5, 0.46, 1)
+	var steel_d := Color(0.12, 0.13, 0.12, 1)
+	var mag := Color(0.12, 0.14, 0.11, 1)
+	# Collapsible stock.
+	_rect(img, 1, 10, 18, 10, outline)
+	_rect(img, 2, 11, 16, 3, poly_d)
+	_rect(img, 2, 14, 5, 5, poly)
+	_rect(img, 14, 12, 4, 6, steel)
+	# Receiver.
+	_rect(img, 16, 6, 38, 14, outline)
+	_rect(img, 17, 7, 36, 12, poly)
+	_rect(img, 17, 7, 36, 3, poly_h)
+	_rect(img, 22, 10, 20, 2, steel_d)
+	for i in range(7):
+		_rect(img, 24 + i * 3, 10, 1, 5, steel_d)
+	# Carry handle / rear sight.
+	_rect(img, 28, 2, 22, 6, outline)
+	_rect(img, 29, 3, 20, 4, steel_d)
+	_rect(img, 30, 3, 4, 4, steel_h)
+	_rect(img, 44, 3, 4, 4, steel)
+	# Mag well + STANAG mag.
+	_rect(img, 32, 18, 14, 12, outline)
+	_rect(img, 33, 19, 12, 10, mag)
+	_rect(img, 35, 20, 8, 2, steel_h)
+	_rect(img, 34, 25, 10, 3, poly_d)
+	# Pistol grip + trigger.
+	_rect(img, 18, 16, 14, 13, outline)
+	_rect(img, 19, 17, 12, 4, poly_h)
+	_rect(img, 20, 20, 11, 4, poly)
+	_rect(img, 21, 24, 10, 4, poly_d)
+	_rect(img, 22, 18, 8, 6, outline)
+	_rect(img, 24, 19, 5, 4, Color(0, 0, 0, 0))
+	_rect(img, 26, 18, 2, 5, steel)
+	# Handguard + barrel + flash hider.
+	_rect(img, 52, 7, 26, 10, outline)
+	_rect(img, 53, 8, 24, 8, poly_d)
+	_rect(img, 54, 9, 18, 2, steel_h)
+	for i in range(5):
+		_rect(img, 56 + i * 4, 11, 2, 4, steel_d)
+	_rect(img, 76, 8, 16, 6, outline)
+	_rect(img, 77, 9, 14, 4, steel_d)
+	_rect(img, 88, 8, 6, 6, steel)
+	_rect(img, 90, 9, 4, 4, Color(0.08, 0.08, 0.07, 1))
+	_rect(img, 64, 6, 4, 3, steel_h)
 
 
 static func _draw_shotgun(img: Image) -> void:

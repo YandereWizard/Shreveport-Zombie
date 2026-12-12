@@ -2,22 +2,93 @@ class_name BarricadeSystem
 extends RefCounted
 
 ## Last Stand layout: zombies approach from the left, a tall vertical
-## 4-section barricade sits on the far right, and survivors defend behind it.
-## First section to 0 HP opens a gap; zombies steer through that lane.
+## N-segment barricade sits on the far right, and survivors defend behind it.
+## First segment to 0 HP opens a localized gap; zombies steer through that lane.
 
-const SECTION_COUNT := 4
+const SECTION_COUNT := 6
 const SECTION_MAX_HP := 100.0
 const SECTION_WIDTH := 52.0
 const PLAYFIELD_WIDTH := 1280.0
 const PLAYFIELD_HEIGHT := 720.0
 const PLAYABLE_TOP := 72.0
 const PLAYABLE_BOTTOM := 656.0
-const SECTION_HEIGHT := 146.0
+const SECTION_HEIGHT := (PLAYABLE_BOTTOM - PLAYABLE_TOP) / 6.0
 const BARRICADE_X := 1008.0
+const CURB_X := 360.0
+const HOUSE_X := 1108.0
+const BODY_WIDTH_PX := 24.0
+## Fallback lane width (Map 1). Per-map override lives on LocationData.
+const DEFENSE_LANE_BODY_WIDTHS := 5.5
 const DEFENSE_MIN_X := 1044.0
-const DEFENSE_MAX_X := 1256.0
-const DEFENSE_SPAWN_X := 1124.0
+const DEFENSE_MAX_X := DEFENSE_MIN_X + DEFENSE_LANE_BODY_WIDTHS * BODY_WIDTH_PX
+const DEFENSE_SPAWN_X := DEFENSE_MIN_X + DEFENSE_LANE_BODY_WIDTHS * BODY_WIDTH_PX * 0.5
 const ZOMBIE_SPAWN_X := 56.0
+## Illustrated wall thickness in X (75–95 px band vs the 76px survivor).
+const BARRICADE_VISUAL_WIDTH := 86.0
+## Shoot-over ridge height (waist-to-chest vs the 76px survivor).
+const BARRICADE_MIDDLE_PROP_HEIGHT := 54.0
+## Taller crate anchors at the north/south ends.
+const BARRICADE_END_PROP_HEIGHT := 62.0
+## Section slice fills the lane; overlap jams neighbors so no empty Y-gaps.
+const BARRICADE_VISUAL_HEIGHT := 190.0
+const BARRICADE_VISUAL_OVERLAP := 18.0
+## Illustrated wall is one continuous sprite; no furniture-pile stagger.
+const BARRICADE_STAGGER_X := [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+## Natural 3/4 perspective slant baked into the illustrated plate.
+const BARRICADE_SLANT_DEG := 7.0
+## Normalized X of the zombie-facing plank edge in the illustrated PNG.
+const BARRICADE_FRONT_U := 0.258
+
+
+static func kit_for(location_id: String = "") -> BarricadeKit:
+	var kid := "residential"
+	if Catalog:
+		var loc_id := location_id
+		if loc_id == "" and GameState:
+			loc_id = str(GameState.location_id)
+		var loc: LocationData = Catalog.get_location(loc_id) if loc_id != "" else null
+		if loc and str(loc.barricade_kit_id) != "":
+			kid = loc.barricade_kit_id
+		var k: BarricadeKit = Catalog.get_barricade_kit(kid)
+		if k:
+			return k
+	return BarricadeKit.fallback_residential()
+
+
+static func section_stagger_x(index: int, kit: BarricadeKit = null) -> float:
+	var k: BarricadeKit = kit if kit else kit_for()
+	if k:
+		return k.stagger_at(index)
+	var xs: Array = BARRICADE_STAGGER_X
+	return float(xs[posmod(index, xs.size())])
+
+
+static func front_offset_x(tex_width: float, scale: float, kit: BarricadeKit = null) -> float:
+	## Put the illustrated plank face on the collision's left (zombie) edge.
+	var k: BarricadeKit = kit if kit else kit_for()
+	var fu := k.front_u if k else BARRICADE_FRONT_U
+	var vis_w := tex_width * scale
+	return vis_w * (0.5 - fu) - SECTION_WIDTH * 0.5
+
+
+static func segment_frac(index: int, kit: BarricadeKit = null) -> Vector2:
+	var k: BarricadeKit = kit if kit else kit_for()
+	var n := SECTION_COUNT
+	if k and k.segments.size() > 0:
+		n = k.segments.size()
+		var i := clampi(index, 0, n - 1)
+		var d: Variant = k.segments[i]
+		if typeof(d) == TYPE_DICTIONARY:
+			return Vector2(float(d.get("y0", float(i) / n)), float(d.get("y1", float(i + 1) / n)))
+	var i2 := clampi(index, 0, n - 1)
+	return Vector2(float(i2) / float(n), float(i2 + 1) / float(n))
+
+
+static func section_band_height(index: int, height: float = SECTION_HEIGHT, kit: BarricadeKit = null) -> float:
+	var f := segment_frac(index, kit)
+	return height * float(SECTION_COUNT) * maxf(0.04, f.y - f.x)
+
+
 ## Zombie CharacterBody2D body is 22px wide (half 11). Combined with SECTION_WIDTH/2
 ## the solid box face sits ~37px left of BARRICADE_X. Melee range must be at
 ## least that far out, or move_and_slide pins them in "approach" forever.
@@ -30,10 +101,10 @@ const GAP_PASS_X := 14.0
 const SWITCH_EVERY_PX := 130.0
 const WEAVE_AMP := 22.0
 const CAMERA_CENTER := Vector2(PLAYFIELD_WIDTH * 0.5, PLAYFIELD_HEIGHT * 0.5)
-## Visual damage stages for box-and-chair section sprites (hp / max_hp).
-## 1 = intact (>66%), 2 = damaged (>33%..66%], 3 = collapsing (>0%..33%], 0 = rubble/gap.
-const STAGE_HIGH := 0.66
-const STAGE_MID := 0.33
+## Visual damage stages from the four hand-illustrated plates (hp / max_hp).
+## 1 = 100% drawn (>60%), 2 = 60% drawn (30%..60%], 3 = 30% drawn (>0%..30%], 0 = rubble.
+const STAGE_HIGH := 0.60
+const STAGE_MID := 0.30
 
 
 static func damage_stage_for_ratio(ratio: float) -> int:
@@ -50,7 +121,10 @@ static func section_stage_from_hp(hp: float, max_hp: float = SECTION_MAX_HP) -> 
 	return damage_stage_for_ratio(hp / maxf(max_hp, 0.0001))
 
 
-static func section_sprite_path(section_index: int, stage: int) -> String:
+static func section_sprite_path(section_index: int, stage: int, kit: BarricadeKit = null) -> String:
+	var k: BarricadeKit = kit if kit else kit_for()
+	if k:
+		return k.section_sprite_path(section_index, stage)
 	var i := posmod(section_index, SECTION_COUNT)
 	if stage <= 0:
 		return "res://assets/sprites/barricade/section_%d_rubble.png" % i
@@ -59,10 +133,21 @@ static func section_sprite_path(section_index: int, stage: int) -> String:
 
 static func all_section_sprite_paths() -> PackedStringArray:
 	var paths := PackedStringArray()
-	for i in range(SECTION_COUNT):
-		for stage in range(1, 4):
-			paths.append(section_sprite_path(i, stage))
-		paths.append(section_sprite_path(i, 0))
+	var seen: Dictionary = {}
+	var kits: Array = []
+	if Catalog:
+		for v in Catalog.barricade_kits.values():
+			kits.append(v)
+	if kits.is_empty():
+		kits.append(kit_for("residential"))
+	for k in kits:
+		if k == null:
+			continue
+		for p in k.all_section_sprite_paths():
+			if seen.has(p):
+				continue
+			seen[p] = true
+			paths.append(p)
 	return paths
 
 
@@ -302,8 +387,10 @@ static func layout_for(location_id: String, barricade_id: String) -> Dictionary:
 
 
 static func section_local_y(index: int, top: float = PLAYABLE_TOP, height: float = SECTION_HEIGHT) -> float:
-	## Index 0 at the top of the line, stacked downward.
-	return top + height * (0.5 + float(index))
+	## Index 0 at the top of the line, stacked downward. Uses kit bay fractions.
+	var span := height * float(SECTION_COUNT)
+	var f := segment_frac(index)
+	return top + span * 0.5 * (f.x + f.y)
 
 
 static func section_center_y(index: int, top: float = PLAYABLE_TOP, height: float = SECTION_HEIGHT) -> float:
@@ -321,8 +408,9 @@ static func lane_count() -> int:
 static func intact_indices(line: Dictionary) -> Array:
 	ensure_sections(line)
 	var out: Array = []
-	for i in range(SECTION_COUNT):
-		if not bool(line.sections[i].get("breached", false)):
+	var sections: Array = line.get("sections", [])
+	for i in range(sections.size()):
+		if not bool(sections[i].get("breached", false)):
 			out.append(i)
 	return out
 
@@ -364,7 +452,13 @@ static func in_melee_range(pos_x: float, barricade_x: float) -> bool:
 static func section_index_at_y(y: float, top: float = PLAYABLE_TOP, height: float = SECTION_HEIGHT) -> int:
 	if height <= 0.001:
 		return 0
-	return clampi(int(floor((y - top) / height)), 0, SECTION_COUNT - 1)
+	var span := height * float(SECTION_COUNT)
+	var t := clampf((y - top) / maxf(span, 0.001), 0.0, 0.999)
+	for i in range(SECTION_COUNT):
+		var f := segment_frac(i)
+		if t < f.y:
+			return i
+	return SECTION_COUNT - 1
 
 
 static func melee_section_for(pos: Vector2, line: Dictionary, assigned_section: int, top: float = PLAYABLE_TOP, height: float = SECTION_HEIGHT) -> int:
@@ -378,13 +472,16 @@ static func melee_section_for(pos: Vector2, line: Dictionary, assigned_section: 
 
 
 static func player_spawn(index: int) -> Vector2:
+	var loc: LocationData = Catalog.get_location(GameState.location_id) if Catalog else null
+	var spawn_x := loc.defense_spawn_x() if loc else DEFENSE_SPAWN_X
+	var max_x := loc.resolved_player_max_x() if loc else DEFENSE_MAX_X
 	var lane_a := 0
 	var lane_b := mini(2, SECTION_COUNT - 1)
 	var y0 := section_center_y(lane_a)
 	var y1 := section_center_y(lane_b)
 	if index % 2 == 0:
-		return Vector2(DEFENSE_SPAWN_X, y0)
-	return Vector2(DEFENSE_SPAWN_X + 52.0, y1)
+		return Vector2(spawn_x, y0)
+	return Vector2(minf(spawn_x + 40.0, max_x - 8.0), y1)
 
 
 static func zombie_spawn(location_id: String, barricade_id: String, lane: int) -> Vector2:

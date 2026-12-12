@@ -1,0 +1,197 @@
+{
+  "set_id": "riot_police",
+  "sheet": "res://assets/sprites/zombies/riot_police_sheet.png",
+  "cell_width": 146,
+  "cell_height": 128,
+  "columns": 6,
+  "rows": 23,
+  "baseline": 120,
+  "target_standing": 96,
+  "animations": {
+    "walk_left": {
+      "row": 0,
+      "col": 0,
+      "frames": 6,
+      "fps": 8.0,
+      "loop": true
+    },
+    "walk_right": {
+      "row": 1,
+      "col": 0,
+      "frames": 6,
+      "fps": 8.0,
+      "loop": true
+    },
+    "idle": {
+      "row": 2,
+      "col": 0,
+      "frames": 4,
+      "fps": 4.0,
+      "loop": true
+    },
+    "attack_left": {
+      "row": 3,
+      "col": 0,
+      "frames": 4,
+      "fps": 10.0,
+      "loop": false
+    },
+    "attack_right": {
+      "row": 4,
+      "col": 0,
+      "frames": 4,
+      "fps": 10.0,
+      "loop": false
+    },
+    "injured_torso": {
+      "row": 5,
+      "col": 0,
+      "frames": 4,
+      "fps": 6.0,
+      "loop": true
+    },
+    "injured_arm": {
+      "row": 6,
+      "col": 0,
+      "frames": 4,
+      "fps": 6.0,
+      "loop": true
+    },
+    "injured_leg": {
+      "row": 7,
+      "col": 0,
+      "frames": 4,
+      "fps": 6.0,
+      "loop": true
+    },
+    "hit_recoil": {
+      "row": 8,
+      "col": 0,
+      "frames": 4,
+      "fps": 12.0,
+      "loop": false
+    },
+    "hit_body_left": {
+      "row": 9,
+      "col": 0,
+      "frames": 4,
+      "fps": 12.0,
+      "loop": false
+    },
+    "hit_body_right": {
+      "row": 10,
+      "col": 0,
+      "frames": 4,
+      "fps": 12.0,
+      "loop": false
+    },
+    "hit_head_left": {
+      "row": 11,
+      "col": 0,
+      "frames": 4,
+      "fps": 12.0,
+      "loop": false
+    },
+    "hit_head_right": {
+      "row": 12,
+      "col": 0,
+      "frames": 4,
+      "fps": 12.0,
+      "loop": false
+    },
+    "death": {
+      "row": 13,
+      "col": 0,
+      "frames": 6,
+      "fps": 8.0,
+      "loop": false
+    },
+    "fall": {
+      "row": 13,
+      "col": 0,
+      "frames": 6,
+      "fps": 8.0,
+      "loop": false,
+      "alias_of": "death"
+    },
+    "leg_stun": {
+      "row": 14,
+      "col": 0,
+      "frames": 4,
+      "fps": 12.0,
+      "loop": false
+    },
+    "fall_down": {
+      "row": 15,
+      "col": 0,
+      "frames": 6,
+      "fps": 10.0,
+      "loop": false
+    },
+    "crawl_left": {
+      "row": 16,
+      "col": 0,
+      "frames": 6,
+      "fps": 6.0,
+      "loop": true
+    },
+    "crawl_right": {
+      "row": 17,
+      "col": 0,
+      "frames": 6,
+      "fps": 6.0,
+      "loop": true
+    },
+    "crawl_attack_left": {
+      "row": 18,
+      "col": 0,
+      "frames": 4,
+      "fps": 8.0,
+      "loop": false
+    },
+    "crawl_attack_right": {
+      "row": 19,
+      "col": 0,
+      "frames": 4,
+      "fps": 8.0,
+      "loop": false
+    },
+    "crawl_death": {
+      "row": 20,
+      "col": 0,
+      "frames": 6,
+      "fps": 8.0,
+      "loop": false
+    },
+    "headshot_death": {
+      "row": 21,
+      "col": 0,
+      "frames": 6,
+      "fps": 8.0,
+      "loop": false
+    },
+    "headshot_death_partial": {
+      "row": 22,
+      "col": 0,
+      "frames": 6,
+      "fps": 8.0,
+      "loop": false
+    },
+    "run_left": {
+      "row": 0,
+      "col": 0,
+      "frames": 6,
+      "fps": 13.0,
+      "loop": true,
+      "source": "walk_left"
+    },
+    "run_right": {
+      "row": 1,
+      "col": 0,
+      "frames": 6,
+      "fps": 13.0,
+      "loop": true,
+      "source": "walk_right"
+    }
+  }
+}

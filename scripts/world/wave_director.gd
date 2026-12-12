@@ -131,7 +131,8 @@ func _spawn(type_id: String, lane: int, force_sprinter: bool = false) -> void:
 			z.name,
 			z.position,
 			z.target_barricade,
-			z.target_section
+			z.target_section,
+			bool(z.get("has_helmet"))
 		)
 
 
@@ -143,19 +144,23 @@ func _net_spawn_zombie(
 	node_name: String,
 	pos: Vector2,
 	bid: String,
-	section: int
+	section: int,
+	p_has_helmet: bool = true
 ) -> void:
 	if Net.is_server(self):
 		return
 	var host := get_parent().get_node_or_null("Entities/Zombies")
 	if host == null:
 		host = get_parent()
-	if host and host.get_node_or_null(node_name) != null:
+	var existing: Node = host.get_node_or_null(node_name) if host else null
+	if existing:
+		_retarget_spawned_zombie(existing, type_id, lane, sprinter, pos, bid, section, p_has_helmet)
 		return
 	var scene: PackedScene = load("res://scenes/entities/zombie.tscn")
 	if scene == null:
 		return
 	var z: Node2D = scene.instantiate()
+	z.name = node_name
 	z.type_id = type_id
 	z.lane = lane
 	z.is_sprinter = sprinter
@@ -163,9 +168,38 @@ func _net_spawn_zombie(
 	z.target_barricade = bid
 	z.target_section = section
 	z.position = pos
-	z.name = node_name
+	if "has_helmet" in z:
+		z.has_helmet = p_has_helmet
 	if host:
 		host.add_child(z, true)
+	if z.has_method("apply_network_spawn"):
+		z.apply_network_spawn(type_id, lane, sprinter, pos, bid, section, p_has_helmet)
+
+
+func _retarget_spawned_zombie(
+	z: Node,
+	type_id: String,
+	lane: int,
+	sprinter: bool,
+	pos: Vector2,
+	bid: String,
+	section: int,
+	p_has_helmet: bool
+) -> void:
+	## MultiplayerSpawner clones zombie.tscn with default type_id="standard".
+	## Apply the host's type_id + has_helmet so join peers match riot_police.
+	if z.has_method("apply_network_spawn"):
+		z.apply_network_spawn(type_id, lane, sprinter, pos, bid, section, p_has_helmet)
+		return
+	z.set("type_id", type_id)
+	z.set("lane", lane)
+	z.set("is_sprinter", sprinter)
+	z.set("starts_running", sprinter)
+	z.set("target_barricade", bid)
+	z.set("target_section", section)
+	if z is Node2D:
+		(z as Node2D).position = pos
+	z.set("has_helmet", p_has_helmet)
 
 
 func spawn_one(type_id: String, lane: int = 0, force_sprinter: bool = false) -> Node:

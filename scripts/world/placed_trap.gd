@@ -20,7 +20,6 @@ func _ready() -> void:
 		sprite.name = "Model"
 		sprite.centered = true
 		sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-		sprite.scale = Vector2(TrapSystem.DISPLAY_SCALE, TrapSystem.DISPLAY_SCALE)
 		add_child(sprite)
 	_refresh_visual()
 
@@ -79,6 +78,8 @@ func spawn_burst() -> void:
 func _refresh_visual() -> void:
 	if sprite == null:
 		return
+	var ps := PerspectiveScale.at_y(global_position.y)
+	sprite.scale = Vector2(TrapSystem.DISPLAY_SCALE * ps, TrapSystem.DISPLAY_SCALE * ps)
 	sprite.texture = TrapSystem.trap_texture(trap_type, trap_state, blink_on)
 	if trap_state == TrapSystem.STATE_SPENT and trap_type != TrapSystem.BEAR_TRAP:
 		modulate = Color(0.55, 0.55, 0.55, 0.7)

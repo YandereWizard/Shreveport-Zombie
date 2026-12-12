@@ -5,6 +5,7 @@ var zombies: Dictionary = {}
 var buildings: Dictionary = {}
 var nights: Dictionary = {}
 var locations: Dictionary = {}
+var barricade_kits: Dictionary = {}
 var characters: Dictionary = {}
 var survivors: Dictionary = {}
 var radio_lines: Array = []
@@ -13,6 +14,7 @@ var radio_lines: Array = []
 func _ready() -> void:
 	_build_defaults()
 	_try_load_tres()
+	_load_barricade_kits()
 
 
 func get_weapon(id: String) -> WeaponData:
@@ -49,6 +51,12 @@ func get_location(id: String) -> LocationData:
 	return locations.get(id, locations.get("residential"))
 
 
+func get_barricade_kit(id: String) -> BarricadeKit:
+	if id != "" and barricade_kits.has(id):
+		return barricade_kits[id]
+	return barricade_kits.get("residential")
+
+
 func get_character(id: String) -> CharacterData:
 	return characters.get(id)
 
@@ -74,6 +82,27 @@ func _try_load_tres() -> void:
 	_merge_dir("res://data/locations", locations)
 	_merge_dir("res://data/characters", characters)
 	_merge_dir("res://data/survivors", survivors)
+
+
+func _load_barricade_kits() -> void:
+	var dir_path := "res://data/barricade_kits"
+	var da := DirAccess.open(dir_path)
+	if da == null:
+		if not barricade_kits.has("residential"):
+			barricade_kits["residential"] = BarricadeKit.fallback_residential()
+		return
+	da.list_dir_begin()
+	var fname := da.get_next()
+	while fname != "":
+		var clean := fname.replace(".remap", "")
+		if clean.ends_with(".json"):
+			var raw := FileAccess.get_file_as_string(dir_path.path_join(clean))
+			var kit := BarricadeKit.from_json_text(raw)
+			if kit and kit.id != "":
+				barricade_kits[kit.id] = kit
+		fname = da.get_next()
+	if not barricade_kits.has("residential"):
+		barricade_kits["residential"] = BarricadeKit.fallback_residential()
 
 
 func _merge_dir(path: String, into: Dictionary) -> void:
@@ -136,12 +165,20 @@ func _build_defaults() -> void:
 	zombies["standard"] = _zom("standard", "Standard Zombie", 40.0, 90.0, false, 0.0, false, 8.0, 1.2, 12.0, 20.0, Color(0.2, 0.24, 0.16), Color(0.7, 0.12, 0.08))
 	zombies["armored"] = _zom("armored", "Armored Zombie", 34.0, 130.0, true, 46.0, false, 10.0, 1.3, 14.0, 24.0, Color(0.18, 0.2, 0.22), Color(0.55, 0.1, 0.08))
 	zombies["armed"] = _zom("armed", "Armed Zombie", 38.0, 100.0, false, 0.0, true, 9.0, 1.1, 16.0, 34.0, Color(0.24, 0.2, 0.14), Color(0.75, 0.18, 0.08))
+	## ~2.78× standard body HP. Head hitbox / headshot multiplier / overkill stay identical.
+	zombies["heavy"] = _zom("heavy", "Heavy Zombie", 28.0, 250.0, false, 0.0, false, 10.0, 1.35, 14.0, 24.0, Color(0.18, 0.16, 0.14), Color(0.58, 0.10, 0.08))
+	var riot: ZombieData = _zom("riot_police", "Armored Riot Police Zombie", 32.0, 120.0, true, 1.0, false, 11.0, 1.35, 16.0, 26.0, Color(0.14, 0.16, 0.20), Color(0.58, 0.10, 0.08))
+	riot.body_armor = true
+	riot.helmet_absorb = 1.0
+	zombies["riot_police"] = riot
 
 	characters["convict"] = _chr("convict", "The Convict", "Recently released", "Did his time. The pager still thinks someone is coming to pick him up. They aren't.", Color(0.42, 0.28, 0.18), Color(0.72, 0.42, 0.16), 26, 62)
 	characters["big_mike"] = _chr("big_mike", "Big Mike", "Neighborhood tough", "Loud enough that the dead might actually listen. This is his street.", Color(0.28, 0.22, 0.2), Color(0.55, 0.18, 0.14), 34, 70)
 
-	locations["residential"] = _loc("residential", "Residential House", "One primary approach off a quiet Highland block. Four vertical lanes, right-side porch defense.", PackedStringArray(["front"]), 4, 656, 1044, 1256, 1256, 88, 640, 40)
-	locations["commercial"] = _loc("commercial", "Small Commercial Property", "A boarded storefront on Line Ave. Front lot (upper) and alley (lower) — two vertical 4-section walls.", PackedStringArray(["front", "alley"]), 4, 656, 1044, 1256, 1256, 88, 640, 40)
+	locations["residential"] = _loc("residential", "Residential House", "One primary approach off a quiet Highland block. Six breakable barricade segments, right-side porch defense.", PackedStringArray(["front"]), 6, 656, 1044, 1176, 1256, 88, 640, 40, 5.5, "residential")
+	locations["commercial"] = _loc("commercial", "Small Commercial Property", "A boarded storefront on Line Ave. Front lot (upper) and alley (lower) — two vertical 6-segment walls.", PackedStringArray(["front", "alley"]), 6, 656, 1044, 1256, 1256, 88, 640, 40, 8.8, "residential")
+	locations["farm"] = _loc("farm", "Rural Farm", "Caddo Parish pasture at dusk. One hay-and-tire wall, six breakable bays, porch defense behind the farmhouse.", PackedStringArray(["front"]), 6, 656, 1044, 1188, 1256, 88, 640, 40, 6.0, "farm", "res://assets/sprites/world/farm_scene.png", "CADDO PARISH FARM  •  hold the hay-and-tire wall")
+	locations["casino"] = _loc("casino", "Riverfront Casino", "Shreveport riverfront terrace. Bright neon and brass, Red River behind the lamps, six breakable slot-machine bays.", PackedStringArray(["front"]), 6, 656, 1044, 1192.8, 1256, 88, 640, 40, 6.2, "casino", "res://assets/sprites/world/casino_scene_padded.png", "RIVERFRONT CASINO — SHREVEPORT  •  hold the slot-machine wall")
 
 	buildings["convenience"] = _bldg("convenience", "Caddo Corner Mart", "Coolers are warm. The lot is worse.", 2, 0.16, {
 		"food": 3.0, "ammo_pistol": 2.2, "ammo_revolver": 0.6, "meds": 1.2, "materials": 0.8, "misc": 1.4, "weapon": 0.35
@@ -279,17 +316,17 @@ func _build_defaults() -> void:
 		{"delay": 9.0, "spawns": [{"type": "standard", "count": 3, "interval": 1.1, "lane": 1}, {"type": "standard", "count": 3, "interval": 1.15, "lane": 3}]},
 		{"delay": 18.0, "spawns": [{"type": "standard", "count": 2, "interval": 0.9, "lane": 0}, {"type": "standard", "count": 3, "interval": 0.95, "lane": 2}]},
 	])
-	nights[2] = _night(2, "Night 2 — Helmets & Hardware", "Someone in a riot lid. Someone still holding a gun like it matters.", 2.6, 1.35, [
+	nights[2] = _night(2, "Night 2 — Helmets & Hardware", "Someone in a riot lid. Someone still holding a gun like it matters. Something heavier is coming up the yard.", 2.6, 1.35, [
 		{"delay": 1.0, "spawns": [{"type": "standard", "count": 3, "interval": 1.0, "lane": 0}, {"type": "standard", "count": 2, "interval": 1.05, "lane": 2}]},
-		{"delay": 8.0, "spawns": [{"type": "armored", "count": 1, "interval": 1.6, "lane": 1}, {"type": "armored", "count": 1, "interval": 1.7, "lane": 3}, {"type": "standard", "count": 2, "interval": 0.9, "lane": 0}, {"type": "standard", "count": 2, "interval": 0.95, "lane": 2}]},
+		{"delay": 8.0, "spawns": [{"type": "armored", "count": 1, "interval": 1.6, "lane": 1}, {"type": "armored", "count": 1, "interval": 1.7, "lane": 3}, {"type": "heavy", "count": 1, "interval": 1.8, "lane": 2}, {"type": "standard", "count": 2, "interval": 0.9, "lane": 0}, {"type": "standard", "count": 2, "interval": 0.95, "lane": 2}]},
 		{"delay": 16.0, "spawns": [{"type": "armed", "count": 1, "interval": 0.2, "lane": 1}, {"type": "standard", "count": 3, "interval": 0.8, "lane": 0}, {"type": "standard", "count": 3, "interval": 0.85, "lane": 3}]},
-		{"delay": 26.0, "spawns": [{"type": "armored", "count": 1, "interval": 1.2, "lane": 0}, {"type": "armored", "count": 1, "interval": 1.3, "lane": 2}, {"type": "standard", "count": 3, "interval": 0.75, "lane": 1}, {"type": "standard", "count": 2, "interval": 0.8, "lane": 3}]},
+		{"delay": 26.0, "spawns": [{"type": "armored", "count": 1, "interval": 1.2, "lane": 0}, {"type": "armored", "count": 1, "interval": 1.3, "lane": 2}, {"type": "heavy", "count": 1, "interval": 1.4, "lane": 1}, {"type": "standard", "count": 3, "interval": 0.75, "lane": 1}, {"type": "standard", "count": 2, "interval": 0.8, "lane": 3}]},
 	])
-	nights[3] = _night(3, "Night 3 — The Porch Goes", "If the furniture holds, you get a morning. If it doesn't, you get a yard full of teeth.", 2.0, 1.8, [
+	nights[3] = _night(3, "Night 3 — The Porch Goes", "If the furniture holds, you get a morning. If it doesn't, you get a yard full of teeth. Riot lids on the street.", 2.0, 1.8, [
 		{"delay": 0.8, "spawns": [{"type": "standard", "count": 3, "interval": 0.7, "lane": 0}, {"type": "standard", "count": 3, "interval": 0.72, "lane": 2}]},
-		{"delay": 7.0, "spawns": [{"type": "armored", "count": 2, "interval": 1.0, "lane": 1}, {"type": "armored", "count": 1, "interval": 1.05, "lane": 3}, {"type": "armed", "count": 1, "interval": 0.2, "lane": 0}]},
-		{"delay": 14.0, "spawns": [{"type": "standard", "count": 4, "interval": 0.55, "lane": 0}, {"type": "standard", "count": 4, "interval": 0.58, "lane": 2}, {"type": "armored", "count": 1, "interval": 1.1, "lane": 1}, {"type": "armored", "count": 1, "interval": 1.15, "lane": 3}]},
-		{"delay": 22.0, "spawns": [{"type": "armed", "count": 1, "interval": 1.4, "lane": 0}, {"type": "armed", "count": 1, "interval": 1.5, "lane": 2}, {"type": "standard", "count": 4, "interval": 0.5, "lane": 1}, {"type": "standard", "count": 3, "interval": 0.52, "lane": 3}, {"type": "armored", "count": 2, "interval": 0.9, "lane": 0}, {"type": "armored", "count": 1, "interval": 0.95, "lane": 2}]},
+		{"delay": 7.0, "spawns": [{"type": "armored", "count": 2, "interval": 1.0, "lane": 1}, {"type": "armored", "count": 1, "interval": 1.05, "lane": 3}, {"type": "armed", "count": 1, "interval": 0.2, "lane": 0}, {"type": "heavy", "count": 1, "interval": 1.25, "lane": 2}, {"type": "riot_police", "count": 1, "interval": 1.4, "lane": 2}]},
+		{"delay": 14.0, "spawns": [{"type": "standard", "count": 4, "interval": 0.55, "lane": 0}, {"type": "standard", "count": 4, "interval": 0.58, "lane": 2}, {"type": "armored", "count": 1, "interval": 1.1, "lane": 1}, {"type": "armored", "count": 1, "interval": 1.15, "lane": 3}, {"type": "riot_police", "count": 1, "interval": 1.25, "lane": 0}]},
+		{"delay": 22.0, "spawns": [{"type": "armed", "count": 1, "interval": 1.4, "lane": 0}, {"type": "armed", "count": 1, "interval": 1.5, "lane": 2}, {"type": "standard", "count": 4, "interval": 0.5, "lane": 1}, {"type": "standard", "count": 3, "interval": 0.52, "lane": 3}, {"type": "armored", "count": 2, "interval": 0.9, "lane": 0}, {"type": "armored", "count": 1, "interval": 0.95, "lane": 2}, {"type": "heavy", "count": 2, "interval": 1.1, "lane": 3}, {"type": "riot_police", "count": 2, "interval": 1.1, "lane": 1}]},
 	])
 
 	radio_lines = [
@@ -352,7 +389,7 @@ func _chr(id, name, title, bio, body, accent, w, h) -> CharacterData:
 	return c
 
 
-func _loc(id, name, desc, bids, lanes, gy, pmin, pmax, bmax, pminy := 88.0, pmaxy := 640.0, bmin := 40.0) -> LocationData:
+func _loc(id, name, desc, bids, lanes, gy, pmin, pmax, bmax, pminy := 88.0, pmaxy := 640.0, bmin := 40.0, lane_bodies := 5.5, kit_id := "residential", scene := "", label := "") -> LocationData:
 	var l := LocationData.new()
 	l.id = id
 	l.display_name = name
@@ -367,6 +404,12 @@ func _loc(id, name, desc, bids, lanes, gy, pmin, pmax, bmax, pminy := 88.0, pmax
 	l.breach_min_x = bmin
 	l.breach_max_x = bmax
 	l.barricade_x = BarricadeSystem.BARRICADE_X
+	l.defense_lane_body_widths = lane_bodies
+	l.barricade_kit_id = kit_id if str(kit_id) != "" else "residential"
+	l.scene_path = scene
+	l.map_label = label
+	if lane_bodies > 0.01:
+		l.player_max_x = l.player_min_x + l.defense_lane_width_px()
 	return l
 
 

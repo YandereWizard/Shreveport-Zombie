@@ -120,7 +120,7 @@ func _setup_animation() -> void:
 		sprite.sprite_frames = SpriteFactory.survivor_sprite_frames(profile_id)
 		sprite.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 		sprite.centered = true
-		var sc := SurvivorAnimationLibrary.world_scale_for(profile_id)
+		var sc := world_scale()
 		sprite.scale = Vector2(sc, sc)
 	anim_sm = SurvivorAnimStateMachine.new()
 	anim_sm.bind(sprite, profile_id)
@@ -129,9 +129,48 @@ func _setup_animation() -> void:
 		anim_sm.death_finished.connect(_on_death_finished)
 
 
+var _last_persp: float = -1.0
+const BODY_SIZE := Vector2(20, 58)
+const BODY_OFF := Vector2(0, -29)
+
+
+func base_world_scale() -> float:
+	return SurvivorAnimationLibrary.world_scale_for(profile_id)
+
+
+func world_scale() -> float:
+	return PerspectiveScale.combined(base_world_scale(), global_position.y)
+
+
+func _sync_perspective() -> void:
+	var p := PerspectiveScale.at_y(global_position.y)
+	if absf(p - _last_persp) < 0.006:
+		return
+	_last_persp = p
+	var sc := base_world_scale() * p
+	if sprite:
+		sprite.scale = Vector2(sc, sc)
+	var body := get_node_or_null("CollisionShape2D") as CollisionShape2D
+	if body:
+		var rect := RectangleShape2D.new()
+		rect.size = BODY_SIZE * p
+		body.shape = rect
+		body.position = BODY_OFF * p
+	if name_label:
+		name_label.z_index = 8
+		name_label.offset_top = -86.0 * p
+		name_label.offset_bottom = -66.0 * p
+	if hp_bar:
+		hp_bar.z_index = 8
+		hp_bar.offset_top = -70.0 * p
+		hp_bar.offset_bottom = -66.0 * p
+
+
 func _physics_process(delta: float) -> void:
 	if not is_inside_tree():
 		return
+	DepthSort.apply(self)
+	_sync_perspective()
 	var rec := _record()
 	if rec.is_empty() or not rec.get("alive", true):
 		_die(delta)
@@ -207,7 +246,7 @@ func _tick_defend(delta: float) -> void:
 		threat_d = global_position.distance_to(threat.global_position)
 	var in_threat := _zombie_is_close_threat(threat, threat_d)
 	if in_threat:
-		var dest_x := SurvivorPosts.RETREAT_MAX_X
+		var dest_x := SurvivorPosts.lane_max_x() - 16.0
 		if global_position.x >= dest_x - 1.5:
 			cornered = true
 			behavior = "cornered"
@@ -415,23 +454,31 @@ func _orient_weapon() -> void:
 		_weapon_visual_id = wid
 		if weapon_sprite:
 			weapon_sprite.texture = SpriteFactory.weapon_texture(wid)
-	var vis := SpriteFactory.weapon_display_scale(wid) * 0.92
 	var left := facing < 0.0
 	var aim := PI if left else 0.0
-	var s := SurvivorAnimationLibrary.world_scale_for(profile_id)
+	var s := sprite.scale.y if sprite else world_scale()
+	var cat := anim_sm.weapon_category if anim_sm else SurvivorAnimationLibrary.SMALL_WEAPON
+	var shoulder := SurvivorAnimationLibrary.shoulder_offset(profile_id, left, s, cat)
+	var pose := WeaponGrip.POSE_RELOAD if reload_left > 0.0 else WeaponGrip.POSE_AIM
+	var progress := 0.45
 	if reload_left > 0.0:
-		var cat := anim_sm.weapon_category if anim_sm else SurvivorAnimationLibrary.SMALL_WEAPON
-		var shoulder := SurvivorAnimationLibrary.shoulder_offset(profile_id, left, s, cat)
-		muzzle.position = WeaponGrip.reload_hand(left, s, shoulder)
-		muzzle.rotation = WeaponGrip.weapon_angle(WeaponGrip.POSE_RELOAD, aim, left)
+		var w: WeaponData = Catalog.get_weapon(wid)
+		if w and w.reload_seconds > 0.001:
+			progress = clampf(1.0 - reload_left / w.reload_seconds, 0.0, 1.0)
+	muzzle.rotation = WeaponGrip.weapon_angle(pose, aim, left, progress)
+	if anim_sm and anim_sm.uses_aim_arms():
+		muzzle.position = WeaponGrip.hand_local(pose, left, s, shoulder, aim, progress)
+	elif pose == WeaponGrip.POSE_RELOAD:
+		muzzle.position = WeaponGrip.reload_hand_at(progress, left, s, shoulder)
+	elif anim_sm:
+		muzzle.position = anim_sm.muzzle_local()
 	else:
-		muzzle.rotation = aim
-		if anim_sm:
-			muzzle.position = anim_sm.muzzle_local()
+		muzzle.position = WeaponGrip.fallback_hand(left, s)
 	if weapon_sprite:
-		weapon_sprite.centered = true
-		weapon_sprite.scale = Vector2(vis, -vis if left else vis)
+		WeaponGrip.seat_overlay(weapon_sprite, wid, left)
 		weapon_sprite.z_index = 1
+		if dying:
+			weapon_sprite.visible = false
 
 
 func _update_hp_bar() -> void:
