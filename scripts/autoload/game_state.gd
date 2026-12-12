@@ -26,7 +26,8 @@ var test_mode: bool = false
 var rng := RandomNumberGenerator.new()
 
 var shared_inventory: Dictionary = {}
-var unlocked_weapons: Array = ["pistol"]
+const STARTER_WEAPONS: Array = ["pistol", "hunting_rifle"]
+var unlocked_weapons: Array = ["pistol", "hunting_rifle"]
 var barricades: Dictionary = {}
 var survivors: Array = []
 var player_runtime: Dictionary = {}
@@ -113,7 +114,7 @@ func reset_run_economy() -> void:
 		"ammo_shotgun": 0,
 		"ammo_assault": 0,
 	}
-	unlocked_weapons = ["pistol"]
+	unlocked_weapons = STARTER_WEAPONS.duplicate()
 	survivors.clear()
 	last_loot.clear()
 	last_search_result.clear()

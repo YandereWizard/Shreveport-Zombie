@@ -105,7 +105,8 @@ func _run_host() -> void:
 			var hp0: float = z.hp
 			z.take_hit(Catalog.get_weapon("pistol"), "body", 1)
 			_mark("zombie_damage", z.hp < hp0)
-			z.take_hit(Catalog.get_weapon("hunting_rifle"), "head", 1)
+			z.take_hit(Catalog.get_weapon("hunting_rifle"), "head", 1, Vector2(-1.0, 0.0))
+			_mark("host_headshot_splatter", z.get_node_or_null("HeadshotSplatter") != null)
 	GameState.damage_barricade("front", 40)
 	_mark("barricade_damaged", GameState.barricade_pct("front") < 100.0)
 	GameState.reset_run_economy()
@@ -227,6 +228,17 @@ func _run_join() -> void:
 		_mark("client_independent_move", true)
 		_mark("client_vertical_move", absf(me.global_position.y - (y0 - 40.0)) < 1.0)
 	await _wait(1.2)
+	var saw_splat := false
+	var splat_t0 := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - splat_t0 < 2500:
+		for n in get_tree().get_nodes_in_group("zombies"):
+			if n.get_node_or_null("HeadshotSplatter") != null:
+				saw_splat = true
+				break
+		if saw_splat:
+			break
+		await get_tree().process_frame
+	_mark("client_headshot_splatter", saw_splat)
 	_mark("sees_zombie_or_damage", GameState.zombies_spawned_total >= 0)
 	t0 = Time.get_ticks_msec()
 	while GameState.barricade_gap_index("front") < 0 and Time.get_ticks_msec() - t0 < 8000:
