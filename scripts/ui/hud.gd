@@ -21,6 +21,7 @@ var revolver_button: Button
 var shotgun_button: Button
 var mp5_button: Button
 var chainsaw_button: Button
+var crossbow_button: Button
 var auto_fire_fallback: bool = false
 var _auto_fire_button_lit: int = -1
 
@@ -66,12 +67,13 @@ func bind() -> void:
 	DialogueDirector.line_spoken.connect(func(s, t): dialogue_label.text = "%s: %s" % [s, t])
 	GameState.barricade_changed.connect(func(_i, _h, p, v): bar_label.text = "Barricade %d%%  [%s]" % [int(p), v])
 	pistol_button = _equip_btn(root, "1  PISTOL", "EquipPistolButton", Vector2(24, 688), "pistol")
-	rifle_button = _equip_btn(root, "2  RIFLE", "EquipRifleButton", Vector2(118, 688), "hunting_rifle")
-	revolver_button = _equip_btn(root, "3  REV", "EquipRevolverButton", Vector2(212, 688), "revolver")
-	shotgun_button = _equip_btn(root, "4  SG", "EquipShotgunButton", Vector2(306, 688), "shotgun")
-	mp5_button = _equip_btn(root, "5  MP5", "EquipMp5Button", Vector2(400, 688), "mp5")
-	bat_button = _equip_btn(root, "6  BAT", "EquipBatButton", Vector2(494, 688), "baseball_bat")
-	chainsaw_button = _equip_btn(root, "7  SAW", "EquipChainsawButton", Vector2(588, 688), "chainsaw")
+	rifle_button = _equip_btn(root, "2  RIFLE", "EquipRifleButton", Vector2(110, 688), "hunting_rifle")
+	revolver_button = _equip_btn(root, "3  REV", "EquipRevolverButton", Vector2(196, 688), "revolver")
+	shotgun_button = _equip_btn(root, "4  SG", "EquipShotgunButton", Vector2(282, 688), "shotgun")
+	mp5_button = _equip_btn(root, "5  MP5", "EquipMp5Button", Vector2(368, 688), "mp5")
+	bat_button = _equip_btn(root, "6  BAT", "EquipBatButton", Vector2(454, 688), "baseball_bat")
+	chainsaw_button = _equip_btn(root, "7  SAW", "EquipChainsawButton", Vector2(540, 688), "chainsaw")
+	crossbow_button = _equip_btn(root, "8  XBOW", "EquipCrossbowButton", Vector2(626, 688), "crossbow")
 	mag_bar_bg = ColorRect.new()
 	mag_bar_bg.name = "MagBarBg"
 	mag_bar_bg.position = Vector2(24, 662)
@@ -159,7 +161,7 @@ func ammo_readout(w: WeaponData, rt: Dictionary) -> String:
 
 
 func _equip_btn(root: Control, label: String, node_name: String, pos: Vector2, weapon_id: String) -> Button:
-	var b := ThemeUtil.button(root, label, pos, Vector2(90, 28))
+	var b := ThemeUtil.button(root, label, pos, Vector2(82, 28))
 	b.name = node_name
 	b.focus_mode = Control.FOCUS_NONE
 	b.mouse_filter = Control.MOUSE_FILTER_STOP

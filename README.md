@@ -24,7 +24,7 @@ Solo: Host Game, Ready, Start Night without a second player.
 | Aim | Mouse |
 | Fire | Left click or J |
 | Reload | Automatic (empty mag, or a short pause with a partial mag) |
-| Weapons | 1 pistol, 2 hunting rifle, 3 revolver, 4 shotgun, 5 MP5, 6 baseball bat, 7 chainsaw; Q/E cycle |
+| Weapons | 1 pistol, 2 hunting rifle, 3 revolver, 4 shotgun, 5 MP5, 6 baseball bat, 7 chainsaw, 8 crossbow; Q/E cycle |
 | Radio | T |
 | Pause (local UI only) | Esc |
 
@@ -45,9 +45,9 @@ Barricades are a **shared, data-driven illustrated wall**: maps plug in a chroma
 3. **Daylight map** — shared search budget, pick a building (grocery, houses, garage, tax office). Loot and occasional recruits sync for both players.
 4. After **Night 3**, pick the next hole: **Residential House** (one lane), **Rural Farm** (hay-and-tire wall, 6.0 body-width porch), **Riverfront Casino** (slot-machine wall, 6.2 body-width terrace), or **Small Commercial Property** (front + alley).
 
-Starter loadout is the **Pistol**, **Hunting Rifle** (bolt-action, 1-tap headshots), **Revolver**, **Shotgun**, **MP5**, **Baseball Bat**, and **Chainsaw**. The assault rifle still comes off the neighborhood. Hold fire on the chainsaw for a continuous buzz-saw; the bat remains a single swing.
+Starter loadout is the **Pistol**, **Hunting Rifle** (bolt-action, 1-tap headshots), **Revolver**, **Shotgun**, **MP5**, **Baseball Bat**, **Chainsaw**, and **Crossbow** (piercing bolt, slow crank reload). The assault rifle still comes off the neighborhood. Hold fire on the chainsaw for a continuous buzz-saw; the bat remains a single swing.
 
-Survival time is tracked per night/location (**10 XP per minute**). Main Menu → **Unlocks** is a placeholder; no rewards yet.
+Survival time is tracked per night/location (**10 XP per minute**). Main Menu → **Unlocks** spends that XP on the Crossbow's Bloons-style branches (broadhead pierce, quick-crank / incendiary, explosive).
 
 ## Project layout
 
@@ -71,7 +71,7 @@ python3 tools/gen_art.py
 python3 tools/run_all_tests.py
 ```
 
-Covers menu/settings/pause integrity, all eight weapons (including shotgun buckshot, MP5 auto, revolver cylinder, and chainsaw buzz-saw), headshot vs body, helmet break, barricade 100/75/50/25/0 + breach, scavenging + survivor assignment, 3-night progression + commercial map, and a **real two-process localhost Host+Join** ENet session.
+Covers menu/settings/pause integrity, all nine weapons (including shotgun buckshot, MP5 auto, revolver cylinder, chainsaw buzz-saw, and the piercing crossbow), headshot vs body, helmet break, barricade 100/75/50/25/0 + breach, scavenging + survivor assignment, 3-night progression + commercial map, and a **real two-process localhost Host+Join** ENet session.
 
 ## Known limits
 

@@ -299,6 +299,9 @@ func run(args: PackedStringArray) -> void:
 	await _shot_caleb_weapon("revolver", "caleb_firing_revolver.png", true)
 	await _shot_caleb_weapon("chainsaw", "caleb_holding_chainsaw.png", false)
 	await _shot_caleb_weapon("chainsaw", "caleb_chainsaw_buzz.png", true)
+	await _shot_caleb_weapon("crossbow", "caleb_holding_crossbow.png", false)
+	await _shot_caleb_weapon("crossbow", "caleb_firing_crossbow.png", true)
+	await _shot_crossbow_reload("caleb_reloading_crossbow.png")
 	await _shot_leg_crawl_sequence()
 	await _shot_weapon_grip_proof()
 	await _shot_player_guns_reload_check()
@@ -677,6 +680,49 @@ func _shot_caleb_weapon(weapon_id: String, filename: String, firing: bool) -> vo
 				player._orient_weapon()
 			if player.has_method("_update_anim"):
 				player._update_anim(0.016)
+		var cam: Camera2D = night.get_node_or_null("Camera2D")
+		if cam:
+			cam.position = player.global_position + Vector2(-28.0, -36.0)
+			cam.zoom = Vector2(3.4, 3.4)
+			cam.enabled = true
+			cam.make_current()
+	await get_tree().process_frame
+	await get_tree().create_timer(0.10).timeout
+	await _save_shot(filename)
+	night.queue_free()
+	await get_tree().process_frame
+
+
+func _shot_crossbow_reload(filename: String) -> void:
+	GameState.reset_run_economy()
+	GameState.test_mode = true
+	GameState.location_id = "residential"
+	GameState.night_index = 1
+	GameState.ensure_player(1, "convict")
+	GameState.unlock_weapon("crossbow")
+	GameState.equip_weapon(1, "crossbow")
+	var night: Node = load("res://scenes/world/night_defense.tscn").instantiate()
+	add_child(night)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var player: Node = null
+	for n in night.get_tree().get_nodes_in_group("players"):
+		player = n
+		break
+	if player:
+		player.global_position = Vector2(BarricadeSystem.DEFENSE_SPAWN_X - 18.0, BarricadeSystem.section_center_y(1))
+		GameState.equip_weapon(int(player.peer_id), "crossbow")
+		player.refresh_weapon_visual()
+		player.aim_angle = PI
+		player.facing = -1.0
+		GameState.ensure_player(int(player.peer_id)).mag = 0
+		player.reload_left = 0.0
+		player.request_reload()
+		player.reload_left = Catalog.get_weapon("crossbow").reload_seconds * 0.45
+		if player.anim_sm:
+			player.anim_sm.notify_reload()
+		player._update_anim(0.016)
+		player._orient_weapon()
 		var cam: Camera2D = night.get_node_or_null("Camera2D")
 		if cam:
 			cam.position = player.global_position + Vector2(-28.0, -36.0)

@@ -129,6 +129,10 @@ static func tracer_color_for_shot(weapon: WeaponData, _distance: float = 0.0) ->
 	return visible_tracer_color(raw)
 
 
+static func is_bolt_weapon(weapon: WeaponData) -> bool:
+	return CombatResolver.is_bolt_weapon(weapon)
+
+
 static func tracer_endpoints(from: Vector2, to: Vector2) -> PackedVector2Array:
 	var delta := to - from
 	if delta.length() < TRACER_MIN_LENGTH:
@@ -183,6 +187,41 @@ static func make_tracer_line(from: Vector2, to: Vector2, color: Color, hit: bool
 
 static func spawn_tracer(host: Node, from: Vector2, to: Vector2, color: Color, hit: bool) -> Line2D:
 	var line := make_tracer_line(from, to, color, hit)
+	return _attach_tracer(host, line)
+
+
+static func make_bolt_tracer(from: Vector2, to: Vector2, color: Color, hit: bool) -> Line2D:
+	var line := make_tracer_line(from, to, color, hit)
+	line.name = "BoltTracer"
+	line.width = 3.6 if hit else 3.2
+	line.begin_cap_mode = Line2D.LINE_CAP_BOX
+	line.end_cap_mode = Line2D.LINE_CAP_BOX
+	var bolt := Sprite2D.new()
+	bolt.name = "BoltSprite"
+	bolt.texture = SpriteFactory.bolt_projectile_texture()
+	bolt.centered = true
+	bolt.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	var pts := tracer_endpoints(from, to)
+	var delta: Vector2 = pts[1] - pts[0]
+	bolt.rotation = delta.angle()
+	bolt.position = pts[1]
+	bolt.z_index = 1
+	line.add_child(bolt)
+	return line
+
+
+static func spawn_bolt_tracer(host: Node, from: Vector2, to: Vector2, color: Color, hit: bool) -> Line2D:
+	var line := make_bolt_tracer(from, to, color, hit)
+	return _attach_tracer(host, line)
+
+
+static func spawn_shot_tracer(host: Node, from: Vector2, to: Vector2, color: Color, hit: bool, weapon: WeaponData = null) -> Line2D:
+	if is_bolt_weapon(weapon):
+		return spawn_bolt_tracer(host, from, to, color, hit)
+	return spawn_tracer(host, from, to, color, hit)
+
+
+static func _attach_tracer(host: Node, line: Line2D) -> Line2D:
 	if host == null or not host.is_inside_tree():
 		return line
 	var tree := host.get_tree()
@@ -194,10 +233,16 @@ static func spawn_tracer(host: Node, from: Vector2, to: Vector2, color: Color, h
 			parent = tree.root
 	parent.add_child(line)
 	var life := TRACER_LIFE_TEST if GameState.test_mode else TRACER_LIFE
+	if is_bolt_weapon_line(line):
+		life *= 1.35
 	if tree:
 		var t := tree.create_timer(life)
 		t.timeout.connect(line.queue_free)
 	return line
+
+
+static func is_bolt_weapon_line(line: Line2D) -> bool:
+	return line != null and (line.name == "BoltTracer" or line.get_node_or_null("BoltSprite") != null)
 
 
 static func spawn_predicted_tracers(host: Node, origin: Vector2, angle: float, weapon: WeaponData) -> Array:
@@ -208,7 +253,7 @@ static func spawn_predicted_tracers(host: Node, origin: Vector2, angle: float, w
 	var travel := tracer_travel(weapon)
 	for pellet_angle in pellet_shot_angles(weapon, angle):
 		var dir := Vector2.from_angle(pellet_angle)
-		var line := spawn_tracer(host, origin, origin + dir * travel, color, false)
+		var line := spawn_shot_tracer(host, origin, origin + dir * travel, color, false, weapon)
 		if line:
 			spawned.append(line)
 	return spawned

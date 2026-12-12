@@ -123,6 +123,8 @@ const CHAINSAW_ON_SCREEN_MIN := 36.0
 const CHAINSAW_ON_SCREEN_MAX := 40.0
 const AR_ON_SCREEN_MIN := 36.0
 const AR_ON_SCREEN_MAX := 42.0
+const CROSSBOW_ON_SCREEN_MIN := 36.0
+const CROSSBOW_ON_SCREEN_MAX := 42.0
 
 const WEAPON_SPEC := {
 	"pistol": {"size": Vector2i(56, 28), "grip": Vector2(12, 20), "barrel_tip": Vector2(54, 10), "on_screen_length": 19.0},
@@ -134,12 +136,15 @@ const WEAPON_SPEC := {
 	"baseball_bat": {"size": Vector2i(84, 24), "grip": Vector2(16, 12), "barrel_tip": Vector2(80, 12), "on_screen_length": 35.0},
 	"chainsaw": {"size": Vector2i(92, 34), "grip": Vector2(10, 22), "barrel_tip": Vector2(88, 14), "on_screen_length": 38.0},
 	"chainsaw_buzz": {"size": Vector2i(92, 34), "grip": Vector2(10, 22), "barrel_tip": Vector2(88, 14), "on_screen_length": 38.0},
+	"crossbow": {"size": Vector2i(104, 34), "grip": Vector2(18, 24), "barrel_tip": Vector2(100, 12), "on_screen_length": 40.0},
 }
 
 
 static func weapon_spec(id: String) -> Dictionary:
 	if id == "chainsaw_buzz":
 		return WEAPON_SPEC["chainsaw"]
+	if id.begins_with("crossbow"):
+		return WEAPON_SPEC["crossbow"]
 	if WEAPON_SPEC.has(id):
 		return WEAPON_SPEC[id]
 	return WEAPON_SPEC["pistol"]
@@ -171,13 +176,25 @@ static func weapon_drawn_size(id: String) -> Vector2:
 	return Vector2(float(sz.x) * s, float(sz.y) * s)
 
 
-static func weapon_texture(id: String, buzzing: bool = false) -> Texture2D:
+static func crossbow_reload_frame(progress: float) -> int:
+	return clampi(int(floor(clampf(progress, 0.0, 0.999) * 4.0)), 0, 3)
+
+
+static func crossbow_reload_frame_count() -> int:
+	return 4
+
+
+static func weapon_texture(id: String, buzzing: bool = false, reload_progress: float = -1.0) -> Texture2D:
 	var key := id
 	if buzzing and (id == "chainsaw" or id == "chainsaw_buzz"):
 		key = "chainsaw_buzz"
+	var reload_frame := -1
+	if id == "crossbow" and reload_progress >= 0.0:
+		reload_frame = crossbow_reload_frame(reload_progress)
+		key = "crossbow_reload_%d" % reload_frame
 	if _weapon_cache.has(key):
 		return _weapon_cache[key]
-	var spec := weapon_spec(key)
+	var spec := weapon_spec(id)
 	var sz: Vector2i = spec["size"]
 	var img := Image.create(sz.x, sz.y, false, Image.FORMAT_RGBA8)
 	img.fill(Color(0, 0, 0, 0))
@@ -198,8 +215,16 @@ static func weapon_texture(id: String, buzzing: bool = false) -> Texture2D:
 			_draw_chainsaw(img, false)
 		"chainsaw_buzz":
 			_draw_chainsaw(img, true)
+		"crossbow":
+			_draw_crossbow(img, 1.0, true, 3)
 		_:
-			_draw_pistol(img)
+			if key.begins_with("crossbow_reload_"):
+				var crank: Array[float] = [0.08, 0.38, 0.78, 1.0]
+				var t: float = crank[clampi(reload_frame, 0, crank.size() - 1)]
+				var nock := reload_frame >= 3
+				_draw_crossbow(img, t, nock, reload_frame)
+			else:
+				_draw_pistol(img)
 	var tex := ImageTexture.create_from_image(img)
 	_weapon_cache[key] = tex
 	return tex
@@ -235,6 +260,24 @@ static func vest_spark_texture() -> Texture2D:
 	_rect(img, 8, 11, 3, 3, Color(1.0, 0.9, 0.4, 0.65))
 	var tex := ImageTexture.create_from_image(img)
 	_fx_cache["vest_spark"] = tex
+	return tex
+
+
+static func bolt_projectile_texture() -> Texture2D:
+	if _fx_cache.has("bolt_proj"):
+		return _fx_cache["bolt_proj"]
+	var img := Image.create(28, 10, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0, 0, 0, 0))
+	_rect(img, 0, 3, 6, 4, Color(0.62, 0.22, 0.12, 1.0))
+	_rect(img, 1, 2, 4, 2, Color(0.78, 0.32, 0.16, 1.0))
+	_rect(img, 1, 6, 4, 2, Color(0.48, 0.14, 0.08, 1.0))
+	_rect(img, 6, 4, 16, 2, Color(0.52, 0.32, 0.14, 1.0))
+	_rect(img, 8, 3, 12, 1, Color(0.68, 0.46, 0.22, 1.0))
+	_rect(img, 22, 3, 6, 4, Color(0.55, 0.56, 0.58, 1.0))
+	_rect(img, 24, 4, 4, 2, Color(0.78, 0.80, 0.82, 1.0))
+	_rect(img, 26, 4, 2, 2, Color(0.32, 0.34, 0.36, 1.0))
+	var tex := ImageTexture.create_from_image(img)
+	_fx_cache["bolt_proj"] = tex
 	return tex
 
 
@@ -939,6 +982,74 @@ static func _draw_chainsaw(img: Image, buzzing: bool) -> void:
 		_rect(img, 48, 8, 4, 2, Color(1.0, 0.92, 0.45, 0.85))
 		_rect(img, 62, 20, 3, 2, Color(1.0, 0.78, 0.2, 0.7))
 		_rect(img, 74, 9, 3, 2, Color(0.95, 0.95, 0.9, 0.55))
+
+
+static func _draw_crossbow(img: Image, draw_t: float = 1.0, nocked: bool = true, crank_frame: int = 3) -> void:
+	var outline := Color(0.10, 0.06, 0.03, 1)
+	var wood := Color(0.50, 0.30, 0.12, 1)
+	var wood_h := Color(0.68, 0.44, 0.18, 1)
+	var wood_d := Color(0.32, 0.18, 0.07, 1)
+	var steel := Color(0.42, 0.44, 0.46, 1)
+	var steel_h := Color(0.68, 0.70, 0.72, 1)
+	var steel_d := Color(0.18, 0.19, 0.20, 1)
+	var string_c := Color(0.82, 0.78, 0.70, 1)
+	var brass := Color(0.62, 0.46, 0.18, 1)
+	# Stock / tiller.
+	_rect(img, 2, 10, 48, 12, outline)
+	_rect(img, 3, 11, 46, 10, wood)
+	_rect(img, 3, 11, 46, 3, wood_h)
+	_rect(img, 6, 16, 38, 3, wood_d)
+	# Pistol grip at the attach point.
+	_rect(img, 12, 18, 16, 15, outline)
+	_rect(img, 13, 19, 14, 4, wood_h)
+	_rect(img, 14, 22, 13, 5, wood)
+	_rect(img, 15, 26, 12, 5, wood_d)
+	# Trigger / lock.
+	_rect(img, 22, 16, 12, 10, outline)
+	_rect(img, 23, 17, 10, 8, steel_d)
+	_rect(img, 25, 18, 6, 5, Color(0, 0, 0, 0))
+	_rect(img, 27, 17, 2, 6, steel)
+	# Rail.
+	_rect(img, 28, 8, 52, 6, outline)
+	_rect(img, 29, 9, 50, 4, steel_d)
+	_rect(img, 30, 9, 48, 2, steel)
+	# Nut where the string seats when drawn.
+	var nut_x := 36
+	_rect(img, nut_x, 7, 6, 8, brass)
+	_rect(img, nut_x + 1, 8, 4, 3, steel_h)
+	# Prod / bow limbs.
+	_rect(img, 70, 1, 8, 32, outline)
+	_rect(img, 71, 2, 6, 30, steel)
+	_rect(img, 72, 3, 4, 6, steel_h)
+	_rect(img, 72, 25, 4, 6, steel_h)
+	_rect(img, 68, 0, 14, 4, steel_d)
+	_rect(img, 68, 30, 14, 4, steel_d)
+	# Stirrup.
+	_rect(img, 90, 10, 12, 8, outline)
+	_rect(img, 91, 11, 10, 2, steel)
+	_rect(img, 91, 15, 10, 2, steel)
+	_rect(img, 98, 11, 3, 6, steel_d)
+	# String: rest near the prod, wound back to the nut.
+	var string_x := int(lerpf(78.0, float(nut_x + 2), clampf(draw_t, 0.0, 1.0)))
+	_rect(img, string_x, 3, 2, 28, string_c)
+	_rect(img, mini(string_x, 74), 3, maxi(2, 76 - mini(string_x, 74)), 1, string_c)
+	_rect(img, mini(string_x, 74), 30, maxi(2, 76 - mini(string_x, 74)), 1, string_c)
+	# Windlass / crank — rotates through the reload clip.
+	var crank_x := 40 + (crank_frame % 2) * 2
+	var crank_y := 20 + (1 if crank_frame >= 2 else 0)
+	_rect(img, 38, 18, 10, 6, outline)
+	_rect(img, 39, 19, 8, 4, steel_d)
+	_rect(img, crank_x, crank_y, 8, 2, steel_h)
+	_rect(img, crank_x + 6, crank_y - 1, 3, 4, brass)
+	# Nocked bolt on the rail when cocked.
+	if nocked and draw_t > 0.72:
+		_rect(img, 40, 8, 56, 3, Color(0.46, 0.28, 0.12, 1))
+		_rect(img, 42, 8, 40, 1, Color(0.64, 0.42, 0.18, 1))
+		_rect(img, 90, 7, 8, 5, steel)
+		_rect(img, 94, 8, 6, 3, steel_h)
+		_rect(img, 40, 7, 5, 5, Color(0.62, 0.22, 0.12, 1))
+		_rect(img, 41, 6, 3, 2, Color(0.78, 0.32, 0.16, 1))
+		_rect(img, 41, 11, 3, 2, Color(0.48, 0.14, 0.08, 1))
 
 
 static func _draw_baseball_bat(img: Image) -> void:

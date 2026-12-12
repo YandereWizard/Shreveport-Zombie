@@ -126,6 +126,65 @@ def radio_static() -> list[float]:
     return s
 
 
+def bowstring_release() -> list[float]:
+    """Crisp nut-click + bowstring twang. Fast attack for the Weapons bus."""
+    rng = random.Random(41)
+    n = int(SR * 0.26)
+    out = []
+    for i in range(n):
+        t = i / SR
+        click = math.sin(2 * math.pi * 2480 * t) * math.exp(-t * 190) * 0.62
+        click += (rng.random() * 2 - 1) * math.exp(-t * 210) * 0.16
+        f0 = 196.0
+        twang = (
+            math.sin(2 * math.pi * f0 * t)
+            + 0.42 * math.sin(2 * math.pi * f0 * 2.0 * t)
+            + 0.2 * math.sin(2 * math.pi * f0 * 3.02 * t)
+            + 0.1 * math.sin(2 * math.pi * (f0 * 4.1) * t)
+        ) * math.exp(-t * 13.5) * 0.4
+        wood = math.sin(2 * math.pi * 88 * t) * math.exp(-t * 22) * 0.12
+        out.append(click + twang + wood)
+    peak = max(1e-6, max(abs(v) for v in out))
+    return [v / peak * 0.82 for v in out]
+
+
+def crossbow_wind() -> list[float]:
+    """Mechanical windlass / ratchet crank spanning the slow reload."""
+    rng = random.Random(43)
+    n = int(SR * 1.08)
+    out = [0.0] * n
+    for i in range(n):
+        t = i / SR
+        grind = math.sin(2 * math.pi * (68 + 9 * math.sin(2 * math.pi * 3.1 * t)) * t) * 0.16
+        rumble = math.sin(2 * math.pi * 40 * t) * 0.11
+        nse = (rng.random() * 2 - 1) * 0.07
+        env = min(1.0, t / 0.03)
+        if t > 0.92:
+            env *= max(0.0, 1.0 - (t - 0.92) / 0.16)
+        out[i] = (grind + rumble + nse) * env
+    for k in range(13):
+        start = int(SR * (0.05 + k * 0.07))
+        hz = 820 + (k % 3) * 150
+        for i in range(int(SR * 0.03)):
+            idx = start + i
+            if idx >= n:
+                break
+            t = i / SR
+            click = math.sin(2 * math.pi * hz * t) * math.exp(-t * 52)
+            click += (rng.random() * 2 - 1) * math.exp(-t * 38) * 0.22
+            out[idx] += click * 0.52
+    lock = int(SR * 0.94)
+    for i in range(int(SR * 0.07)):
+        idx = lock + i
+        if idx >= n:
+            break
+        t = i / SR
+        out[idx] += math.sin(2 * math.pi * 1260 * t) * math.exp(-t * 26) * 0.48
+        out[idx] += math.sin(2 * math.pi * 310 * t) * math.exp(-t * 16) * 0.22
+    peak = max(1e-6, max(abs(v) for v in out))
+    return [v / peak * 0.76 for v in out]
+
+
 def reload() -> list[float]:
     out: list[float] = []
     rng = random.Random(4)
@@ -276,9 +335,11 @@ def main() -> None:
         "gun_shotgun": gun(4, 180, 48, 900),
         "gun_ar": gun(5, 55, 110, 1900),
         "gun_mp5": smg(),
+        "gun_crossbow": bowstring_release(),
         "chainsaw_buzz": chainsaw_buzz(),
         "bat_swing": bat(),
         "reload": reload(),
+        "reload_crossbow": crossbow_wind(),
         "groan": groan(6),
         "groan_fat": groan_fat(),
         "scream": scream(7),

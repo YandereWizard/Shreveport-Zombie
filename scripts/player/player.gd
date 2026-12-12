@@ -60,6 +60,7 @@ var _weapon_visual_id: String = ""
 var _weapon_tucked: bool = false
 var last_melee_hits: int = 0
 var last_melee_killed: int = 0
+var last_pierce_hits: Array = []
 
 
 func _enter_tree() -> void:
@@ -448,7 +449,7 @@ func _try_shoot() -> bool:
 	if not res.get("ok", false):
 		_maybe_auto_reload()
 		return false
-	var w: WeaponData = Catalog.get_weapon(str(res.weapon))
+	var w: WeaponData = GameState.resolved_weapon(str(res.weapon))
 	if w == null:
 		return false
 	fire_cooldown = ShootingFeel.fire_interval(w)
@@ -502,7 +503,7 @@ func _tick_idle_reload(delta: float, firing: bool) -> void:
 
 func can_auto_reload() -> bool:
 	var rt := GameState.ensure_player(peer_id)
-	var w: WeaponData = Catalog.get_weapon(str(rt.get("weapon", "pistol")))
+	var w: WeaponData = GameState.resolved_weapon(str(rt.get("weapon", "pistol")))
 	if w == null or w.is_melee:
 		return false
 	if int(rt.get("mag", 0)) >= w.mag_size:
@@ -538,7 +539,7 @@ func _finish_reload() -> void:
 
 func _start_reload() -> bool:
 	var rt := GameState.ensure_player(peer_id)
-	var w: WeaponData = Catalog.get_weapon(rt.weapon)
+	var w: WeaponData = GameState.resolved_weapon(str(rt.weapon))
 	if w == null or w.is_melee:
 		return false
 	if reload_left > 0.0:
@@ -591,7 +592,7 @@ func equipped_weapon_id() -> String:
 
 
 func equipped_weapon() -> WeaponData:
-	return Catalog.get_weapon(equipped_weapon_id())
+	return GameState.resolved_weapon(equipped_weapon_id())
 
 
 func is_melee_equipped() -> bool:
@@ -748,7 +749,10 @@ func refresh_weapon_visual() -> void:
 	if not is_continuous_melee_equipped():
 		set_holding_attack(false)
 	if weapon_sprite:
-		weapon_sprite.texture = SpriteFactory.weapon_texture(wid, holding_attack and wid == "chainsaw")
+		if wid == "crossbow" and reload_left > 0.0:
+			weapon_sprite.texture = SpriteFactory.weapon_texture(wid, false, reload_progress())
+		else:
+			weapon_sprite.texture = SpriteFactory.weapon_texture(wid, holding_attack and wid == "chainsaw")
 		weapon_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	if flash and flash.texture == null:
 		flash.texture = SpriteFactory.muzzle_flash_texture()
@@ -810,6 +814,11 @@ func _orient_weapon() -> void:
 		var buzzing := holding_attack and is_continuous_melee_equipped()
 		if wid == "chainsaw" or wid == "chainsaw_buzz":
 			weapon_sprite.texture = SpriteFactory.weapon_texture("chainsaw", buzzing)
+		elif wid == "crossbow":
+			if reload_left > 0.0:
+				weapon_sprite.texture = SpriteFactory.weapon_texture("crossbow", false, progress)
+			else:
+				weapon_sprite.texture = SpriteFactory.weapon_texture("crossbow")
 		WeaponGrip.seat_overlay(weapon_sprite, wid, left, melee_swing_rotation() if melee else 0.0)
 		if buzzing:
 			buzz_phase += 0.55
@@ -837,7 +846,7 @@ func server_fire(angle: float, weapon_id: String) -> void:
 	var sender := mp.get_remote_sender_id() if mp else 0
 	if sender != 0 and sender != peer_id:
 		return
-	var w: WeaponData = Catalog.get_weapon(weapon_id)
+	var w: WeaponData = GameState.resolved_weapon(weapon_id)
 	if w == null:
 		return
 	# Host copy of ammo: consume once on the authority so mag stays synced.
@@ -877,20 +886,45 @@ func _local_shot_fx(origin: Vector2, angle: float, w: WeaponData) -> void:
 
 
 func _hitscan(origin: Vector2, dir: Vector2, w: WeaponData) -> void:
+	last_pierce_hits.clear()
 	var travel := ShootingFeel.tracer_travel(w)
 	var dest := origin + dir * travel
 	var space := get_world_2d().direct_space_state
+	var pierce := CombatResolver.pierce_zombies(w)
+	if CombatResolver.is_bolt_weapon(w) or pierce > 1:
+		_pierce_bolt(origin, dest, dir, w, pierce)
+		return
 	var hit := CombatResolver.firearm_intersect(space, origin, dest, [self])
 	if hit.is_empty():
-		_spawn_tracer(origin, dest, ShootingFeel.tracer_color_for_shot(w, travel), false)
+		_spawn_tracer(origin, dest, ShootingFeel.tracer_color_for_shot(w, travel), false, w)
 		return
 	var collider = hit.collider
 	var zone := CombatResolver.zone_from_hit(collider, hit.position)
 	var dist: float = origin.distance_to(hit.position)
-	_spawn_tracer(origin, hit.position, ShootingFeel.tracer_color_for_shot(w, dist), true)
+	_spawn_tracer(origin, hit.position, ShootingFeel.tracer_color_for_shot(w, dist), true, w)
 	var zombie := CombatResolver.zombie_from_collider(collider)
 	if zombie and zombie.has_method("take_hit"):
 		zombie.take_hit(w, zone, peer_id, dir, dist)
+
+
+func _pierce_bolt(origin: Vector2, dest: Vector2, dir: Vector2, w: WeaponData, max_zombies: int) -> void:
+	var space := get_world_2d().direct_space_state
+	var hits: Array = CombatResolver.firearm_pierce_hits(space, origin, dest, [self], max_zombies)
+	last_pierce_hits = hits
+	var end: Vector2 = dest
+	if hits.size() >= max_zombies:
+		end = hits[hits.size() - 1].position
+	_spawn_tracer(origin, end, ShootingFeel.tracer_color_for_shot(w), not hits.is_empty(), w)
+	var hit_nodes: Array = []
+	for h in hits:
+		var zombie = h.get("zombie")
+		if zombie and zombie.has_method("take_hit"):
+			var zone := str(h.get("zone", CombatResolver.BODY_ZONE))
+			var dist: float = float(h.get("distance", origin.distance_to(h.position)))
+			zombie.take_hit(w, zone, peer_id, dir, dist)
+			hit_nodes.append(zombie)
+	if CombatResolver.splash_radius_of(w) > 0.01 and hits.size() > 0 and is_inside_tree():
+		CombatResolver.apply_bolt_splash(get_tree(), hits[0].position, w, peer_id, dir, hit_nodes)
 
 
 func _melee(origin: Vector2, dir: Vector2, w: WeaponData) -> void:
@@ -971,8 +1005,9 @@ func _spawn_predicted_tracers(origin: Vector2, angle: float, w: WeaponData) -> v
 		last_shot_tracers.append(line)
 
 
-func _spawn_tracer(from: Vector2, to: Vector2, color: Color, _hit: bool) -> Line2D:
-	var line := ShootingFeel.spawn_tracer(self, from, to, color, _hit)
+func _spawn_tracer(from: Vector2, to: Vector2, color: Color, _hit: bool, weapon: WeaponData = null) -> Line2D:
+	var w: WeaponData = weapon if weapon else equipped_weapon()
+	var line := ShootingFeel.spawn_shot_tracer(self, from, to, color, _hit, w)
 	if line:
 		last_shot_tracers.append(line)
 	return line
@@ -982,7 +1017,7 @@ func _spawn_tracer(from: Vector2, to: Vector2, color: Color, _hit: bool) -> Line
 func _rpc_shot_fx(origin: Vector2, angle: float, weapon_id: String) -> void:
 	if not is_inside_tree() or _is_local_authority():
 		return
-	var w: WeaponData = Catalog.get_weapon(weapon_id)
+	var w: WeaponData = GameState.resolved_weapon(weapon_id)
 	var color := ShootingFeel.tracer_color_for_shot(w)
 	aim_angle = angle
 	if w and w.is_melee:

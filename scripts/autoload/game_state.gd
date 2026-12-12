@@ -34,8 +34,10 @@ var test_mode: bool = false
 var rng := RandomNumberGenerator.new()
 
 var shared_inventory: Dictionary = {}
-const STARTER_WEAPONS: Array = ["pistol", "hunting_rifle", "baseball_bat", "revolver", "shotgun", "mp5", "chainsaw"]
-var unlocked_weapons: Array = ["pistol", "hunting_rifle", "baseball_bat", "revolver", "shotgun", "mp5", "chainsaw"]
+const STARTER_WEAPONS: Array = ["pistol", "hunting_rifle", "baseball_bat", "revolver", "shotgun", "mp5", "chainsaw", "crossbow"]
+var unlocked_weapons: Array = ["pistol", "hunting_rifle", "baseball_bat", "revolver", "shotgun", "mp5", "chainsaw", "crossbow"]
+## Career purchases for branching weapon trees (weapon_id -> Array of upgrade ids).
+var weapon_upgrades: Dictionary = {}
 var barricades: Dictionary = {}
 var survivors: Array = []
 var player_runtime: Dictionary = {}
@@ -135,6 +137,7 @@ func reset_run_economy() -> void:
 		"ammo_rifle": 0,
 		"ammo_shotgun": 0,
 		"ammo_assault": 0,
+		"ammo_bolt": 8,
 	}
 	unlocked_weapons = STARTER_WEAPONS.duplicate()
 	survivors.clear()
@@ -648,12 +651,13 @@ func reset_progression() -> void:
 	current_level_key = ""
 	last_awarded_xp = 0
 	survival_by_level.clear()
+	weapon_upgrades.clear()
 	_survival_awarded = false
 	progression_changed.emit()
 
 
 func save_progression(path: String = Progression.SAVE_PATH) -> Error:
-	return Progression.save(path, xp_total, total_survival_seconds, survival_by_level)
+	return Progression.save(path, xp_total, total_survival_seconds, survival_by_level, weapon_upgrades)
 
 
 func load_progression(path: String = Progression.SAVE_PATH) -> void:
@@ -661,7 +665,47 @@ func load_progression(path: String = Progression.SAVE_PATH) -> void:
 	xp_total = int(data.get("xp_total", 0))
 	total_survival_seconds = float(data.get("total_seconds", 0.0))
 	survival_by_level = data.get("levels", {})
+	weapon_upgrades = data.get("upgrades", {})
+	if weapon_upgrades == null:
+		weapon_upgrades = {}
 	progression_changed.emit()
+
+
+func purchased_upgrades_for(weapon_id: String) -> Array:
+	var raw = weapon_upgrades.get(weapon_id, [])
+	if raw is PackedStringArray:
+		var out: Array = []
+		for s in raw:
+			out.append(str(s))
+		return out
+	if raw is Array:
+		return raw.duplicate()
+	return []
+
+
+func resolved_weapon(weapon_id: String) -> WeaponData:
+	var base: WeaponData = Catalog.get_weapon(weapon_id)
+	if base == null:
+		return null
+	return WeaponUpgrades.apply(base, purchased_upgrades_for(weapon_id))
+
+
+func buy_weapon_upgrade(weapon_id: String, upgrade_id: String) -> Dictionary:
+	var owned := purchased_upgrades_for(weapon_id)
+	var gate := WeaponUpgrades.can_purchase(weapon_id, upgrade_id, owned, xp_total)
+	if not bool(gate.get("ok", false)):
+		return gate
+	var cost := int(gate.get("cost", 0))
+	xp_total = maxi(0, xp_total - cost)
+	owned.append(upgrade_id)
+	weapon_upgrades[weapon_id] = owned
+	progression_changed.emit()
+	inventory_changed.emit()
+	log_event("weapon_upgrade", {"weapon": weapon_id, "id": upgrade_id, "cost": cost})
+	if not test_mode:
+		save_progression()
+	_sync_full()
+	return {"ok": true, "reason": "bought", "cost": cost, "xp_total": xp_total}
 
 
 func select_location(id: String) -> void:
@@ -1642,6 +1686,7 @@ func _snapshot() -> Dictionary:
 		"current_level_key": current_level_key,
 		"survival_by_level": survival_by_level,
 		"last_awarded_xp": last_awarded_xp,
+		"weapon_upgrades": weapon_upgrades,
 		"trap_inventory": trap_inventory,
 		"placed_traps": placed_traps,
 		"next_trap_uid": next_trap_uid,
@@ -1701,6 +1746,9 @@ func _apply_snapshot(data: Dictionary) -> void:
 	current_level_key = str(data.get("current_level_key", current_level_key))
 	survival_by_level = data.get("survival_by_level", survival_by_level)
 	last_awarded_xp = int(data.get("last_awarded_xp", last_awarded_xp))
+	weapon_upgrades = data.get("weapon_upgrades", weapon_upgrades)
+	if weapon_upgrades == null:
+		weapon_upgrades = {}
 	trap_inventory = data.get("trap_inventory", trap_inventory)
 	if trap_inventory == null or trap_inventory.is_empty():
 		trap_inventory = TrapSystem.starter_inventory()

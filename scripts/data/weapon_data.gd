@@ -29,6 +29,17 @@ extends Resource
 @export var falloff_start: float = -1.0
 ## Damage multiplier at max_range. Negative = derive from weapon class. 1.0 = no falloff.
 @export var min_damage_factor: float = -1.0
+## Zombies a single projectile can hit. 1 = stop on first body (firearms). 2+ = pierce.
+@export var pierce_count: int = 1
+## Bolt flavor for the crossbow tree: "", "broadhead", "incendiary", "explosive".
+@export var bolt_kind: String = ""
+@export var splash_radius: float = 0.0
+@export var splash_factor: float = 0.55
+@export var burn_damage: float = 0.0
+
+
+func is_bolt_weapon() -> bool:
+	return id == "crossbow" or bolt_kind != ""
 
 
 func is_continuous_melee() -> bool:
