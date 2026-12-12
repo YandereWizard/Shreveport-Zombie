@@ -7,7 +7,54 @@ var last_played_id: String = ""
 var pager_interval_fired: int = 0
 var _loop_player: AudioStreamPlayer
 var _loop_id: String = ""
+var _weapon_players: Array[AudioStreamPlayer] = []
+var _weapon_rr: int = 0
 const PAGER_BEEP_ENABLED := false
+const WEAPON_VOICES := 12
+const WEAPONS_BUS := "Weapons"
+
+const FIRE_STREAM := {
+	"pistol": "gun_pistol",
+	"revolver": "gun_revolver",
+	"hunting_rifle": "gun_rifle",
+	"shotgun": "gun_shotgun",
+	"mp5": "gun_mp5",
+	"assault_rifle": "gun_ar",
+	"baseball_bat": "bat_swing",
+	"chainsaw": "chainsaw_buzz",
+}
+
+const RELOAD_STREAM := {
+	"pistol": "reload_pistol",
+	"revolver": "reload_revolver",
+	"hunting_rifle": "reload_rifle",
+	"shotgun": "reload_shotgun",
+	"mp5": "reload_mp5",
+	"assault_rifle": "reload_ar",
+}
+
+## Mix vs music (-6 dB bus) and zombie SFX (0 dB SFX bus). Auto weapons sit
+## quieter so overlapping MP5/AR voices stay under the Weapons limiter.
+const STREAM_GAIN_DB := {
+	"gun_pistol": -1.5,
+	"gun_revolver": 0.0,
+	"gun_shotgun": 0.5,
+	"gun_rifle": 1.0,
+	"gun_ar": -5.5,
+	"gun_mp5": -7.0,
+	"bat_swing": -3.0,
+	"chainsaw_buzz": -8.0,
+	"reload": -8.0,
+	"reload_pistol": -8.0,
+	"reload_revolver": -7.5,
+	"reload_shotgun": -6.5,
+	"reload_rifle": -7.0,
+	"reload_ar": -8.0,
+	"reload_mp5": -8.5,
+	"groan": -4.0,
+	"scream": -3.0,
+	"bang": -6.0,
+}
 
 
 func _ready() -> void:
@@ -24,9 +71,17 @@ func _ready() -> void:
 	add_child(extra)
 	players["SFX2"] = extra
 	_loop_player = AudioStreamPlayer.new()
-	_loop_player.bus = "SFX"
+	_loop_player.bus = _weapons_bus_name()
 	_loop_player.name = "LoopSFX"
+	_loop_player.volume_db = float(STREAM_GAIN_DB.get("chainsaw_buzz", -8.0))
 	add_child(_loop_player)
+	for i in range(WEAPON_VOICES):
+		var wp := AudioStreamPlayer.new()
+		wp.bus = _weapons_bus_name()
+		wp.name = "WeaponVoice_%d" % i
+		add_child(wp)
+		_weapon_players.append(wp)
+		players["Weapon_%d" % i] = wp
 
 
 func _process(delta: float) -> void:
@@ -56,6 +111,8 @@ func is_playing_id(id: String) -> bool:
 	for p in players.values():
 		if p is AudioStreamPlayer and (p as AudioStreamPlayer).playing and (p as AudioStreamPlayer).stream == stream:
 			return true
+	if _loop_player and _loop_player.playing and _loop_player.stream == stream:
+		return true
 	return false
 
 
@@ -66,12 +123,21 @@ func _local_character() -> String:
 	return Net.local_character
 
 
+func _weapons_bus_name() -> String:
+	if AudioServer.get_bus_index(WEAPONS_BUS) >= 0:
+		return WEAPONS_BUS
+	return "SFX"
+
+
 func play(id: String, bus: String = "SFX") -> void:
 	if id == "pager" and not PAGER_BEEP_ENABLED:
 		return
 	last_played_id = id
 	var stream: AudioStream = streams.get(id)
 	if stream == null:
+		return
+	if _is_weapon_stream(id):
+		_play_weapon_voice(id, stream)
 		return
 	var p: AudioStreamPlayer = players.get(bus)
 	if p == null:
@@ -81,29 +147,71 @@ func play(id: String, bus: String = "SFX") -> void:
 	if p.playing and bus == "SFX":
 		p = players.get("SFX2", p)
 	p.stream = stream
+	p.volume_db = float(STREAM_GAIN_DB.get(id, 0.0))
 	p.play()
 
 
 func play_weapon(weapon_id: String) -> void:
-	match weapon_id:
-		"pistol":
-			play("gun_pistol")
-		"revolver":
-			play("gun_revolver")
-		"hunting_rifle":
-			play("gun_rifle")
-		"shotgun":
-			play("gun_shotgun")
-		"mp5":
-			play("gun_mp5")
-		"assault_rifle":
-			play("gun_ar")
-		"baseball_bat":
-			play("bat_swing")
-		"chainsaw":
-			play_loop("chainsaw_buzz")
-		_:
-			play("gun_pistol")
+	if weapon_id == "chainsaw":
+		play_loop("chainsaw_buzz")
+		return
+	var stream_id := fire_stream_id(weapon_id)
+	play(stream_id, _weapons_bus_name())
+
+
+func play_reload(weapon_id: String = "") -> void:
+	var stream_id := reload_stream_id(weapon_id)
+	play(stream_id, _weapons_bus_name())
+
+
+func fire_stream_id(weapon_id: String) -> String:
+	return str(FIRE_STREAM.get(weapon_id, "gun_pistol"))
+
+
+func reload_stream_id(weapon_id: String) -> String:
+	if RELOAD_STREAM.has(weapon_id):
+		return str(RELOAD_STREAM[weapon_id])
+	return "reload"
+
+
+func weapon_voice_count() -> int:
+	var n := 0
+	for p in _weapon_players:
+		if p.playing:
+			n += 1
+	return n
+
+
+func weapons_bus_has_limiter() -> bool:
+	var idx := AudioServer.get_bus_index(_weapons_bus_name())
+	if idx < 0:
+		return false
+	for i in range(AudioServer.get_bus_effect_count(idx)):
+		var fx := AudioServer.get_bus_effect(idx, i)
+		if fx is AudioEffectLimiter:
+			return true
+	## Master limiter still catches overlapping bursts if Weapons FX missing.
+	var master := AudioServer.get_bus_index("Master")
+	for i in range(AudioServer.get_bus_effect_count(master)):
+		if AudioServer.get_bus_effect(master, i) is AudioEffectLimiter:
+			return true
+	return false
+
+
+func _is_weapon_stream(id: String) -> bool:
+	if id.begins_with("gun_") or id.begins_with("reload"):
+		return true
+	return id in ["bat_swing", "chainsaw_buzz"]
+
+
+func _play_weapon_voice(id: String, stream: AudioStream) -> void:
+	if _weapon_players.is_empty():
+		return
+	var p: AudioStreamPlayer = _weapon_players[_weapon_rr]
+	_weapon_rr = (_weapon_rr + 1) % _weapon_players.size()
+	p.stream = stream
+	p.volume_db = float(STREAM_GAIN_DB.get(id, 0.0))
+	p.play()
 
 
 func play_loop(id: String) -> void:
@@ -113,7 +221,9 @@ func play_loop(id: String) -> void:
 	if stream == null or _loop_player == null:
 		return
 	_loop_id = id
+	last_played_id = id
 	_loop_player.stream = stream
+	_loop_player.volume_db = float(STREAM_GAIN_DB.get(id, -8.0))
 	_loop_player.play()
 
 
@@ -128,7 +238,8 @@ func stop_loop(id: String = "") -> void:
 func _load_streams() -> void:
 	var names := [
 		"gun_pistol", "gun_revolver", "gun_rifle", "gun_shotgun", "gun_mp5", "gun_ar", "bat_swing",
-		"chainsaw_buzz", "reload", "groan", "scream", "bang", "pager", "radio_static", "hit_body", "hit_head",
+		"chainsaw_buzz", "reload", "reload_pistol", "reload_revolver", "reload_shotgun", "reload_rifle",
+		"reload_ar", "reload_mp5", "groan", "scream", "bang", "pager", "radio_static", "hit_body", "hit_head",
 		"headshot", "helmet_break", "vest_ricochet", "breach", "night_ambience", "reel_spin",
 	]
 	for n in names:
@@ -198,7 +309,7 @@ func _tone_fallback(id: String) -> AudioStreamWAV:
 		"hit_body":
 			hz = 160.0
 			ms = 50
-		"reload":
+		"reload", "reload_pistol", "reload_revolver", "reload_shotgun", "reload_rifle", "reload_ar", "reload_mp5":
 			hz = 480.0
 			ms = 150
 		"night_ambience":

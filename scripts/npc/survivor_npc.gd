@@ -323,6 +323,7 @@ func _start_reload(w: WeaponData) -> void:
 		shots_in_mag = mag_size
 		return
 	reload_left = maxf(w.reload_seconds, 0.4)
+	AudioDirector.play_reload(w.id)
 	if anim_sm:
 		anim_sm.notify_reload()
 

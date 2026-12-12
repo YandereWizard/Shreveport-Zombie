@@ -2,7 +2,7 @@
 
 importer="wav"
 type="AudioStreamWAV"
-uid="uid://cowronfuddwll"
+uid="uid://cw7d2e8rmjruu"
 path="res://.godot/imported/gun_rifle.wav-fd7405a7d083f9c078ff4984c8c4b324.sample"
 
 [deps]
@@ -21,4 +21,4 @@ edit/normalize=false
 edit/loop_mode=0
 edit/loop_begin=0
 edit/loop_end=-1
-compress/mode=2
+compress/mode=0

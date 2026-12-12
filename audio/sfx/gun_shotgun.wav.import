@@ -2,7 +2,7 @@
 
 importer="wav"
 type="AudioStreamWAV"
-uid="uid://cdto1d2vj1cco"
+uid="uid://c3w6vl7swttca"
 path="res://.godot/imported/gun_shotgun.wav-d81100e120a1ea9411ef601f8f0e44c2.sample"
 
 [deps]
@@ -21,4 +21,4 @@ edit/normalize=false
 edit/loop_mode=0
 edit/loop_begin=0
 edit/loop_end=-1
-compress/mode=2
+compress/mode=0

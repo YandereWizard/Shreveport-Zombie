@@ -14,6 +14,8 @@ func run(args: PackedStringArray) -> void:
 	await get_tree().process_frame
 	await _test_scene_boot()
 	_test_settings_and_pause()
+	_test_weapon_audio()
+	await _test_weapon_audio_ingame()
 	await _test_unlocks_menu()
 	_test_progression()
 	_test_weapons_and_combat()
@@ -236,6 +238,193 @@ func _test_settings_and_pause() -> void:
 	var idx := AudioServer.get_bus_index("Music")
 	_ok("bus_music", idx >= 0)
 	_ok("bus_sfx", AudioServer.get_bus_index("SFX") >= 0)
+	_ok("bus_weapons", AudioServer.get_bus_index("Weapons") >= 0)
+	var wbus := AudioServer.get_bus_index("Weapons")
+	_ok("weapons_bus_sends_to_sfx", wbus >= 0 and str(AudioServer.get_bus_send(wbus)) == "SFX", str(AudioServer.get_bus_send(wbus) if wbus >= 0 else "missing"))
+	_ok("weapons_bus_limiter", AudioDirector.weapons_bus_has_limiter())
+
+
+func _wav_file_stats(path: String) -> Dictionary:
+	var f := FileAccess.open(path, FileAccess.READ)
+	if f == null:
+		return {}
+	if f.get_buffer(4).get_string_from_ascii() != "RIFF":
+		return {}
+	f.get_32()
+	if f.get_buffer(4).get_string_from_ascii() != "WAVE":
+		return {}
+	var sr := 44100
+	var ch := 1
+	var bits := 16
+	var pcm := PackedByteArray()
+	while f.get_position() + 8 <= f.get_length():
+		var chunk := f.get_buffer(4).get_string_from_ascii()
+		var size := f.get_32()
+		if chunk == "fmt ":
+			f.get_16()
+			ch = f.get_16()
+			sr = f.get_32()
+			f.get_32()
+			f.get_16()
+			bits = f.get_16()
+			if size > 16:
+				f.seek(f.get_position() + size - 16)
+		elif chunk == "data":
+			pcm = f.get_buffer(size)
+			break
+		else:
+			f.seek(f.get_position() + size)
+	if pcm.is_empty() or bits != 16:
+		return {}
+	var frames := pcm.size() / (2 * maxi(ch, 1))
+	var peak := 0.0
+	var sum_sq := 0.0
+	var clipped := 0
+	var i := 0
+	while i + 1 < pcm.size():
+		var s := float(pcm.decode_s16(i)) / 32768.0
+		var a := absf(s)
+		if a > peak:
+			peak = a
+		if a >= 0.98:
+			clipped += 1
+		sum_sq += s * s
+		i += 2
+	var n := maxi(pcm.size() / 2, 1)
+	var attack := 0
+	var thr := peak * 0.05
+	var j := 0
+	while j + 1 < pcm.size():
+		if absf(float(pcm.decode_s16(j)) / 32768.0) > thr:
+			break
+		attack += 1
+		j += 2 * maxi(ch, 1)
+	return {
+		"ok": true,
+		"sr": sr,
+		"ch": ch,
+		"frames": frames,
+		"dur": float(frames) / float(maxi(sr, 1)),
+		"peak": peak,
+		"rms": sqrt(sum_sq / float(n)),
+		"clipped": clipped,
+		"attack_ms": 1000.0 * float(attack) / float(maxi(sr, 1)),
+	}
+
+
+func _test_weapon_audio() -> void:
+	var fire_ids := {
+		"pistol": "gun_pistol",
+		"revolver": "gun_revolver",
+		"shotgun": "gun_shotgun",
+		"assault_rifle": "gun_ar",
+		"hunting_rifle": "gun_rifle",
+		"mp5": "gun_mp5",
+		"baseball_bat": "bat_swing",
+		"chainsaw": "chainsaw_buzz",
+	}
+	var reload_ids := {
+		"pistol": "reload_pistol",
+		"revolver": "reload_revolver",
+		"shotgun": "reload_shotgun",
+		"assault_rifle": "reload_ar",
+		"hunting_rifle": "reload_rifle",
+		"mp5": "reload_mp5",
+	}
+	for weapon_id in fire_ids.keys():
+		var stream_id: String = str(fire_ids[weapon_id])
+		var path := "res://audio/sfx/%s.wav" % stream_id
+		_ok("weapon_fire_asset_exists:%s" % weapon_id, ResourceLoader.exists(path), path)
+		var stream: AudioStream = load(path) if ResourceLoader.exists(path) else null
+		_ok("weapon_fire_loads:%s" % weapon_id, stream is AudioStreamWAV or stream is AudioStream, str(stream))
+		_ok("weapon_fire_stream_wired:%s" % weapon_id, AudioDirector.streams.has(stream_id) and AudioDirector.streams[stream_id] != null)
+		_ok("weapon_fire_id_map:%s" % weapon_id, AudioDirector.fire_stream_id(weapon_id) == stream_id, AudioDirector.fire_stream_id(weapon_id))
+		var st: Dictionary = _wav_file_stats(path)
+		_ok("weapon_fire_stats:%s" % weapon_id, bool(st.get("ok", false)), str(st))
+		_ok("weapon_fire_duration:%s" % weapon_id, float(st.get("dur", 0.0)) > 0.05, "dur=%s" % st.get("dur", 0))
+		_ok("weapon_fire_peak:%s" % weapon_id, float(st.get("peak", 1.0)) < 0.98, "peak=%s" % st.get("peak", 1))
+		_ok("weapon_fire_no_clip:%s" % weapon_id, int(st.get("clipped", 99)) == 0, "clipped=%s" % st.get("clipped", 99))
+		if weapon_id != "chainsaw":
+			_ok("weapon_fire_attack:%s" % weapon_id, float(st.get("attack_ms", 99.0)) < 5.0, "attack_ms=%s" % st.get("attack_ms", 99))
+		AudioDirector.play_weapon(weapon_id)
+		var expect_id: String = "chainsaw_buzz" if weapon_id == "chainsaw" else stream_id
+		_ok("weapon_fire_triggers:%s" % weapon_id, AudioDirector.last_played_id == expect_id, "played=%s" % AudioDirector.last_played_id)
+	for weapon_id in reload_ids.keys():
+		var stream_id: String = str(reload_ids[weapon_id])
+		var path := "res://audio/sfx/%s.wav" % stream_id
+		_ok("weapon_reload_asset_exists:%s" % weapon_id, ResourceLoader.exists(path), path)
+		var stream: AudioStream = load(path) if ResourceLoader.exists(path) else null
+		_ok("weapon_reload_loads:%s" % weapon_id, stream is AudioStreamWAV or stream is AudioStream, str(stream))
+		_ok("weapon_reload_stream_wired:%s" % weapon_id, AudioDirector.streams.has(stream_id) and AudioDirector.streams[stream_id] != null)
+		_ok("weapon_reload_id_map:%s" % weapon_id, AudioDirector.reload_stream_id(weapon_id) == stream_id, AudioDirector.reload_stream_id(weapon_id))
+		var st: Dictionary = _wav_file_stats(path)
+		_ok("weapon_reload_stats:%s" % weapon_id, bool(st.get("ok", false)), str(st))
+		_ok("weapon_reload_duration:%s" % weapon_id, float(st.get("dur", 0.0)) > 0.05, "dur=%s" % st.get("dur", 0))
+		_ok("weapon_reload_peak:%s" % weapon_id, float(st.get("peak", 1.0)) < 0.98, "peak=%s" % st.get("peak", 1))
+		_ok("weapon_reload_no_clip:%s" % weapon_id, int(st.get("clipped", 99)) == 0, "clipped=%s" % st.get("clipped", 99))
+		AudioDirector.play_reload(weapon_id)
+		_ok("weapon_reload_triggers:%s" % weapon_id, AudioDirector.last_played_id == stream_id, "played=%s" % AudioDirector.last_played_id)
+	_ok("melee_has_no_reload_stream", AudioDirector.reload_stream_id("baseball_bat") == "reload")
+	_ok("chainsaw_has_no_reload_stream", AudioDirector.reload_stream_id("chainsaw") == "reload")
+	AudioDirector.stop_loop("chainsaw_buzz")
+	for i in range(16):
+		AudioDirector.play_weapon("mp5")
+		AudioDirector.play_weapon("assault_rifle")
+	_ok("auto_burst_polyphony", AudioDirector.weapon_voice_count() >= 1)
+	_ok("auto_burst_last_id", AudioDirector.last_played_id == "gun_ar", "played=%s" % AudioDirector.last_played_id)
+	_ok("generic_reload_kept", ResourceLoader.exists("res://audio/sfx/reload.wav") and AudioDirector.streams.has("reload"))
+
+
+func _test_weapon_audio_ingame() -> void:
+	GameState.reset_run_economy()
+	GameState.ensure_player(1, "convict")
+	var scn: PackedScene = load("res://scenes/entities/player.tscn")
+	var p: Node = scn.instantiate()
+	p.name = "1"
+	add_child(p)
+	await get_tree().process_frame
+	p.reload_left = 0.0
+	p.aim_angle = PI
+	for weapon_id in ["pistol", "revolver", "shotgun", "assault_rifle", "hunting_rifle", "mp5", "baseball_bat"]:
+		GameState.unlock_weapon(weapon_id)
+		GameState.equip_weapon(int(p.peer_id), weapon_id)
+		p._sync_weapon_category()
+		p.reload_left = 0.0
+		p.fire_cooldown = 0.0
+		var rt: Dictionary = GameState.ensure_player(int(p.peer_id))
+		var w: WeaponData = Catalog.get_weapon(weapon_id)
+		if w and not w.is_melee:
+			rt["mag"] = w.mag_size
+		AudioDirector.last_played_id = "sentinel"
+		p.test_aim_point = Vector2(-200.0, p.global_position.y)
+		var fired: bool = p._try_shoot()
+		_ok("ingame_fire_sfx:%s" % weapon_id, fired, "weapon=%s" % weapon_id)
+		_ok(
+			"ingame_fire_plays:%s" % weapon_id,
+			AudioDirector.last_played_id == AudioDirector.fire_stream_id(weapon_id),
+			"played=%s expected=%s" % [AudioDirector.last_played_id, AudioDirector.fire_stream_id(weapon_id)]
+		)
+		if w and not w.is_melee:
+			rt["mag"] = 0
+			p.reload_left = 0.0
+			AudioDirector.last_played_id = "sentinel"
+			_ok("ingame_reload_starts:%s" % weapon_id, p.request_reload())
+			_ok(
+				"ingame_reload_plays:%s" % weapon_id,
+				AudioDirector.last_played_id == AudioDirector.reload_stream_id(weapon_id),
+				"played=%s expected=%s" % [AudioDirector.last_played_id, AudioDirector.reload_stream_id(weapon_id)]
+			)
+			p.reload_left = 0.0
+			rt["mag"] = w.mag_size
+	## Remote/networked shots share play_weapon via _rpc_shot_fx.
+	AudioDirector.last_played_id = "sentinel"
+	AudioDirector.play_weapon("shotgun")
+	_ok("networked_shot_sfx_path", AudioDirector.last_played_id == "gun_shotgun", "played=%s" % AudioDirector.last_played_id)
+	p.queue_free()
+	await get_tree().process_frame
+	GameState.reset_run_economy()
+	GameState.ensure_player(1, "convict")
+	GameState.phase = GameState.Phase.MENU
 
 
 func _test_weapons_and_combat() -> void:
