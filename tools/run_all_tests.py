@@ -146,7 +146,7 @@ def capture_screenshots() -> None:
         "--path",
         str(ROOT),
         "--quit-after",
-        "2000",
+        "8000",
         "--",
         "--capture-screenshots",
         "--out",
@@ -158,7 +158,7 @@ def capture_screenshots() -> None:
     else:
         cmd = [GODOT, "--headless"] + cmd[1:]
     try:
-        run(cmd, cwd=ROOT, timeout=150)
+        run(cmd, cwd=ROOT, timeout=300)
     except Exception as e:
         print("screenshot capture error", e)
     try:
@@ -178,6 +178,10 @@ def capture_screenshots() -> None:
     except Exception as e:
         print("casino preview error", e)
     # Always write atmospheric fallback/key art so PR has images
+    try:
+        run([sys.executable, str(ROOT / "tools" / "render_animation_audit.py")], cwd=ROOT, timeout=20)
+    except Exception as e:
+        print("animation audit stills error", e)
     try:
         from PIL import Image
 
@@ -244,6 +248,8 @@ def main() -> int:
     run([sys.executable, str(ROOT / "tools" / "build_rescued_survivor_sheets.py")], check=False)
     run([sys.executable, str(ROOT / "tools" / "render_crawl_proof.py")], check=False)
     run([sys.executable, str(ROOT / "tools" / "render_rescued_survivor_shots.py")], check=False)
+    run([sys.executable, str(ROOT / "tools" / "rebuild_aim_arms.py")], check=False)
+    run([sys.executable, str(ROOT / "tools" / "render_animation_audit.py")], check=False)
     import_project()
     unit = unit_tests()
     mp = mp_tests()

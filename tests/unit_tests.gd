@@ -56,6 +56,8 @@ func run(args: PackedStringArray) -> void:
 	await _test_threat_camera_zoom()
 	_test_world_art_loads()
 	await _test_casino_map()
+	await _test_gun_to_hand_all_states()
+	await _test_player_zombie_animation_polish()
 	_write_out()
 	print("UNIT TESTS  passed=%d  failed=%d" % [passed, failed])
 	get_tree().quit(0 if failed == 0 else 1)
@@ -3934,7 +3936,7 @@ func _test_caleb_fire_reload_aim_and_splatter() -> void:
 	p._update_anim(0.016)
 	p._orient_weapon()
 	_ok("reload_state", p.anim_sm != null and str(p.anim_sm.current_state()) == "reload")
-	_ok("reload_hides_aim_arms", p.anim_sm != null and not p.anim_sm.uses_aim_arms())
+	_ok("reload_keeps_aim_arms", p.anim_sm != null and p.anim_sm.uses_aim_arms())
 	p.reload_left = Catalog.get_weapon("pistol").reload_seconds * 0.45
 	p._orient_weapon()
 	_ok(
@@ -4156,11 +4158,11 @@ func _test_baseball_bat_melee() -> void:
 	player.facing = -1.0
 	player._orient_weapon()
 	if player.muzzle and player.anim_sm:
-		var hands: Vector2 = player.anim_sm.muzzle_local()
+		var palm: Vector2 = player._shoulder_local() + WeaponGrip.palm_local(player.aim_angle, player._arm_scale())
 		_ok(
 			"bat_grip_at_hands",
-			player.muzzle.position.distance_to(hands) < 8.0,
-			"muzzle=%s hands=%s" % [player.muzzle.position, hands]
+			player.muzzle.position.distance_to(palm) < 4.0,
+			"muzzle=%s palm=%s" % [player.muzzle.position, palm]
 		)
 
 	player.velocity = Vector2.ZERO
@@ -6087,6 +6089,322 @@ func _test_playtest_fixes() -> void:
 	await get_tree().process_frame
 	GameState.phase = GameState.Phase.MENU
 	GameState.reset_run_economy()
+
+
+func _test_gun_to_hand_all_states() -> void:
+	GameState.reset_run_economy()
+	GameState.test_mode = true
+	GameState.ensure_player(1, "convict")
+	_ok("palm_reach_matches_arm", is_equal_approx(WeaponGrip.ARM_HAND_REACH_PX, 38.0))
+	_ok(
+		"palm_offset_left",
+		WeaponGrip.palm_local(PI, 1.0).x < -35.0 and WeaponGrip.palm_local(PI, 1.0).x > -42.0 and absf(WeaponGrip.palm_local(PI, 1.0).y) < 5.0,
+		"off=%s" % WeaponGrip.palm_local(PI, 1.0)
+	)
+	_ok("palm_inside_painted_fist", WeaponGrip.ARM_PALM_PX.x >= 26.0 and WeaponGrip.ARM_PALM_PX.x <= 36.0)
+	var aim_reach := WeaponGrip.palm_local(PI, 1.0).length()
+	var reload_reach := WeaponGrip.palm_local(WeaponGrip.weapon_angle(WeaponGrip.POSE_RELOAD, PI, true, 0.5, 2), 1.0).length()
+	_ok(
+		"reload_palm_keeps_arm_reach",
+		reload_reach > aim_reach * 0.75,
+		"aim=%s reload=%s" % [aim_reach, reload_reach]
+	)
+	var ar_tex: Texture2D = SpriteFactory.weapon_texture("assault_rifle")
+	var pistol_tex: Texture2D = SpriteFactory.weapon_texture("pistol")
+	_ok("ar_not_pistol_canvas", ar_tex != null and pistol_tex != null and ar_tex.get_width() > pistol_tex.get_width() + 20)
+	_ok(
+		"ar_on_screen_band",
+		SpriteFactory.weapon_on_screen_length("assault_rifle") >= SpriteFactory.AR_ON_SCREEN_MIN
+		and SpriteFactory.weapon_on_screen_length("assault_rifle") <= SpriteFactory.AR_ON_SCREEN_MAX,
+		"px=%s" % SpriteFactory.weapon_on_screen_length("assault_rifle")
+	)
+	_ok("ar_grip_behind_muzzle", SpriteFactory.weapon_spec("assault_rifle")["barrel_tip"].x > SpriteFactory.weapon_spec("assault_rifle")["grip"].x + 40.0)
+	_ok("chainsaw_grip_on_rear_handle", SpriteFactory.weapon_spec("chainsaw")["grip"].x <= 10.0)
+	_ok("walk_anim_scale_grounded", MovementFeel.locomotion_anim_scale(MovementFeel.WALK_SPEED, false) >= 0.9)
+	var psc: PackedScene = load("res://scenes/entities/player.tscn")
+	var p: Node = psc.instantiate()
+	p.name = "1"
+	add_child(p)
+	await get_tree().process_frame
+	_ok("player_has_contact_shadow", p.ground_shadow != null and p.ground_shadow.visible and p.ground_shadow.texture != null)
+	_ok("lib_aim_arms_walk", SurvivorAnimationLibrary.uses_aim_arms("walk"))
+	_ok("lib_aim_arms_run", SurvivorAnimationLibrary.uses_aim_arms("run"))
+	_ok("lib_aim_arms_attack", SurvivorAnimationLibrary.uses_aim_arms("attack"))
+	_ok("lib_aim_arms_reload", SurvivorAnimationLibrary.uses_aim_arms("reload"))
+	var states: PackedStringArray = WeaponGrip.animation_states()
+	_ok("grip_states_cover_reload", "reload" in states and "fire" in states and "walk" in states)
+	for wid in WeaponGrip.all_weapon_ids():
+		GameState.unlock_weapon(str(wid))
+		GameState.equip_weapon(1, str(wid))
+		p.refresh_weapon_visual()
+		var wdat: WeaponData = Catalog.get_weapon(str(wid))
+		p.test_force_pose = ""
+		p.test_weapon_lowered = false
+		p.reload_left = 0.0
+		p.muzzle_flash = 0.0
+		p.recoil_kick = 0.0
+		p.holding_attack = false
+		p.aim_angle = PI
+		p.velocity = Vector2.ZERO
+		p.sprinting = false
+		p._update_anim(0.0)
+		p._orient_weapon()
+		_ok(
+			"hand_idle_%s" % wid,
+			p.weapon_sprite.visible and p.is_weapon_grip_aligned(),
+			"err=%s pose=%s" % [p.grip_alignment_error(), p.current_weapon_pose()]
+		)
+		p.velocity = Vector2(MovementFeel.WALK_SPEED, 0.0)
+		p._update_anim(0.016)
+		p._orient_weapon()
+		_ok(
+			"hand_walk_%s" % wid,
+			p.anim_sm != null and str(p.anim_sm.current_state()) == "walk" and p.is_weapon_grip_aligned(),
+			"state=%s err=%s" % [p.anim_sm.current_state() if p.anim_sm else "", p.grip_alignment_error()]
+		)
+		_ok("aim_arms_while_walking_%s" % wid, p.anim_sm != null and p.anim_sm.uses_aim_arms())
+		p.sprinting = true
+		p._update_anim(0.016)
+		p._orient_weapon()
+		_ok(
+			"hand_run_%s" % wid,
+			p.anim_sm != null and str(p.anim_sm.current_state()) == "run" and p.is_weapon_grip_aligned(),
+			"state=%s err=%s" % [p.anim_sm.current_state() if p.anim_sm else "", p.grip_alignment_error()]
+		)
+		p.sprinting = false
+		p.velocity = Vector2.ZERO
+		p._update_anim(0.016)
+		for ang in [-PI / 2.0, PI, PI / 2.0, 0.0]:
+			p.aim_angle = ang
+			p._update_anim(0.0)
+			p._orient_weapon()
+			_ok(
+				"hand_aim_%s_%s" % [wid, str(ang).replace(".", "p")],
+				p.is_weapon_grip_aligned(),
+				"ang=%s err=%s" % [ang, p.grip_alignment_error()]
+			)
+		p.aim_angle = PI
+		p.muzzle_flash = 0.25
+		p.recoil_kick = 18.0
+		p._orient_weapon()
+		_ok(
+			"hand_fire_recoil_%s" % wid,
+			p.current_weapon_pose() == WeaponGrip.POSE_FIRE and p.is_weapon_grip_aligned() and p.weapon_sprite.position.length() < 1.5,
+			"err=%s pos=%s" % [p.grip_alignment_error(), p.weapon_sprite.position]
+		)
+		p.muzzle_flash = 0.0
+		p.recoil_kick = 0.0
+		p.test_weapon_lowered = true
+		p._orient_weapon()
+		_ok(
+			"hand_lowered_%s" % wid,
+			p.current_weapon_pose() == WeaponGrip.POSE_LOWERED and p.is_weapon_grip_aligned(),
+			"err=%s" % p.grip_alignment_error()
+		)
+		p.test_weapon_lowered = false
+		if wdat and not wdat.is_melee:
+			var dur: float = maxf(wdat.reload_seconds, 0.4)
+			p.anim_sm.notify_reload()
+			for step in [0.0, 0.15, 0.35, 0.5, 0.65, 0.85, 0.99]:
+				p.reload_left = dur * (1.0 - step)
+				if p.sprite and p.sprite.sprite_frames:
+					var clip := str(p.anim_sm.current_animation()) if p.anim_sm else "reload"
+					if p.sprite.sprite_frames.has_animation(clip):
+						var n: int = p.sprite.sprite_frames.get_frame_count(clip)
+						if n > 0:
+							p.sprite.animation = clip
+							p.sprite.frame = clampi(int(floor(step * float(n))), 0, n - 1)
+				p._update_anim(0.0)
+				p._orient_weapon()
+				_ok(
+					"hand_reload_p%s_%s" % [str(int(step * 100.0)), wid],
+					p.current_weapon_pose() == WeaponGrip.POSE_RELOAD and p.weapon_sprite.visible and p.is_weapon_grip_aligned(),
+					"err=%s frame=%s y=%s" % [p.grip_alignment_error(), p._reload_frame_index(), p.muzzle.position.y if p.muzzle else 0.0]
+				)
+				_ok(
+					"reload_not_at_feet_p%s_%s" % [str(int(step * 100.0)), wid],
+					p.muzzle != null and p.muzzle.position.y < -28.0,
+					"y=%s" % (p.muzzle.position.y if p.muzzle else 0.0)
+				)
+				_ok(
+					"reload_arm_visible_p%s_%s" % [str(int(step * 100.0)), wid],
+					p.shoulder_pivot != null and p.shoulder_pivot.visible and p.anim_sm.uses_aim_arms()
+				)
+				_ok(
+					"reload_arm_matches_gun_p%s_%s" % [str(int(step * 100.0)), wid],
+					p.shoulder_pivot != null
+					and absf(angle_difference(p.shoulder_pivot.rotation, SurvivorAnimationLibrary.arm_rotation_for_aim(p.muzzle.rotation))) < 0.08,
+					"arm=%s gun=%s" % [p.shoulder_pivot.rotation if p.shoulder_pivot else 0.0, p.muzzle.rotation if p.muzzle else 0.0]
+				)
+				var glued: Vector2 = p._shoulder_local() + WeaponGrip.palm_local(p.muzzle.rotation, p._arm_scale())
+				_ok(
+					"reload_glued_to_palm_p%s_%s" % [str(int(step * 100.0)), wid],
+					p.muzzle != null and p.muzzle.position.distance_to(glued) < 3.5,
+					"muzzle=%s palm=%s" % [p.muzzle.position if p.muzzle else Vector2.ZERO, glued]
+				)
+				_ok(
+					"reload_body_hides_baked_gun_p%s_%s" % [str(int(step * 100.0)), wid],
+					p.sprite == null or not str(p.sprite.animation).contains("reload"),
+					"clip=%s" % (p.sprite.animation if p.sprite else "")
+				)
+			p.aim_angle = 0.0
+			p.reload_left = dur * 0.45
+			p._update_anim(0.0)
+			p._orient_weapon()
+			var glued_r: Vector2 = p._shoulder_local() + WeaponGrip.palm_local(p.muzzle.rotation, p._arm_scale())
+			_ok(
+				"reload_glued_right_%s" % wid,
+				p.muzzle != null and p.muzzle.position.distance_to(glued_r) < 3.5,
+				"muzzle=%s palm=%s" % [p.muzzle.position if p.muzzle else Vector2.ZERO, glued_r]
+			)
+			_ok(
+				"reload_arm_matches_gun_right_%s" % wid,
+				p.shoulder_pivot != null
+				and p.shoulder_pivot.visible
+				and absf(angle_difference(p.shoulder_pivot.rotation, SurvivorAnimationLibrary.arm_rotation_for_aim(p.muzzle.rotation))) < 0.08,
+				"arm=%s gun=%s" % [p.shoulder_pivot.rotation if p.shoulder_pivot else 0.0, p.muzzle.rotation if p.muzzle else 0.0]
+			)
+			p.reload_left = 0.0
+			p.anim_sm.set_reloading(false)
+			p.anim_sm.tick(0.016)
+		p.aim_angle = PI
+		p.velocity = Vector2.ZERO
+		p._update_anim(0.0)
+		p.anim_sm.notify_hit()
+		p._orient_weapon()
+		_ok(
+			"hand_hurt_%s" % wid,
+			p.weapon_sprite.visible and p.is_weapon_grip_aligned(),
+			"err=%s state=%s" % [p.grip_alignment_error(), p.anim_sm.current_state() if p.anim_sm else ""]
+		)
+		p.anim_sm.tick(2.0)
+		p._orient_weapon()
+	p.anim_sm.notify_death()
+	p._orient_weapon()
+	_ok("death_hides_overlay_gun", p.weapon_sprite == null or p.weapon_sprite.visible == false)
+	p.queue_free()
+	await get_tree().process_frame
+	GameState.reset_run_economy()
+	GameState.ensure_player(1, "convict")
+
+
+func _test_player_zombie_animation_polish() -> void:
+	_ok("walk_cycle_scale_at_rest", MovementFeel.locomotion_anim_scale(0.0, false) >= 0.55)
+	var tex: Texture2D = load("res://assets/sprites/survivors/survivor_base_sheet.png")
+	var img: Image = tex.get_image() if tex else null
+	if img and img.is_compressed():
+		img.decompress()
+	if img:
+		var idle_y := _lowest_opaque_y(_sheet_cell(img, 0, 0))
+		for row in [1, 2, 5]:
+			var n := 6 if row != 5 else 3
+			for col in range(n):
+				var y := _lowest_opaque_y(_sheet_cell(img, row, col))
+				_ok(
+					"player_baseline_row%s_f%s" % [row, col],
+					abs(y - idle_y) <= 6,
+					"idle=%s y=%s" % [idle_y, y]
+				)
+	var arm: Texture2D = load("res://assets/sprites/survivors/caleb_arm_small.png")
+	_ok("arm_overlay_loads", arm != null)
+	if arm:
+		var aimg: Image = arm.get_image()
+		if aimg and aimg.is_compressed():
+			aimg.decompress()
+		var gunish := 0
+		if aimg:
+			for y in range(aimg.get_height()):
+				for x in range(mini(4, aimg.get_width())):
+					var px := aimg.get_pixel(x, y)
+					if px.a < 0.4:
+						continue
+					var mx := maxf(px.r, maxf(px.g, px.b))
+					var mn := minf(px.r, minf(px.g, px.b))
+					if mx < 0.28 and (mx - mn) < 0.06:
+						gunish += 1
+		_ok("arm_overlay_no_baked_gun", gunish < 6, "gunish=%s" % gunish)
+	var ztex: Texture2D = load("res://assets/sprites/zombies/skinny_zombie_sheet.png")
+	var zimg: Image = ztex.get_image() if ztex else null
+	if zimg and zimg.is_compressed():
+		zimg.decompress()
+	if zimg:
+		var walk0 := _zombie_cell(zimg, 0, 0)
+		var walk_run := _max_dark_h_run(walk0)
+		for spec in [
+			{"name": "fall_down", "row": 15, "frames": 6},
+			{"name": "crawl_left", "row": 16, "frames": 6},
+			{"name": "crawl_attack_left", "row": 18, "frames": 4},
+			{"name": "headshot_death", "row": 21, "frames": 6},
+			{"name": "headshot_death_partial", "row": 22, "frames": 6},
+		]:
+			for col in range(int(spec.frames)):
+				var cell := _zombie_cell(zimg, int(spec.row), col)
+				var run := _max_dark_h_run(cell)
+				_ok(
+					"zombie_%s_f%s_no_black_warp" % [spec.name, col],
+					run <= maxi(walk_run, 4),
+					"run=%s walk=%s" % [run, walk_run]
+				)
+		var walk_base := _opaque_ymax(walk0)
+		for col in range(6):
+			var wy := _opaque_ymax(_zombie_cell(zimg, 0, col))
+			_ok("zombie_walk_baseline_f%s" % col, abs(wy - walk_base) <= 4, "base=%s y=%s" % [walk_base, wy])
+		for col in range(4):
+			var ay := _opaque_ymax(_zombie_cell(zimg, 3, col))
+			_ok("zombie_attack_baseline_f%s" % col, abs(ay - walk_base) <= 8, "base=%s y=%s" % [walk_base, ay])
+	var sm := ZombieAnimStateMachine.new()
+	sm.set_facing_x(1.0)
+	sm.set_moving(false)
+	sm.tick(0.016)
+	sm.set_facing_x(-1.0)
+	_ok("zombie_sm_idle_face_left", sm.facing_left)
+	sm.set_facing_x(1.0)
+	_ok("zombie_sm_idle_face_right", not sm.facing_left)
+	var zsc: PackedScene = load("res://scenes/entities/zombie.tscn")
+	var z: Node = zsc.instantiate()
+	add_child(z)
+	await get_tree().process_frame
+	_ok("zombie_has_contact_shadow", z.ground_shadow != null and z.ground_shadow.visible)
+	z.velocity = Vector2(40.0, 0.0)
+	z._update_anim(0.016)
+	_ok("zombie_walk_right_no_flip", z.anim_sm != null and str(z.anim_sm.current_animation()) == "walk_right" and z.sprite != null and z.sprite.flip_h == false)
+	z.anim_sm.notify_attack()
+	_ok("zombie_attack_from_walk", str(z.anim_sm.current_animation()) == "attack_right")
+	z.anim_sm.tick(ZombieAnimationLibrary.one_shot_duration("attack_right") + 0.05)
+	z._update_anim(0.016)
+	_ok("zombie_resumes_walk_after_attack", str(z.anim_sm.current_animation()) == "walk_right", str(z.anim_sm.current_animation()))
+	z.velocity = Vector2.ZERO
+	z.last_plan = {"action": "idle", "target_x": z.global_position.x}
+	z._update_anim(0.016)
+	z.anim_sm.set_facing_x(-1.0)
+	_ok("zombie_idle_flip_updates", z.sprite != null and z.anim_sm.facing_left and z.sprite.flip_h == false)
+	z.anim_sm.set_facing_x(1.0)
+	_ok("zombie_idle_flip_right", z.sprite != null and not z.anim_sm.facing_left and z.sprite.flip_h)
+	z.queue_free()
+	await get_tree().process_frame
+
+
+func _zombie_cell(img: Image, row: int, col: int) -> Image:
+	var cell := Image.create(146, 128, false, Image.FORMAT_RGBA8)
+	cell.blit_rect(img, Rect2i(col * 146, row * 128, 146, 128), Vector2i.ZERO)
+	return cell
+
+
+func _max_dark_h_run(cell: Image) -> int:
+	var best := 0
+	if cell == null:
+		return 0
+	for y in range(cell.get_height()):
+		var run := 0
+		for x in range(cell.get_width()):
+			var px := cell.get_pixel(x, y)
+			if px.a > 0.35 and px.r < 0.07 and px.g < 0.07 and px.b < 0.07:
+				run += 1
+				if run > best:
+					best = run
+			else:
+				run = 0
+	return best
 
 
 func _write_out() -> void:

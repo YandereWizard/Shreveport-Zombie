@@ -58,6 +58,7 @@ var snagged: bool = false
 var snag_timer: float = 0.0
 var trap_slow_mult: float = 1.0
 var trap_slow_timer: float = 0.0
+var ground_shadow: Sprite2D
 
 
 func _ready() -> void:
@@ -125,6 +126,7 @@ func _setup_animation() -> void:
 	if not anim_sm.knockdown_finished.is_connected(_enter_crawl):
 		anim_sm.knockdown_finished.connect(_enter_crawl)
 	_ensure_gore_nodes()
+	_ensure_ground_shadow()
 	_apply_archetype_visual()
 
 
@@ -266,6 +268,7 @@ func _update_anim(delta: float) -> void:
 	if is_crawling():
 		anim_sm.set_crawling(true)
 	anim_sm.tick(delta)
+	_refresh_ground_shadow()
 	_sync_gore_overlay_flip()
 	if stomach_gore_level > 0 or arm_severed or leg_severed or last_headshot_kill:
 		_refresh_wounded_sprite()
@@ -666,9 +669,38 @@ func _begin_death() -> void:
 		_corpse_linger = HEADSHOT_CORPSE_LINGER if last_headshot_kill else CORPSE_LINGER
 
 
+func _ensure_ground_shadow() -> void:
+	if ground_shadow == null:
+		ground_shadow = get_node_or_null("GroundShadow") as Sprite2D
+	if ground_shadow == null:
+		ground_shadow = Sprite2D.new()
+		ground_shadow.name = "GroundShadow"
+		ground_shadow.centered = true
+		ground_shadow.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+		ground_shadow.z_index = -2
+		add_child(ground_shadow)
+	if ground_shadow.texture == null:
+		ground_shadow.texture = SpriteFactory.contact_shadow_texture()
+
+
+func _refresh_ground_shadow() -> void:
+	_ensure_ground_shadow()
+	if ground_shadow == null:
+		return
+	var crawl := is_crawling() or is_falling()
+	ground_shadow.visible = true
+	ground_shadow.position = Vector2(0.0, 2.0)
+	var s := 1.15 if crawl else 0.95
+	if dying:
+		s = 1.4
+	ground_shadow.scale = Vector2(s, 0.5 * s)
+	ground_shadow.modulate = Color(0.05, 0.04, 0.03, 0.4 if not dying else 0.22)
+
+
 func _tick_death(delta: float) -> void:
 	if anim_sm:
 		anim_sm.tick(delta)
+	_refresh_ground_shadow()
 	if _corpse_linger >= 0.0:
 		_corpse_linger -= delta
 		if _corpse_linger <= 0.0:

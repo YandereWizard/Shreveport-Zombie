@@ -454,23 +454,31 @@ func _orient_weapon() -> void:
 		_weapon_visual_id = wid
 		if weapon_sprite:
 			weapon_sprite.texture = SpriteFactory.weapon_texture(wid)
-	var vis := SpriteFactory.weapon_display_scale(wid) * 0.92
 	var left := facing < 0.0
 	var aim := PI if left else 0.0
 	var s := sprite.scale.y if sprite else world_scale()
+	var cat := anim_sm.weapon_category if anim_sm else SurvivorAnimationLibrary.SMALL_WEAPON
+	var shoulder := SurvivorAnimationLibrary.shoulder_offset(profile_id, left, s, cat)
+	var pose := WeaponGrip.POSE_RELOAD if reload_left > 0.0 else WeaponGrip.POSE_AIM
+	var progress := 0.45
 	if reload_left > 0.0:
-		var cat := anim_sm.weapon_category if anim_sm else SurvivorAnimationLibrary.SMALL_WEAPON
-		var shoulder := SurvivorAnimationLibrary.shoulder_offset(profile_id, left, s, cat)
-		muzzle.position = WeaponGrip.reload_hand(left, s, shoulder)
-		muzzle.rotation = WeaponGrip.weapon_angle(WeaponGrip.POSE_RELOAD, aim, left)
+		var w: WeaponData = Catalog.get_weapon(wid)
+		if w and w.reload_seconds > 0.001:
+			progress = clampf(1.0 - reload_left / w.reload_seconds, 0.0, 1.0)
+	muzzle.rotation = WeaponGrip.weapon_angle(pose, aim, left, progress)
+	if anim_sm and anim_sm.uses_aim_arms():
+		muzzle.position = WeaponGrip.hand_local(pose, left, s, shoulder, aim, progress)
+	elif pose == WeaponGrip.POSE_RELOAD:
+		muzzle.position = WeaponGrip.reload_hand_at(progress, left, s, shoulder)
+	elif anim_sm:
+		muzzle.position = anim_sm.muzzle_local()
 	else:
-		muzzle.rotation = aim
-		if anim_sm:
-			muzzle.position = anim_sm.muzzle_local()
+		muzzle.position = WeaponGrip.fallback_hand(left, s)
 	if weapon_sprite:
-		weapon_sprite.centered = true
-		weapon_sprite.scale = Vector2(vis, -vis if left else vis)
+		WeaponGrip.seat_overlay(weapon_sprite, wid, left)
 		weapon_sprite.z_index = 1
+		if dying:
+			weapon_sprite.visible = false
 
 
 func _update_hp_bar() -> void:

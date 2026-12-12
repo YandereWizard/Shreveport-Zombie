@@ -1,9 +1,9 @@
 class_name WeaponGrip
 extends RefCounted
 
-## Hand-attach poses for overlay weapons. Grip pixel of the weapon texture
-## sits on the hand; muzzle rotation follows the pose (aim / fire / reload /
-## lowered). Shared by Caleb and headless grip tests.
+## Hand-attach poses for overlay weapons. The grip *pixel* of the weapon
+## texture sits on the palm; muzzle rotation follows the pose (aim / fire /
+## reload / lowered). Shared by Caleb, NPC survivors, and headless tests.
 
 const POSE_AIM := "aim"
 const POSE_FIRE := "fire"
@@ -12,19 +12,23 @@ const POSE_LOWERED := "lowered"
 const POSES := [POSE_AIM, POSE_FIRE, POSE_RELOAD, POSE_LOWERED]
 
 const GRIP_TOLERANCE_PX := 8.0
-## Distance from shoulder to palm along the rotating aim-arm, in sheet pixels
-## (before world scale). Shorter than muzzle reach so the grip sits in-hand.
-const ARM_HAND_REACH_PX := 32.0
-## Reload / lowered sit a short reach down-forward from the shoulder so the
-## barrel stays at chest-to-waist height — never at the feet.
+## Center of the painted fist on the 96×56 left-pointing arm (pivot 72, 24).
+## Skin of the fist occupies x=26..36. Seat on the wrist side of that range
+## so the fingers wrap the grip instead of stopping short of it.
+const ARM_PALM_PX := Vector2(34.0, 25.0)
+## Distance from shoulder pivot to palm along the rotating aim-arm, in sheet
+## pixels (before world scale). Matches the overlay arm texture.
+const ARM_HAND_REACH_PX := 38.0
 const RELOAD_FROM_SHOULDER := Vector2(16.0, 18.0)
 const LOWERED_FROM_SHOULDER := Vector2(14.0, 24.0)
 const RELOAD_HAND := Vector2(12.0, -78.0)
 const LOWERED_HAND := Vector2(10.0, -68.0)
 const FALLBACK_HAND := Vector2(10.0, -36.0)
-## ~30° muzzle dip during reload; walking-lowered is a bit more.
+## Reload dips the *whole overlay arm* (and the gun glued to its palm).
 const RELOAD_DIP := 0.52
 const LOWERED_DIP := 0.70
+const RELOAD_FRAME_DIP := [0.22, 0.48, 0.72, 0.36]
+const WALK_BOB_PX := 2.4
 
 
 static func all_weapon_ids() -> PackedStringArray:
@@ -39,19 +43,48 @@ static func firearm_ids() -> PackedStringArray:
 	])
 
 
+static func animation_states() -> PackedStringArray:
+	return PackedStringArray([
+		"idle", "walk", "run", "aim", "fire", "reload", "hurt", "death",
+	])
+
+
 static func hand_reach_px() -> float:
 	return ARM_HAND_REACH_PX
 
 
+static func palm_local(aim_angle: float, scale: float) -> Vector2:
+	var local: Vector2 = (ARM_PALM_PX - SurvivorAnimationLibrary.ARM_PIVOT_PX) * scale
+	return local.rotated(SurvivorAnimationLibrary.arm_rotation_for_aim(aim_angle))
+
+
 static func reload_hand(facing_left: bool, scale: float, shoulder: Vector2 = Vector2.ZERO) -> Vector2:
+	return reload_hand_at(0.5, facing_left, scale, shoulder, 1)
+
+
+static func reload_hand_at(
+	progress: float,
+	facing_left: bool,
+	scale: float,
+	shoulder: Vector2 = Vector2.ZERO,
+	frame_index: int = -1
+) -> Vector2:
+	## Reload keeps the grip on the overlay palm. The arm rotates down by
+	## `reload_dip_at`; the gun follows that palm — never a separate chest slot.
+	var ang := weapon_angle(POSE_RELOAD, PI if facing_left else 0.0, facing_left, progress, frame_index)
 	if shoulder != Vector2.ZERO:
-		var off := RELOAD_FROM_SHOULDER * scale
-		off.x = -absf(off.x) if facing_left else absf(off.x)
-		return shoulder + off
-	var h := RELOAD_HAND * scale
-	if facing_left:
-		return Vector2(-absf(h.x), h.y)
-	return Vector2(absf(h.x), h.y)
+		return shoulder + palm_local(ang, scale)
+	return fallback_hand(facing_left, scale)
+
+
+static func reload_dip_at(progress: float, frame_index: int = -1) -> float:
+	var keys: Array = RELOAD_FRAME_DIP
+	var idx := frame_index
+	if idx < 0:
+		idx = clampi(int(floor(clampf(progress, 0.0, 0.999) * float(keys.size()))), 0, keys.size() - 1)
+	else:
+		idx = clampi(idx, 0, keys.size() - 1)
+	return float(keys[idx])
 
 
 static func lowered_hand(facing_left: bool, scale: float, shoulder: Vector2 = Vector2.ZERO) -> Vector2:
@@ -72,12 +105,19 @@ static func fallback_hand(facing_left: bool, scale: float) -> Vector2:
 	return Vector2(absf(h.x), h.y)
 
 
-static func weapon_angle(pose: String, aim_angle: float, facing_left: bool) -> float:
+static func locomotion_bob(walk_phase: float, scale: float) -> Vector2:
+	if walk_phase <= 0.0:
+		return Vector2.ZERO
+	return Vector2(0.0, sin(walk_phase * TAU) * WALK_BOB_PX * scale)
+
+
+static func weapon_angle(pose: String, aim_angle: float, facing_left: bool, progress: float = 0.45, frame_index: int = -1) -> float:
 	match pose:
 		POSE_LOWERED:
 			return (PI - LOWERED_DIP) if facing_left else LOWERED_DIP
 		POSE_RELOAD:
-			return (PI - RELOAD_DIP) if facing_left else RELOAD_DIP
+			var dip := reload_dip_at(progress, frame_index)
+			return (PI - dip) if facing_left else dip
 		_:
 			return aim_angle
 
@@ -91,18 +131,42 @@ static func hand_local(
 	facing_left: bool,
 	scale: float,
 	shoulder: Vector2 = Vector2.ZERO,
-	aim_angle: float = PI
+	aim_angle: float = PI,
+	progress: float = 0.45,
+	frame_index: int = -1,
+	walk_phase: float = 0.0
 ) -> Vector2:
-	match pose:
-		POSE_RELOAD:
-			return reload_hand(facing_left, scale, shoulder)
-		POSE_LOWERED:
-			return lowered_hand(facing_left, scale, shoulder)
-		_:
-			if shoulder != Vector2.ZERO:
-				return shoulder + Vector2.from_angle(aim_angle) * ARM_HAND_REACH_PX * scale
-			return fallback_hand(facing_left, scale)
+	var ang := weapon_angle(pose, aim_angle, facing_left, progress, frame_index)
+	var bob := locomotion_bob(walk_phase, scale) if pose == POSE_AIM else Vector2.ZERO
+	if shoulder != Vector2.ZERO:
+		return shoulder + palm_local(ang, scale) + bob
+	return fallback_hand(facing_left, scale) + bob
 
 
 static func aligned(hand: Vector2, grip: Vector2, tolerance: float = GRIP_TOLERANCE_PX) -> bool:
 	return hand.distance_to(grip) <= tolerance
+
+
+static func seat_overlay(
+	weapon_sprite: Sprite2D,
+	weapon_id: String,
+	facing_left: bool,
+	melee_spin: float = 0.0
+) -> void:
+	if weapon_sprite == null:
+		return
+	var spec := SpriteFactory.weapon_spec(weapon_id)
+	var grip: Vector2 = spec["grip"]
+	var sz: Vector2i = spec["size"]
+	var vis := SpriteFactory.weapon_display_scale(weapon_id)
+	weapon_sprite.centered = true
+	## Grip pixel sits on the muzzle origin (the palm). Never translate the
+	## sprite for recoil — that detaches the handle from the hand.
+	weapon_sprite.offset = Vector2(float(sz.x) * 0.5, float(sz.y) * 0.5) - grip
+	weapon_sprite.position = Vector2.ZERO
+	weapon_sprite.scale = Vector2(vis, -vis if facing_left else vis)
+	weapon_sprite.flip_h = false
+	weapon_sprite.flip_v = false
+	weapon_sprite.rotation = melee_spin
+	weapon_sprite.visible = true
+	weapon_sprite.modulate.a = 1.0
