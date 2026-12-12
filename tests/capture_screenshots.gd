@@ -20,6 +20,7 @@ func run(args: PackedStringArray) -> void:
 	GameState.night_index = 1
 	await _shot_scene("res://scenes/world/night_defense.tscn", "03_night_defense.png")
 	await _shot_weapon_scale("weapon_scale_check.png")
+	await _shot_leg_crawl_sequence()
 	await _shot_scene("res://scenes/ui/scavenge_map.tscn", "04_scavenge_map.png", "hardware")
 	GameState.night_index = 3
 	GameState.pending_location_select = true
@@ -67,6 +68,67 @@ func _shot_weapon_scale(filename: String) -> void:
 		print("saved ", dest, " ", img.get_width(), "x", img.get_height())
 	night.queue_free()
 	await get_tree().process_frame
+
+
+func _shot_leg_crawl_sequence() -> void:
+	GameState.reset_run_economy()
+	GameState.test_mode = true
+	GameState.location_id = "residential"
+	GameState.night_index = 1
+	GameState.ensure_player(1, "convict")
+	var night: Node = load("res://scenes/world/night_defense.tscn").instantiate()
+	add_child(night)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var z: Node = night.spawn_test_zombie("standard", 1)
+	await get_tree().process_frame
+	if z == null:
+		night.queue_free()
+		return
+	z.global_position = Vector2(BarricadeSystem.BARRICADE_X - 220.0, BarricadeSystem.section_center_y(1))
+	var cam: Camera2D = night.get_node_or_null("Camera2D")
+	if cam:
+		cam.position = z.global_position + Vector2(80.0, -40.0)
+		cam.zoom = Vector2(2.2, 2.2)
+		cam.enabled = true
+		cam.make_current()
+	z.velocity = Vector2.ZERO
+	z._update_anim(0.016)
+	await _save_shot("legshot_01_standing.png")
+	z.hp = 90.0
+	z.take_hit(Catalog.get_weapon("pistol"), "leg", 1)
+	for i in range(8):
+		await get_tree().physics_frame
+	await _save_shot("legshot_02_stun_fall.png")
+	for i in range(50):
+		await get_tree().physics_frame
+		if z.is_crawling():
+			break
+	z._update_anim(0.016)
+	await _save_shot("legshot_03_crawling.png")
+	var stand: Node = night.spawn_test_zombie("standard", 2)
+	await get_tree().process_frame
+	if stand:
+		stand.global_position = z.global_position + Vector2(0.0, 90.0)
+		stand.hp = 1.0
+		stand.take_hit(Catalog.get_weapon("pistol"), "body", 1)
+	z.hp = 1.0
+	z.take_hit(Catalog.get_weapon("pistol"), "body", 1)
+	for i in range(10):
+		await get_tree().physics_frame
+	await _save_shot("legshot_04_crawl_death_vs_standing_death.png")
+	night.queue_free()
+	await get_tree().process_frame
+
+
+func _save_shot(filename: String) -> void:
+	await get_tree().process_frame
+	await get_tree().create_timer(0.08).timeout
+	var img: Image = get_viewport().get_texture().get_image()
+	if img:
+		var dest := out_dir.path_join(filename)
+		img.save_png(dest)
+		print("saved ", dest, " ", img.get_width(), "x", img.get_height())
 
 
 func _shot_scene(path: String, filename: String, select_id: String = "") -> void:
