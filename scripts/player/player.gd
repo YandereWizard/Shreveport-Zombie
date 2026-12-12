@@ -355,6 +355,8 @@ func _is_reload_key(event: InputEvent) -> bool:
 
 
 func _hud_blocks_shot() -> bool:
+	if GameState.selected_trap != "":
+		return true
 	var hovered := get_viewport().gui_get_hovered_control() if get_viewport() else null
 	var n: Node = hovered
 	while n:

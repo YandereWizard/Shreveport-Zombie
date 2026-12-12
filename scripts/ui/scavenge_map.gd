@@ -34,6 +34,7 @@ var recap_buildings_label: Label
 var recap_supplies_label: Label
 var recap_survivors_label: Label
 var recap_weapons_label: Label
+var recap_traps_label: Label
 var recap_repairs_label: Label
 var continue_btn: Button
 var recap_move_btn: Button
@@ -619,6 +620,10 @@ func _draw_results_panel() -> void:
 	recap_weapons_label.name = "RecapWeaponsLabel"
 	recap_weapons_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	recap_weapons_label.custom_minimum_size = Vector2(664, 0)
+	recap_traps_label = ThemeUtil.label(vbox, "", Vector2.ZERO, 15, ThemeUtil.TEXT)
+	recap_traps_label.name = "RecapTrapsLabel"
+	recap_traps_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	recap_traps_label.custom_minimum_size = Vector2(664, 0)
 	recap_repairs_label = ThemeUtil.label(vbox, "", Vector2.ZERO, 15, ThemeUtil.TEXT)
 	recap_repairs_label.name = "RecapRepairsLabel"
 	recap_repairs_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -783,6 +788,19 @@ func _show_recap(recap: Dictionary) -> void:
 			recap_weapons_label.text = "Weapons Found: None found"
 		else:
 			recap_weapons_label.text = "Weapons Found (%d): %s" % [gun_bits.size(), ", ".join(gun_bits)]
+	var trap_bits: Array = []
+	for row in recap.get("traps", []):
+		if row is Dictionary:
+			trap_bits.append("%s ×%d" % [str(row.get("name", row.get("id", ""))), int(row.get("count", 1))])
+		else:
+			trap_bits.append(str(row))
+	if trap_bits.is_empty() and str(recap.get("trap_found", recap.get("trap_name", ""))) != "":
+		trap_bits.append(str(recap.get("trap_name", recap.get("trap_found", ""))))
+	if recap_traps_label:
+		if trap_bits.is_empty():
+			recap_traps_label.text = "Traps Found: None found"
+		else:
+			recap_traps_label.text = "Traps Found (%d): %s" % [int(recap.get("trap_count", trap_bits.size())), ", ".join(trap_bits)]
 	var rh: int = int(recap.get("repair_hours", 0))
 	var hp: float = float(recap.get("hp_restored", 0.0))
 	if recap_repairs_label:

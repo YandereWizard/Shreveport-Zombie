@@ -19,6 +19,7 @@ func run(args: PackedStringArray) -> void:
 	GameState.location_id = "residential"
 	GameState.night_index = 1
 	await _shot_scene("res://scenes/world/night_defense.tscn", "03_night_defense.png")
+	await _shot_trap_grid()
 	await _shot_zombie_gore()
 	await _shot_weapon_scale("weapon_scale_check.png")
 	await _shot_aim_up_level_down("caleb_aim_up_level_down.png")
@@ -258,6 +259,45 @@ func _shot_leg_crawl_sequence() -> void:
 	for i in range(10):
 		await get_tree().physics_frame
 	await _save_shot("legshot_04_crawl_death_vs_standing_death.png")
+	night.queue_free()
+	await get_tree().process_frame
+
+
+func _shot_trap_grid() -> void:
+	GameState.reset_run_economy()
+	GameState.test_mode = true
+	GameState.location_id = "residential"
+	GameState.night_index = 1
+	GameState.ensure_player(1, "convict")
+	GameState.trap_inventory = TrapSystem.starter_inventory()
+	var night: Node = load("res://scenes/world/night_defense.tscn").instantiate()
+	add_child(night)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	GameState.select_trap("bear_trap")
+	# Place on a visible diagonal in the street-approach grid (not under the HUD).
+	GameState.place_trap(4, "bear_trap")
+	GameState.place_trap(9, "barbed_wire")
+	GameState.place_trap(14, "landmine")
+	GameState.select_trap("bear_trap")
+	var grid: Node = night.get_node_or_null("TrapGrid")
+	if grid:
+		grid.placing = true
+		if grid.has_method("_on_traps_changed"):
+			grid._on_traps_changed()
+		if grid.has_method("_update_highlights"):
+			grid._update_highlights()
+		grid.queue_redraw()
+	var cam: Camera2D = night.get_node_or_null("Camera2D")
+	if cam:
+		var bounds: Rect2 = TrapSystem.grid_bounds()
+		cam.position = bounds.get_center() + Vector2(36, 48)
+		cam.zoom = Vector2(1.02, 1.02)
+		cam.enabled = true
+		cam.make_current()
+	for i in range(10):
+		await get_tree().process_frame
+	await _save_shot("trap_grid_placed.png")
 	night.queue_free()
 	await get_tree().process_frame
 
