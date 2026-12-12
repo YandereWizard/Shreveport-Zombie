@@ -22,6 +22,7 @@ var one_shot_left: float = 0.0
 var locked: bool = false
 var death_done: bool = false
 var holding_attack: bool = false
+var _locomotion_frame: int = 0
 
 
 func bind(p_sprite: AnimatedSprite2D, p_profile_id: String = "") -> void:
@@ -135,8 +136,12 @@ func _play_hold_pose() -> void:
 func uses_aim_arms() -> bool:
 	if locked:
 		return false
-	if one_shot != "":
+	if one_shot == SurvivorAnimationLibrary.HIT:
 		return false
+	if one_shot == SurvivorAnimationLibrary.ATTACK and weapon_category == SurvivorAnimationLibrary.MELEE_WEAPON:
+		return false
+	if holding_attack and weapon_category == SurvivorAnimationLibrary.MELEE_WEAPON:
+		return true
 	return SurvivorAnimationLibrary.uses_aim_arms(state)
 
 
@@ -170,6 +175,7 @@ func notify_reload() -> void:
 		return
 	if not SurvivorAnimationLibrary.category_has_reload(weapon_category):
 		return
+	_remember_locomotion_frame()
 	reloading = true
 	if one_shot == SurvivorAnimationLibrary.HIT:
 		return
@@ -283,16 +289,22 @@ func _resume_locomotion() -> void:
 	var next := SurvivorAnimationLibrary.IDLE
 	if moving:
 		next = SurvivorAnimationLibrary.RUN if running else SurvivorAnimationLibrary.WALK
+	var resume := _locomotion_frame
+	var prev := state
 	if next != state:
 		state = next
 		_play(next)
+		_restore_locomotion_frame(prev, next, resume)
 	elif sprite != null and str(sprite.animation) != _clip(next):
 		_play(next)
+		_restore_locomotion_frame(prev, next, resume)
 	else:
 		_apply_layout()
+		_remember_locomotion_frame()
 
 
 func _start_one_shot(logical: String) -> void:
+	_remember_locomotion_frame()
 	one_shot = logical
 	state = logical
 	one_shot_left = SurvivorAnimationLibrary.one_shot_duration(_clip(logical))
@@ -314,8 +326,11 @@ func _play(logical: String) -> void:
 		return
 	_apply_layout()
 	if sprite.animation == play_name and sprite.is_playing() and not SurvivorAnimationLibrary.is_one_shot(play_name):
+		_remember_locomotion_frame()
 		return
 	sprite.play(play_name)
+	if not SurvivorAnimationLibrary.is_one_shot(play_name):
+		_remember_locomotion_frame()
 
 
 func _restart_clip(logical: String) -> void:
@@ -352,6 +367,45 @@ func _scale() -> float:
 	if sprite != null:
 		return sprite.scale.y
 	return SurvivorAnimationLibrary.world_scale_for(profile_id)
+
+
+func _remember_locomotion_frame() -> void:
+	if sprite == null:
+		return
+	if SurvivorAnimationLibrary.is_one_shot(state) or state == SurvivorAnimationLibrary.RELOAD:
+		return
+	_locomotion_frame = sprite.frame
+
+
+func _restore_locomotion_frame(previous: String, next: String, frame: int) -> void:
+	if sprite == null or sprite.sprite_frames == null:
+		return
+	if SurvivorAnimationLibrary.is_one_shot(next) or next == SurvivorAnimationLibrary.RELOAD:
+		return
+	var related := previous == next or (previous in [SurvivorAnimationLibrary.WALK, SurvivorAnimationLibrary.RUN] and next in [SurvivorAnimationLibrary.WALK, SurvivorAnimationLibrary.RUN])
+	if not related:
+		_locomotion_frame = 0
+		return
+	var clip := str(sprite.animation)
+	var n := sprite.sprite_frames.get_frame_count(clip)
+	if n <= 0:
+		return
+	sprite.frame = clampi(frame, 0, n - 1)
+	_locomotion_frame = sprite.frame
+
+
+func locomotion_speed_scale(move_speed: float = 0.0) -> float:
+	if locked or one_shot != "":
+		return 1.0
+	if state == SurvivorAnimationLibrary.WALK or state == SurvivorAnimationLibrary.RUN:
+		return MovementFeel.locomotion_anim_scale(move_speed, state == SurvivorAnimationLibrary.RUN)
+	return 1.0
+
+
+func apply_locomotion_speed(move_speed: float) -> void:
+	if sprite == null:
+		return
+	sprite.speed_scale = locomotion_speed_scale(move_speed)
 
 
 func _apply_layout() -> void:

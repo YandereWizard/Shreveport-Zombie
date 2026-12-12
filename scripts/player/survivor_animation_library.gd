@@ -338,11 +338,14 @@ const ARM_TEXTURES := {
 }
 const ARM_PIVOT_PX := Vector2(72, 24)
 const ARM_TEX_SIZE := Vector2(96, 56)
+const ARM_PALM_PX := Vector2(14, 24)
 
 
 static func uses_aim_arms(logical: String) -> bool:
 	var state := canonicalize(logical)
-	return state == IDLE
+	## Overlay sleeve + equipped gun cover locomotion and fire so the baked
+	## sheet rifle cannot float next to a pistol / shotgun / bat.
+	return state == IDLE or state == WALK or state == RUN or state == ATTACK or state == RELOAD
 
 
 static func shoulder_px(character_id: String, category: String = SMALL_WEAPON) -> Vector2:

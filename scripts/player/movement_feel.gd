@@ -22,6 +22,12 @@ const STAMINA_REGEN := 0.34
 const STAMINA_EMPTY := 0.04
 const STAMINA_RECOVER := 0.22
 const WALK_ANIM_RATE := 11.0
+## Two-step cycle travel (px) so walk/run playback matches ground speed.
+const WALK_STRIDE_PX := 78.0
+const RUN_STRIDE_PX := 96.0
+const WALK_CYCLE_FRAMES := 6
+const WALK_CLIP_FPS := 10.0
+const RUN_CLIP_FPS := 14.0
 
 
 static func max_speed(sprinting: bool) -> float:
@@ -97,3 +103,12 @@ static func time_to_speed(from_speed: float, to_speed: float, accel: float) -> f
 	if accel <= 0.0:
 		return 0.0
 	return absf(to_speed - from_speed) / accel
+
+
+static func locomotion_anim_scale(speed: float, running: bool) -> float:
+	var stride := RUN_STRIDE_PX if running else WALK_STRIDE_PX
+	var fps := RUN_CLIP_FPS if running else WALK_CLIP_FPS
+	if stride <= 0.01 or fps <= 0.01:
+		return 1.0
+	var natural := (maxf(speed, 0.0) * float(WALK_CYCLE_FRAMES)) / (stride * fps)
+	return clampf(natural, 0.55, 1.85)

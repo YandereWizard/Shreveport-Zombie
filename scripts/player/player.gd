@@ -41,6 +41,7 @@ var ankle_glow: Sprite2D
 var ankle_timer: float = 18.0
 var ankle_pulse: float = 0.0
 var ankle_pulse_count: int = 0
+var ground_shadow: Sprite2D
 
 @onready var sprite: AnimatedSprite2D = $Sprite
 @onready var shoulder_pivot: Node2D = $ShoulderPivot
@@ -78,6 +79,7 @@ func _ready() -> void:
 	_ensure_weapon_nodes()
 	_ensure_arm_nodes()
 	_ensure_ankle_monitor()
+	_ensure_ground_shadow()
 	if flash:
 		flash.visible = false
 		flash.texture = SpriteFactory.muzzle_flash_texture()
@@ -137,30 +139,56 @@ func current_weapon_pose() -> String:
 		return WeaponGrip.POSE_FIRE
 	if test_weapon_lowered:
 		return WeaponGrip.POSE_LOWERED
-	if anim_sm and anim_sm.moving and not anim_sm.uses_aim_arms():
-		return WeaponGrip.POSE_LOWERED
 	return WeaponGrip.POSE_AIM
+
+
+func _reload_frame_index() -> int:
+	var from_progress := clampi(int(floor(reload_progress() * 4.0)), 0, 3)
+	if sprite == null or sprite.sprite_frames == null:
+		return from_progress
+	var clip := str(sprite.animation)
+	if not clip.contains("reload"):
+		return from_progress
+	var n: int = sprite.sprite_frames.get_frame_count(clip)
+	if n <= 1:
+		return from_progress
+	var from_sprite := clampi(sprite.frame, 0, n - 1)
+	## Tests (and a mag that outlasts the 4-frame clip) can be mid-reload
+	## while the sprite is still on frame 0. Prefer progress in that case.
+	if from_sprite == 0 and from_progress > 0:
+		return from_progress
+	return from_sprite
+
+
+func _walk_phase() -> float:
+	if anim_sm == null or not anim_sm.moving:
+		return 0.0
+	if sprite == null or sprite.sprite_frames == null:
+		return fposmod(walk_frame, 1.0)
+	var clip := str(sprite.animation)
+	var n := sprite.sprite_frames.get_frame_count(clip)
+	if n <= 0:
+		return fposmod(walk_frame, 1.0)
+	return float(sprite.frame) / float(n)
 
 
 func grip_hand_local() -> Vector2:
 	var pose := current_weapon_pose()
 	var left := ShootingFeel.aiming_left(aim_angle)
 	var s := _arm_scale()
-	match pose:
-		WeaponGrip.POSE_RELOAD:
-			return WeaponGrip.reload_hand(left, s, _shoulder_local())
-		WeaponGrip.POSE_LOWERED:
-			return WeaponGrip.lowered_hand(left, s, _shoulder_local())
-		_:
-			## Melee sheets already muzzle at the palms — keep the bat/saw seated
-			## there. Firearms ride the rotating aim-arm hand.
-			if is_melee_equipped() and anim_sm:
-				return anim_sm.muzzle_local()
-			if anim_sm and (anim_sm.uses_aim_arms() or pose == WeaponGrip.POSE_AIM or pose == WeaponGrip.POSE_FIRE):
-				return _shoulder_local() + Vector2.from_angle(aim_angle) * WeaponGrip.ARM_HAND_REACH_PX * s
-			if anim_sm:
-				return anim_sm.muzzle_local()
-			return WeaponGrip.fallback_hand(left, s)
+	var shoulder := _shoulder_local()
+	if is_melee_equipped() and anim_sm and not anim_sm.uses_aim_arms():
+		return anim_sm.muzzle_local()
+	return WeaponGrip.hand_local(
+		pose,
+		left,
+		s,
+		shoulder,
+		aim_angle,
+		reload_progress(),
+		_reload_frame_index(),
+		_walk_phase() if pose == WeaponGrip.POSE_AIM else 0.0
+	)
 
 
 func weapon_grip_local() -> Vector2:
@@ -342,6 +370,8 @@ func _cursor_world_pos() -> Vector2:
 
 func _aim_from_mouse() -> void:
 	if muzzle == null:
+		return
+	if test_force_pose != "":
 		return
 	var desired := ShootingFeel.mouse_aim(muzzle.global_position, _cursor_world_pos())
 	var dt := maxf(get_process_delta_time(), 0.008)
@@ -652,39 +682,30 @@ func _orient_weapon() -> void:
 	var spec := SpriteFactory.weapon_spec(wid)
 	var grip: Vector2 = spec["grip"]
 	var tip: Vector2 = spec["barrel_tip"]
-	var sz: Vector2i = spec["size"]
-	var vis := SpriteFactory.weapon_display_scale(wid)
 	var left := ShootingFeel.aiming_left(aim_angle)
 	var w := Catalog.get_weapon(wid)
 	var melee := w != null and w.is_melee
 	var progress := reload_progress()
 	_weapon_tucked = reload_left > 0.0 and SurvivorAnimationLibrary.reload_weapon_hidden(progress)
 	var pose := current_weapon_pose()
-	var pose_angle := WeaponGrip.weapon_angle(pose, aim_angle, left)
+	var pose_angle := WeaponGrip.weapon_angle(pose, aim_angle, left, progress, _reload_frame_index())
 	_apply_aim_arms()
 	if muzzle:
 		muzzle.rotation = pose_angle
-		## Seat the overlay *grip pixel* on the hand in every pose (aim, fire,
-		## reload, lowered) so the weapon stays in Caleb's palm.
+		## Seat the overlay *grip pixel* on the palm in every pose (aim, fire,
+		## reload, lowered) so the weapon stays in Caleb's hand.
 		muzzle.position = grip_hand_local()
 	if weapon_sprite:
 		var buzzing := holding_attack and is_continuous_melee_equipped()
 		if wid == "chainsaw" or wid == "chainsaw_buzz":
 			weapon_sprite.texture = SpriteFactory.weapon_texture("chainsaw", buzzing)
-		weapon_sprite.centered = true
-		weapon_sprite.offset = Vector2(float(sz.x) * 0.5, float(sz.y) * 0.5) - grip
-		var jitter := Vector2.ZERO
+		WeaponGrip.seat_overlay(weapon_sprite, wid, left, melee_swing_rotation() if melee else 0.0)
 		if buzzing:
 			buzz_phase += 0.55
-			jitter = Vector2(sin(buzz_phase * 9.0) * 1.2, cos(buzz_phase * 13.0) * 0.8)
-		weapon_sprite.position = Vector2(-recoil_kick, 0.0) + jitter
-		weapon_sprite.scale = Vector2(vis, -vis if left else vis)
-		weapon_sprite.flip_h = false
-		weapon_sprite.flip_v = false
+			weapon_sprite.position = Vector2(sin(buzz_phase * 9.0) * 0.6, cos(buzz_phase * 13.0) * 0.4)
 		weapon_sprite.z_index = 5 if melee else 4
-		weapon_sprite.rotation = melee_swing_rotation() if melee else 0.0
-		weapon_sprite.visible = true
-		weapon_sprite.modulate.a = 1.0
+		if anim_sm and anim_sm.locked:
+			weapon_sprite.visible = false
 	if flash:
 		flash.position = tip - grip
 		flash.centered = true
@@ -962,15 +983,19 @@ func _update_anim(delta: float) -> void:
 			anim_sm.apply_remote(remote_anim, remote_moving, remote_running, remote_category)
 		anim_sm.set_facing_x(facing)
 		anim_sm.tick(delta)
+		anim_sm.apply_locomotion_speed(velocity.length())
 		_apply_muzzle()
+		_refresh_ground_shadow()
 		return
 	anim_sm.set_aim_angle(aim_angle)
 	anim_sm.set_moving(velocity.length() > SurvivorAnimStateMachine.IDLE_SPEED)
 	anim_sm.set_running(sprinting)
 	anim_sm.set_reloading(reload_left > 0.0)
 	anim_sm.tick(delta)
+	anim_sm.apply_locomotion_speed(velocity.length())
 	facing = -1.0 if anim_sm.facing_left else 1.0
 	_apply_muzzle()
+	_refresh_ground_shadow()
 
 
 func _sync_weapon_category() -> void:
@@ -1020,6 +1045,32 @@ func _shoulder_local() -> Vector2:
 		_arm_scale(),
 		anim_sm.weapon_category
 	)
+
+
+func _ensure_ground_shadow() -> void:
+	if ground_shadow == null:
+		ground_shadow = get_node_or_null("GroundShadow") as Sprite2D
+	if ground_shadow == null:
+		ground_shadow = Sprite2D.new()
+		ground_shadow.name = "GroundShadow"
+		ground_shadow.centered = true
+		ground_shadow.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+		ground_shadow.z_index = -2
+		add_child(ground_shadow)
+	if ground_shadow.texture == null:
+		ground_shadow.texture = SpriteFactory.contact_shadow_texture()
+
+
+func _refresh_ground_shadow() -> void:
+	_ensure_ground_shadow()
+	if ground_shadow == null:
+		return
+	var downed := anim_sm != null and anim_sm.locked
+	ground_shadow.visible = true
+	ground_shadow.position = Vector2(0.0, 2.0)
+	var s := 1.0 if not downed else 1.35
+	ground_shadow.scale = Vector2(s, 0.55 * s)
+	ground_shadow.modulate = Color(0.05, 0.04, 0.03, 0.45 if not downed else 0.28)
 
 
 func _ensure_ankle_monitor() -> void:
@@ -1122,7 +1173,12 @@ func _apply_aim_arms() -> void:
 	arm_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	var s := _arm_scale()
 	shoulder_pivot.position = _shoulder_local()
-	shoulder_pivot.rotation = SurvivorAnimationLibrary.arm_rotation_for_aim(aim_angle)
+	var pose := current_weapon_pose()
+	var left := ShootingFeel.aiming_left(aim_angle)
+	var ang := aim_angle
+	if pose == WeaponGrip.POSE_RELOAD or pose == WeaponGrip.POSE_LOWERED:
+		ang = WeaponGrip.weapon_angle(pose, aim_angle, left, reload_progress(), _reload_frame_index())
+	shoulder_pivot.rotation = SurvivorAnimationLibrary.arm_rotation_for_aim(ang)
 	shoulder_pivot.scale = Vector2(s, s)
 	arm_sprite.flip_h = false
 	arm_sprite.flip_v = false

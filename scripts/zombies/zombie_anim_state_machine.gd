@@ -22,6 +22,7 @@ var death_done: bool = false
 var falling: bool = false
 var crawling: bool = false
 var _death_clip: String = "death"
+var _locomotion_frame: int = 0
 
 
 func bind(p_sprite: AnimatedSprite2D) -> void:
@@ -38,6 +39,7 @@ func set_facing_x(dx: float) -> void:
 		facing_left = true
 	elif dx > 0.12:
 		facing_left = false
+	_apply_flip()
 
 
 func set_moving(p_moving: bool) -> void:
@@ -147,6 +149,7 @@ func notify_death(headshot: bool = false, high_overkill: bool = false) -> void:
 
 func tick(delta: float) -> void:
 	if locked:
+		_apply_flip()
 		if not death_done:
 			one_shot_left -= delta
 			if one_shot_left <= 0.0:
@@ -157,6 +160,7 @@ func tick(delta: float) -> void:
 					_restart_clip(_active_death_clip())
 		return
 	if one_shot != "":
+		_apply_flip()
 		one_shot_left -= delta
 		if one_shot_left <= 0.0:
 			var finished := one_shot
@@ -234,16 +238,23 @@ func _resume_locomotion() -> void:
 				next = _dir("walk")
 		else:
 			next = _dir("walk")
+	var resume_frame := _locomotion_frame
+	var was := state
 	if next != state:
 		state = next
 		_play(next)
+		_restore_locomotion_frame(was, next, resume_frame)
 	elif sprite != null and sprite.animation != next:
 		_play(next)
+		_restore_locomotion_frame(was, next, resume_frame)
 	else:
+		_apply_flip()
 		_apply_speed_scale()
+		_remember_locomotion_frame()
 
 
 func _start_one_shot(anim: String) -> void:
+	_remember_locomotion_frame()
 	one_shot = anim
 	state = anim
 	one_shot_left = ZombieAnimationLibrary.one_shot_duration(anim)
@@ -272,11 +283,14 @@ func _play(anim: String) -> void:
 	var play_name := _resolve_clip(anim)
 	if play_name == "":
 		return
-	sprite.flip_h = (not facing_left) and ZombieAnimationLibrary.uses_flip(anim)
+	_apply_flip()
 	_apply_speed_scale()
 	if sprite.animation == play_name and sprite.is_playing() and not ZombieAnimationLibrary.is_one_shot(anim):
+		_remember_locomotion_frame()
 		return
 	sprite.play(play_name)
+	if not ZombieAnimationLibrary.is_one_shot(anim):
+		_remember_locomotion_frame()
 
 
 func _active_death_clip() -> String:
@@ -327,12 +341,43 @@ func _restart_clip(anim: String) -> void:
 	if play_name == "":
 		_play(anim)
 		return
-	sprite.flip_h = (not facing_left) and ZombieAnimationLibrary.uses_flip(anim)
+	_apply_flip()
 	sprite.speed_scale = 1.0
 	sprite.stop()
 	sprite.animation = play_name
 	sprite.frame = 0
 	sprite.play(play_name)
+
+
+func _apply_flip() -> void:
+	if sprite == null:
+		return
+	var anim := str(sprite.animation) if str(sprite.animation) != "" else state
+	sprite.flip_h = (not facing_left) and ZombieAnimationLibrary.uses_flip(anim)
+
+
+func _remember_locomotion_frame() -> void:
+	if sprite == null or ZombieAnimationLibrary.is_one_shot(state):
+		return
+	_locomotion_frame = sprite.frame
+
+
+func _restore_locomotion_frame(previous: String, next: String, frame: int) -> void:
+	if sprite == null or sprite.sprite_frames == null:
+		return
+	if ZombieAnimationLibrary.is_one_shot(next):
+		return
+	var prev_base := previous.trim_suffix("_left").trim_suffix("_right")
+	var next_base := next.trim_suffix("_left").trim_suffix("_right")
+	var related := prev_base == next_base or (prev_base in ["walk", "run"] and next_base in ["walk", "run"])
+	if not related:
+		_locomotion_frame = 0
+		return
+	var n := sprite.sprite_frames.get_frame_count(str(sprite.animation))
+	if n <= 0:
+		return
+	sprite.frame = clampi(frame, 0, n - 1)
+	_locomotion_frame = sprite.frame
 
 
 func _on_sprite_finished() -> void:
