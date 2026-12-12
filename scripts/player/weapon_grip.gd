@@ -170,3 +170,9 @@ static func seat_overlay(
 	weapon_sprite.rotation = melee_spin
 	weapon_sprite.visible = true
 	weapon_sprite.modulate.a = 1.0
+	## Illustrated P08 is a high-res chroma plate — linear so it does not
+	## collapse back into a blocky toy next to the painted world.
+	if weapon_id == "luger_p08" and SpriteFactory.luger_is_illustrated():
+		weapon_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	else:
+		weapon_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST

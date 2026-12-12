@@ -111,6 +111,21 @@ func _image_has_no_green_fringe(img: Image) -> bool:
 	return true
 
 
+func _image_has_transparent(img: Image) -> bool:
+	if img == null:
+		return false
+	var step := maxi(1, mini(img.get_width(), img.get_height()) / 24)
+	var y := 0
+	while y < img.get_height():
+		var x := 0
+		while x < img.get_width():
+			if img.get_pixel(x, y).a < 0.08:
+				return true
+			x += step
+		y += step
+	return false
+
+
 func _test_scene_boot() -> void:
 	for path in [
 		"res://scenes/ui/main_menu.tscn",
@@ -6175,17 +6190,29 @@ func _test_luger_p08() -> void:
 
 	var tex: Texture2D = SpriteFactory.weapon_texture("luger_p08")
 	var st: Dictionary = _weapon_tex_stats(tex)
-	_ok("luger_model_crisp", tex != null and tex.get_width() >= 56 and int(st.get("colors", 0)) >= 8, str(st))
+	_ok("luger_illustrated_asset", SpriteFactory.luger_is_illustrated() and ResourceLoader.exists(SpriteFactory.LUGER_ILLUSTRATED_PATH))
+	_ok("luger_model_crisp", tex != null and tex.get_width() >= 400 and tex.get_height() >= 160 and int(st.get("colors", 0)) >= 24, str(st))
+	_ok("luger_not_procedural_toy", tex != null and not (tex.get_width() == 64 and tex.get_height() == 32), "size=%sx%s" % [tex.get_width() if tex else 0, tex.get_height() if tex else 0])
 	_ok("luger_has_metal", bool(st.get("metal", false)), str(st))
 	_ok("luger_has_wood_grip", bool(st.get("wood", false)), str(st))
+	var luger_img: Image = tex.get_image() if tex else null
+	_ok("luger_chroma_keyed", luger_img != null and _image_has_transparent(luger_img))
+	_ok("luger_zero_green_fringe", luger_img != null and _image_has_no_green_fringe(luger_img))
 	_ok(
 		"luger_on_screen_band",
 		SpriteFactory.weapon_on_screen_length("luger_p08") >= SpriteFactory.LUGER_ON_SCREEN_MIN
 		and SpriteFactory.weapon_on_screen_length("luger_p08") <= SpriteFactory.LUGER_ON_SCREEN_MAX,
 		"px=%s" % SpriteFactory.weapon_on_screen_length("luger_p08")
 	)
-	_ok("luger_barrel_ahead", SpriteFactory.weapon_barrel_length("luger_p08") >= 40.0)
-	_ok("luger_points_right", float(st.get("cx", 0.0)) > float(tex.get_width()) * 0.40, str(st))
+	_ok("luger_barrel_ahead", SpriteFactory.weapon_barrel_length("luger_p08") >= 200.0)
+	var lspec: Dictionary = SpriteFactory.weapon_spec("luger_p08")
+	_ok("luger_points_right", float((lspec["barrel_tip"] as Vector2).x) > float(tex.get_width()) * 0.80, str(lspec))
+	_ok(
+		"luger_grip_on_walnut",
+		float((lspec["grip"] as Vector2).x) < float(tex.get_width()) * 0.40
+		and float((lspec["grip"] as Vector2).y) > float(tex.get_height()) * 0.40,
+		str(lspec)
+	)
 
 	_ok("luger_fire_stream", AudioDirector.fire_stream_id("luger_p08") == "gun_luger")
 	_ok("luger_reload_stream", AudioDirector.reload_stream_id("luger_p08") == "reload_luger")

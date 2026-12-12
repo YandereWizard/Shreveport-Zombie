@@ -1,0 +1,17 @@
+{
+  "size": [
+    487,
+    269
+  ],
+  "grip": [
+    93.81,
+    153.62
+  ],
+  "barrel_tip": [
+    480.0,
+    44.0
+  ],
+  "on_screen_length": 36.0,
+  "green_fringe": 0,
+  "source": "tools/refs/luger_p08_plate.jpg"
+}

@@ -290,7 +290,11 @@ def main() -> None:
     save(char_sheet("z_armed"), "zombies/armed.png")
     save(barricade_sheet(), "world/barricade_states.png")
     save(draw_pistol_icon(), "weapons/pistol.png")
-    save(draw_luger_icon(), "weapons/luger_p08.png")
+    illustrated = os.path.join(ROOT, "assets", "sprites", "weapons", "luger_p08.png")
+    if os.path.isfile(illustrated):
+        save(Image.open(illustrated).convert("RGBA"), "weapons/luger_p08.png")
+    else:
+        save(draw_luger_icon(), "weapons/luger_p08.png")
     save(draw_hunting_rifle_icon(), "weapons/hunting_rifle.png")
     save(draw_revolver_icon(), "weapons/revolver.png")
     save(draw_shotgun_icon(), "weapons/shotgun.png")

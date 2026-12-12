@@ -104,6 +104,9 @@ static func survivor_texture(id: String) -> Texture2D:
 
 static var _weapon_cache: Dictionary = {}
 static var _fx_cache: Dictionary = {}
+static var _luger_img = null
+static var _luger_img_tried: bool = false
+static var _luger_spec_cache: Dictionary = {}
 
 ## Grip is the hand attach point in texture pixels. Barrel tip is the muzzle.
 ## `on_screen_length` is the drawn width in world pixels next to Caleb.
@@ -119,8 +122,10 @@ const MP5_ON_SCREEN_MIN := 32.0
 const MP5_ON_SCREEN_MAX := 36.0
 const REVOLVER_ON_SCREEN_MIN := 20.0
 const REVOLVER_ON_SCREEN_MAX := 22.0
-const LUGER_ON_SCREEN_MIN := 18.0
-const LUGER_ON_SCREEN_MAX := 22.0
+const LUGER_ON_SCREEN_MIN := 32.0
+const LUGER_ON_SCREEN_MAX := 40.0
+const LUGER_ILLUSTRATED_PATH := "res://assets/sprites/weapons/luger_p08.png"
+const LUGER_SPEC_PATH := "res://assets/sprites/weapons/luger_p08_spec.json"
 const CHAINSAW_ON_SCREEN_MIN := 36.0
 const CHAINSAW_ON_SCREEN_MAX := 40.0
 const AR_ON_SCREEN_MIN := 36.0
@@ -128,7 +133,7 @@ const AR_ON_SCREEN_MAX := 42.0
 
 const WEAPON_SPEC := {
 	"pistol": {"size": Vector2i(56, 28), "grip": Vector2(12, 20), "barrel_tip": Vector2(54, 10), "on_screen_length": 19.0},
-	"luger_p08": {"size": Vector2i(64, 32), "grip": Vector2(11, 24), "barrel_tip": Vector2(62, 10), "on_screen_length": 20.0},
+	"luger_p08": {"size": Vector2i(487, 269), "grip": Vector2(94.0, 154.0), "barrel_tip": Vector2(480.0, 44.0), "on_screen_length": 36.0},
 	"hunting_rifle": {"size": Vector2i(108, 32), "grip": Vector2(22, 22), "barrel_tip": Vector2(104, 12), "on_screen_length": 41.0},
 	"revolver": {"size": Vector2i(58, 30), "grip": Vector2(10, 21), "barrel_tip": Vector2(54, 11), "on_screen_length": 21.0},
 	"shotgun": {"size": Vector2i(108, 32), "grip": Vector2(24, 22), "barrel_tip": Vector2(104, 12), "on_screen_length": 40.0},
@@ -143,9 +148,58 @@ const WEAPON_SPEC := {
 static func weapon_spec(id: String) -> Dictionary:
 	if id == "chainsaw_buzz":
 		return WEAPON_SPEC["chainsaw"]
+	if id == "luger_p08":
+		var illustrated := _luger_illustrated_spec()
+		if not illustrated.is_empty():
+			return illustrated
 	if WEAPON_SPEC.has(id):
 		return WEAPON_SPEC[id]
 	return WEAPON_SPEC["pistol"]
+
+
+static func luger_is_illustrated() -> bool:
+	return FileAccess.file_exists(LUGER_ILLUSTRATED_PATH) or ResourceLoader.exists(LUGER_ILLUSTRATED_PATH)
+
+
+static func _luger_illustrated_spec() -> Dictionary:
+	if not _luger_spec_cache.is_empty():
+		return _luger_spec_cache
+	if not luger_is_illustrated():
+		return {}
+	var spec: Dictionary = WEAPON_SPEC["luger_p08"].duplicate()
+	if FileAccess.file_exists(LUGER_SPEC_PATH):
+		var parsed = JSON.parse_string(FileAccess.get_file_as_string(LUGER_SPEC_PATH))
+		if parsed is Dictionary:
+			var sz = parsed.get("size", [487, 269])
+			spec["size"] = Vector2i(int(sz[0]), int(sz[1]))
+			var g = parsed.get("grip", [94.0, 154.0])
+			spec["grip"] = Vector2(float(g[0]), float(g[1]))
+			var tip = parsed.get("barrel_tip", [480.0, 44.0])
+			spec["barrel_tip"] = Vector2(float(tip[0]), float(tip[1]))
+			spec["on_screen_length"] = float(parsed.get("on_screen_length", 36.0))
+	var img := _luger_illustrated_image()
+	if img:
+		spec["size"] = Vector2i(img.get_width(), img.get_height())
+	_luger_spec_cache = spec
+	return spec
+
+
+static func _luger_illustrated_image() -> Image:
+	if _luger_img_tried:
+		return _luger_img
+	_luger_img_tried = true
+	if not luger_is_illustrated():
+		return null
+	if ResourceLoader.exists(LUGER_ILLUSTRATED_PATH):
+		var res = load(LUGER_ILLUSTRATED_PATH)
+		if res is Texture2D:
+			var from_tex: Image = (res as Texture2D).get_image()
+			if from_tex:
+				if from_tex.is_compressed():
+					from_tex.decompress()
+				_luger_img = from_tex
+				return from_tex
+	return null
 
 
 static func weapon_barrel_length(id: String) -> float:
@@ -190,6 +244,11 @@ static func weapon_texture(id: String, buzzing: bool = false) -> Texture2D:
 		"revolver":
 			_draw_revolver(img)
 		"luger_p08":
+			var illustrated := _luger_illustrated_image()
+			if illustrated:
+				var tex_hi := ImageTexture.create_from_image(illustrated)
+				_weapon_cache[key] = tex_hi
+				return tex_hi
 			_draw_luger(img)
 		"shotgun":
 			_draw_shotgun(img)

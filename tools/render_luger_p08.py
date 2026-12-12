@@ -42,15 +42,20 @@ def main() -> None:
         fill=(180, 168, 140),
     )
 
-    luger = gen_art.draw_luger_icon()
+    illustrated = os.path.join(ROOT, "assets", "sprites", "weapons", "luger_p08.png")
+    if os.path.isfile(illustrated):
+        luger = Image.open(illustrated).convert("RGBA")
+        luger = luger.resize((380, int(380 * luger.height / max(luger.width, 1))), Image.LANCZOS)
+    else:
+        luger = _scale_nn(gen_art.draw_luger_icon(), 5)
     pistol = gen_art.draw_pistol_icon()
     revolver = gen_art.draw_revolver_icon()
-    panel = Image.new("RGBA", (420, 220), (28, 22, 20, 255))
+    panel = Image.new("RGBA", (420, 280), (28, 22, 20, 255))
     pd = ImageDraw.Draw(panel)
-    pd.text((16, 10), "Silhouette (P08 / 9mm / revolver)", font=small, fill=(210, 190, 150, 255))
-    panel.paste(_scale_nn(luger, 5), (24, 48), _scale_nn(luger, 5))
-    panel.paste(_scale_nn(pistol, 3), (24, 170), _scale_nn(pistol, 3))
-    panel.paste(_scale_nn(revolver, 3), (220, 168), _scale_nn(revolver, 3))
+    pd.text((16, 10), "Illustrated P08 (chroma-keyed plate)", font=small, fill=(210, 190, 150, 255))
+    panel.paste(luger, (20, 36), luger)
+    panel.paste(_scale_nn(pistol, 3), (24, 230), _scale_nn(pistol, 3))
+    panel.paste(_scale_nn(revolver, 3), (220, 228), _scale_nn(revolver, 3))
     canvas.paste(panel.convert("RGB"), (36, 100))
 
     stats = [
@@ -80,9 +85,11 @@ def main() -> None:
     d.text((52, 640), "T2  Rapid Toggle Fire —  480 RPM automatic lock cycle   (15 + 40 XP)", font=small, fill=(200, 190, 170))
     d.text((52, 666), "Shared: small_weapon idle / fire / reload  •  Weapons bus  •  visible tracers  •  silent distance falloff", font=small, fill=(150, 140, 120))
 
-    dest = os.path.join(OUT, "luger_p08_verification.png")
+    dest = os.path.join(OUT, "luger_p08_illustrated_verification.png")
     canvas.save(dest)
     print("wrote", dest)
+    # Keep the original filename so the test runner still lands a still in artifacts.
+    canvas.save(os.path.join(OUT, "luger_p08_verification.png"))
 
 
 if __name__ == "__main__":

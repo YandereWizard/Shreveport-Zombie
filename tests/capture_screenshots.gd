@@ -299,6 +299,8 @@ func run(args: PackedStringArray) -> void:
 	await _shot_caleb_weapon("revolver", "caleb_firing_revolver.png", true)
 	await _shot_caleb_weapon("luger_p08", "caleb_holding_luger_p08.png", false)
 	await _shot_caleb_weapon("luger_p08", "caleb_firing_luger_p08.png", true)
+	await _shot_caleb_weapon("luger_p08", "caleb_holding_illustrated_luger_p08.png", false)
+	await _shot_caleb_weapon("luger_p08", "caleb_firing_illustrated_luger_p08.png", true)
 	await _shot_caleb_weapon("chainsaw", "caleb_holding_chainsaw.png", false)
 	await _shot_caleb_weapon("chainsaw", "caleb_chainsaw_buzz.png", true)
 	await _shot_leg_crawl_sequence()
