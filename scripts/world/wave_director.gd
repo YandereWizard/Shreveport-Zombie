@@ -122,6 +122,50 @@ func _spawn(type_id: String, lane: int, force_sprinter: bool = false) -> void:
 	GameState.zombies_spawned_total += 1
 	GameState.zombies_alive += 1
 	GameState.log_event("zombie_spawned", {"type": type_id, "lane": lane, "sprinter": sprinter})
+	if Net.is_server(self):
+		rpc(
+			"_net_spawn_zombie",
+			type_id,
+			lane,
+			sprinter,
+			z.name,
+			z.position,
+			z.target_barricade,
+			z.target_section
+		)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _net_spawn_zombie(
+	type_id: String,
+	lane: int,
+	sprinter: bool,
+	node_name: String,
+	pos: Vector2,
+	bid: String,
+	section: int
+) -> void:
+	if Net.is_server(self):
+		return
+	var host := get_parent().get_node_or_null("Entities/Zombies")
+	if host == null:
+		host = get_parent()
+	if host and host.get_node_or_null(node_name) != null:
+		return
+	var scene: PackedScene = load("res://scenes/entities/zombie.tscn")
+	if scene == null:
+		return
+	var z: Node2D = scene.instantiate()
+	z.type_id = type_id
+	z.lane = lane
+	z.is_sprinter = sprinter
+	z.starts_running = sprinter
+	z.target_barricade = bid
+	z.target_section = section
+	z.position = pos
+	z.name = node_name
+	if host:
+		host.add_child(z, true)
 
 
 func spawn_one(type_id: String, lane: int = 0, force_sprinter: bool = false) -> Node:

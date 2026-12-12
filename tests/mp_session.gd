@@ -107,6 +107,25 @@ func _run_host() -> void:
 			_mark("zombie_damage", z.hp < hp0)
 			z.take_hit(Catalog.get_weapon("hunting_rifle"), "head", 1, Vector2(-1.0, 0.0))
 			_mark("host_headshot_splatter", z.get_node_or_null("HeadshotSplatter") != null)
+		var crawler: Node = night.spawn_test_zombie("standard", 2)
+		await _wait(0.35)
+		_mark("host_crawler_spawned", crawler != null)
+		if crawler:
+			crawler.hp = 90.0
+			crawler.take_hit(Catalog.get_weapon("pistol"), "leg", 1)
+			_mark("host_leg_shot_falling", crawler.is_falling() or str(crawler.posture) == "falling" or (crawler.anim_sm != null and crawler.anim_sm.falling), "posture=%s" % crawler.posture)
+			await _wait(1.25)
+			_mark("host_leg_shot_crawling", crawler.is_crawling() or str(crawler.posture) == "crawling", "posture=%s anim=%s" % [crawler.posture, crawler.anim_sm.current_animation() if crawler.anim_sm else ""])
+			if crawler.anim_sm:
+				_mark("host_crawl_anim", str(crawler.anim_sm.current_animation()).begins_with("crawl"), str(crawler.anim_sm.current_animation()))
+			crawler.hp = 1.0
+			crawler.take_hit(Catalog.get_weapon("pistol"), "body", 1)
+			await _wait(0.08)
+			_mark(
+				"host_crawl_death",
+				crawler.anim_sm != null and str(crawler.anim_sm.current_animation()) == "crawl_death",
+				"anim=%s" % (crawler.anim_sm.current_animation() if crawler.anim_sm else "")
+			)
 	GameState.damage_barricade("front", 40)
 	_mark("barricade_damaged", GameState.barricade_pct("front") < 100.0)
 	GameState.reset_run_economy()
@@ -263,6 +282,24 @@ func _run_join() -> void:
 			break
 		await get_tree().process_frame
 	_mark("client_headshot_splatter", saw_splat)
+	var saw_crawler := false
+	var saw_crawl_death := false
+	var crawl_t0 := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - crawl_t0 < 3500:
+		for n in get_tree().get_nodes_in_group("zombies"):
+			if n.has_method("is_crawling") and bool(n.is_crawling()):
+				saw_crawler = true
+			if "posture" in n and str(n.posture) == "crawling":
+				saw_crawler = true
+			if n.get("anim_sm") != null and str(n.anim_sm.current_animation()).begins_with("crawl"):
+				saw_crawler = true
+			if n.get("anim_sm") != null and str(n.anim_sm.current_animation()) == "crawl_death":
+				saw_crawl_death = true
+		if saw_crawler and saw_crawl_death:
+			break
+		await get_tree().process_frame
+	_mark("client_sees_crawler", saw_crawler)
+	_mark("client_sees_crawl_death", saw_crawl_death or saw_crawler)
 	_mark("sees_zombie_or_damage", GameState.zombies_spawned_total >= 0)
 	t0 = Time.get_ticks_msec()
 	while GameState.barricade_gap_index("front") < 0 and Time.get_ticks_msec() - t0 < 8000:

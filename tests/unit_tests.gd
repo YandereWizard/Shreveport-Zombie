@@ -32,6 +32,7 @@ func run(args: PackedStringArray) -> void:
 	_test_nights_and_locations()
 	_test_pause_does_not_freeze()
 	await _test_skinny_zombie_anims()
+	await _test_leg_shot_knockdown_and_crawl()
 	await _test_survivor_anims()
 	await _test_zombie_walk_run_pacing()
 	await _test_zombie_barricade_attack_and_death()
@@ -273,6 +274,15 @@ func _test_weapons_and_combat() -> void:
 	_ok("helmet_can_break", broke or float(armored.helmet_hp) <= 0.0)
 	var after := CombatResolver.apply_hit(armored, rifle, "head")
 	_ok("headshot_after_helmet", bool(after.get("killed", false)) and bool(after.get("instant_kill", false)), str(after))
+	var leg_z := {"hp": 90.0, "helmet_hp": 0.0, "helmet_absorb": 0.85}
+	var leg := CombatResolver.apply_hit(leg_z, pistol, "leg")
+	_ok("leg_shot_body_damage", absf(float(leg.damage) - pistol.damage) < 0.05, str(leg))
+	_ok("leg_shot_not_headshot", float(leg.damage) < float(head.damage) and not bool(leg.get("headshot", false)))
+	_ok("leg_shot_not_instant", not bool(leg.get("instant_kill", false)) and not bool(leg.get("killed", true)))
+	_ok("leg_knockdown_standing", CombatResolver.should_leg_knockdown("leg", "standing"))
+	_ok("leg_no_knockdown_crawling", not CombatResolver.should_leg_knockdown("leg", "crawling"))
+	_ok("leg_no_knockdown_falling", not CombatResolver.should_leg_knockdown("leg", "falling"))
+	_ok("body_no_knockdown", not CombatResolver.should_leg_knockdown("body", "standing"))
 
 
 func _test_movement_feel() -> void:
@@ -508,6 +518,8 @@ func _test_pistol_visual_and_hunting_rifle() -> void:
 	)
 	_ok("head_zone_at_visual_head", str(z.hit_zone_at(z.to_global(Vector2(0, -84)))) == "head")
 	_ok("body_zone_at_torso", str(z.hit_zone_at(z.to_global(Vector2(0, -30)))) == "body")
+	_ok("leg_zone_at_shins", str(z.hit_zone_at(z.to_global(Vector2(0, -12)))) == "leg")
+	_ok("leg_area_present", z.get_node_or_null("Leg") != null and str(z.get_node("Leg").get_meta("hit_zone")) == "leg")
 	if z.head:
 		var hs: Node2D = z.head.get_node_or_null("CollisionShape2D")
 		_ok("head_area_high_on_sprite", hs != null and hs.position.y <= -70.0, "y=%s" % (hs.position.y if hs else 0))
@@ -660,6 +672,7 @@ func _test_shots_pass_intact_barricade() -> void:
 		(CombatResolver.FIREARM_RAY_MASK & CombatResolver.PHYSICS_LAYER_ZOMBIE) != 0
 		and (CombatResolver.FIREARM_RAY_MASK & CombatResolver.PHYSICS_LAYER_HEAD) != 0
 		and (CombatResolver.FIREARM_RAY_MASK & CombatResolver.PHYSICS_LAYER_BODY) != 0
+		and (CombatResolver.FIREARM_RAY_MASK & CombatResolver.PHYSICS_LAYER_LEG) != 0
 	)
 	GameState.reset_run_economy()
 	GameState.test_mode = true
@@ -1902,6 +1915,10 @@ func _test_skinny_zombie_anims() -> void:
 		"hit_recoil", "hit_body_left", "hit_body_right",
 		"hit_head_left", "hit_head_right",
 		"death", "fall",
+		"leg_stun", "fall_down",
+		"crawl_left", "crawl_right",
+		"crawl_attack_left", "crawl_attack_right",
+		"crawl_death",
 	]
 	var counts := {
 		"walk_left": 6, "walk_right": 6, "run_left": 6, "run_right": 6, "idle": 4,
@@ -1910,6 +1927,10 @@ func _test_skinny_zombie_anims() -> void:
 		"hit_recoil": 4, "hit_body_left": 4, "hit_body_right": 4,
 		"hit_head_left": 4, "hit_head_right": 4,
 		"death": 6, "fall": 6,
+		"leg_stun": 4, "fall_down": 6,
+		"crawl_left": 6, "crawl_right": 6,
+		"crawl_attack_left": 4, "crawl_attack_right": 4,
+		"crawl_death": 6,
 	}
 	var names := ZombieAnimationLibrary.animation_names()
 	for n in expected:
@@ -1977,10 +1998,6 @@ func _test_skinny_zombie_anims() -> void:
 	sm.tick(2.0)
 	sm.tick(0.016)
 	_ok("sm_injured_arm", sm.current_animation() == "injured_arm")
-	sm.notify_hit("leg")
-	sm.tick(2.0)
-	sm.tick(0.016)
-	_ok("sm_injured_leg", sm.current_animation() == "injured_leg")
 	sm.set_facing_x(-1.0)
 	sm.notify_hit("head")
 	_ok("sm_hit_head_left", sm.current_animation() == "hit_head_left")
@@ -1994,6 +2011,30 @@ func _test_skinny_zombie_anims() -> void:
 	_ok("sm_death_locked", sm.current_animation() == "death")
 	sm.tick(2.0)
 	_ok("sm_death_finished", sm.death_done)
+
+	var ksm := ZombieAnimStateMachine.new()
+	ksm.set_facing_x(1.0)
+	ksm.set_moving(true)
+	ksm.notify_hit("leg")
+	_ok("sm_leg_stun", ksm.current_animation() == "leg_stun" and ksm.falling)
+	ksm.tick(ZombieAnimationLibrary.one_shot_duration("leg_stun") + 0.02)
+	_ok("sm_fall_down", ksm.current_animation() == "fall_down" and ksm.falling)
+	ksm.tick(ZombieAnimationLibrary.one_shot_duration("fall_down") + 0.02)
+	_ok("sm_crawling_after_fall", ksm.crawling and not ksm.falling)
+	_ok("sm_crawl_right", ksm.current_animation() == "crawl_right", str(ksm.current_animation()))
+	var before_re := ksm.current_animation()
+	ksm.notify_hit("leg")
+	ksm.tick(0.02)
+	_ok("sm_no_reknockdown", ksm.crawling and ksm.current_animation() != "leg_stun" and ksm.current_animation() != "fall_down", "anim=%s was=%s" % [ksm.current_animation(), before_re])
+	ksm.tick(2.0)
+	ksm.notify_attack()
+	_ok("sm_crawl_attack", ksm.current_animation() == "crawl_attack_right", str(ksm.current_animation()))
+	ksm.tick(2.0)
+	ksm.notify_death()
+	_ok("sm_crawl_death", ksm.current_animation() == "crawl_death")
+	_ok("sm_crawl_death_not_standing", ksm.current_animation() != "death")
+	ksm.tick(2.0)
+	_ok("sm_crawl_death_finished", ksm.death_done)
 
 	var scn: PackedScene = load("res://scenes/entities/zombie.tscn")
 	_ok("zombie_scene_loads", scn != null)
@@ -2042,6 +2083,139 @@ func _test_skinny_zombie_anims() -> void:
 		if z.get("anim_sm") != null:
 			_ok("zombie_hit_plays_body", str(z.anim_sm.current_animation()).begins_with("hit_body"))
 	z.queue_free()
+	await get_tree().process_frame
+
+
+func _test_leg_shot_knockdown_and_crawl() -> void:
+	_ok("crawl_speed_slower_than_walk", ZombiePacing.crawl_speed(40.0) < ZombiePacing.move_speed(40.0, false))
+	_ok("crawl_mult_band", ZombiePacing.CRAWL_SPEED_MULT > 0.0 and ZombiePacing.CRAWL_SPEED_MULT < ZombiePacing.WALK_SPEED_MULT)
+	_ok("lib_defines_crawl_death", "crawl_death" in ZombieAnimationLibrary.animation_names())
+	_ok("lib_death_clips_distinct", ZombieAnimationLibrary.is_death_clip("death") and ZombieAnimationLibrary.is_death_clip("crawl_death"))
+	var meta: Dictionary = ZombieAnimationLibrary.sheet_meta("skinny")
+	var packed: Dictionary = meta.get("animations", {})
+	_ok("sheet_standing_rows_unmoved", int(packed.get("walk_left", {}).get("row", -1)) == 0 and int(packed.get("death", {}).get("row", -1)) == 13)
+	_ok("sheet_crawl_rows_appended", int(packed.get("crawl_left", {}).get("row", -1)) >= 14 and int(packed.get("crawl_death", {}).get("row", -1)) >= 14)
+	_ok("sheet_crawl_death_not_death_row", int(packed.get("crawl_death", {}).get("row", -1)) != int(packed.get("death", {}).get("row", -1)))
+	var tex: Texture2D = load("res://assets/sprites/zombies/skinny_zombie_sheet.png")
+	_ok("crawl_sheet_taller", tex != null and tex.get_height() >= 21 * 128)
+
+	GameState.reset_run_economy()
+	GameState.test_mode = true
+	GameState.location_id = "residential"
+	GameState.night_index = 1
+	GameState._init_barricades_for_location()
+	var night: Node = load("res://scenes/world/night_defense.tscn").instantiate()
+	add_child(night)
+	await get_tree().process_frame
+	await get_tree().process_frame
+
+	for type_id in ["standard", "armored", "armed"]:
+		var probe: Node = night.spawn_test_zombie(str(type_id), 0)
+		await get_tree().process_frame
+		_ok("leg_zone_on_%s" % type_id, probe != null and probe.get_node_or_null("Leg") != null)
+		if probe:
+			_ok(
+				"leg_meta_on_%s" % type_id,
+				probe.get_node("Leg").has_meta("hit_zone") and str(probe.get_node("Leg").get_meta("hit_zone")) == "leg"
+			)
+			_ok("standing_head_high_%s" % type_id, str(probe.hit_zone_at(probe.to_global(Vector2(0, -84)))) == "head")
+			probe.queue_free()
+			await get_tree().process_frame
+
+	var z: Node = night.spawn_test_zombie("standard", 1)
+	await get_tree().process_frame
+	_ok("knockdown_zombie_spawned", z != null)
+	if z == null:
+		night.queue_free()
+		await get_tree().process_frame
+		return
+	z.global_position = Vector2(400.0, BarricadeSystem.section_center_y(1))
+	z.hp = 90.0
+	z.helmet_hp = 0.0
+	var walk_speed: float = z.current_move_speed()
+	var pistol: WeaponData = Catalog.get_weapon("pistol")
+	z.take_hit(pistol, "leg", 1)
+	_ok("leg_shot_survives", z.alive and z.hp < 90.0 and z.hp > 0.0, "hp=%s" % z.hp)
+	_ok("leg_shot_starts_falling", z.is_falling() or str(z.posture) == "falling" or (z.anim_sm != null and z.anim_sm.falling), "posture=%s" % z.posture)
+	if z.anim_sm:
+		_ok("leg_shot_plays_stun", str(z.anim_sm.current_animation()) == "leg_stun" or str(z.anim_sm.current_animation()) == "fall_down", str(z.anim_sm.current_animation()))
+	var saw_stun := false
+	var saw_fall := false
+	var saw_crawl := false
+	for i in range(90):
+		await get_tree().physics_frame
+		if z.anim_sm:
+			var clip := str(z.anim_sm.current_animation())
+			if clip == "leg_stun":
+				saw_stun = true
+			if clip == "fall_down":
+				saw_fall = true
+			if clip.begins_with("crawl"):
+				saw_crawl = true
+		if z.is_crawling():
+			break
+	_ok("leg_sequence_stun", saw_stun)
+	_ok("leg_sequence_fall_down", saw_fall)
+	_ok("leg_sequence_enters_crawl", z.is_crawling() and saw_crawl, "posture=%s anim=%s" % [z.posture, z.anim_sm.current_animation() if z.anim_sm else ""])
+	_ok("crawler_not_running", z.is_running == false)
+	var crawl_speed: float = z.current_move_speed()
+	_ok("crawler_slower_than_walk", crawl_speed < walk_speed - 1.0, "crawl=%s walk=%s" % [crawl_speed, walk_speed])
+	_ok("crawler_head_is_low", str(z.hit_zone_at(z.to_global(Vector2(0, -84)))) != "head")
+	_ok(
+		"crawler_head_near_ground",
+		str(z.hit_zone_at(z.to_global(Vector2(12, -12)))) == "head" or str(z.hit_zone_at(z.to_global(Vector2(-12, -12)))) == "head",
+		"right=%s left=%s" % [z.hit_zone_at(z.to_global(Vector2(12, -12))), z.hit_zone_at(z.to_global(Vector2(-12, -12)))]
+	)
+	if z.head:
+		var hs: Node2D = z.head.get_node_or_null("CollisionShape2D")
+		_ok("crawler_head_area_lowered", hs != null and hs.position.y > -40.0, "y=%s" % (hs.position.y if hs else 0))
+	var posture0 := str(z.posture)
+	var hp1: float = float(z.hp)
+	z.take_hit(pistol, "leg", 1)
+	_ok("second_leg_shot_damages", z.hp < hp1)
+	_ok("second_leg_shot_stays_crawling", z.is_crawling() and str(z.posture) == posture0)
+	_ok("second_leg_no_restun", z.anim_sm == null or str(z.anim_sm.current_animation()) != "leg_stun")
+	z.take_hit(pistol, "body", 1)
+	_ok("crawl_body_shot_no_standup", z.is_crawling() and z.alive)
+
+	var stand: Node = night.spawn_test_zombie("standard", 2)
+	await get_tree().process_frame
+	stand.hp = 1.0
+	stand.take_hit(pistol, "body", 1)
+	await get_tree().process_frame
+	var stand_clip := str(stand.anim_sm.current_animation()) if stand.anim_sm else ""
+	_ok("standing_death_clip", stand_clip == "death" or stand_clip == "fall", "anim=%s" % stand_clip)
+
+	z.hp = 1.0
+	z.take_hit(pistol, "body", 1)
+	await get_tree().process_frame
+	await get_tree().physics_frame
+	_ok("crawl_kill_dying", bool(z.get("dying")) == true and bool(z.get("alive")) == false)
+	var crawl_clip := str(z.anim_sm.current_animation()) if z.anim_sm else ""
+	_ok("crawl_death_clip", crawl_clip == "crawl_death", "anim=%s" % crawl_clip)
+	_ok("crawl_death_not_standing_death", crawl_clip != "death" and crawl_clip != stand_clip)
+	var spr: Node = z.get_node_or_null("Sprite")
+	if spr is AnimatedSprite2D:
+		_ok("crawl_death_sprite", str((spr as AnimatedSprite2D).animation) == "crawl_death", "sprite=%s" % (spr as AnimatedSprite2D).animation)
+		_ok(
+			"crawl_death_has_frames",
+			(spr as AnimatedSprite2D).sprite_frames.get_frame_count("crawl_death") == 6
+		)
+		_ok(
+			"standing_death_still_has_frames",
+			(spr as AnimatedSprite2D).sprite_frames.get_frame_count("death") == 6
+		)
+
+	var rifle: WeaponData = Catalog.get_weapon("hunting_rifle")
+	var head_z: Node = night.spawn_test_zombie("standard", 3)
+	await get_tree().process_frame
+	head_z.hp = 90.0
+	head_z.helmet_hp = 0.0
+	head_z.take_hit(rifle, "head", 1)
+	_ok("rifle_headshot_still_oneshot", head_z.hp <= 0.0 and head_z.alive == false)
+	_ok("rifle_headshot_still_standing_death", head_z.anim_sm == null or str(head_z.anim_sm.current_animation()) != "crawl_death")
+
+	night.queue_free()
 	await get_tree().process_frame
 
 

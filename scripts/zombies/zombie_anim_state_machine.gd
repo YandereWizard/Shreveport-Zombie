@@ -2,10 +2,11 @@ class_name ZombieAnimStateMachine
 extends RefCounted
 
 ## One state machine for every zombie sprite set.
-## Locomotion, attack, injury, hit reactions, and death are authored here
-## once; skinny/bulky/etc. only swap SpriteFrames.
+## Locomotion, attack, injury, hit reactions, knockdown, crawl, and death
+## are authored here once; skinny/bulky/etc. only swap SpriteFrames.
 
 signal death_finished
+signal knockdown_finished
 
 var sprite: AnimatedSprite2D
 var facing_left: bool = true
@@ -17,6 +18,8 @@ var one_shot: String = ""
 var one_shot_left: float = 0.0
 var locked: bool = false
 var death_done: bool = false
+var falling: bool = false
+var crawling: bool = false
 
 
 func bind(p_sprite: AnimatedSprite2D) -> void:
@@ -40,7 +43,15 @@ func set_moving(p_moving: bool) -> void:
 
 
 func set_running(p_running: bool) -> void:
-	running = p_running
+	running = p_running and not crawling and not falling
+
+
+func set_crawling(p_crawling: bool) -> void:
+	crawling = p_crawling
+	if crawling:
+		falling = false
+		running = false
+		wound = "leg"
 
 
 func set_wound(zone: String) -> void:
@@ -51,8 +62,20 @@ func current_animation() -> String:
 	return state
 
 
+func is_downed() -> bool:
+	return falling or crawling
+
+
 func notify_hit(zone: String) -> void:
 	if locked:
+		return
+	if falling:
+		return
+	if crawling:
+		if zone == "head":
+			_start_one_shot(_dir("hit_head"))
+		else:
+			_start_one_shot("hit_recoil")
 		return
 	match zone:
 		"head":
@@ -64,16 +87,29 @@ func notify_hit(zone: String) -> void:
 			wound = "arm"
 			_start_one_shot("hit_recoil")
 		"leg":
-			wound = "leg"
-			_start_one_shot("hit_recoil")
+			notify_leg_knockdown()
 		_:
 			_start_one_shot("hit_recoil")
+
+
+func notify_leg_knockdown() -> void:
+	if locked or falling or crawling:
+		return
+	falling = true
+	running = false
+	wound = "leg"
+	_start_one_shot("leg_stun")
 
 
 func notify_attack() -> void:
 	if locked:
 		return
-	if one_shot.begins_with("hit"):
+	if falling:
+		return
+	if one_shot.begins_with("hit") or one_shot == "leg_stun" or one_shot == "fall_down":
+		return
+	if crawling:
+		_start_one_shot(_dir("crawl_attack"))
 		return
 	_start_one_shot(_dir("attack"))
 
@@ -81,11 +117,14 @@ func notify_attack() -> void:
 func notify_death() -> void:
 	locked = true
 	moving = false
-	one_shot = "death"
-	one_shot_left = maxf(ZombieAnimationLibrary.one_shot_duration("death"), 0.5)
-	state = "death"
+	running = false
+	var clip := "crawl_death" if (crawling or falling) else "death"
+	falling = false
+	one_shot = clip
+	one_shot_left = maxf(ZombieAnimationLibrary.one_shot_duration(clip), 0.5)
+	state = clip
 	death_done = false
-	_restart_clip("death")
+	_restart_clip(clip)
 
 
 func tick(delta: float) -> void:
@@ -96,14 +135,15 @@ func tick(delta: float) -> void:
 				_finish_death()
 			elif sprite != null and not sprite.is_playing():
 				var anim := str(sprite.animation)
-				if anim != "death" and anim != "fall":
-					_restart_clip("death")
+				if not ZombieAnimationLibrary.is_death_clip(anim):
+					_restart_clip("crawl_death" if crawling else "death")
 		return
 	if one_shot != "":
 		one_shot_left -= delta
 		if one_shot_left <= 0.0:
+			var finished := one_shot
 			one_shot = ""
-			_resume_locomotion()
+			_after_one_shot(finished)
 		return
 	_resume_locomotion()
 
@@ -124,9 +164,31 @@ func _injured_anim() -> String:
 			return ""
 
 
+func _after_one_shot(finished: String) -> void:
+	if falling:
+		if finished == "leg_stun":
+			_start_one_shot("fall_down")
+			return
+		if finished == "fall_down":
+			_finish_knockdown()
+			return
+	_resume_locomotion()
+
+
+func _finish_knockdown() -> void:
+	falling = false
+	crawling = true
+	running = false
+	wound = "leg"
+	knockdown_finished.emit()
+	_resume_locomotion()
+
+
 func _resume_locomotion() -> void:
 	var next := "idle"
-	if moving:
+	if crawling:
+		next = _dir("crawl")
+	elif moving:
 		var injured := _injured_anim()
 		if injured != "":
 			next = injured
@@ -155,6 +217,8 @@ func _start_one_shot(anim: String) -> void:
 func locomotion_speed_scale() -> float:
 	if locked or one_shot != "":
 		return 1.0
+	if crawling:
+		return ZombieAnimationLibrary.CRAWL_SPEED_SCALE
 	if running and moving:
 		return ZombieAnimationLibrary.RUN_SPEED_SCALE
 	return ZombieAnimationLibrary.WALK_SPEED_SCALE
@@ -185,6 +249,8 @@ func _resolve_clip(anim: String) -> String:
 	var play_name := anim
 	if anim == "death" and not _clip_has_frames("death") and _clip_has_frames("fall"):
 		play_name = "fall"
+	if anim == "crawl_death" and not _clip_has_frames("crawl_death") and _clip_has_frames("death"):
+		play_name = "death"
 	if not _clip_has_frames(play_name):
 		return ""
 	return play_name
@@ -220,16 +286,17 @@ func _on_sprite_finished() -> void:
 		## queue_free the zombie before any collapse frames show.
 		if sprite != null:
 			var anim := str(sprite.animation)
-			if anim != "death" and anim != "fall":
-				_restart_clip("death")
+			if not ZombieAnimationLibrary.is_death_clip(anim):
+				_restart_clip("crawl_death" if crawling else "death")
 				return
 		if one_shot_left > 0.12:
 			return
 		_finish_death()
 		return
 	if one_shot != "":
+		var finished := one_shot
 		one_shot = ""
-		_resume_locomotion()
+		_after_one_shot(finished)
 
 
 func _finish_death() -> void:

@@ -28,14 +28,18 @@ var is_running: bool = false
 ## Upper head region of skinny_zombie_sheet.png in local space (feet at origin).
 ## Cell is 146x128, baseline 120; crown sits near local y -94.
 const HEAD_LOCAL_RECT := Rect2(-10, -94, 20, 24)
+## Lower-body / shin region of a standing zombie (below torso, above soles).
+const LEG_LOCAL_RECT := Rect2(-13, -24, 26, 24)
 
 @onready var sprite: AnimatedSprite2D = $Sprite
 @onready var head: Area2D = $Head
 @onready var body: Area2D = $Body
+@onready var legs: Area2D = get_node_or_null("Leg")
 var last_hit_zone: String = ""
 var last_hit_was_headshot: bool = false
 var last_headshot_kill: bool = false
 var last_hit_dir: Vector2 = Vector2(-1.0, 0.0)
+var posture: String = CombatResolver.POSTURE_STANDING
 
 
 func _ready() -> void:
@@ -54,8 +58,13 @@ func _ready() -> void:
 		head.collision_mask = 0
 	if body:
 		body.set_meta("hit_zone", "body")
-		body.collision_layer = 32
+		body.collision_layer = CombatResolver.PHYSICS_LAYER_BODY
 		body.collision_mask = 0
+	if legs:
+		legs.set_meta("hit_zone", CombatResolver.LEG_ZONE)
+		legs.collision_layer = CombatResolver.PHYSICS_LAYER_LEG
+		legs.collision_mask = 0
+	_apply_posture_hitboxes()
 	if starts_running or is_sprinter:
 		is_sprinter = true
 		starts_running = true
@@ -90,6 +99,8 @@ func _setup_animation() -> void:
 	anim_sm.set_running(is_running)
 	if not anim_sm.death_finished.is_connected(_on_death_anim_finished):
 		anim_sm.death_finished.connect(_on_death_anim_finished)
+	if not anim_sm.knockdown_finished.is_connected(_enter_crawl):
+		anim_sm.knockdown_finished.connect(_enter_crawl)
 	_apply_archetype_visual()
 
 
@@ -98,6 +109,15 @@ func _physics_process(delta: float) -> void:
 		return
 	if dying or not alive:
 		_tick_death(delta)
+		return
+	if is_falling():
+		velocity = Vector2.ZERO
+		move_and_slide()
+		_update_anim(delta)
+		if anim_sm and anim_sm.crawling:
+			_enter_crawl()
+		if Net.is_server(self):
+			rpc("_sync_z", global_position, hp, helmet_hp, alive, velocity.x, is_running, posture)
 		return
 	walk_frame += delta * 5.0
 	groan_cd -= delta
@@ -177,7 +197,7 @@ func _physics_process(delta: float) -> void:
 			_maybe_attack_survivor()
 	_update_anim(delta)
 	if Net.is_server(self):
-		rpc("_sync_z", global_position, hp, helmet_hp, alive, velocity.x, is_running)
+		rpc("_sync_z", global_position, hp, helmet_hp, alive, velocity.x, is_running, posture)
 
 
 func _update_anim(delta: float) -> void:
@@ -195,16 +215,33 @@ func _update_anim(delta: float) -> void:
 			face_x = 1.0
 	anim_sm.set_facing_x(face_x)
 	anim_sm.set_moving(velocity.length() > 3.0)
-	anim_sm.set_running(is_running)
+	anim_sm.set_running(is_running and not is_crawling() and not is_falling())
+	if is_crawling():
+		anim_sm.set_crawling(true)
 	anim_sm.tick(delta)
 
 
 func current_move_speed() -> float:
 	var base := data.move_speed if data else 40.0
+	if is_falling():
+		return 0.0
+	if is_crawling():
+		return ZombiePacing.crawl_speed(base)
 	return ZombiePacing.move_speed(base, is_running)
 
 
+func is_crawling() -> bool:
+	return posture == CombatResolver.POSTURE_CRAWLING
+
+
+func is_falling() -> bool:
+	return posture == CombatResolver.POSTURE_FALLING
+
+
 func _update_running(bx: float, player: Node2D) -> void:
+	if is_crawling() or is_falling():
+		is_running = false
+		return
 	var player_pos := player.global_position if player else Vector2(INF, INF)
 	var dist := ZombiePacing.threat_distance(global_position, bx, player_pos)
 	is_running = ZombiePacing.should_run_at_distance(dist, is_running, is_sprinter or starts_running)
@@ -239,7 +276,7 @@ func _barricade_x() -> float:
 
 
 func _attack_barricade() -> void:
-	if dying or not alive:
+	if dying or not alive or is_falling():
 		return
 	if attack_cd > 0.0:
 		return
@@ -282,7 +319,7 @@ func _nearest_player() -> Node2D:
 
 
 func _attack_player(p: Node2D) -> void:
-	if dying or not alive:
+	if dying or not alive or is_falling():
 		return
 	if attack_cd > 0.0:
 		return
@@ -296,7 +333,7 @@ func _attack_player(p: Node2D) -> void:
 
 
 func _maybe_attack_survivor() -> void:
-	if dying or not alive:
+	if dying or not alive or is_falling():
 		return
 	if not data.is_armed:
 		return
@@ -314,21 +351,44 @@ func _maybe_attack_survivor() -> void:
 
 func hit_zone_at(world_point: Vector2) -> String:
 	var local := to_local(world_point)
-	if HEAD_LOCAL_RECT.has_point(local):
-		return "head"
-	if head:
-		var hs: CollisionShape2D = head.get_node_or_null("CollisionShape2D")
-		if hs and hs.shape is RectangleShape2D:
-			var rect := (hs.shape as RectangleShape2D)
-			var half := rect.size * 0.5
-			var r := Rect2(hs.position - half, rect.size)
-			if r.has_point(local):
-				return "head"
-	return "body"
+	if _active_head_rect().has_point(local):
+		return CombatResolver.HEAD_ZONE
+	if _shape_contains(head, local):
+		return CombatResolver.HEAD_ZONE
+	if _active_leg_rect().has_point(local):
+		return CombatResolver.LEG_ZONE
+	if _shape_contains(legs, local):
+		return CombatResolver.LEG_ZONE
+	return CombatResolver.BODY_ZONE
+
+
+func _shape_contains(area: Area2D, local: Vector2) -> bool:
+	if area == null:
+		return false
+	var hs: CollisionShape2D = area.get_node_or_null("CollisionShape2D")
+	if hs == null or not (hs.shape is RectangleShape2D):
+		return false
+	var rect := (hs.shape as RectangleShape2D)
+	var r := Rect2(hs.position - rect.size * 0.5, rect.size)
+	return r.has_point(local)
+
+
+func _active_head_rect() -> Rect2:
+	if is_crawling() or is_falling():
+		var facing := -1.0 if (anim_sm and anim_sm.facing_left) else 1.0
+		return Rect2(Vector2(8.0 * facing - 10.0, -20.0), Vector2(22, 18))
+	return HEAD_LOCAL_RECT
+
+
+func _active_leg_rect() -> Rect2:
+	if is_crawling() or is_falling():
+		var facing := -1.0 if (anim_sm and anim_sm.facing_left) else 1.0
+		return Rect2(Vector2(-22.0 * facing - 10.0, -14.0), Vector2(22, 16))
+	return LEG_LOCAL_RECT
 
 
 func head_world_center() -> Vector2:
-	return to_global(HEAD_LOCAL_RECT.get_center())
+	return to_global(_active_head_rect().get_center())
 
 
 func take_hit(weapon: WeaponData, zone: String, _from_peer: int = 1, hit_dir: Vector2 = Vector2.ZERO) -> void:
@@ -370,11 +430,13 @@ func _apply_weapon_hit(weapon: WeaponData, zone: String) -> void:
 	if hp <= 0.0:
 		_die()
 	else:
-		if anim_sm:
+		if CombatResolver.should_leg_knockdown(zone, posture):
+			_begin_knockdown()
+		elif anim_sm:
 			anim_sm.notify_hit(zone)
 		if Net.is_server(self):
 			rpc("_net_hit", zone)
-			rpc("_sync_z", global_position, hp, helmet_hp, alive, velocity.x, is_running)
+			rpc("_sync_z", global_position, hp, helmet_hp, alive, velocity.x, is_running, posture)
 
 
 func _die() -> void:
@@ -386,7 +448,7 @@ func _die() -> void:
 	_begin_death()
 	if Net.is_server(self):
 		rpc("_net_death")
-		rpc("_sync_z", global_position, hp, helmet_hp, false, 0.0, false)
+		rpc("_sync_z", global_position, hp, helmet_hp, false, 0.0, false, posture)
 
 
 func _begin_death() -> void:
@@ -406,6 +468,10 @@ func _begin_death() -> void:
 		body.collision_layer = 0
 		body.monitoring = false
 		body.monitorable = false
+	if legs:
+		legs.collision_layer = 0
+		legs.monitoring = false
+		legs.monitorable = false
 	var shape := get_node_or_null("CollisionShape2D") as CollisionShape2D
 	if shape:
 		shape.disabled = true
@@ -453,15 +519,84 @@ func _apply_archetype_visual() -> void:
 	sprite.modulate = tint
 
 
+func _begin_knockdown(broadcast: bool = true) -> void:
+	if dying or not alive:
+		return
+	if posture != CombatResolver.POSTURE_STANDING:
+		return
+	posture = CombatResolver.POSTURE_FALLING
+	is_running = false
+	velocity = Vector2.ZERO
+	_apply_posture_hitboxes()
+	if anim_sm:
+		anim_sm.notify_leg_knockdown()
+	if broadcast and Net.is_server(self):
+		rpc("_net_knockdown")
+		rpc("_sync_z", global_position, hp, helmet_hp, alive, 0.0, false, posture)
+
+
+func _enter_crawl() -> void:
+	if dying or not alive:
+		return
+	if posture == CombatResolver.POSTURE_CRAWLING:
+		return
+	posture = CombatResolver.POSTURE_CRAWLING
+	is_running = false
+	if anim_sm:
+		anim_sm.set_crawling(true)
+	_apply_posture_hitboxes()
+	if Net.is_server(self):
+		rpc("_sync_z", global_position, hp, helmet_hp, alive, velocity.x, false, posture)
+
+
+func _apply_remote_posture(p_posture: String) -> void:
+	if p_posture == CombatResolver.POSTURE_CRAWLING:
+		_enter_crawl()
+	elif p_posture == CombatResolver.POSTURE_FALLING and posture == CombatResolver.POSTURE_STANDING:
+		_begin_knockdown(false)
+
+
+func _apply_posture_hitboxes() -> void:
+	var facing := -1.0 if (anim_sm and anim_sm.facing_left) else 1.0
+	var phys := get_node_or_null("CollisionShape2D") as CollisionShape2D
+	if is_crawling() or is_falling():
+		_set_rect(head, Vector2(18.0 * facing, -12.0), Vector2(16, 14))
+		_set_rect(body, Vector2(2.0 * facing, -8.0), Vector2(28, 14))
+		_set_rect(legs, Vector2(-16.0 * facing, -6.0), Vector2(20, 12))
+		_set_rect_node(phys, Vector2(0.0, -8.0), Vector2(40, 16))
+	else:
+		_set_rect(head, Vector2(0.0, -82.0), Vector2(20, 24))
+		_set_rect(body, Vector2(0.0, -46.0), Vector2(24, 36))
+		_set_rect(legs, Vector2(0.0, -12.0), Vector2(26, 24))
+		_set_rect_node(phys, Vector2(0.0, -34.0), Vector2(24, 64))
+
+
+func _set_rect(area: Area2D, pos: Vector2, size: Vector2) -> void:
+	if area == null:
+		return
+	_set_rect_node(area.get_node_or_null("CollisionShape2D") as CollisionShape2D, pos, size)
+
+
+func _set_rect_node(shape_node: CollisionShape2D, pos: Vector2, size: Vector2) -> void:
+	if shape_node == null:
+		return
+	shape_node.position = pos
+	if shape_node.shape is RectangleShape2D:
+		var rect := (shape_node.shape as RectangleShape2D).duplicate() as RectangleShape2D
+		rect.size = size
+		shape_node.shape = rect
+
+
 @rpc("unreliable", "authority", "call_remote")
-func _sync_z(pos: Vector2, p_hp: float, p_helm: float, p_alive: bool, vx: float = 0.0, p_running: bool = false) -> void:
+func _sync_z(pos: Vector2, p_hp: float, p_helm: float, p_alive: bool, vx: float = 0.0, p_running: bool = false, p_posture: String = "standing") -> void:
 	if not is_inside_tree() or dying or _death_started:
 		return
 	global_position = pos
 	hp = p_hp
 	helmet_hp = p_helm
 	velocity.x = vx
-	is_running = p_running or is_sprinter or starts_running
+	is_running = (p_running or is_sprinter or starts_running) and p_posture == CombatResolver.POSTURE_STANDING
+	_apply_remote_posture(p_posture)
 	if not p_alive:
 		alive = false
 		_begin_death()
@@ -471,6 +606,8 @@ func _sync_z(pos: Vector2, p_hp: float, p_helm: float, p_alive: bool, vx: float 
 		anim_sm.set_facing_x(vx if absf(vx) > 0.12 else 1.0)
 		anim_sm.set_moving(absf(vx) > 3.0)
 		anim_sm.set_running(is_running)
+		if is_crawling():
+			anim_sm.set_crawling(true)
 	_apply_archetype_visual()
 
 
@@ -486,8 +623,20 @@ func _net_death() -> void:
 func _net_hit(zone: String) -> void:
 	if not is_inside_tree():
 		return
-	if anim_sm and alive and not dying:
+	if not alive or dying:
+		return
+	if CombatResolver.should_leg_knockdown(zone, posture):
+		_begin_knockdown(false)
+		return
+	if anim_sm:
 		anim_sm.notify_hit(zone)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _net_knockdown() -> void:
+	if not is_inside_tree() or dying or not alive:
+		return
+	_begin_knockdown(false)
 
 
 @rpc("authority", "call_remote", "reliable")
