@@ -48,6 +48,10 @@ var _arm_gib_spawned: bool = false
 var gore_overlay: Sprite2D
 var stump_overlay: Sprite2D
 var posture: String = CombatResolver.POSTURE_STANDING
+var snagged: bool = false
+var snag_timer: float = 0.0
+var trap_slow_mult: float = 1.0
+var trap_slow_timer: float = 0.0
 
 
 func _ready() -> void:
@@ -129,6 +133,14 @@ func _physics_process(delta: float) -> void:
 		_update_anim(delta)
 		if anim_sm and anim_sm.crawling:
 			_enter_crawl()
+		if Net.is_server(self):
+			_broadcast_sync()
+		return
+	_tick_trap_status(delta)
+	if is_snagged():
+		velocity = Vector2.ZERO
+		move_and_slide()
+		_update_anim(delta)
 		if Net.is_server(self):
 			_broadcast_sync()
 		return
@@ -241,8 +253,55 @@ func current_move_speed() -> float:
 	if is_falling():
 		return 0.0
 	if is_crawling():
-		return ZombiePacing.crawl_speed(base)
-	return ZombiePacing.move_speed(base, is_running) * ZombieGore.movement_multiplier(stomach_gore_level, arm_severed)
+		return ZombiePacing.crawl_speed(base) * trap_slow_mult
+	if is_snagged():
+		return 0.0
+	return ZombiePacing.move_speed(base, is_running) * ZombieGore.movement_multiplier(stomach_gore_level, arm_severed) * trap_slow_mult
+
+
+func is_snagged() -> bool:
+	return snagged and snag_timer > 0.0
+
+
+func apply_snag(duration: float, damage: float) -> void:
+	snagged = true
+	snag_timer = maxf(snag_timer, duration)
+	velocity = Vector2.ZERO
+	apply_trap_damage(damage)
+
+
+func apply_slow(mult: float, linger: float) -> void:
+	if linger <= 0.0:
+		return
+	trap_slow_mult = minf(trap_slow_mult, mult)
+	trap_slow_timer = maxf(trap_slow_timer, linger)
+	if Net.is_server(self):
+		_broadcast_sync()
+
+
+func apply_trap_damage(amount: float) -> void:
+	if not alive or dying or amount <= 0.0:
+		return
+	if Net.has_peer(self) and not Net.is_server(self) and not GameState.test_mode:
+		return
+	hp = maxf(0.0, hp - amount)
+	if hp <= 0.0:
+		_die()
+	elif anim_sm:
+		anim_sm.notify_hit("body")
+	if Net.is_server(self):
+		_broadcast_sync()
+
+
+func _tick_trap_status(delta: float) -> void:
+	if snag_timer > 0.0:
+		snag_timer = maxf(0.0, snag_timer - delta)
+		if snag_timer <= 0.0:
+			snagged = false
+	if trap_slow_timer > 0.0:
+		trap_slow_timer = maxf(0.0, trap_slow_timer - delta)
+		if trap_slow_timer <= 0.0:
+			trap_slow_mult = 1.0
 
 
 func is_crawling() -> bool:
@@ -592,7 +651,11 @@ func _broadcast_sync() -> void:
 		posture,
 		stomach_gore_level,
 		arm_severed,
-		torso_firearm_hits
+		torso_firearm_hits,
+		snagged,
+		snag_timer,
+		trap_slow_mult,
+		trap_slow_timer
 	)
 
 
@@ -783,7 +846,11 @@ func _sync_z(
 	p_posture: String = "standing",
 	p_gore: int = 0,
 	p_arm_severed: bool = false,
-	p_torso_hits: int = 0
+	p_torso_hits: int = 0,
+	p_snagged: bool = false,
+	p_snag_timer: float = 0.0,
+	p_slow: float = 1.0,
+	p_slow_timer: float = 0.0
 ) -> void:
 	if not is_inside_tree() or dying or _death_started:
 		return
@@ -791,6 +858,10 @@ func _sync_z(
 	hp = p_hp
 	helmet_hp = p_helm
 	velocity.x = vx
+	snagged = p_snagged
+	snag_timer = p_snag_timer
+	trap_slow_mult = p_slow
+	trap_slow_timer = p_slow_timer
 	is_running = (p_running or is_sprinter or starts_running) and p_posture == CombatResolver.POSTURE_STANDING
 	_apply_remote_posture(p_posture)
 	torso_firearm_hits = maxi(torso_firearm_hits, p_torso_hits)

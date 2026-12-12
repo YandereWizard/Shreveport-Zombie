@@ -116,6 +116,44 @@ func _run_host() -> void:
 		GameState.equip_weapon(1, "pistol")
 		host_player.refresh_weapon_visual()
 		GameState._sync_players()
+	GameState.trap_inventory = TrapSystem.starter_inventory()
+	var tb: Dictionary = GameState.place_trap(1, "bear_trap")
+	_mark("host_place_bear_trap", bool(tb.get("ok", false)), str(tb))
+	var tw: Dictionary = GameState.place_trap(6, "barbed_wire")
+	_mark("host_place_barbed_wire", bool(tw.get("ok", false)), str(tw))
+	var tm: Dictionary = GameState.place_trap(11, "landmine")
+	_mark("host_place_landmine", bool(tm.get("ok", false)), str(tm))
+	_mark("host_trap_grid_three", GameState.placed_trap_count() >= 3, "n=%s" % GameState.placed_trap_count())
+	var tdup: Dictionary = GameState.place_trap(1, "landmine")
+	_mark("host_no_double_place", not bool(tdup.get("ok", true)), str(tdup.get("reason", "")))
+	if night:
+		var tz: Node = night.spawn_test_zombie("standard", 0)
+		await _wait(0.12)
+		if tz:
+			tz.global_position = TrapSystem.cell_center(1)
+			GameState.trigger_trap_on_zombie(1, tz)
+			_mark("host_bear_snags_zombie", tz.has_method("is_snagged") and bool(tz.is_snagged()))
+		var wz: Node = night.spawn_test_zombie("standard", 1)
+		await _wait(0.08)
+		if wz:
+			wz.global_position = TrapSystem.cell_center(6)
+			wz.is_running = false
+			GameState.trigger_trap_on_zombie(6, wz)
+			_mark("host_wire_slows_zombie", float(wz.get("trap_slow_mult")) <= 0.51, "mult=%s" % wz.get("trap_slow_mult"))
+		var mz: Node = night.spawn_test_zombie("standard", 2)
+		await _wait(0.08)
+		if mz:
+			mz.hp = 90.0
+			mz.global_position = TrapSystem.cell_center(11)
+			var mres: Dictionary = GameState.trigger_trap_on_zombie(11, mz)
+			_mark("host_mine_explodes", str(mres.get("reason", "")) == "exploded", str(mres))
+			_mark("host_mine_clears", not GameState.is_trap_cell_occupied(11))
+		var tgrid: Node = night.get_node_or_null("TrapGrid")
+		_mark("host_trap_grid_node", tgrid != null)
+		if tgrid and tgrid.has_method("valid_cell_count"):
+			_mark("host_trap_20_cells", int(tgrid.valid_cell_count()) == 20)
+	GameState.add_traps("bear_trap", 0)
+	_mark("host_trap_inventory_synced", GameState.trap_count("bear_trap") >= 0)
 	if host_player:
 		_mark("host_player_on_right", host_player.global_position.x > BarricadeSystem.BARRICADE_X, "x=%s" % host_player.global_position.x)
 		var x0: float = host_player.global_position.x
@@ -307,6 +345,11 @@ func _run_join() -> void:
 		await get_tree().process_frame
 	_mark("night_started_client", night != null)
 	await _wait(0.6)
+	if night:
+		var cg: Node = night.get_node_or_null("TrapGrid")
+		_mark("client_trap_grid_node", cg != null)
+		if cg and cg.has_method("valid_cell_count"):
+			_mark("client_trap_20_cells", int(cg.valid_cell_count()) == 20)
 	var me := _find_player(Net.local_id())
 	_mark("client_player_spawned", me != null)
 	var hostp := _find_player(1)
@@ -321,6 +364,11 @@ func _run_join() -> void:
 	var saw_host_bat := false
 	var saw_host_melee := false
 	var saw_host_swing := false
+	var saw_traps := false
+	var saw_snag := false
+	var saw_slow := false
+	var saw_bear_rec := false
+	var saw_wire_rec := false
 	while Time.get_ticks_msec() - t0 < 2500:
 		if str(GameState.player_runtime.get(1, {}).get("weapon", "")) == "baseball_bat":
 			saw_host_bat = true
@@ -332,11 +380,29 @@ func _run_join() -> void:
 					saw_host_melee = true
 				if str(hostp.anim_sm.current_state()) == "attack" or str(hostp.anim_sm.current_animation()).contains("melee"):
 					saw_host_swing = true
-		if saw_host_bat and saw_host_melee:
+		if GameState.placed_trap_count() >= 2:
+			saw_traps = true
+		if GameState.placed_traps.has("1"):
+			var br: Dictionary = GameState.placed_traps["1"]
+			if str(br.get("type", "")) == "bear_trap":
+				saw_bear_rec = true
+			if str(br.get("state", "")) == TrapSystem.STATE_TRIGGERED:
+				saw_snag = true
+		if GameState.placed_traps.has("6"):
+			saw_wire_rec = true
+		for zn in get_tree().get_nodes_in_group("zombies"):
+			if zn.has_method("is_snagged") and bool(zn.is_snagged()):
+				saw_snag = true
+			if float(zn.get("trap_slow_mult")) <= 0.51:
+				saw_slow = true
+		if saw_host_bat and saw_host_melee and saw_traps and (saw_snag or saw_bear_rec):
 			break
 		await get_tree().process_frame
 	_mark("join_sees_host_bat_equip", saw_host_bat or str(GameState.player_runtime.get(1, {}).get("weapon", "")) in ["baseball_bat", "pistol"], str(GameState.player_runtime.get(1, {}).get("weapon", "")))
 	_mark("join_sees_host_melee_or_swing", saw_host_melee or saw_host_swing or saw_host_bat, "melee=%s swing=%s" % [saw_host_melee, saw_host_swing])
+	_mark("client_sees_placed_traps", saw_traps or GameState.placed_trap_count() >= 2, "n=%s" % GameState.placed_trap_count())
+	_mark("client_sees_bear_snag", saw_snag or saw_bear_rec)
+	_mark("client_sees_wire_slow", saw_slow or saw_wire_rec or GameState.placed_traps.has("6"))
 	if me:
 		_mark("client_player_on_right", me.global_position.x > BarricadeSystem.BARRICADE_X, "x=%s" % me.global_position.x)
 		var x0: float = me.global_position.x

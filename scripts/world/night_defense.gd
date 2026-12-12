@@ -16,6 +16,7 @@ func _ready() -> void:
 	map_info = MapBuilder.build(world, GameState.location_id)
 	_setup_camera()
 	_setup_inputs()
+	_setup_trap_grid()
 	if pause_menu and pause_menu.has_method("set_local_only"):
 		pause_menu.set_local_only(true)
 	if Net.is_server(self) or not Net.has_peer(self):
@@ -58,6 +59,18 @@ func _setup_inputs() -> void:
 	_ensure_key("radio_toggle", [KEY_T])
 	for i in range(6):
 		_ensure_key("weapon_%d" % (i + 1), [KEY_1 + i])
+	_ensure_key("trap_bear", [KEY_B])
+	_ensure_key("trap_wire", [KEY_V])
+	_ensure_key("trap_mine", [KEY_M])
+	_ensure_key("trap_cancel", [KEY_X])
+
+
+func _setup_trap_grid() -> void:
+	if get_node_or_null("TrapGrid") != null:
+		return
+	var grid: Node2D = load("res://scripts/world/trap_grid.gd").new()
+	grid.name = "TrapGrid"
+	add_child(grid)
 
 
 func _ensure_key(action: String, codes: Array, mouse: bool = false) -> void:

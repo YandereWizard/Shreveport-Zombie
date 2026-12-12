@@ -18,6 +18,10 @@ signal progression_changed
 signal relocation_unlocked
 signal day_plan_changed
 signal day_recap_ready(recap: Dictionary)
+signal trap_inventory_changed
+signal trap_selection_changed
+signal traps_changed
+signal trap_triggered(cell: int, type_id: String, zombie_name: String)
 
 enum Phase { MENU, LOBBY, NIGHT, PREP, SCAVENGE, DAY_RECAP, LOCATION_SELECT, GAME_OVER }
 
@@ -39,11 +43,13 @@ const WALL_REPAIR_HOUR_COST := 1
 const WALL_REPAIR_HP := 25.0
 const DEFAULT_SURVIVOR_CHANCE := 0.18
 const DEFAULT_GUN_CHANCE := 0.18
+const DEFAULT_TRAP_CHANCE := 0.32
 const RELOCATION_READY_MESSAGE := "Next Location Unlocked — Route to Next Shreveport Sector Ready (Coming Soon)"
 const LOOT_META_KEYS := [
 	"weapons", "survivor", "building", "duration", "ok", "reason", "hours_spent",
 	"gun", "gun_name", "survivor_name", "building_name", "daylight_remaining",
 	"loot_hint", "building_type", "searched", "supplies_found", "supplies", "hour_cost",
+	"traps", "trap_found", "trap_name", "trap_count",
 ]
 
 var search_budget: float = 12.0
@@ -58,6 +64,10 @@ var planned_buildings: Array = []
 var planned_repair_hours: int = 0
 var last_day_recap: Dictionary = {}
 var recap_pending: bool = false
+var trap_inventory: Dictionary = {}
+var selected_trap: String = ""
+var placed_traps: Dictionary = {}
+var next_trap_uid: int = 1
 var last_plan_error: String = ""
 var next_location_ready: bool = false
 var relocation_confirmed: bool = false
@@ -135,6 +145,10 @@ func reset_run_economy() -> void:
 	relocation_confirmed = false
 	last_day_recap.clear()
 	recap_pending = false
+	trap_inventory = TrapSystem.starter_inventory()
+	selected_trap = ""
+	placed_traps.clear()
+	next_trap_uid = 1
 	reset_daylight()
 	_init_barricades_for_location()
 	player_runtime.clear()
@@ -143,6 +157,9 @@ func reset_run_economy() -> void:
 	wave_index = 0
 	night_active = false
 	inventory_changed.emit()
+	trap_inventory_changed.emit()
+	traps_changed.emit()
+	trap_selection_changed.emit()
 
 
 func seed_rng(p_seed: int) -> void:
@@ -490,6 +507,7 @@ func start_night() -> void:
 			p.downed = false
 			p.hp = 55.0
 		player_runtime[int(id)] = p
+	clear_placed_traps()
 	set_phase(Phase.NIGHT, "night")
 	night_started.emit(night_index)
 	log_event("night_started", {"n": night_index, "location": location_id})
@@ -907,6 +925,7 @@ func confirm_day_plan() -> Dictionary:
 	var searches: Array = []
 	var survivor_rows: Array = []
 	var weapon_rows: Array = []
+	var trap_rows: Array = []
 	var supplies_before: int = supplies
 	var names: Array = []
 	for bid in building_ids:
@@ -938,6 +957,7 @@ func confirm_day_plan() -> Dictionary:
 			if not already:
 				var wd: WeaponData = Catalog.get_weapon(w)
 				weapon_rows.append({"id": w, "name": wd.display_name if wd else w})
+		_merge_trap_rows(trap_rows, loot)
 	var repair: Dictionary = {}
 	if repair_h > 0:
 		repair = repair_wall_hour(repair_h)
@@ -959,6 +979,8 @@ func confirm_day_plan() -> Dictionary:
 		"survivor_count": survivor_rows.size(),
 		"weapons": weapon_rows,
 		"weapon_count": weapon_rows.size(),
+		"traps": trap_rows,
+		"trap_count": _trap_row_total(trap_rows),
 		"repair_hours": int(repair.get("hours_spent", 0)) if repair.get("ok", false) else 0,
 		"hp_restored": hp_restored,
 		"barricade_status": "  •  ".join(wall_parts) if wall_parts.size() > 0 else "Barricade —",
@@ -1039,6 +1061,12 @@ func roll_daytime_loot(building_id: String, force: Dictionary = {}) -> Dictionar
 		"gun_name": "",
 		"searched": true,
 		"daylight_remaining": daylight_hours,
+		"bear_trap": 0,
+		"barbed_wire": 0,
+		"landmine": 0,
+		"traps": [],
+		"trap_found": "",
+		"trap_name": "",
 	}
 	if b == null:
 		loot.ok = false
@@ -1076,6 +1104,7 @@ func roll_daytime_loot(building_id: String, force: Dictionary = {}) -> Dictionar
 			loot.gun_name = wd.display_name if wd else wid
 			if wid not in loot.weapons:
 				loot.weapons.append(wid)
+	_roll_trap_into_loot(loot, b, force)
 	return loot
 
 
@@ -1094,6 +1123,8 @@ func apply_loot(loot: Dictionary) -> void:
 	var gun_id: String = str(loot.get("gun", ""))
 	if gun_id != "":
 		unlock_weapon(gun_id)
+	for tid in TrapSystem.type_ids():
+		add_traps(str(tid), int(loot.get(tid, 0)))
 	var sid: String = str(loot.get("survivor", ""))
 	if sid != "":
 		recruit_survivor(sid)
@@ -1424,6 +1455,9 @@ func _snapshot() -> Dictionary:
 		"current_level_key": current_level_key,
 		"survival_by_level": survival_by_level,
 		"last_awarded_xp": last_awarded_xp,
+		"trap_inventory": trap_inventory,
+		"placed_traps": placed_traps,
+		"next_trap_uid": next_trap_uid,
 	}
 
 
@@ -1474,7 +1508,16 @@ func _apply_snapshot(data: Dictionary) -> void:
 	current_level_key = str(data.get("current_level_key", current_level_key))
 	survival_by_level = data.get("survival_by_level", survival_by_level)
 	last_awarded_xp = int(data.get("last_awarded_xp", last_awarded_xp))
+	trap_inventory = data.get("trap_inventory", trap_inventory)
+	if trap_inventory == null or trap_inventory.is_empty():
+		trap_inventory = TrapSystem.starter_inventory()
+	placed_traps = data.get("placed_traps", placed_traps)
+	if placed_traps == null:
+		placed_traps = {}
+	next_trap_uid = int(data.get("next_trap_uid", next_trap_uid))
 	inventory_changed.emit()
+	trap_inventory_changed.emit()
+	traps_changed.emit()
 	progression_changed.emit()
 	daylight_changed.emit(daylight_hours)
 	day_plan_changed.emit()
@@ -1489,3 +1532,224 @@ func begin_scavenge() -> void:
 
 func begin_prep() -> void:
 	set_phase(Phase.PREP, "prep")
+
+
+func trap_count(type_id: String) -> int:
+	return int(trap_inventory.get(type_id, 0))
+
+
+func placed_trap_count() -> int:
+	return placed_traps.size()
+
+
+func is_trap_cell_occupied(cell: int) -> bool:
+	return TrapSystem.is_occupied(placed_traps, cell)
+
+
+func select_trap(type_id: String) -> String:
+	if type_id != "" and not TrapSystem.is_trap_type(type_id):
+		return selected_trap
+	if selected_trap == type_id:
+		selected_trap = ""
+	else:
+		selected_trap = type_id
+	trap_selection_changed.emit()
+	return selected_trap
+
+
+func add_traps(type_id: String, amount: int) -> void:
+	if not TrapSystem.is_trap_type(type_id) or amount == 0:
+		return
+	trap_inventory[type_id] = maxi(0, trap_count(type_id) + amount)
+	trap_inventory_changed.emit()
+	inventory_changed.emit()
+	_sync_traps()
+
+
+func clear_placed_traps() -> void:
+	placed_traps.clear()
+	traps_changed.emit()
+	_sync_traps()
+
+
+func request_place_trap(cell: int, type_id: String) -> Dictionary:
+	if Net.has_peer(self) and not Net.is_server(self) and not test_mode:
+		rpc_id(1, "_rpc_request_place_trap", cell, type_id)
+		return {"ok": false, "reason": "pending_host"}
+	return place_trap(cell, type_id)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _rpc_request_place_trap(cell: int, type_id: String) -> void:
+	if Net.is_server(self):
+		place_trap(cell, type_id)
+
+
+func place_trap(cell: int, type_id: String) -> Dictionary:
+	var check := TrapSystem.can_place(placed_traps, trap_inventory, type_id, cell)
+	if not bool(check.get("ok", false)):
+		return check
+	trap_inventory[type_id] = trap_count(type_id) - 1
+	var rec := TrapSystem.make_record(next_trap_uid, type_id, cell)
+	next_trap_uid += 1
+	placed_traps[str(cell)] = rec
+	log_event("trap_placed", rec)
+	trap_inventory_changed.emit()
+	inventory_changed.emit()
+	traps_changed.emit()
+	_sync_traps()
+	return {"ok": true, "reason": "placed", "trap": rec, "cell": cell, "type": type_id}
+
+
+func trigger_trap_on_zombie(cell: int, zombie: Node) -> Dictionary:
+	if Net.has_peer(self) and not Net.is_server(self) and not test_mode:
+		return {"ok": false, "reason": "client"}
+	var rec := TrapSystem.record_at(placed_traps, cell)
+	if rec.is_empty():
+		return {"ok": false, "reason": "empty"}
+	var state := str(rec.get("state", ""))
+	if state == TrapSystem.STATE_SPENT:
+		return {"ok": false, "reason": "spent"}
+	var type_id := str(rec.get("type", ""))
+	if zombie == null or not is_instance_valid(zombie):
+		return {"ok": false, "reason": "no_zombie"}
+	if not bool(zombie.get("alive")):
+		return {"ok": false, "reason": "dead"}
+	var zid: int = zombie.get_instance_id()
+	var touched: Array = rec.get("touched", [])
+	match type_id:
+		TrapSystem.BEAR_TRAP:
+			if state != TrapSystem.STATE_ARMED:
+				return {"ok": false, "reason": "already_triggered"}
+			if zombie.has_method("apply_snag"):
+				zombie.apply_snag(TrapSystem.SNAG_DURATION, TrapSystem.SNAG_DAMAGE)
+			rec["state"] = TrapSystem.STATE_TRIGGERED
+			rec["durability"] = 0
+			placed_traps[str(cell)] = rec
+			trap_triggered.emit(cell, type_id, str(zombie.name))
+			log_event("trap_triggered", {"type": type_id, "cell": cell})
+			_sync_traps()
+			traps_changed.emit()
+			return {"ok": true, "reason": "snagged", "type": type_id, "cell": cell}
+		TrapSystem.BARBED_WIRE:
+			if zombie.has_method("apply_slow"):
+				zombie.apply_slow(TrapSystem.WIRE_SPEED_MULT, TrapSystem.WIRE_LINGER)
+			if zid not in touched:
+				touched.append(zid)
+				rec["touched"] = touched
+				rec["durability"] = int(rec.get("durability", 1)) - 1
+				if int(rec["durability"]) <= 0:
+					rec["state"] = TrapSystem.STATE_SPENT
+					placed_traps.erase(str(cell))
+				else:
+					placed_traps[str(cell)] = rec
+				trap_triggered.emit(cell, type_id, str(zombie.name))
+				log_event("trap_triggered", {"type": type_id, "cell": cell, "durability": rec.get("durability", 0)})
+				_sync_traps()
+				traps_changed.emit()
+			return {"ok": true, "reason": "slowed", "type": type_id, "cell": cell, "speed_mult": TrapSystem.WIRE_SPEED_MULT}
+		TrapSystem.LANDMINE:
+			if state != TrapSystem.STATE_ARMED:
+				return {"ok": false, "reason": "spent"}
+			if zombie.has_method("apply_trap_damage"):
+				zombie.apply_trap_damage(TrapSystem.MINE_DAMAGE)
+			_apply_mine_splash(cell, zombie)
+			placed_traps.erase(str(cell))
+			trap_triggered.emit(cell, type_id, str(zombie.name))
+			log_event("trap_triggered", {"type": type_id, "cell": cell, "exploded": true})
+			_sync_traps()
+			traps_changed.emit()
+			return {"ok": true, "reason": "exploded", "type": type_id, "cell": cell, "cleared": true}
+	return {"ok": false, "reason": "unknown_type"}
+
+
+func _apply_mine_splash(cell: int, source: Node) -> void:
+	if not is_inside_tree() or get_tree() == null:
+		return
+	var origin := TrapSystem.cell_center(cell)
+	for z in get_tree().get_nodes_in_group("zombies"):
+		if z == source or z == null or not is_instance_valid(z):
+			continue
+		if not bool(z.get("alive")):
+			continue
+		if z.global_position.distance_to(origin) <= TrapSystem.MINE_RADIUS:
+			if z.has_method("apply_trap_damage"):
+				z.apply_trap_damage(TrapSystem.MINE_SPLASH)
+
+
+func _sync_traps() -> void:
+	if Net.is_server(self):
+		rpc("_rpc_traps_sync", placed_traps, trap_inventory, next_trap_uid)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _rpc_traps_sync(placed: Dictionary, inv: Dictionary, uid: int) -> void:
+	placed_traps = placed if placed != null else {}
+	trap_inventory = inv if inv != null else TrapSystem.starter_inventory()
+	next_trap_uid = uid
+	traps_changed.emit()
+	trap_inventory_changed.emit()
+	inventory_changed.emit()
+	snapshot_applied.emit()
+
+
+func _roll_trap_into_loot(loot: Dictionary, b: BuildingData, force: Dictionary) -> void:
+	for tid in TrapSystem.type_ids():
+		if not loot.has(tid):
+			loot[tid] = 0
+	if not loot.has("traps"):
+		loot["traps"] = []
+	var trap_roll := float(force.get("trap_roll", rng.randf()))
+	var chance := DEFAULT_TRAP_CHANCE
+	if b != null and b.trap_chance > 0.0:
+		chance = b.trap_chance
+	var forced_id := str(force.get("trap_id", ""))
+	var grant := forced_id != "" or trap_roll < chance
+	if not grant:
+		return
+	var tid := forced_id
+	if tid == "" or not TrapSystem.is_trap_type(tid):
+		tid = _pick_trap_from_building(b)
+	if tid == "":
+		return
+	loot[tid] = int(loot.get(tid, 0)) + 1
+	loot["trap_found"] = tid
+	loot["trap_name"] = TrapSystem.display_name(tid)
+	var traps: Array = loot.get("traps", [])
+	traps.append({"id": tid, "name": TrapSystem.display_name(tid), "count": 1})
+	loot["traps"] = traps
+
+
+func _pick_trap_from_building(b: BuildingData) -> String:
+	var pool: Array = []
+	if b != null and b.trap_pool.size() > 0:
+		for id in b.trap_pool:
+			if TrapSystem.is_trap_type(str(id)):
+				pool.append(str(id))
+	if pool.is_empty():
+		for id in TrapSystem.type_ids():
+			pool.append(str(id))
+	return str(pool[rng.randi_range(0, pool.size() - 1)])
+
+
+func _merge_trap_rows(rows: Array, loot: Dictionary) -> void:
+	for tid in TrapSystem.type_ids():
+		var n: int = int(loot.get(tid, 0))
+		if n <= 0:
+			continue
+		var found := false
+		for row in rows:
+			if str(row.get("id", "")) == tid:
+				row["count"] = int(row.get("count", 0)) + n
+				found = true
+				break
+		if not found:
+			rows.append({"id": tid, "name": TrapSystem.display_name(tid), "count": n})
+
+
+func _trap_row_total(rows: Array) -> int:
+	var total := 0
+	for row in rows:
+		total += int(row.get("count", 0))
+	return total
+

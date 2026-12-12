@@ -54,6 +54,10 @@ func _ensure_default_inputs() -> void:
 		InputMap.action_add_event("fire", m)
 	for i in range(6):
 		_act("weapon_%d" % (i + 1), [KEY_1 + i])
+	_act("trap_bear", [KEY_B])
+	_act("trap_wire", [KEY_V])
+	_act("trap_mine", [KEY_M])
+	_act("trap_cancel", [KEY_X])
 
 
 func _act(name: String, keys: Array) -> void:
