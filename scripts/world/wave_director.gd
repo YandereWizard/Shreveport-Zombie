@@ -113,7 +113,7 @@ func _spawn(type_id: String, lane: int, force_sprinter: bool = false) -> void:
 	var sp: Vector2 = BarricadeSystem.zombie_spawn(loc_id, bid, spawn_lane)
 	if spawns.size() > 0:
 		sp = spawns[clampi(spawn_lane, 0, spawns.size() - 1)]
-	z.position = sp + Vector2(randf() * 18.0, (randf() - 0.5) * 10.0)
+	z.position = BarricadeSystem.clamp_walkable(sp + Vector2(randf() * 18.0, (randf() - 0.5) * 10.0), loc_id)
 	z.name = "Z_%d" % GameState.zombies_spawned_total
 	var host := get_parent().get_node_or_null("Entities/Zombies")
 	if host == null:

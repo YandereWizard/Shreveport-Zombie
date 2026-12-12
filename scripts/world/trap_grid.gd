@@ -93,21 +93,25 @@ func _build_hud() -> void:
 	root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hud_layer.add_child(root)
-	var title := ThemeUtil.label(root, "TRAPS  (street grid)", Vector2(24, 86), 13, ThemeUtil.AMBER)
+	## Sit below night/dialogue HUD and typical map signage (casino
+	## "RED RIVER" plaque, Highland caption) so the panel never overlaps art.
+	const HUD_X := 16.0
+	const HUD_Y := 268.0
+	var title := ThemeUtil.label(root, "TRAPS  (street grid)", Vector2(HUD_X, HUD_Y), 13, ThemeUtil.AMBER)
 	title.name = "TrapHudTitle"
-	bear_btn = ThemeUtil.button(root, _btn_text(TrapSystem.BEAR_TRAP), Vector2(24, 108), Vector2(150, 34))
+	bear_btn = ThemeUtil.button(root, _btn_text(TrapSystem.BEAR_TRAP), Vector2(HUD_X, HUD_Y + 22.0), Vector2(150, 34))
 	bear_btn.name = "SelectBearTrapButton"
 	bear_btn.focus_mode = Control.FOCUS_NONE
 	bear_btn.pressed.connect(func(): GameState.select_trap(TrapSystem.BEAR_TRAP))
-	wire_btn = ThemeUtil.button(root, _btn_text(TrapSystem.BARBED_WIRE), Vector2(180, 108), Vector2(168, 34))
+	wire_btn = ThemeUtil.button(root, _btn_text(TrapSystem.BARBED_WIRE), Vector2(HUD_X + 156.0, HUD_Y + 22.0), Vector2(168, 34))
 	wire_btn.name = "SelectBarbedWireButton"
 	wire_btn.focus_mode = Control.FOCUS_NONE
 	wire_btn.pressed.connect(func(): GameState.select_trap(TrapSystem.BARBED_WIRE))
-	mine_btn = ThemeUtil.button(root, _btn_text(TrapSystem.LANDMINE), Vector2(354, 108), Vector2(150, 34))
+	mine_btn = ThemeUtil.button(root, _btn_text(TrapSystem.LANDMINE), Vector2(HUD_X + 330.0, HUD_Y + 22.0), Vector2(150, 34))
 	mine_btn.name = "SelectLandmineButton"
 	mine_btn.focus_mode = Control.FOCUS_NONE
 	mine_btn.pressed.connect(func(): GameState.select_trap(TrapSystem.LANDMINE))
-	hint_label = ThemeUtil.label(root, "B / V / M select  •  click a street cell to place", Vector2(24, 144), 12, ThemeUtil.DIM)
+	hint_label = ThemeUtil.label(root, "B / V / M select  •  click a street cell to place", Vector2(HUD_X, HUD_Y + 58.0), 12, ThemeUtil.DIM)
 	hint_label.name = "TrapHintLabel"
 	_refresh_hud()
 

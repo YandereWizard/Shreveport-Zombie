@@ -212,12 +212,22 @@ func _apply_per_bay_sprite(spr: Sprite2D, index: int, stage: int, kit: Barricade
 	var rh := region.size.y
 	var holder := spr.get_parent() as Node2D
 	var y := holder.global_position.y if holder else BarricadeSystem.section_center_y(index, line_top, section_h)
-	var target_w := kit.visual_width if kit.visual_width > 8.0 else 90.0
-	var s := target_w / maxf(8.0, rw)
-	s *= PerspectiveScale.at_y(y)
+	var bay_h := BarricadeSystem.section_band_height(index, section_h, kit)
+	var overlap := kit.visual_overlap if kit.visual_overlap > 0.0 else 16.0
+	## Fit each cabinet to its terrace bay so the stack stays flush with
+	## the floor — no stretch into the awning or front railing.
+	var s := (bay_h + overlap) / maxf(8.0, rh)
+	s *= lerpf(0.94, 1.08, PerspectiveScale.t_at_y(y))
+	var target_w := kit.visual_width if kit.visual_width > 8.0 else 84.0
+	var vis_w := rw * s
+	if vis_w > target_w + 8.0:
+		s *= (target_w + 8.0) / vis_w
+		vis_w = rw * s
+	if vis_w < 56.0:
+		s *= 56.0 / vis_w
+		vis_w = rw * s
 	spr.scale = Vector2(s, s)
 	var fu := kit.bay_front_u if kit.bay_front_u >= 0.0 else kit.front_u
-	var vis_w := rw * s
 	spr.position.x = vis_w * (0.5 - fu) - BarricadeSystem.SECTION_WIDTH * 0.5
 	spr.position.y = 0.0
 	spr.centered = true

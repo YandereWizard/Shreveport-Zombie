@@ -58,6 +58,7 @@ func run(args: PackedStringArray) -> void:
 	await _test_threat_camera_zoom()
 	_test_world_art_loads()
 	await _test_casino_map()
+	await _test_map_depth_stack()
 	await _test_gun_to_hand_all_states()
 	await _test_player_zombie_animation_polish()
 	await _test_integrated_overnight_smoke()
@@ -5580,9 +5581,20 @@ func _test_casino_map() -> void:
 		_ok("casino_scene_present", scene_n != null and scene_n.texture != null)
 		_ok(
 			"casino_scene_unpadded",
-			scene_n != null and str(scene_n.texture.resource_path).ends_with("casino_scene.png"),
+			scene_n != null and (
+				str(scene_n.texture.resource_path).ends_with("casino_promenade.png")
+				or str(scene_n.texture.resource_path).ends_with("casino_scene.png")
+			),
 			str(scene_n.texture.resource_path if scene_n and scene_n.texture else "missing")
 		)
+		var struct_n: Sprite2D = world.get_node_or_null("CasinoStructure")
+		_ok("casino_structure_present", struct_n != null and struct_n.texture != null)
+		if struct_n:
+			_ok("casino_structure_foreground", struct_n.z_index == MapDepth.FOREGROUND, "z=%s" % struct_n.z_index)
+			_ok(
+				"casino_structure_in_front_of_deck",
+				scene_n != null and struct_n.z_index > scene_n.z_index
+			)
 		_ok(
 			"casino_scene_native_xy",
 			scene_n != null and is_equal_approx(scene_n.position.x, 0.0) and is_equal_approx(scene_n.position.y, 0.0),
@@ -5630,18 +5642,30 @@ func _test_casino_map() -> void:
 			)
 			var rimg: Image = rtex.get_image()
 			if rimg:
-				_ok("casino_river_not_on_carpet", rimg.get_pixel(640, 360).a < 0.08, "a=%s" % rimg.get_pixel(640, 360).a)
-				_ok("casino_river_not_on_awning", rimg.get_pixel(980, 200).a < 0.08, "a=%s" % rimg.get_pixel(980, 200).a)
-				_ok("casino_river_not_on_marquee", rimg.get_pixel(1050, 90).a < 0.08, "a=%s" % rimg.get_pixel(1050, 90).a)
-				_ok("casino_river_not_on_column", rimg.get_pixel(920, 260).a < 0.08, "a=%s" % rimg.get_pixel(920, 260).a)
 				_ok("casino_river_has_water", rimg.get_pixel(40, 40).a > 0.4, "a=%s" % rimg.get_pixel(40, 40).a)
+			_ok(
+				"casino_river_far_plate",
+				str(rtex.resource_path).ends_with("casino_far_river.png") or rtex.get_width() >= 1280,
+				str(rtex.resource_path)
+			)
 		if river is Node2D:
 			_ok(
 				"casino_river_at_origin",
 				is_equal_approx((river as Node2D).position.x, 0.0) and is_equal_approx((river as Node2D).position.y, 0.0),
 				str((river as Node2D).position)
 			)
-			_ok("casino_river_over_scene", (river as Node2D).z_index > -12 and (river as Node2D).z_index < 0)
+			_ok(
+				"casino_river_far_background",
+				(river as Node2D).z_index == MapDepth.FAR_FEATURE,
+				"z=%s" % (river as Node2D).z_index
+			)
+			var deck: Sprite2D = world.get_node_or_null("CasinoScene") if world else null
+			if deck:
+				_ok(
+					"casino_river_behind_deck",
+					(river as Node2D).z_index < deck.z_index,
+					"river=%s deck=%s" % [(river as Node2D).z_index, deck.z_index]
+				)
 	var mod: Node = world.get_node_or_null("NightModulate") if world else null
 	if mod is CanvasModulate:
 		var c: Color = (mod as CanvasModulate).color
@@ -5746,8 +5770,143 @@ func _test_casino_map() -> void:
 		"casino_player_lane_width",
 		loc != null and is_equal_approx(loc.resolved_player_max_x() - loc.player_min_x, loc.defense_lane_width_px())
 	)
+	_ok(
+		"casino_player_grounded_below_awning",
+		p0.y >= 260.0 and p0.y <= 520.0,
+		"y=%s" % p0.y
+	)
+	_ok(
+		"casino_walkable_on_promenade",
+		loc != null and loc.walkable_min_x >= 200.0 and loc.walkable_max_x <= 820.0
+		and loc.walkable_min_y >= 240.0 and loc.walkable_max_y <= 540.0,
+		"rect=%s" % (loc.walkable_rect() if loc else Rect2())
+	)
+	for lane_i in range(BarricadeSystem.SECTION_COUNT):
+		var zs := BarricadeSystem.zombie_spawn("casino", "front", lane_i)
+		_ok(
+			"casino_zombie_in_deck_%d" % lane_i,
+			loc != null and loc.walkable_contains(zs),
+			"pos=%s" % zs
+		)
+		_ok("casino_zombie_not_on_water_%d" % lane_i, zs.x >= 250.0 and zs.y >= 280.0 and zs.y <= 520.0, "pos=%s" % zs)
+	var hud: Node = night.get_node_or_null("HUD")
+	if hud and hud.get("weapon_label") and hud.get("ammo_label"):
+		var flavor: Label = hud.weapon_label
+		var ammo: Label = hud.ammo_label
+		_ok(
+			"casino_flavor_above_ammo",
+			flavor.position.y + flavor.size.y <= ammo.position.y - 8.0,
+			"flavor=%s ammo=%s" % [flavor.position, ammo.position]
+		)
+	var trap_title: Node = night.find_child("TrapHudTitle", true, false)
+	if trap_title is Control:
+		_ok(
+			"casino_traps_hud_below_signage",
+			(trap_title as Control).position.y >= 240.0,
+			"y=%s" % (trap_title as Control).position.y
+		)
 	night.queue_free()
 	await get_tree().process_frame
+	GameState.location_id = "residential"
+
+
+func _test_map_depth_stack() -> void:
+	## Last Stand back-to-front stack on every playable night map.
+	_ok(
+		"depth_bands_strict",
+		MapDepth.FAR_SKY < MapDepth.FAR_HORIZON
+		and MapDepth.FAR_HORIZON < MapDepth.FAR_FEATURE
+		and MapDepth.FAR_FEATURE < MapDepth.MID_GROUND
+		and MapDepth.MID_GROUND < MapDepth.MID_EDGE
+		and MapDepth.MID_EDGE < MapDepth.MID_SCENE
+		and MapDepth.MID_SCENE < MapDepth.FOREGROUND
+		and MapDepth.FOREGROUND < DepthSort.MIN_Z
+	)
+	_ok(
+		"depth_stack_helper",
+		MapDepth.stack_is_strict(MapDepth.FAR_FEATURE, MapDepth.MID_SCENE, DepthSort.MIN_Z, MapDepth.FOREGROUND)
+	)
+	_ok(
+		"depth_stack_rejects_river_over_deck",
+		not MapDepth.stack_is_strict(-11, -12, 400, MapDepth.FOREGROUND)
+	)
+	var maps: PackedStringArray = PackedStringArray(["casino", "residential", "farm", "commercial"])
+	for loc_id in maps:
+		var loc: LocationData = Catalog.get_location(loc_id)
+		_ok("depth_loc_%s" % loc_id, loc != null and loc.id == loc_id)
+		_ok(
+			"depth_walkable_%s" % loc_id,
+			loc != null and loc.walkable_max_x > loc.walkable_min_x and loc.walkable_max_y > loc.walkable_min_y
+		)
+		_ok("depth_far_path_%s" % loc_id, loc != null and ResourceLoader.exists(loc.far_bg_path), loc.far_bg_path if loc else "")
+		_ok("depth_ground_path_%s" % loc_id, loc != null and ResourceLoader.exists(loc.ground_path), loc.ground_path if loc else "")
+		_ok("depth_structure_path_%s" % loc_id, loc != null and ResourceLoader.exists(loc.structure_path), loc.structure_path if loc else "")
+		GameState.reset_run_economy()
+		GameState.test_mode = true
+		GameState.location_id = loc_id
+		GameState.night_index = 1
+		GameState.ensure_player(1, "convict")
+		GameState._init_barricades_for_location()
+		var night: Node = load("res://scenes/world/night_defense.tscn").instantiate()
+		add_child(night)
+		await get_tree().process_frame
+		await get_tree().process_frame
+		var world: Node = night.get_node_or_null("World")
+		_ok("depth_world_%s" % loc_id, world != null)
+		if world:
+			var sky: Node = world.get_node_or_null("Sky")
+			var far: Node2D = world.get_node_or_null("RedRiverWater") if loc_id == "casino" else world.get_node_or_null("FarBackground")
+			var ground: Node2D = world.get_node_or_null("CasinoScene") if loc_id == "casino" else world.get_node_or_null("NeighborhoodScene")
+			var structure: Node2D = world.get_node_or_null("CasinoStructure") if loc_id == "casino" else world.get_node_or_null("ForegroundStructure")
+			if structure == null:
+				structure = world.get_node_or_null("HouseFacade")
+			_ok("depth_sky_%s" % loc_id, sky != null)
+			_ok("depth_far_%s" % loc_id, far != null, str(far))
+			_ok("depth_ground_%s" % loc_id, ground != null)
+			_ok("depth_structure_%s" % loc_id, structure != null)
+			if sky and ground:
+				_ok("depth_sky_behind_ground_%s" % loc_id, int(sky.get("z_index")) < ground.z_index)
+			if far and ground:
+				_ok(
+					"depth_far_behind_ground_%s" % loc_id,
+					far.z_index < ground.z_index,
+					"far=%s ground=%s" % [far.z_index, ground.z_index]
+				)
+				_ok("depth_far_band_%s" % loc_id, MapDepth.is_far_background(far.z_index))
+			if ground:
+				_ok("depth_ground_band_%s" % loc_id, MapDepth.is_midground(ground.z_index) or ground.z_index == MapDepth.MID_SCENE)
+			if structure and ground:
+				_ok(
+					"depth_structure_in_front_%s" % loc_id,
+					structure.z_index > ground.z_index,
+					"struct=%s ground=%s" % [structure.z_index, ground.z_index]
+				)
+				_ok(
+					"depth_structure_below_actors_%s" % loc_id,
+					structure.z_index < DepthSort.MIN_Z,
+					"z=%s" % structure.z_index
+				)
+			if far and ground and structure:
+				var actor_z := DepthSort.MIN_Z + 40
+				_ok(
+					"depth_strict_%s" % loc_id,
+					MapDepth.stack_is_strict(far.z_index, ground.z_index, actor_z, structure.z_index)
+				)
+		for lane_i in range(BarricadeSystem.SECTION_COUNT):
+			var zs := BarricadeSystem.zombie_spawn(loc_id, "front", lane_i)
+			_ok(
+				"depth_zombie_on_ground_%s_%d" % [loc_id, lane_i],
+				loc != null and loc.walkable_contains(zs),
+				"pos=%s rect=%s" % [zs, loc.walkable_rect() if loc else Rect2()]
+			)
+		var p0 := BarricadeSystem.player_spawn(0)
+		_ok(
+			"depth_player_in_lane_%s" % loc_id,
+			loc != null and p0.y >= loc.player_min_y and p0.y <= loc.player_max_y,
+			"p=%s" % p0
+		)
+		night.queue_free()
+		await get_tree().process_frame
 	GameState.location_id = "residential"
 
 

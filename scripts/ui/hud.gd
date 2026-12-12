@@ -36,12 +36,18 @@ func bind() -> void:
 	root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(root)
-	hp_label = ThemeUtil.label(root, "HP 100", Vector2(24, 640), 18, Color(0.75, 0.85, 0.6))
+	hp_label = ThemeUtil.label(root, "HP 100", Vector2(24, 656), 18, Color(0.75, 0.85, 0.6))
 	hp_label.name = "HpLabel"
-	ammo_label = ThemeUtil.label(root, "Pistol  12 | 36", Vector2(180, 640), 18, ThemeUtil.AMBER)
+	ammo_label = ThemeUtil.label(root, "Pistol  12 | 36", Vector2(180, 656), 18, ThemeUtil.AMBER)
 	ammo_label.name = "AmmoLabel"
-	weapon_label = ThemeUtil.label(root, "", Vector2(180, 618), 13, ThemeUtil.DIM)
-	bar_label = ThemeUtil.label(root, "Barricade 100%", Vector2(500, 640), 18, ThemeUtil.TEXT)
+	## Flavor sits well above the ammo readout so it never collides with
+	## "Pistol 12 | ∞" on any map.
+	weapon_label = ThemeUtil.label(root, "", Vector2(180, 572), 13, ThemeUtil.DIM)
+	weapon_label.name = "WeaponFlavorLabel"
+	weapon_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	weapon_label.custom_minimum_size = Vector2(320, 48)
+	weapon_label.size = Vector2(320, 48)
+	bar_label = ThemeUtil.label(root, "Barricade 100%", Vector2(500, 656), 18, ThemeUtil.TEXT)
 	bar_label.name = "BarricadeLabel"
 	night_label = ThemeUtil.label(root, "Night 1  •  Highland", Vector2(24, 16), 16, ThemeUtil.AMBER)
 	night_label.name = "NightLabel"

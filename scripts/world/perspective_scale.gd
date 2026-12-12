@@ -25,5 +25,18 @@ static func at_y(y: float) -> float:
 	return lerpf(FAR, NEAR, t_at_y(y))
 
 
-static func combined(base_scale: float, y: float) -> float:
-	return base_scale * at_y(y)
+static func combined(base_scale: float, y: float, location_id: String = "") -> float:
+	return base_scale * at_y(y) * map_character_scale(location_id)
+
+
+static func map_character_scale(location_id: String = "") -> float:
+	## Shared rig scale only — never touches animation PNG sheets.
+	var loc_id := location_id
+	if loc_id == "" and GameState:
+		loc_id = str(GameState.location_id)
+	if Catalog == null or loc_id == "":
+		return 1.0
+	var loc: LocationData = Catalog.get_location(loc_id)
+	if loc == null:
+		return 1.0
+	return clampf(float(loc.character_scale), 0.7, 1.6)
