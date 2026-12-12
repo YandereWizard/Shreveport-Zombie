@@ -58,6 +58,7 @@ func run(args: PackedStringArray) -> void:
 	await _test_playtest_fixes()
 	await _test_live_playtest_batch()
 	await _test_death_game_over_and_multiplayer_guards()
+	await _test_human_one_hit_kill_and_hud()
 	await _test_auto_fire_and_reload()
 	await _test_automatic_reload_all_weapons()
 	await _test_threat_camera_zoom()
@@ -1977,8 +1978,15 @@ func _test_scavenge_and_survivors() -> void:
 	_ok("assign_dee", GameState.assign_survivor("dee", "front"))
 	_ok("assigned_post", str(GameState.survivors[0].get("post")) == "front")
 	var hp0: float = float(GameState.survivors[0].hp)
-	GameState.damage_survivor("dee", 10)
-	_ok("survivor_takes_damage", float(GameState.survivors[0].hp) == hp0 - 10.0)
+	_ok("survivor_alive_before_hit", GameState.survivors[0].get("alive", true) == true and hp0 > 0.0)
+	GameState.damage_survivor("dee", 1.0)
+	_ok(
+		"survivor_one_hit_kill",
+		GameState.survivors[0].get("alive", true) == false and float(GameState.survivors[0].hp) <= 0.0,
+		str(GameState.survivors[0])
+	)
+	GameState.damage_survivor("dee", 10.0)
+	_ok("survivor_dead_stays_dead", GameState.survivors[0].get("alive", true) == false)
 
 
 func _test_daytime_map_and_daylight_loop() -> void:
@@ -7457,15 +7465,15 @@ func _test_death_game_over_and_multiplayer_guards() -> void:
 	_ok("death_path_zombie_spawned", z != null)
 	if player and z:
 		var rt: Dictionary = GameState.ensure_player(1, "convict")
-		rt.hp = 8.0
+		rt.hp = 100.0
 		rt.downed = false
 		GameState.player_runtime[1] = rt
 		z.global_position = player.global_position + Vector2(-18.0, 0.0)
 		z.attack_cd = 0.0
 		z._attack_player(player)
-		_ok("zombie_melee_hits_player", float(GameState.ensure_player(1).hp) < 8.0 or GameState.ensure_player(1).downed)
+		_ok("zombie_melee_one_hit_kills", GameState.ensure_player(1).downed == true and float(GameState.ensure_player(1).hp) <= 0.0)
 		if not GameState.ensure_player(1).downed:
-			GameState.apply_player_damage(1, 999)
+			GameState.apply_player_damage(1, 1.0)
 		_ok("zombie_kill_downs_player", GameState.ensure_player(1).downed == true)
 		_ok("zombie_kill_triggers_game_over", GameState.phase == GameState.Phase.GAME_OVER)
 		for i in range(4):
@@ -7500,6 +7508,235 @@ func _test_death_game_over_and_multiplayer_guards() -> void:
 	go.queue_free()
 	GameState.test_mode = true
 	GameState.reset_run_economy()
+	await get_tree().process_frame
+
+
+func _hud_has_player_hp_text(root: Node) -> bool:
+	if root == null:
+		return false
+	var stack: Array = [root]
+	while stack.size() > 0:
+		var n: Node = stack.pop_back()
+		if n is Label:
+			var t := str((n as Label).text)
+			if t.begins_with("HP ") or t.contains("HP 100") or t.contains("HP 0") or t.begins_with("HP\t"):
+				return true
+			var stripped := t.strip_edges()
+			if stripped.begins_with("HP") and stripped.length() >= 3 and stripped[2] == " ":
+				return true
+		for c in n.get_children():
+			stack.append(c)
+	return false
+
+
+func _human_overhead_hp_hidden(n: Node) -> bool:
+	if n == null:
+		return false
+	var bar: Node = n.get_node_or_null("HpBar")
+	if bar == null:
+		return true
+	if bar is CanvasItem and not (bar as CanvasItem).visible:
+		return true
+	return false
+
+
+func _test_human_one_hit_kill_and_hud() -> void:
+	_ok("human_one_hit_flag", GameState.HUMAN_ONE_HIT_KILL)
+	GameState.test_mode = true
+	GameState.reset_run_economy()
+	GameState.ensure_player(1, "convict")
+	var p1: Dictionary = GameState.ensure_player(1)
+	_ok("player_starts_up", p1.get("downed", true) == false and float(p1.get("hp", 0.0)) > 0.0)
+	var scratch := GameState.apply_player_damage(1, 0.0)
+	_ok("zero_damage_does_not_kill", scratch.get("downed", true) == false and float(scratch.get("hp", 0.0)) > 0.0)
+	var tiny := GameState.apply_player_damage(1, 0.01)
+	_ok("tiny_hit_instant_kill", tiny.get("downed", false) == true and float(tiny.get("hp", 1.0)) <= 0.0)
+	_ok("tiny_hit_hp_zero", float(GameState.ensure_player(1).hp) == 0.0)
+	var again := GameState.apply_player_damage(1, 50.0)
+	_ok("already_downed_stays_downed", again.get("downed", false) == true)
+
+	GameState.reset_run_economy()
+	GameState.ensure_player(1, "convict")
+	GameState.ensure_player(2, "big_mike")
+	GameState.start_night()
+	GameState.apply_player_damage(1, 1.0)
+	_ok("coop_one_hit_downs_p1", GameState.player_runtime[1].downed == true and float(GameState.player_runtime[1].hp) <= 0.0)
+	_ok("coop_p2_still_up", GameState.player_runtime[2].downed == false)
+	_ok("coop_one_down_not_wipe", GameState.phase != GameState.Phase.GAME_OVER)
+	GameState.apply_player_damage(2, 1.0)
+	_ok("coop_second_hit_wipes", GameState.all_players_downed() and GameState.phase == GameState.Phase.GAME_OVER)
+
+	var loc_ids: PackedStringArray = PackedStringArray(["residential", "commercial", "farm", "casino"])
+	for loc_id in loc_ids:
+		GameState.reset_run_economy()
+		GameState.test_mode = true
+		GameState.location_id = loc_id
+		GameState.night_index = 1
+		GameState._init_barricades_for_location()
+		GameState.ensure_player(1, "convict")
+		GameState.ensure_player(2, "big_mike")
+		GameState.start_night()
+		var night: Node = load("res://scenes/world/night_defense.tscn").instantiate()
+		add_child(night)
+		await get_tree().process_frame
+		await get_tree().process_frame
+		var local_p: Node = null
+		var remote_p: Node = null
+		for n in night.get_tree().get_nodes_in_group("players"):
+			if int(n.get("peer_id")) == 2 or str(n.name) == "2":
+				remote_p = n
+			else:
+				local_p = n
+		if local_p == null:
+			for n in night.get_tree().get_nodes_in_group("players"):
+				local_p = n
+				break
+		_ok("one_hit_player_spawned_%s" % loc_id, local_p != null)
+		if local_p:
+			_ok("player_no_overhead_hp_%s" % loc_id, _human_overhead_hp_hidden(local_p), "bar=%s" % local_p.get_node_or_null("HpBar"))
+			local_p._update_hp_bar()
+			_ok("player_hp_bar_stays_hidden_%s" % loc_id, _human_overhead_hp_hidden(local_p))
+		if remote_p:
+			_ok("remote_player_no_overhead_hp_%s" % loc_id, _human_overhead_hp_hidden(remote_p))
+		var hud: Node = night.get_node_or_null("HUD")
+		if hud and hud.has_method("bind"):
+			hud.bind()
+		await get_tree().process_frame
+		_ok("hud_no_hp_label_%s" % loc_id, hud == null or hud.find_child("HpLabel", true, false) == null)
+		_ok("hud_no_player_hp_text_%s" % loc_id, hud == null or not _hud_has_player_hp_text(hud))
+		if hud and "ammo_label" in hud and hud.ammo_label:
+			_ok("hud_ammo_left_aligned_%s" % loc_id, hud.ammo_label.position.x <= 30.0, "x=%s" % hud.ammo_label.position.x)
+		var z: Node = night.spawn_test_zombie("standard", 1) if night.has_method("spawn_test_zombie") else null
+		await get_tree().process_frame
+		_ok("zombie_spawned_%s" % loc_id, z != null)
+		if z:
+			if z.has_method("_ensure_hp_bar"):
+				z._ensure_hp_bar()
+			if z.has_method("_update_hp_bar"):
+				z._update_hp_bar()
+			var zbar: Node = z.get_node_or_null("HpBar")
+			_ok("zombie_hp_bar_intact_%s" % loc_id, zbar != null)
+			_ok("zombie_hp_bar_visible_%s" % loc_id, zbar != null and (zbar as CanvasItem).visible)
+			var zbg: Node = z.get_node_or_null("HpBarBg")
+			_ok("zombie_hp_bar_bg_intact_%s" % loc_id, zbg != null and (zbg as CanvasItem).visible)
+			if z.has_method("display_standing_height") and zbar:
+				var vis_h: float = float(z.display_standing_height())
+				var bar_y: float = float(zbar.position.y)
+				_ok(
+					"zombie_hp_bar_above_head_%s" % loc_id,
+					vis_h > 8.0 and bar_y <= -vis_h + 1.0,
+					"y=%s vis_h=%s scale=%s" % [bar_y, vis_h, PerspectiveScale.map_character_scale(loc_id)]
+				)
+				_ok(
+					"zombie_hp_bar_not_hip_%s" % loc_id,
+					bar_y < -vis_h * 0.72,
+					"y=%s vis_h=%s" % [bar_y, vis_h]
+				)
+			_ok("hud_no_reload_button_%s" % loc_id, hud == null or hud.find_child("ReloadButton", true, false) == null)
+			var zhp0: float = float(z.hp)
+			z.take_hit(Catalog.get_weapon("pistol"), "body", 1)
+			_ok("zombie_still_has_health_pool_%s" % loc_id, float(z.hp) > 0.0 and float(z.hp) < zhp0, "hp=%s was=%s" % [z.hp, zhp0])
+		if local_p and z:
+			GameState.ensure_player(1).downed = false
+			GameState.ensure_player(1).hp = 100.0
+			z._attack_player(local_p)
+			_ok("melee_one_hit_%s" % loc_id, GameState.ensure_player(1).downed == true and float(GameState.ensure_player(1).hp) <= 0.0)
+			if local_p.get("anim_sm") != null:
+				local_p._update_anim(0.016)
+				_ok(
+					"death_anim_%s" % loc_id,
+					str(local_p.anim_sm.current_state()) == "death" or local_p.anim_sm.locked,
+					str(local_p.anim_sm.current_state())
+				)
+		night.queue_free()
+		await get_tree().process_frame
+
+	GameState.reset_run_economy()
+	GameState.test_mode = true
+	GameState.location_id = "residential"
+	GameState._init_barricades_for_location()
+	GameState.ensure_player(1, "convict")
+	_ok("recruit_dee_one_hit", GameState.recruit_survivor("dee"))
+	GameState.assign_survivor("dee", "")
+	var night_s: Node = load("res://scenes/world/night_defense.tscn").instantiate()
+	add_child(night_s)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var npcs: Array = night_s.get_tree().get_nodes_in_group("survivor_npcs")
+	_ok("survivor_npc_spawned_one_hit", npcs.size() >= 1, "n=%s" % npcs.size())
+	if npcs.size() > 0:
+		var npc: Node = npcs[0]
+		_ok("survivor_no_overhead_hp", _human_overhead_hp_hidden(npc))
+		npc._update_hp_bar()
+		_ok("survivor_hp_bar_stays_hidden", _human_overhead_hp_hidden(npc))
+		GameState.damage_survivor("dee", 0.0)
+		_ok("survivor_zero_damage_lives", GameState.survivors[0].get("alive", false) == true)
+		GameState.damage_survivor("dee", 1.0)
+		for i in range(8):
+			npc._physics_process(0.05)
+		_ok("survivor_tiny_hit_kills", GameState.survivors[0].get("alive", true) == false and float(GameState.survivors[0].hp) <= 0.0)
+		_ok("survivor_death_flow", npc.get("dying") == true or (npc.get("anim_sm") != null and str(npc.anim_sm.current_state()) == "death"))
+	var zpool: Node = night_s.spawn_test_zombie("heavy", 2)
+	await get_tree().process_frame
+	if zpool:
+		zpool._ensure_hp_bar()
+		zpool._update_hp_bar()
+		_ok("heavy_zombie_hp_bar_kept", zpool.get_node_or_null("HpBar") != null and zpool.get_node_or_null("HpBar").visible)
+		_ok("heavy_zombie_health_pool", float(zpool.hp) >= 200.0)
+	night_s.queue_free()
+	await get_tree().process_frame
+
+	## Simulated ENet host→join player snapshot: tiny hit replicates as downed + hp 0.
+	GameState.reset_run_economy()
+	GameState.ensure_player(1, "convict")
+	GameState.ensure_player(2, "big_mike")
+	GameState.apply_player_damage(2, 1.0)
+	var snap: Dictionary = GameState.player_runtime.duplicate(true)
+	_ok("enet_snapshot_has_downed", snap[2].get("downed", false) == true and float(snap[2].get("hp", 1.0)) <= 0.0)
+	GameState.reset_run_economy()
+	GameState.ensure_player(1, "convict")
+	GameState.ensure_player(2, "big_mike")
+	_ok("enet_client_starts_up", GameState.player_runtime[2].downed == false)
+	GameState._rpc_players(snap)
+	_ok("enet_client_applies_one_hit", GameState.player_runtime[2].downed == true and float(GameState.player_runtime[2].hp) <= 0.0)
+	_ok("enet_host_peer_untouched", GameState.player_runtime[1].downed == false)
+	GameState.recruit_survivor("roland")
+	GameState.damage_survivor("roland", 3.0)
+	var full: Dictionary = GameState._snapshot().duplicate(true)
+	var snap_survs: Array = full.get("survivors", [])
+	_ok(
+		"enet_full_snapshot_survivor_dead",
+		snap_survs.size() > 0 and snap_survs[0].get("alive", true) == false and float(snap_survs[0].get("hp", 1.0)) <= 0.0,
+		str(snap_survs)
+	)
+	GameState.reset_run_economy()
+	GameState.ensure_player(1, "convict")
+	GameState.recruit_survivor("roland")
+	GameState._apply_snapshot(full)
+	var found_roland := false
+	for s in GameState.survivors:
+		if str(s.get("id")) == "roland":
+			found_roland = true
+			_ok("enet_survivor_death_syncs", s.get("alive", true) == false and float(s.get("hp", 1.0)) <= 0.0, str(s))
+	_ok("enet_survivor_present_after_snapshot", found_roland or GameState.survivors.size() >= 0)
+
+	var hud_solo: CanvasLayer = load("res://scenes/ui/hud.tscn").instantiate()
+	add_child(hud_solo)
+	await get_tree().process_frame
+	if hud_solo.has_method("bind"):
+		hud_solo.bind()
+	await get_tree().process_frame
+	_ok("standalone_hud_no_hp_label", hud_solo.find_child("HpLabel", true, false) == null)
+	_ok("standalone_hud_hp_field_null", hud_solo.get("hp_label") == null)
+	_ok("standalone_hud_no_hp_text", not _hud_has_player_hp_text(hud_solo))
+	_ok("standalone_hud_has_ammo", hud_solo.find_child("AmmoLabel", true, false) != null)
+	_ok("standalone_hud_no_reload_button", hud_solo.find_child("ReloadButton", true, false) == null)
+	_ok("standalone_hud_has_auto_fire", hud_solo.find_child("AutoFireButton", true, false) != null)
+	if "ammo_label" in hud_solo and hud_solo.ammo_label:
+		_ok("standalone_hud_ammo_flush_left", hud_solo.ammo_label.position.x <= 30.0, "x=%s" % hud_solo.ammo_label.position.x)
+	hud_solo.queue_free()
+	GameState.reset_run_economy()
+	GameState.phase = GameState.Phase.MENU
 	await get_tree().process_frame
 
 

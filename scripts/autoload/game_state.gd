@@ -46,6 +46,8 @@ const WALL_REPAIR_HP := 25.0
 const DEFAULT_SURVIVOR_CHANCE := 0.18
 const DEFAULT_GUN_CHANCE := 0.18
 const DEFAULT_TRAP_CHANCE := 0.32
+## Players and rescued survivors die on any positive hit. No health pool, no soak.
+const HUMAN_ONE_HIT_KILL := true
 const RELOCATION_READY_MESSAGE := "Next Location Unlocked — Route to Next Shreveport Sector Ready (Coming Soon)"
 const LOOT_META_KEYS := [
 	"weapons", "survivor", "building", "duration", "ok", "reason", "hours_spent",
@@ -367,7 +369,12 @@ func apply_player_damage(peer_id: int, amount: float) -> Dictionary:
 	var p := ensure_player(peer_id)
 	if p.downed:
 		return p
-	p.hp = max(0.0, float(p.hp) - amount)
+	if amount <= 0.0:
+		return p
+	if HUMAN_ONE_HIT_KILL:
+		p.hp = 0.0
+	else:
+		p.hp = max(0.0, float(p.hp) - amount)
 	if p.hp <= 0.0:
 		p.downed = true
 		player_downed.emit(peer_id)
@@ -414,7 +421,7 @@ func restore_downed_players() -> void:
 		var p: Dictionary = player_runtime[id]
 		if p.get("downed", false):
 			p.downed = false
-			p.hp = 55.0
+			p.hp = float(p.get("max_hp", 100.0))
 			player_runtime[id] = p
 			player_restored.emit(int(id))
 			log_event("player_restored", {"id": id})
@@ -510,7 +517,7 @@ func start_night() -> void:
 		var p := ensure_player(int(id), ch)
 		if p.downed:
 			p.downed = false
-			p.hp = 55.0
+			p.hp = float(p.get("max_hp", 100.0))
 		player_runtime[int(id)] = p
 	## Downtime placements persist into the night; zombies walk onto them.
 	set_phase(Phase.NIGHT, "night")
@@ -1507,10 +1514,15 @@ func _rpc_request_assign_survivor_weapon(id: String, weapon_id: String) -> void:
 
 
 func damage_survivor(id: String, amount: float) -> void:
+	if amount <= 0.0:
+		return
 	for i in range(survivors.size()):
 		var s: Dictionary = survivors[i]
 		if s.id == id and s.get("alive", true):
-			s.hp = max(0.0, float(s.hp) - amount)
+			if HUMAN_ONE_HIT_KILL:
+				s.hp = 0.0
+			else:
+				s.hp = max(0.0, float(s.hp) - amount)
 			if s.hp <= 0.0:
 				s.alive = false
 				s.post = ""

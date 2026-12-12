@@ -55,7 +55,7 @@ var ground_shadow: Sprite2D
 @onready var weapon_sprite: Sprite2D = $Muzzle/WeaponSprite
 @onready var flash: Sprite2D = $Muzzle/WeaponSprite/Flash
 @onready var name_label: Label = $NameLabel
-@onready var hp_bar: ColorRect = $HpBar
+@onready var hp_bar: ColorRect = get_node_or_null("HpBar")
 var _weapon_visual_id: String = ""
 var _weapon_tucked: bool = false
 var last_melee_hits: int = 0
@@ -81,6 +81,7 @@ func _ready() -> void:
 	floor_snap_length = 0.0
 	motion_mode = MOTION_MODE_FLOATING
 	add_to_group("players")
+	_strip_overhead_hp_bar()
 	_ensure_weapon_nodes()
 	_ensure_arm_nodes()
 	_ensure_ankle_monitor()
@@ -299,9 +300,7 @@ func _sync_perspective() -> void:
 		name_label.offset_top = -(stand + 10.0) * map_p
 		name_label.offset_bottom = -(stand - 10.0) * map_p
 	if hp_bar:
-		hp_bar.z_index = 8
-		hp_bar.offset_top = -(stand + 2.0) * map_p
-		hp_bar.offset_bottom = -(stand - 2.0) * map_p
+		hp_bar.visible = false
 
 
 func _process(delta: float) -> void:
@@ -1321,11 +1320,18 @@ func _refresh_sprite() -> void:
 	_update_anim(0.0)
 
 
+func _strip_overhead_hp_bar() -> void:
+	var n := get_node_or_null("HpBar")
+	if n:
+		n.visible = false
+		n.queue_free()
+	hp_bar = null
+
+
 func _update_hp_bar() -> void:
+	if hp_bar:
+		hp_bar.visible = false
 	var p: Dictionary = GameState.player_runtime.get(peer_id, {})
-	var hp: float = float(p.get("hp", 100.0))
-	hp_bar.size.x = 32.0 * hp / 100.0
-	hp_bar.color = Color(0.55, 0.12, 0.1) if hp < 35.0 else Color(0.28, 0.55, 0.22)
 	if p.get("downed", false) and (anim_sm == null or not anim_sm.locked):
 		modulate = Color(0.5, 0.5, 0.55, 0.7)
 	else:

@@ -323,6 +323,7 @@ func run(args: PackedStringArray) -> void:
 	await _shot_scene("res://scenes/ui/location_select.tscn", "05_location_select.png")
 	await _shot_integrated_maps("integrated_smoke_maps.png")
 	await _shot_integrated_combat("integrated_smoke_combat.png")
+	await _shot_human_one_hit_hud("human_one_hit_no_hp_hud.png")
 	print("SCREENSHOTS written to ", out_dir)
 	get_tree().quit(0)
 
@@ -2059,6 +2060,91 @@ func _shot_integrated_maps(filename: String) -> void:
 	var dest := out_dir.path_join(filename)
 	combo.save_png(dest)
 	print("saved ", dest, " ", combo.get_width(), "x", combo.get_height())
+
+
+func _shot_human_one_hit_hud(filename: String) -> void:
+	GameState.reset_run_economy()
+	GameState.test_mode = true
+	GameState.location_id = "residential"
+	GameState.night_index = 1
+	GameState.ensure_player(1, "convict")
+	GameState.recruit_survivor("dee")
+	GameState.assign_survivor("dee", "")
+	var night: Node = load("res://scenes/world/night_defense.tscn").instantiate()
+	add_child(night)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var player: Node = null
+	for n in night.get_tree().get_nodes_in_group("players"):
+		player = n
+		break
+	if player:
+		player.global_position = Vector2(BarricadeSystem.DEFENSE_MIN_X + 36.0, BarricadeSystem.section_center_y(2))
+		player.aim_angle = PI
+		player.facing = -1.0
+		if player.has_method("_strip_overhead_hp_bar"):
+			player._strip_overhead_hp_bar()
+		if player.has_method("_update_hp_bar"):
+			player._update_hp_bar()
+		if player.has_method("_orient_weapon"):
+			player._orient_weapon()
+	var npc: Node = null
+	for n in night.get_tree().get_nodes_in_group("survivor_npcs"):
+		npc = n
+		break
+	if npc:
+		npc.global_position = player.global_position + Vector2(-28.0, 48.0) if player else Vector2(BarricadeSystem.DEFENSE_MIN_X + 20.0, BarricadeSystem.section_center_y(3))
+		if npc.has_method("_strip_overhead_hp_bar"):
+			npc._strip_overhead_hp_bar()
+		if npc.has_method("_update_hp_bar"):
+			npc._update_hp_bar()
+	var z: Node = night.spawn_test_zombie("standard", 1) if night.has_method("spawn_test_zombie") else null
+	var heavy: Node = night.spawn_test_zombie("heavy", 2) if night.has_method("spawn_test_zombie") else null
+	if z:
+		z.global_position = Vector2(BarricadeSystem.BARRICADE_X - 150.0, BarricadeSystem.section_center_y(2))
+		z.velocity = Vector2.ZERO
+		if z.has_method("_ensure_hp_bar"):
+			z._ensure_hp_bar()
+		if z.has_method("_update_hp_bar"):
+			z._update_hp_bar()
+	if heavy:
+		heavy.global_position = Vector2(BarricadeSystem.BARRICADE_X - 90.0, BarricadeSystem.section_center_y(3))
+		heavy.velocity = Vector2.ZERO
+		if heavy.has_method("_ensure_hp_bar"):
+			heavy._ensure_hp_bar()
+		if heavy.has_method("_update_hp_bar"):
+			heavy._update_hp_bar()
+	var hud: Node = night.get_node_or_null("HUD")
+	if hud:
+		hud.visible = true
+		if hud.has_method("bind"):
+			hud.bind()
+		var night_lab: Node = hud.find_child("NightLabel", true, false)
+		if night_lab:
+			night_lab.visible = false
+		var dialogue: Node = hud.find_child("DialogueLabel", true, false)
+		if dialogue:
+			dialogue.visible = false
+		var radio: Node = hud.find_child("RadioPanel", true, false)
+		if radio:
+			radio.visible = false
+	var grid: Node = night.get_node_or_null("TrapGrid")
+	if grid:
+		var trap_hud: Node = grid.get_node_or_null("TrapHud")
+		if trap_hud:
+			trap_hud.visible = false
+	var cam: Camera2D = night.get_node_or_null("Camera2D")
+	if cam:
+		cam.position = Vector2(BarricadeSystem.BARRICADE_X + 40.0, BarricadeSystem.section_center_y(2) - 10.0)
+		cam.zoom = Vector2(1.35, 1.35)
+		cam.enabled = true
+		cam.make_current()
+	_preview_caption(night, "HUMANS: no overhead HP bar, no HP HUD readout   •   ZOMBIES keep health bars")
+	await get_tree().process_frame
+	await get_tree().create_timer(0.2).timeout
+	await _save_shot(filename)
+	night.queue_free()
+	await get_tree().process_frame
 
 
 func _shot_integrated_combat(filename: String) -> void:

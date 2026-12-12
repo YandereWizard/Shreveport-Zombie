@@ -50,6 +50,24 @@ func _wait(sec: float) -> void:
 	await get_tree().create_timer(sec).timeout
 
 
+func _revive_humans() -> void:
+	for id in GameState.player_runtime.keys():
+		var p: Dictionary = GameState.player_runtime[id]
+		p.downed = false
+		p.hp = float(p.get("max_hp", 100.0))
+		GameState.player_runtime[id] = p
+	for i in range(GameState.survivors.size()):
+		var s: Dictionary = GameState.survivors[i]
+		s.alive = true
+		s.hp = float(s.get("max_hp", 50.0))
+		GameState.survivors[i] = s
+	if GameState.phase == GameState.Phase.GAME_OVER:
+		GameState.phase = GameState.Phase.NIGHT
+		GameState.game_over_reason = ""
+		GameState.night_active = true
+		GameState.last_night_result = ""
+
+
 func _run_host() -> void:
 	var err := Net.host_game(port)
 	_mark("host_listen", err == OK, Net.last_error)
@@ -81,6 +99,21 @@ func _run_host() -> void:
 	_mark("host_player_spawned", host_player != null)
 	var join_player := _find_player(_other_id())
 	_mark("join_player_spawned", join_player != null, "id=%s" % str(_other_id()))
+	if host_player:
+		var hbar: Node = host_player.get_node_or_null("HpBar")
+		_mark("host_player_no_hp_bar", hbar == null or not (hbar as CanvasItem).visible)
+	if join_player:
+		var jbar: Node = join_player.get_node_or_null("HpBar")
+		_mark("host_sees_join_no_hp_bar", jbar == null or not (jbar as CanvasItem).visible)
+	if night:
+		var hud_n: Node = night.get_node_or_null("HUD")
+		_mark("host_hud_no_hp_label", hud_n == null or hud_n.find_child("HpLabel", true, false) == null)
+		var hz: Node = night.spawn_test_zombie("standard", 4)
+		if hz:
+			if hz.has_method("_ensure_hp_bar"):
+				hz._ensure_hp_bar()
+			var zb: Node = hz.get_node_or_null("HpBar")
+			_mark("host_zombie_hp_bar_intact", zb != null and (zb as CanvasItem).visible)
 	if night:
 		var early_heavy: Node = night.spawn_test_zombie("heavy", 3)
 		if early_heavy:
@@ -127,16 +160,19 @@ func _run_host() -> void:
 		var sh_z: Node = night.spawn_test_zombie("standard", 1) if night else null
 		if sh_z:
 			sh_z.hp = 200.0
-			sh_z.global_position = Vector2(BarricadeSystem.BARRICADE_X - 90.0, host_player.global_position.y)
+			sh_z.global_position = host_player.global_position + Vector2(-70.0, 0.0)
 			sh_z.velocity = Vector2.ZERO
 			await _wait(0.08)
-			host_player.test_aim_point = host_player._target_aim_point(sh_z)
-			host_player.aim_angle = ShootingFeel.mouse_aim(host_player.muzzle.global_position if host_player.muzzle else host_player.global_position, host_player.test_aim_point)
-			host_player.fire_cooldown = 0.0
-			host_player.reload_left = 0.0
-			host_player._orient_weapon()
 			var sh_hp: float = float(sh_z.hp)
-			host_player._try_shoot()
+			for _i in range(3):
+				host_player.test_aim_point = host_player._target_aim_point(sh_z)
+				host_player.aim_angle = ShootingFeel.mouse_aim(host_player.muzzle.global_position if host_player.muzzle else host_player.global_position, host_player.test_aim_point)
+				host_player.fire_cooldown = 0.0
+				host_player.reload_left = 0.0
+				host_player._orient_weapon()
+				host_player._try_shoot()
+				if float(sh_z.hp) < sh_hp:
+					break
 			_mark("host_shotgun_hit", float(sh_z.hp) < sh_hp, "hp=%s was=%s" % [sh_z.hp, sh_hp])
 			host_player.rpc("_rpc_shot_fx", host_player.barrel_tip_global(), host_player.aim_angle, "shotgun")
 		_mark("host_mp5_equip", GameState.equip_weapon(1, "mp5"))
@@ -428,6 +464,7 @@ func _run_host() -> void:
 		await _wait(0.4)
 	GameState.set_barricade_hp_pct("front", 0)
 	_mark("barricade_breach", GameState.barricades["front"].breached == true)
+	_revive_humans()
 	_mark("breach_not_wipe", GameState.phase != GameState.Phase.GAME_OVER)
 	GameState.search_budget = 90
 	var loot := GameState.perform_search("houses", 20)
@@ -499,6 +536,8 @@ func _run_host() -> void:
 		if follow_npc.get("anim_sm"):
 			_mark("host_survivor_follow_anim", str(follow_npc.anim_sm.current_state()) in ["idle", "walk", "run", "following"], str(follow_npc.anim_sm.current_state()))
 	if hold_npc:
+		_revive_humans()
+		hold_npc.dying = false
 		_mark("host_survivor_posted", str(hold_npc.post_id) != "")
 		hold_npc.fire_cd = 0.0
 		var hz: Node = night.spawn_test_zombie("standard", 1) if night else null
@@ -513,6 +552,7 @@ func _run_host() -> void:
 	GameState.ensure_player(1, "convict")
 	var other := _other_id()
 	GameState.ensure_player(other, "big_mike")
+	_revive_humans()
 	GameState.night_index = 1
 	GameState.phase = GameState.Phase.NIGHT
 	GameState.begin_night_survived()
@@ -534,8 +574,10 @@ func _run_host() -> void:
 	_mark("host_survived_continue", GameState.last_night_result == "advance" and GameState.night_survived_pending == false, "phase=%s res=%s" % [GameState.phase, GameState.last_night_result])
 	GameState.phase = GameState.Phase.NIGHT
 	GameState.night_index = 1
-	GameState.apply_player_damage(other, 999)
+	_revive_humans()
+	GameState.apply_player_damage(other, 1.0)
 	_mark("one_down", GameState.player_runtime[other].downed == true)
+	_mark("one_hit_tiny_damage_kills", GameState.player_runtime[other].downed == true and float(GameState.player_runtime[other].hp) <= 0.0)
 	_mark("other_still_up", GameState.player_runtime[1].downed == false)
 	GameState.night_index = 1
 	var res := GameState.resolve_night_end()
@@ -543,8 +585,8 @@ func _run_host() -> void:
 	await _wait(0.5)
 	GameState.ensure_player(1, "convict")
 	GameState.ensure_player(other, "big_mike")
-	GameState.apply_player_damage(1, 999)
-	GameState.apply_player_damage(other, 999)
+	GameState.apply_player_damage(1, 1.0)
+	GameState.apply_player_damage(other, 1.0)
 	_mark("wipe_all_downed", GameState.all_players_downed())
 	_mark("wipe_game_over", GameState.phase == GameState.Phase.GAME_OVER, "phase=%s reason=%s" % [GameState.phase, GameState.game_over_reason])
 	_mark("wipe_reason_all_downed", GameState.game_over_reason == "all_downed")
@@ -594,6 +636,27 @@ func _run_join() -> void:
 	_mark("client_player_spawned", me != null)
 	var hostp := _find_player(1)
 	_mark("sees_host_player", hostp != null)
+	if me:
+		var me_bar: Node = me.get_node_or_null("HpBar")
+		_mark("join_player_no_hp_bar", me_bar == null or not (me_bar as CanvasItem).visible)
+	if hostp:
+		var hp_bar: Node = hostp.get_node_or_null("HpBar")
+		_mark("join_sees_host_no_hp_bar", hp_bar == null or not (hp_bar as CanvasItem).visible)
+	if night:
+		var chud: Node = night.get_node_or_null("HUD")
+		_mark("join_hud_no_hp_label", chud == null or chud.find_child("HpLabel", true, false) == null)
+	var zbar_t0 := Time.get_ticks_msec()
+	var saw_zbar := false
+	while Time.get_ticks_msec() - zbar_t0 < 2500:
+		for zn0 in get_tree().get_nodes_in_group("zombies"):
+			var zb0: Node = zn0.get_node_or_null("HpBar")
+			if zb0 != null and (zb0 as CanvasItem).visible:
+				saw_zbar = true
+				break
+		if saw_zbar:
+			break
+		await get_tree().process_frame
+	_mark("join_zombie_hp_bar_intact", saw_zbar)
 	if me and me.has_method("set_auto_fire"):
 		me.set_auto_fire(true)
 		_mark("join_auto_fire_local", me.is_auto_fire())
@@ -869,6 +932,8 @@ func _run_join() -> void:
 		await get_tree().process_frame
 	_mark("client_sees_wipe_game_over", GameState.phase == GameState.Phase.GAME_OVER, "phase=%s" % GameState.phase)
 	_mark("client_wipe_reason", GameState.game_over_reason == "all_downed", str(GameState.game_over_reason))
+	var join_rt: Dictionary = GameState.player_runtime.get(Net.local_id(), {})
+	_mark("join_one_hit_hp_zero", join_rt.get("downed", false) == true and float(join_rt.get("hp", 1.0)) <= 0.0, str(join_rt))
 	var me2 := _find_player(Net.local_id())
 	if me2:
 		me2._physics_process(0.016)

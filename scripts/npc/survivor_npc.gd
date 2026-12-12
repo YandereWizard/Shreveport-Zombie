@@ -29,7 +29,7 @@ var _weapon_visual_id: String = ""
 @onready var sprite: AnimatedSprite2D = $Sprite
 @onready var muzzle: Marker2D = $Muzzle
 @onready var weapon_sprite: Sprite2D = $Muzzle/WeaponSprite
-@onready var hp_bar: ColorRect = $HpBar
+@onready var hp_bar: ColorRect = get_node_or_null("HpBar")
 @onready var name_label: Label = $NameLabel
 
 
@@ -40,6 +40,7 @@ func _enter_tree() -> void:
 
 func _ready() -> void:
 	add_to_group("survivor_npcs")
+	_strip_overhead_hp_bar()
 	collision_layer = CombatResolver.PHYSICS_LAYER_SURVIVOR
 	collision_mask = 0
 	motion_mode = MOTION_MODE_FLOATING
@@ -168,9 +169,7 @@ func _sync_perspective() -> void:
 		name_label.offset_top = -(stand + 10.0) * map_p
 		name_label.offset_bottom = -(stand - 10.0) * map_p
 	if hp_bar:
-		hp_bar.z_index = 8
-		hp_bar.offset_top = -(stand + 2.0) * map_p
-		hp_bar.offset_bottom = -(stand - 2.0) * map_p
+		hp_bar.visible = false
 
 
 func _physics_process(delta: float) -> void:
@@ -504,13 +503,17 @@ func _orient_weapon() -> void:
 			weapon_sprite.visible = false
 
 
+func _strip_overhead_hp_bar() -> void:
+	var n := get_node_or_null("HpBar")
+	if n:
+		n.visible = false
+		n.queue_free()
+	hp_bar = null
+
+
 func _update_hp_bar() -> void:
-	var rec := _record()
-	var hp := float(rec.get("hp", 0.0))
-	var mx := maxf(float(rec.get("max_hp", 50.0)), 1.0)
 	if hp_bar:
-		hp_bar.size.x = 28.0 * hp / mx
-		hp_bar.color = Color(0.55, 0.12, 0.1) if hp < mx * 0.35 else Color(0.4, 0.55, 0.7)
+		hp_bar.visible = false
 
 
 func _die(delta: float) -> void:

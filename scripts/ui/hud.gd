@@ -37,13 +37,14 @@ func bind() -> void:
 	root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(root)
-	hp_label = ThemeUtil.label(root, "HP 100", Vector2(24, 656), 18, Color(0.75, 0.85, 0.6))
-	hp_label.name = "HpLabel"
-	ammo_label = ThemeUtil.label(root, "Pistol  12 | 36", Vector2(180, 656), 18, ThemeUtil.AMBER)
+	## One-hit-kill humans: no HP readout. Ammo is flush left (PR #47) and
+	## AUTO-FIRE sits on the right with no RELOAD button (PR #46).
+	hp_label = null
+	ammo_label = ThemeUtil.label(root, "Pistol  12 | 36", Vector2(24, 656), 18, ThemeUtil.AMBER)
 	ammo_label.name = "AmmoLabel"
 	## Flavor sits well above the ammo readout so it never collides with
 	## "Pistol 12 | ∞" on any map.
-	weapon_label = ThemeUtil.label(root, "", Vector2(180, 572), 13, ThemeUtil.DIM)
+	weapon_label = ThemeUtil.label(root, "", Vector2(24, 572), 13, ThemeUtil.DIM)
 	weapon_label.name = "WeaponFlavorLabel"
 	weapon_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	weapon_label.custom_minimum_size = Vector2(320, 48)
@@ -73,14 +74,14 @@ func bind() -> void:
 	chainsaw_button = _equip_btn(root, "7  SAW", "EquipChainsawButton", Vector2(588, 688), "chainsaw")
 	mag_bar_bg = ColorRect.new()
 	mag_bar_bg.name = "MagBarBg"
-	mag_bar_bg.position = Vector2(180, 662)
+	mag_bar_bg.position = Vector2(24, 662)
 	mag_bar_bg.size = Vector2(220, 6)
 	mag_bar_bg.color = Color(0.12, 0.1, 0.08, 0.85)
 	mag_bar_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(mag_bar_bg)
 	mag_bar = ColorRect.new()
 	mag_bar.name = "MagBar"
-	mag_bar.position = Vector2(180, 662)
+	mag_bar.position = Vector2(24, 662)
 	mag_bar.size = Vector2(220, 6)
 	mag_bar.color = ThemeUtil.AMBER
 	mag_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -99,7 +100,9 @@ func bind() -> void:
 func _process(_d: float) -> void:
 	var id := Net.local_id()
 	var rt: Dictionary = GameState.player_runtime.get(id, GameState.ensure_player(id))
-	hp_label.text = "HP %d%s" % [int(rt.get("hp", 100)), "  DOWN" if rt.get("downed", false) else ""]
+	if hp_label:
+		hp_label.visible = false
+		hp_label.text = ""
 	var w: WeaponData = Catalog.get_weapon(str(rt.get("weapon", "pistol")))
 	if w:
 		ammo_label.text = ammo_readout(w, rt)
