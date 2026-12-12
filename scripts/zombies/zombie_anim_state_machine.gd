@@ -127,6 +127,21 @@ func notify_attack() -> void:
 	_start_one_shot(_dir("attack"))
 
 
+func notify_bark() -> void:
+	if locked or falling:
+		return
+	if one_shot.begins_with("hit") or one_shot.begins_with("attack") or one_shot.begins_with("crawl"):
+		return
+	if one_shot == "leg_stun" or one_shot == "fall_down":
+		return
+	if crawling:
+		return
+	var clip := _dir("bark")
+	if not _clip_has_frames(clip):
+		return
+	_start_one_shot(clip)
+
+
 func notify_death(headshot: bool = false, high_overkill: bool = false) -> void:
 	var clip := "death"
 	if crawling or falling:

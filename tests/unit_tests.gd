@@ -45,6 +45,7 @@ func run(args: PackedStringArray) -> void:
 	await _test_headshot_death_sequence()
 	await _test_heavy_zombie()
 	await _test_fat_zombie()
+	await _test_zombie_dog()
 	await _test_night_survived_sunrise_gate()
 	await _test_survivor_anims()
 	await _test_rescued_survivors()
@@ -1375,6 +1376,7 @@ func _test_wave_zombies_use_updated_sheet() -> void:
 	_ok("wave2_has_armed", wave2_types.has("armed"), str(wave2_types.keys()))
 	_ok("wave2_has_heavy", wave2_types.has("heavy"), str(wave2_types.keys()))
 	_ok("wave2_has_fat", wave2_types.has("fat"), str(wave2_types.keys()))
+	_ok("wave2_has_zombie_dog", wave2_types.has("zombie_dog"), str(wave2_types.keys()))
 	for extra in ["runner", "brute", "spitter", "walker", "sprinter"]:
 		all_wave_types[extra] = true
 	for t in Catalog.zombies.keys():
@@ -2446,6 +2448,7 @@ func _test_nights_and_locations() -> void:
 	_ok("night2_armed", "armed" in types)
 	_ok("night2_heavy", "heavy" in types)
 	_ok("night2_fat", "fat" in types)
+	_ok("night2_zombie_dog", "zombie_dog" in types)
 	var n1: NightData = Catalog.get_night(1)
 	var n1_types: Array = []
 	if n1:
@@ -2453,16 +2456,22 @@ func _test_nights_and_locations() -> void:
 			for s in w.get("spawns", []):
 				n1_types.append(s.get("type"))
 	_ok("night1_fat_on_residential", "fat" in n1_types, str(n1_types))
+	_ok("night1_zombie_dog", "zombie_dog" in n1_types, str(n1_types))
 	var n3: NightData = Catalog.get_night(3)
 	var n3_types: Array = []
 	for w in n3.waves:
 		for s in w.get("spawns", []):
 			n3_types.append(s.get("type"))
 	_ok("night3_riot_police", "riot_police" in n3_types, str(n3_types))
+	_ok("night3_zombie_dog", "zombie_dog" in n3_types, str(n3_types))
 	_ok("night3_heavier", n3.pressure > Catalog.get_night(1).pressure)
 	var riot_data: ZombieData = Catalog.get_zombie("riot_police")
 	var fat_data: ZombieData = Catalog.get_zombie("fat")
 	_ok("catalog_fat", fat_data != null and fat_data.id == "fat")
+	var dog_data: ZombieData = Catalog.get_zombie("zombie_dog")
+	_ok("catalog_zombie_dog", dog_data != null and dog_data.id == "zombie_dog")
+	_ok("catalog_dog_fastest", dog_data != null and dog_data.move_speed > Catalog.get_zombie("standard").move_speed)
+	_ok("catalog_dog_hp_below_heavy", dog_data != null and dog_data.max_hp < Catalog.get_zombie("heavy").max_hp)
 	_ok("catalog_riot_police", riot_data != null and riot_data.id == "riot_police")
 	_ok("catalog_riot_has_helmet", riot_data != null and riot_data.has_helmet)
 	_ok("catalog_riot_body_armor", riot_data != null and riot_data.body_armor)
@@ -4670,6 +4679,271 @@ func _test_fat_zombie() -> void:
 			std != null and is_equal_approx(std_head.size.x, ghost_head.size.x) and is_equal_approx(std_head.size.y, ghost_head.size.y),
 			"std=%s fat=%s" % [std_head.size, ghost_head.size]
 		)
+
+	night.queue_free()
+	await get_tree().process_frame
+
+
+func _test_zombie_dog() -> void:
+	var dog_data: ZombieData = Catalog.get_zombie("zombie_dog")
+	var std_data: ZombieData = Catalog.get_zombie("standard")
+	var heavy_data: ZombieData = Catalog.get_zombie("heavy")
+	_ok("dog_catalog_registered", dog_data != null and str(dog_data.id) == "zombie_dog")
+	_ok("dog_display_name", dog_data != null and str(dog_data.display_name).to_lower().contains("dog"))
+	_ok("dog_no_helmet", dog_data != null and dog_data.has_helmet == false)
+	_ok("dog_not_armed", dog_data != null and dog_data.is_armed == false)
+	_ok(
+		"dog_fastest_roster",
+		dog_data != null and std_data != null and heavy_data != null
+		and dog_data.move_speed > std_data.move_speed
+		and dog_data.move_speed > heavy_data.move_speed,
+		"dog=%s std=%s heavy=%s" % [
+			dog_data.move_speed if dog_data else -1,
+			std_data.move_speed if std_data else -1,
+			heavy_data.move_speed if heavy_data else -1
+		]
+	)
+	_ok(
+		"dog_hp_below_heavy",
+		dog_data != null and heavy_data != null and dog_data.max_hp < heavy_data.max_hp,
+		"dog=%s heavy=%s" % [dog_data.max_hp if dog_data else -1, heavy_data.max_hp if heavy_data else -1]
+	)
+	_ok(
+		"dog_hp_below_standard",
+		dog_data != null and std_data != null and dog_data.max_hp < std_data.max_hp,
+		"dog=%s std=%s" % [dog_data.max_hp if dog_data else -1, std_data.max_hp if std_data else -1]
+	)
+	_ok("dog_crisp_bite_interval", dog_data != null and dog_data.attack_interval <= 0.8)
+
+	_ok("lib_has_dog_set", ZombieAnimationLibrary.has_set("zombie_dog"))
+	_ok("lib_dog_maps_dog", ZombieAnimationLibrary.set_for_type("zombie_dog") == "zombie_dog")
+	_ok("lib_hound_alias_dog", ZombieAnimationLibrary.set_for_type("hound") == "zombie_dog")
+	_ok("lib_is_quadruped", ZombieAnimationLibrary.is_quadruped("zombie_dog"))
+	_ok("lib_human_not_quadruped", not ZombieAnimationLibrary.is_quadruped("standard"))
+	var vis: Dictionary = ZombieAnimationLibrary.visual_for_type("zombie_dog")
+	_ok("dog_relative_scale", is_equal_approx(float(vis.get("scale", 1.0)), ModelScale.DOG_RELATIVE), "scale=%s" % vis.get("scale", 1.0))
+	_ok(
+		"dog_shorter_than_human",
+		ZombieAnimationLibrary.standing_height_px("zombie_dog") < ZombieAnimationLibrary.standing_height_px("standard") - 20.0,
+		"dog=%s std=%s" % [ZombieAnimationLibrary.standing_height_px("zombie_dog"), ZombieAnimationLibrary.standing_height_px("standard")]
+	)
+
+	var tex: Texture2D = load("res://assets/sprites/zombies/zombie_dog_sheet.png")
+	_ok("dog_sheet_loads", tex != null)
+	var img: Image = tex.get_image() if tex else null
+	_ok("dog_sheet_has_size", img != null and img.get_width() > 8 and img.get_height() > 8)
+	_ok("dog_sheet_transparent_corner", img != null and img.get_pixel(0, 0).a < 0.08)
+	var fringe := 0
+	if img:
+		for y in range(0, img.get_height(), 3):
+			for x in range(0, img.get_width(), 3):
+				var c: Color = img.get_pixel(x, y)
+				if c.a < 0.08:
+					continue
+				if c.g > 0.63 and c.g > c.r + 0.08 and c.g > c.b + 0.08 and c.r < 0.35 and c.b < 0.35:
+					fringe += 1
+	_ok("dog_sheet_zero_green_fringe", fringe == 0, "fringe=%s" % fringe)
+
+	var expected: Array = [
+		"walk_left", "walk_right", "run_left", "run_right", "idle",
+		"attack_left", "attack_right",
+		"bark_left", "bark_right",
+		"leg_stun", "fall_down",
+		"crawl_left", "crawl_right",
+		"crawl_attack_left", "crawl_attack_right",
+		"death", "fall", "headshot_death", "headshot_death_partial", "crawl_death",
+		"hit_body_left", "hit_body_right", "hit_head_left", "hit_head_right",
+	]
+	var counts := {
+		"walk_left": 6, "walk_right": 6, "run_left": 6, "run_right": 6, "idle": 4,
+		"attack_left": 4, "attack_right": 4,
+		"bark_left": 4, "bark_right": 4,
+		"leg_stun": 4, "fall_down": 6,
+		"crawl_left": 6, "crawl_right": 6,
+		"crawl_attack_left": 4, "crawl_attack_right": 4,
+		"death": 6, "fall": 6, "headshot_death": 6, "headshot_death_partial": 6, "crawl_death": 6,
+		"hit_body_left": 4, "hit_body_right": 4, "hit_head_left": 4, "hit_head_right": 4,
+	}
+	var sf: SpriteFrames = ZombieAnimationLibrary.sprite_frames_for("zombie_dog")
+	_ok("dog_frames_built", sf != null)
+	if sf:
+		for n in expected:
+			_ok("dog_sf_has:" + str(n), sf.has_animation(n))
+			_ok("dog_sf_count:" + str(n), sf.get_frame_count(n) == int(counts[n]), "got=%s" % sf.get_frame_count(n))
+	_ok(
+		"dog_uses_updated_sheet",
+		ZombieAnimationLibrary.frames_use_updated_sheet(sf, "walk_right"),
+		"path=%s" % ZombieAnimationLibrary.sheet_path_for_type("zombie_dog")
+	)
+	_ok("dog_sheet_path", ZombieAnimationLibrary.sheet_path_for_type("zombie_dog").contains("zombie_dog_sheet"))
+	_ok("dog_bark_clip_in_spec", ZombieAnimationLibrary.spec_for("bark").get("frames", 0) == 4)
+
+	AudioDirector.play("dog_bark")
+	_ok("dog_bark_sfx_routes", AudioDirector.last_played_id == "dog_bark", "played=%s" % AudioDirector.last_played_id)
+	_ok("dog_bark_stream_loaded", AudioDirector.streams.has("dog_bark") and AudioDirector.streams["dog_bark"] != null)
+
+	var n1: NightData = Catalog.get_night(1)
+	var n2: NightData = Catalog.get_night(2)
+	var n3: NightData = Catalog.get_night(3)
+	var types1: Dictionary = {}
+	var types2: Dictionary = {}
+	var types3: Dictionary = {}
+	if n1:
+		for w in n1.waves:
+			for s in w.get("spawns", []):
+				types1[str(s.get("type", "standard"))] = true
+	if n2:
+		for w in n2.waves:
+			for s in w.get("spawns", []):
+				types2[str(s.get("type", "standard"))] = true
+	if n3:
+		for w in n3.waves:
+			for s in w.get("spawns", []):
+				types3[str(s.get("type", "standard"))] = true
+	_ok("dog_on_night1_residential", types1.has("zombie_dog"), str(types1.keys()))
+	_ok("dog_on_night2", types2.has("zombie_dog"), str(types2.keys()))
+	_ok("dog_on_night3", types3.has("zombie_dog"), str(types3.keys()))
+	_ok("dog_waves_keep_standard", types1.has("standard") and types2.has("standard"))
+
+	GameState.reset_run_economy()
+	GameState.test_mode = true
+	GameState.location_id = "residential"
+	GameState.night_index = 1
+	GameState._init_barricades_for_location()
+	var night: Node = load("res://scenes/world/night_defense.tscn").instantiate()
+	add_child(night)
+	await get_tree().process_frame
+	await get_tree().process_frame
+
+	var std: Node = night.spawn_test_zombie("standard", 0)
+	AudioDirector.last_played_id = "sentinel"
+	var dog: Node = night.spawn_test_zombie("zombie_dog", 1)
+	await get_tree().process_frame
+	_ok("dog_spawned", dog != null)
+	_ok("dog_type_id", dog != null and str(dog.type_id) == "zombie_dog")
+	_ok("dog_live_hp", dog != null and is_equal_approx(float(dog.hp), float(dog_data.max_hp)), "hp=%s" % (dog.hp if dog else -1))
+	_ok("dog_sprite_set", dog != null and str(dog.sprite_set_id) == "zombie_dog")
+	_ok("dog_has_state_machine", dog != null and dog.get("anim_sm") != null)
+	_ok("dog_hp_bar", dog != null and dog.get_node_or_null("HpBar") != null)
+	_ok("dog_is_quadruped", dog != null and dog.has_method("is_quadruped") and dog.is_quadruped())
+	_ok("dog_always_sprinter", dog != null and bool(dog.is_sprinter) and bool(dog.starts_running) and bool(dog.is_running))
+	_ok("dog_spawn_bark_sfx", AudioDirector.last_played_id == "dog_bark", "played=%s" % AudioDirector.last_played_id)
+	if dog:
+		var spr: Node = dog.get_node_or_null("Sprite")
+		_ok("dog_animated_sprite", spr is AnimatedSprite2D)
+		_ok(
+			"dog_not_legacy_placeholder",
+			ZombieAnimationLibrary.frames_use_updated_sheet((spr as AnimatedSprite2D).sprite_frames if spr is AnimatedSprite2D else null)
+		)
+		_ok("dog_ground_shadow", dog.get_node_or_null("GroundShadow") != null)
+		_ok("dog_head_zone", dog.get_node_or_null("Head") != null)
+		if dog.anim_sm:
+			dog.anim_sm.notify_bark()
+			await get_tree().process_frame
+			_ok(
+				"dog_bark_anim_plays",
+				str(dog.anim_sm.current_animation()).begins_with("bark"),
+				"anim=%s" % dog.anim_sm.current_animation()
+			)
+			dog.anim_sm.notify_attack()
+			await get_tree().process_frame
+			_ok(
+				"dog_bite_anim_plays",
+				str(dog.anim_sm.current_animation()).begins_with("attack"),
+				"anim=%s" % dog.anim_sm.current_animation()
+			)
+		var run_spd: float = dog.current_move_speed()
+		var std_run: float = std.current_move_speed() if std and bool(std.is_running) else (std_data.move_speed if std_data else 40.0)
+		if std and not bool(std.is_running):
+			std.is_running = true
+			std_run = std.current_move_speed()
+		_ok(
+			"dog_live_faster_than_standard",
+			run_spd > std_run,
+			"dog=%s std=%s" % [run_spd, std_run]
+		)
+		var y := BarricadeSystem.section_center_y(1)
+		dog.global_position.y = y
+		dog._last_persp = -1.0
+		dog._sync_perspective()
+		var hpt: Vector2 = dog._active_head_rect().get_center()
+		_ok("dog_standing_head_zone", str(dog.hit_zone_at(dog.to_global(hpt))) == "head", "pt=%s" % hpt)
+		var body_pt: Vector2 = Vector2(0.0, -22.0) * float(dog.world_scale())
+		_ok("dog_body_zone", str(dog.hit_zone_at(dog.to_global(body_pt))) == "body", "pt=%s zone=%s" % [body_pt, dog.hit_zone_at(dog.to_global(body_pt))])
+		var bar: ColorRect = dog.get_node_or_null("HpBar") as ColorRect
+		_ok("dog_hp_bar_above_back", bar != null and bar.position.y < -float(dog.display_standing_height()) + 2.0, "y=%s h=%s" % [bar.position.y if bar else 0.0, dog.display_standing_height() if dog else 0.0])
+
+	var pistol: WeaponData = Catalog.get_weapon("pistol")
+	if dog:
+		var hp_before: float = float(dog.hp)
+		dog.take_hit(pistol, "body", 1)
+		await get_tree().process_frame
+		_ok("dog_body_shot_hurts", float(dog.hp) < hp_before)
+		if dog.anim_sm:
+			dog.anim_sm.notify_hit("head")
+			await get_tree().process_frame
+			_ok(
+				"dog_hurt_anim",
+				str(dog.anim_sm.current_animation()).begins_with("hit_head"),
+				"anim=%s" % dog.anim_sm.current_animation()
+			)
+
+	var kill_z: Node = night.spawn_test_zombie("zombie_dog", 2)
+	await get_tree().process_frame
+	if kill_z:
+		kill_z.hp = 1.0
+		kill_z.helmet_hp = 0.0
+		kill_z.take_hit(pistol, "body", 1)
+		await get_tree().process_frame
+		_ok("dog_death_applies", not kill_z.alive or float(kill_z.hp) <= 0.0)
+		_ok(
+			"dog_death_clip",
+			kill_z.anim_sm != null and str(kill_z.anim_sm.current_animation()) in ["death", "fall", "crawl_death"],
+			"anim=%s" % (kill_z.anim_sm.current_animation() if kill_z.anim_sm else "")
+		)
+
+	var wd: WaveDirector = night.get_node_or_null("WaveDirector") as WaveDirector
+	if wd == null:
+		for c in night.get_children():
+			if c is WaveDirector:
+				wd = c
+				break
+	_ok("dog_wave_director_present", wd != null)
+	_ok("dog_net_spawn_rpc", wd != null and wd.has_method("_net_spawn_zombie"))
+	var synced: Node = night.spawn_test_zombie("zombie_dog", 2)
+	await get_tree().process_frame
+	_ok("dog_enet_spawn_name", synced != null and str(synced.name).begins_with("Z_"))
+	if synced:
+		_ok("dog_enet_type_replicates", str(synced.type_id) == "zombie_dog")
+		_ok("dog_enet_hp_replicates", is_equal_approx(float(synced.hp), float(dog_data.max_hp)))
+		_ok("dog_enet_sprinter", bool(synced.is_sprinter))
+		synced.take_hit(pistol, "body", 1)
+		await get_tree().process_frame
+		_ok("dog_enet_damage_applies", float(synced.hp) < float(dog_data.max_hp))
+		synced.hp = 1.0
+		synced.take_hit(pistol, "body", 1)
+		await get_tree().process_frame
+		_ok("dog_enet_kill_applies", not synced.alive or float(synced.hp) <= 0.0)
+
+	var ghost: Node = night.spawn_test_zombie("standard", 3)
+	await get_tree().process_frame
+	_ok("dog_join_ghost_starts_standard", ghost != null and str(ghost.type_id) == "standard")
+	_ok("dog_apply_replicated_spawn", ghost != null and ghost.has_method("apply_replicated_spawn"))
+	if ghost:
+		ghost.apply_replicated_spawn(
+			"zombie_dog",
+			int(ghost.lane),
+			true,
+			str(ghost.target_barricade),
+			int(ghost.target_section),
+			ghost.position
+		)
+		await get_tree().process_frame
+		_ok("dog_join_rpc_retargets_type", str(ghost.type_id) == "zombie_dog")
+		_ok("dog_join_rpc_retargets_hp", is_equal_approx(float(ghost.hp), float(dog_data.max_hp)), "hp=%s" % ghost.hp)
+		_ok("dog_join_rpc_retargets_set", str(ghost.sprite_set_id) == "zombie_dog")
+		_ok("dog_join_rpc_retargets_data", ghost.data != null and str(ghost.data.id) == "zombie_dog")
+		_ok("dog_join_rpc_sprinter", bool(ghost.is_sprinter) and bool(ghost.is_running))
 
 	night.queue_free()
 	await get_tree().process_frame
@@ -7986,6 +8260,8 @@ func _test_playtest_fixes() -> void:
 		var expect_y := (cell_h * 0.5 - baseline) * zsc_val
 		_ok("default_zombie_feet_grounded", absf(zdef.sprite.position.y - expect_y) < 1.0, "y=%s expect=%s" % [zdef.sprite.position.y, expect_y])
 	for vid in ZombieAnimationLibrary.variant_ids():
+		if ZombieAnimationLibrary.is_quadruped(str(vid)):
+			continue
 		var vh: float = ZombieAnimationLibrary.standing_height_px(str(vid))
 		_ok(
 			"variant_height_near_caleb_%s" % vid,
@@ -8869,17 +9145,22 @@ func _test_integrated_overnight_smoke() -> void:
 						player._try_shoot()
 		night.queue_free()
 		await get_tree().process_frame
-	for set_id in ["skinny", "heavy", "riot_police", "riot_police_bare"]:
+	for set_id in ["skinny", "heavy", "riot_police", "riot_police_bare", "zombie_dog"]:
 		var sf: SpriteFrames = ZombieAnimationLibrary.sprite_frames_for(set_id)
 		_ok("smoke_frames_%s" % set_id, sf != null and sf.has_animation("walk_right"))
 		_ok("smoke_updated_sheet_%s" % set_id, ZombieAnimationLibrary.frames_use_updated_sheet(sf), ZombieAnimationLibrary.sheet_path_for_type(set_id))
-		for anim in PackedStringArray(["idle", "walk_right", "attack_right", "leg_stun", "fall_down", "crawl_right", "crawl_attack_right", "death", "headshot_death", "headshot_death_partial"]):
+		for anim in PackedStringArray(["idle", "walk_right", "run_right", "attack_right", "leg_stun", "fall_down", "crawl_right", "crawl_attack_right", "death", "headshot_death", "headshot_death_partial"]):
 			_ok("smoke_clip_%s_%s" % [set_id, anim], sf != null and sf.has_animation(anim) and sf.get_frame_count(anim) >= 4, anim)
 		var path := ZombieAnimationLibrary.sheet_path_for_type(set_id)
 		if path != "" and ResourceLoader.exists(path):
 			var tex: Texture2D = load(path)
 			var img: Image = tex.get_image() if tex else null
 			_ok("smoke_no_green_%s" % set_id, img != null and _image_has_no_green_fringe(img), path)
+	var dog_sf: SpriteFrames = ZombieAnimationLibrary.sprite_frames_for("zombie_dog")
+	_ok(
+		"smoke_clip_zombie_dog_bark_right",
+		dog_sf != null and dog_sf.has_animation("bark_right") and dog_sf.get_frame_count("bark_right") >= 4
+	)
 
 
 func _test_model_scale_vs_environment() -> void:
@@ -8891,6 +9172,7 @@ func _test_model_scale_vs_environment() -> void:
 	var riot_h := ZombieAnimationLibrary.standing_height_px("riot_police")
 	var armored_h := ZombieAnimationLibrary.standing_height_px("armored")
 	var armed_h := ZombieAnimationLibrary.standing_height_px("armed")
+	var dog_h := ZombieAnimationLibrary.standing_height_px("zombie_dog")
 	_ok("scale_human_matches_canon", absf(human - ModelScale.HUMAN_STANDING_PX) <= 0.05, "h=%s" % human)
 	_ok("scale_zombie_target_matches_human", absf(ZombieAnimationLibrary.TARGET_STANDING_PX - human) <= 0.05)
 	_ok("scale_dee_matches_human", absf(dee_h - human) <= 0.05, "h=%s" % dee_h)
@@ -8937,6 +9219,8 @@ func _test_model_scale_vs_environment() -> void:
 	_ok("scale_hierarchy_riot_gt_standard", riot_h > std_h + 0.4, "riot=%s std=%s" % [riot_h, std_h])
 	_ok("scale_armored_between", armored_h > std_h and armored_h < heavy_h, "h=%s" % armored_h)
 	_ok("scale_armed_matches_standard", absf(armed_h - std_h) <= 0.05)
+	_ok("scale_dog_shorter_than_human", dog_h < std_h - 20.0, "dog=%s std=%s" % [dog_h, std_h])
+	_ok("scale_dog_relative", absf(dog_h / std_h - ModelScale.DOG_RELATIVE) < 0.02, "r=%s" % (dog_h / std_h))
 
 	var pscn: PackedScene = load("res://scenes/entities/player.tscn")
 	var zscn: PackedScene = load("res://scenes/entities/zombie.tscn")
@@ -8996,7 +9280,7 @@ func _test_model_scale_vs_environment() -> void:
 		"err=%s" % (player.grip_alignment_error() if player.has_method("grip_alignment_error") else "")
 	)
 
-	for zid in ["standard", "heavy", "riot_police", "armored"]:
+	for zid in ["standard", "heavy", "riot_police", "armored", "zombie_dog"]:
 		var z: Node = zscn.instantiate()
 		z.type_id = zid
 		z.position = Vector2(80.0, 0.0)
@@ -9035,7 +9319,8 @@ func _test_model_scale_vs_environment() -> void:
 		var zbody: CollisionShape2D = z.get_node_or_null("CollisionShape2D")
 		if zbody and zbody.shape is RectangleShape2D:
 			var zsz: Vector2 = (zbody.shape as RectangleShape2D).size
-			_ok("scale_%s_collision_positive" % zid, zsz.x > 8.0 and zsz.y > 16.0, "sz=%s" % zsz)
+			var min_h := 12.0 if zid == "zombie_dog" else 16.0
+			_ok("scale_%s_collision_positive" % zid, zsz.x > 8.0 and zsz.y > min_h, "sz=%s" % zsz)
 			_ok("scale_%s_collision_below_stand" % zid, zsz.y < ident * persp + 8.0, "col=%s stand=%s" % [zsz.y, ident * persp])
 		if z.ground_shadow:
 			_ok("scale_%s_shadow_present" % zid, z.ground_shadow.scale.x > 0.4, "s=%s" % z.ground_shadow.scale)

@@ -309,6 +309,7 @@ func run(args: PackedStringArray) -> void:
 	await _shot_zombie_height_match()
 	await _shot_heavy_vs_skinny()
 	await _shot_fat_zombie_ingame()
+	await _shot_zombie_dog_ingame()
 	await _shot_riot_police_ingame()
 	await _shot_survivor_setup()
 	await _shot_scene("res://scenes/ui/scavenge_map.tscn", "04_scavenge_map.png", "hardware")
@@ -1073,6 +1074,51 @@ func _shot_fat_zombie_ingame() -> void:
 		cam.make_current()
 	await get_tree().process_frame
 	await _save_shot("fat_zombie_ingame.png")
+	night.queue_free()
+	await get_tree().process_frame
+
+
+func _shot_zombie_dog_ingame() -> void:
+	GameState.reset_run_economy()
+	GameState.test_mode = true
+	GameState.location_id = "residential"
+	GameState.night_index = 1
+	GameState.ensure_player(1, "convict")
+	var night: Node = load("res://scenes/world/night_defense.tscn").instantiate()
+	add_child(night)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var std: Node = night.spawn_test_zombie("standard", 1) if night.has_method("spawn_test_zombie") else null
+	var dog: Node = night.spawn_test_zombie("zombie_dog", 1) if night.has_method("spawn_test_zombie") else null
+	var y := BarricadeSystem.section_center_y(1)
+	if std:
+		std.global_position = Vector2(BarricadeSystem.BARRICADE_X - 150.0, y)
+		std.velocity = Vector2.ZERO
+		if std.has_method("_update_anim"):
+			std._update_anim(0.016)
+	if dog:
+		dog.global_position = Vector2(BarricadeSystem.BARRICADE_X - 70.0, y)
+		dog.velocity = Vector2(82.0, 0.0)
+		dog.is_running = true
+		if dog.get("anim_sm") != null:
+			dog.anim_sm.set_facing_x(1.0)
+			dog.anim_sm.set_running(true)
+			dog.anim_sm.set_moving(true)
+			dog.anim_sm.notify_bark()
+		if dog.has_method("_update_anim"):
+			dog._update_anim(0.016)
+		if dog.has_method("_sync_perspective"):
+			dog._last_persp = -1.0
+			dog._sync_perspective()
+	var cam: Camera2D = night.get_node_or_null("Camera2D")
+	if cam:
+		var mid: Vector2 = Vector2(BarricadeSystem.BARRICADE_X - 110.0, y - 40.0)
+		cam.position = mid
+		cam.zoom = Vector2(2.6, 2.6)
+		cam.enabled = true
+		cam.make_current()
+	await get_tree().process_frame
+	await _save_shot("zombie_dog_ingame.png")
 	night.queue_free()
 	await get_tree().process_frame
 

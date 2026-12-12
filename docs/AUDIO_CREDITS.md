@@ -55,4 +55,4 @@ The swishes were recorded by swinging sticks of wood in front of a camcorder mic
 - Music bus default **−6 dB**; SFX bus **0 dB**; Weapons bus **−2.5 dB** sending into SFX so the SFX slider still owns guns.
 - Weapons bus: compressor (−12 dB, 5:1) then limiter (ceiling **−1.0 dBFS**). Master bus limiter ceiling **−0.3 dBFS**.
 - MP5 / AR one-shots are shorter and sit several dB quieter so a 12-voice poly pool does not clip on full-auto.
-- Other world SFX (groans, hits, breach, ambience) remain the procedural set from `tools/gen_audio.py`.
+- Other world SFX (groans, fat groan, zombie-dog bark, hits, breach, ambience) remain the procedural set from `tools/gen_audio.py`.
