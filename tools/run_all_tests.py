@@ -161,6 +161,10 @@ def capture_screenshots() -> None:
         run(cmd, cwd=ROOT, timeout=60)
     except Exception as e:
         print("screenshot capture error", e)
+    try:
+        run([sys.executable, str(ROOT / "tools" / "render_zombie_gore_shots.py")], cwd=ROOT, timeout=30)
+    except Exception as e:
+        print("gore stills error", e)
     # Always write atmospheric fallback/key art so PR has images
     try:
         from PIL import Image

@@ -144,6 +144,31 @@ func _run_host() -> void:
 			gz.global_position = Vector2(BarricadeSystem.BARRICADE_X - 36.0, gap_y)
 			await _wait(1.2)
 			_mark("zombie_paths_host_gap", gz.global_position.x > BarricadeSystem.BARRICADE_X, "x=%s" % gz.global_position.x)
+	if night:
+		var gore_z: Node = night.spawn_test_zombie("standard", 1)
+		await _wait(0.12)
+		if gore_z:
+			gore_z.hp = 90.0
+			gore_z.global_position = Vector2(280.0, BarricadeSystem.section_center_y(1))
+			var spd0: float = gore_z.current_move_speed()
+			gore_z.take_hit(Catalog.get_weapon("pistol"), "body", 1)
+			_mark("host_stomach_gore", gore_z.has_stomach_gore() and gore_z.stomach_gore_visible())
+			_mark("host_no_stomach_grab", gore_z.get("anim_sm") == null or not ZombieGore.is_stomach_grab_anim(str(gore_z.anim_sm.current_animation())), str(gore_z.anim_sm.current_animation() if gore_z.get("anim_sm") else ""))
+			_mark("host_gore_no_slow", is_equal_approx(gore_z.current_move_speed(), spd0))
+			gore_z.take_hit(Catalog.get_weapon("pistol"), "body", 1)
+			gore_z.take_hit(Catalog.get_weapon("pistol"), "body", 1)
+			await _wait(0.12)
+			_mark("host_pistol_severs_arm", gore_z.arm_severed == true)
+			_mark("host_one_armed_anim", gore_z.get("anim_sm") != null and (gore_z.anim_sm.one_armed or ZombieGore.is_one_arm_anim(str(gore_z.anim_sm.current_animation()))))
+			_mark("host_arm_gib", gore_z.get_tree().get_nodes_in_group("zombie_gibs").size() >= 1)
+		var sg_z: Node = night.spawn_test_zombie("standard", 2)
+		await _wait(0.08)
+		if sg_z:
+			sg_z.hp = 90.0
+			sg_z.take_hit(Catalog.get_weapon("shotgun"), "body", 1)
+			_mark("host_shotgun_severs_arm", sg_z.arm_severed == true)
+			_mark("host_shotgun_stomach_gore", sg_z.has_stomach_gore())
+		await _wait(0.4)
 	GameState.set_barricade_hp_pct("front", 0)
 	_mark("barricade_breach", GameState.barricades["front"].breached == true)
 	_mark("breach_not_wipe", GameState.phase != GameState.Phase.GAME_OVER)
@@ -244,6 +269,24 @@ func _run_join() -> void:
 	while GameState.barricade_gap_index("front") < 0 and Time.get_ticks_msec() - t0 < 8000:
 		await get_tree().process_frame
 	_mark("client_sees_section_gap", GameState.barricade_gap_index("front") >= 0, "gap=%s" % GameState.barricade_gap_index("front"))
+	t0 = Time.get_ticks_msec()
+	var saw_gore := false
+	var saw_one_arm := false
+	var saw_gib := false
+	while Time.get_ticks_msec() - t0 < 8000:
+		for n in get_tree().get_nodes_in_group("zombies"):
+			if int(n.get("stomach_gore_level")) >= 1:
+				saw_gore = true
+			if bool(n.get("arm_severed")) or (n.get("anim_sm") != null and n.anim_sm.one_armed):
+				saw_one_arm = true
+		if get_tree().get_nodes_in_group("zombie_gibs").size() >= 1:
+			saw_gib = true
+		if saw_gore and saw_one_arm:
+			break
+		await get_tree().process_frame
+	_mark("client_sees_stomach_gore", saw_gore)
+	_mark("client_sees_one_armed", saw_one_arm)
+	_mark("client_sees_arm_gib_or_stump", saw_gib or saw_one_arm)
 	if GameState.barricades.has("front"):
 		_mark("client_four_sections", GameState.barricades["front"].get("sections", []).size() == 4)
 		var gap_i := GameState.barricade_gap_index("front")

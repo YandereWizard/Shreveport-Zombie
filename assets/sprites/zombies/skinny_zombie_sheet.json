@@ -73,6 +73,46 @@
       "fps": 6.0,
       "loop": true
     },
+    "walk_one_arm": {
+      "row": 6,
+      "col": 0,
+      "frames": 4,
+      "fps": 8.0,
+      "loop": true,
+      "source": "injured_arm"
+    },
+    "run_one_arm": {
+      "row": 6,
+      "col": 0,
+      "frames": 4,
+      "fps": 13.0,
+      "loop": true,
+      "source": "injured_arm"
+    },
+    "idle_one_arm": {
+      "row": 6,
+      "col": 0,
+      "frames": 4,
+      "fps": 4.0,
+      "loop": true,
+      "source": "injured_arm"
+    },
+    "attack_one_arm_left": {
+      "row": 6,
+      "col": 0,
+      "frames": 4,
+      "fps": 10.0,
+      "loop": false,
+      "source": "injured_arm"
+    },
+    "attack_one_arm_right": {
+      "row": 6,
+      "col": 0,
+      "frames": 4,
+      "fps": 10.0,
+      "loop": false,
+      "source": "injured_arm"
+    },
     "injured_leg": {
       "row": 7,
       "col": 0,

@@ -19,6 +19,7 @@ func run(args: PackedStringArray) -> void:
 	GameState.location_id = "residential"
 	GameState.night_index = 1
 	await _shot_scene("res://scenes/world/night_defense.tscn", "03_night_defense.png")
+	await _shot_zombie_gore()
 	await _shot_weapon_scale("weapon_scale_check.png")
 	await _shot_scene("res://scenes/ui/scavenge_map.tscn", "04_scavenge_map.png", "hardware")
 	GameState.night_index = 3
@@ -26,6 +27,58 @@ func run(args: PackedStringArray) -> void:
 	await _shot_scene("res://scenes/ui/location_select.tscn", "05_location_select.png")
 	print("SCREENSHOTS written to ", out_dir)
 	get_tree().quit(0)
+
+
+func _shot_zombie_gore() -> void:
+	GameState.reset_run_economy()
+	GameState.test_mode = true
+	GameState.location_id = "residential"
+	GameState.night_index = 1
+	GameState.ensure_player(1, "convict")
+	var night: Node = load("res://scenes/world/night_defense.tscn").instantiate()
+	add_child(night)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var z: Node = night.spawn_test_zombie("standard", 1)
+	await get_tree().process_frame
+	if z == null:
+		night.queue_free()
+		await get_tree().process_frame
+		return
+	z.global_position = Vector2(BarricadeSystem.BARRICADE_X - 220.0, BarricadeSystem.section_center_y(1))
+	z.hp = 90.0
+	z.velocity = Vector2(z.current_move_speed(), 0.0)
+	z.take_hit(Catalog.get_weapon("pistol"), "body", 1)
+	z._update_anim(0.016)
+	var cam: Camera2D = night.get_node_or_null("Camera2D")
+	if cam:
+		cam.position = z.global_position + Vector2(20.0, -48.0)
+		cam.zoom = Vector2(2.6, 2.6)
+		cam.enabled = true
+		cam.make_current()
+	for i in range(8):
+		await get_tree().physics_frame
+	await get_tree().create_timer(0.12).timeout
+	_save_shot("zombie_stomach_gore_walking.png")
+	z.take_hit(Catalog.get_weapon("shotgun"), "body", 1)
+	if z.get("anim_sm"):
+		z.anim_sm.set_one_armed(true)
+		z.anim_sm.set_moving(true)
+		z.anim_sm.tick(0.016)
+	for i in range(10):
+		await get_tree().physics_frame
+	await get_tree().create_timer(0.1).timeout
+	_save_shot("zombie_arm_sever_one_armed.png")
+	night.queue_free()
+	await get_tree().process_frame
+
+
+func _save_shot(filename: String) -> void:
+	var img: Image = get_viewport().get_texture().get_image()
+	if img:
+		var dest := out_dir.path_join(filename)
+		img.save_png(dest)
+		print("saved ", dest, " ", img.get_width(), "x", img.get_height())
 
 
 func _shot_weapon_scale(filename: String) -> void:

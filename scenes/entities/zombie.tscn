@@ -1,4 +1,4 @@
-[gd_scene load_steps=4 format=3]
+[gd_scene load_steps=5 format=3]
 
 [ext_resource type="Script" path="res://scripts/zombies/zombie.gd" id="1"]
 
@@ -7,6 +7,9 @@ size = Vector2(24, 64)
 
 [sub_resource type="RectangleShape2D" id="RectangleShape2D_head"]
 size = Vector2(20, 24)
+
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_arm"]
+size = Vector2(16, 22)
 
 [node name="Zombie" type="CharacterBody2D"]
 collision_layer = 4
@@ -37,3 +40,11 @@ collision_mask = 0
 [node name="CollisionShape2D" type="CollisionShape2D" parent="Body"]
 position = Vector2(0, -34)
 shape = SubResource("RectangleShape2D_body")
+
+[node name="Arm" type="Area2D" parent="."]
+collision_layer = 32
+collision_mask = 0
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="Arm"]
+position = Vector2(8, -52)
+shape = SubResource("RectangleShape2D_arm")

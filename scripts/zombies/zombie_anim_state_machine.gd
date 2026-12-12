@@ -11,7 +11,8 @@ var sprite: AnimatedSprite2D
 var facing_left: bool = true
 var moving: bool = false
 var running: bool = false
-var wound: String = "" ## "", "torso", "arm", "leg"
+var wound: String = "" ## "", "torso", "arm", "leg" — torso no longer drives locomotion
+var one_armed: bool = false
 var state: String = "idle"
 var one_shot: String = ""
 var one_shot_left: float = 0.0
@@ -47,6 +48,12 @@ func set_wound(zone: String) -> void:
 	wound = zone
 
 
+func set_one_armed(p_one_armed: bool) -> void:
+	one_armed = p_one_armed
+	if p_one_armed:
+		wound = "arm"
+
+
 func current_animation() -> String:
 	return state
 
@@ -57,12 +64,12 @@ func notify_hit(zone: String) -> void:
 	match zone:
 		"head":
 			_start_one_shot(_dir("hit_head"))
-		"body":
-			wound = "torso"
-			_start_one_shot(_dir("hit_body"))
+		"body", "torso", "stomach", "gut":
+			## Stomach-grab stumble removed: no hit_body one-shot, no injured_torso.
+			return
 		"arm":
-			wound = "arm"
-			_start_one_shot("hit_recoil")
+			## Arm hits accumulate toward severance on the zombie; no hunch clip.
+			return
 		"leg":
 			wound = "leg"
 			_start_one_shot("hit_recoil")
@@ -74,6 +81,9 @@ func notify_attack() -> void:
 	if locked:
 		return
 	if one_shot.begins_with("hit"):
+		return
+	if one_armed:
+		_start_one_shot(_dir("attack_one_arm"))
 		return
 	_start_one_shot(_dir("attack"))
 
@@ -113,20 +123,38 @@ func _dir(base: String) -> String:
 
 
 func _injured_anim() -> String:
+	## Torso / arm wounds no longer swap in the stomach-grab or hunched clips.
+	if one_armed:
+		return ""
 	match wound:
-		"torso":
-			return "injured_torso"
-		"arm":
-			return "injured_arm"
 		"leg":
 			return "injured_leg"
 		_:
 			return ""
 
 
+func _one_arm_locomotion() -> String:
+	if moving:
+		if running:
+			return _first_clip([_dir("run_one_arm"), "run_one_arm", "walk_one_arm", "injured_arm", _dir("run")])
+		return _first_clip(["walk_one_arm", "injured_arm", _dir("walk")])
+	return _first_clip(["idle_one_arm", "walk_one_arm", "injured_arm", "idle"])
+
+
+func _first_clip(names: Array) -> String:
+	for n in names:
+		if _clip_has_frames(str(n)):
+			return str(n)
+	if names.is_empty():
+		return "idle"
+	return str(names[0])
+
+
 func _resume_locomotion() -> void:
 	var next := "idle"
-	if moving:
+	if one_armed:
+		next = _one_arm_locomotion()
+	elif moving:
 		var injured := _injured_anim()
 		if injured != "":
 			next = injured
@@ -186,6 +214,9 @@ func _resolve_clip(anim: String) -> String:
 	if anim == "death" and not _clip_has_frames("death") and _clip_has_frames("fall"):
 		play_name = "fall"
 	if not _clip_has_frames(play_name):
+		if anim.begins_with("walk_one_arm") or anim.begins_with("run_one_arm") or anim == "idle_one_arm" or anim.begins_with("attack_one_arm"):
+			if _clip_has_frames("injured_arm"):
+				return "injured_arm"
 		return ""
 	return play_name
 
