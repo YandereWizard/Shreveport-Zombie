@@ -62,7 +62,7 @@ func _ensure_default_inputs() -> void:
 		sh.keycode = KEY_SHIFT
 		sh.physical_keycode = KEY_SHIFT
 		InputMap.action_add_event("sprint", sh)
-	_act("reload", [KEY_R])
+	_erase_action("reload")
 	_act("weapon_next", [KEY_E])
 	_act("weapon_prev", [KEY_Q])
 	_act("pause", [KEY_ESCAPE])
@@ -81,6 +81,11 @@ func _ensure_default_inputs() -> void:
 	_act("trap_wire", [KEY_V])
 	_act("trap_mine", [KEY_M])
 	_act("trap_cancel", [KEY_X])
+
+
+func _erase_action(name: String) -> void:
+	if InputMap.has_action(name):
+		InputMap.erase_action(name)
 
 
 func _act(name: String, keys: Array) -> void:

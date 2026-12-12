@@ -59,6 +59,7 @@ func run(args: PackedStringArray) -> void:
 	await _test_live_playtest_batch()
 	await _test_death_game_over_and_multiplayer_guards()
 	await _test_auto_fire_and_reload()
+	await _test_automatic_reload_all_weapons()
 	await _test_threat_camera_zoom()
 	_test_world_art_loads()
 	await _test_casino_map()
@@ -2633,7 +2634,14 @@ func _test_auto_fire_and_reload() -> void:
 	var btn: Button = hud.find_child("AutoFireButton", true, false)
 	var reload_btn: Button = hud.find_child("ReloadButton", true, false)
 	_ok("hud_auto_fire_button", btn != null)
-	_ok("hud_reload_button", reload_btn != null and str(reload_btn.text).contains("RELOAD"), str(reload_btn.text if reload_btn else "missing"))
+	_ok("hud_no_reload_button", reload_btn == null, str(reload_btn.text if reload_btn else "missing"))
+	_ok(
+		"hud_auto_fire_fills_reload_slot",
+		btn != null and btn.position.x <= 840.0,
+		str(btn.position if btn else Vector2.ZERO)
+	)
+	_ok("hud_has_mag_bar", hud.find_child("MagBar", true, false) != null)
+	_ok("hud_no_request_reload_api", not hud.has_method("request_reload"))
 	_ok("hud_auto_fire_starts_off", hud.has_method("is_auto_fire") and hud.is_auto_fire() == false)
 	_ok("hud_auto_fire_off_label", btn != null and str(btn.text).contains("OFF"), str(btn.text if btn else "missing"))
 	_ok("no_autofire_hotkey", not InputMap.has_action("auto_fire") and not InputMap.has_action("toggle_auto_fire"))
@@ -2852,22 +2860,22 @@ func _test_auto_fire_and_reload() -> void:
 	player.set_auto_fire(false)
 	GameState.ensure_player(int(player.peer_id)).mag = 2
 	player.reload_left = 0.0
-	if night_hud and night_hud.has_method("request_reload"):
-		night_hud.request_reload()
-	elif reload_btn:
-		reload_btn.pressed.emit()
-	else:
-		player.request_reload()
-	_ok("hud_reload_button_starts_reload", player.reload_left > 0.0, "reload_left=%s" % player.reload_left)
+	if night_hud:
+		_ok("hud_has_no_reload_control", night_hud.find_child("ReloadButton", true, false) == null)
+		_ok("hud_has_no_request_reload", not night_hud.has_method("request_reload"))
 	player.reload_left = 0.0
 	GameState.ensure_player(int(player.peer_id)).mag = 1
-	_ok("reload_action_mapped", InputMap.has_action("reload"))
+	_ok("reload_action_unmapped", not InputMap.has_action("reload") or InputMap.action_get_events("reload").is_empty())
 	var reload_ev := InputEventKey.new()
 	reload_ev.pressed = true
 	reload_ev.keycode = KEY_R
 	reload_ev.physical_keycode = KEY_R
 	player._unhandled_input(reload_ev)
-	_ok("r_key_starts_reload", player.reload_left > 0.0, "reload_left=%s mag=%s action=%s" % [player.reload_left, GameState.ensure_player(int(player.peer_id)).mag, reload_ev.is_action("reload")])
+	_ok(
+		"r_key_does_not_start_reload",
+		player.reload_left <= 0.0,
+		"reload_left=%s mag=%s" % [player.reload_left, GameState.ensure_player(int(player.peer_id)).mag]
+	)
 	var other: Node = (load("res://scenes/entities/player.tscn") as PackedScene).instantiate()
 	other.name = "2"
 	night.add_child(other)
@@ -2875,6 +2883,221 @@ func _test_auto_fire_and_reload() -> void:
 	other.set_auto_fire(false)
 	player.set_auto_fire(true)
 	_ok("per_peer_auto_fire_independent", player.is_auto_fire() and not other.is_auto_fire())
+	night.queue_free()
+	await get_tree().process_frame
+
+
+func _test_automatic_reload_all_weapons() -> void:
+	var firearms: Array = ["pistol", "revolver", "shotgun", "assault_rifle", "hunting_rifle", "mp5"]
+	var melee_ids: Array = ["baseball_bat", "chainsaw"]
+	GameState.reset_run_economy()
+	GameState.ensure_player(1, "convict")
+	GameState.unlock_weapon("assault_rifle")
+	var hud: CanvasLayer = load("res://scenes/ui/hud.tscn").instantiate()
+	add_child(hud)
+	await get_tree().process_frame
+	if hud.has_method("bind"):
+		hud.bind()
+	_ok("auto_reload_hud_no_reload_btn", hud.find_child("ReloadButton", true, false) == null)
+	_ok("auto_reload_hud_auto_fire_present", hud.find_child("AutoFireButton", true, false) != null)
+	hud.queue_free()
+	await get_tree().process_frame
+
+	GameState.test_mode = true
+	GameState.location_id = "residential"
+	GameState.night_index = 1
+	GameState.reset_run_economy()
+	GameState.ensure_player(1, "convict")
+	GameState.unlock_weapon("assault_rifle")
+	var night: Node = load("res://scenes/world/night_defense.tscn").instantiate()
+	add_child(night)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var player: Node = null
+	for n in night.get_tree().get_nodes_in_group("players"):
+		player = n
+		break
+	_ok("auto_reload_player_present", player != null)
+	if player == null:
+		night.queue_free()
+		await get_tree().process_frame
+		return
+	_ok(
+		"idle_reload_seconds_window",
+		player.IDLE_RELOAD_SECONDS >= 1.5 and player.IDLE_RELOAD_SECONDS <= 2.0,
+		"delay=%s" % player.IDLE_RELOAD_SECONDS
+	)
+	player.set_auto_fire(false)
+	player.test_fire_held = false
+	player.fire_buffer = 0.0
+	_ok("audio_has_play_reload", AudioDirector.has_method("play_reload"))
+
+	for id in firearms:
+		GameState.unlock_weapon(id)
+		_ok("auto_reload_equip_%s" % id, GameState.equip_weapon(int(player.peer_id), id))
+		player.refresh_weapon_visual()
+		player.reload_left = 0.0
+		player.idle_reload_timer = 0.0
+		player.fire_cooldown = 0.0
+		player.fire_buffer = 0.0
+		var w: WeaponData = Catalog.get_weapon(id)
+		GameState.ensure_player(int(player.peer_id)).mag = 0
+		AudioDirector.last_played_id = ""
+		player._maybe_auto_reload()
+		_ok(
+			"empty_mag_auto_reload_%s" % id,
+			player.reload_left > 0.0 and player.is_reloading() and int(GameState.ensure_player(int(player.peer_id)).mag) == 0,
+			"reload_left=%s mag=%s" % [player.reload_left, GameState.ensure_player(int(player.peer_id)).mag]
+		)
+		_ok(
+			"empty_reload_duration_%s" % id,
+			player.reload_left > w.reload_seconds * 0.5,
+			"left=%s want=%s" % [player.reload_left, w.reload_seconds]
+		)
+		_ok(
+			"empty_reload_sfx_%s" % id,
+			str(AudioDirector.last_played_id).begins_with("reload"),
+			"sfx=%s" % AudioDirector.last_played_id
+		)
+		player._update_anim(0.016)
+		_ok(
+			"empty_reload_anim_%s" % id,
+			player.anim_sm != null and str(player.anim_sm.current_state()) == "reload",
+			"state=%s" % (player.anim_sm.current_state() if player.anim_sm else "none")
+		)
+		var night_hud: Node = night.get_node_or_null("HUD")
+		if night_hud and night_hud.has_method("ammo_readout"):
+			var read := str(night_hud.ammo_readout(w, GameState.ensure_player(int(player.peer_id))))
+			_ok("hud_reload_feedback_%s" % id, read.contains("RELOAD"), read)
+		player.abort_reload()
+		GameState.try_reload(int(player.peer_id))
+		GameState.ensure_player(int(player.peer_id)).mag = maxi(w.mag_size - 2, 1)
+		player.reload_left = 0.0
+		player.idle_reload_timer = 0.0
+		player._maybe_auto_reload()
+		_ok(
+			"partial_no_instant_reload_%s" % id,
+			player.reload_left <= 0.0,
+			"reload_left=%s mag=%s" % [player.reload_left, GameState.ensure_player(int(player.peer_id)).mag]
+		)
+		player.idle_reload_timer = player.IDLE_RELOAD_SECONDS
+		AudioDirector.last_played_id = ""
+		player._maybe_auto_reload()
+		_ok(
+			"idle_partial_auto_reload_%s" % id,
+			player.reload_left > 0.0 and int(GameState.ensure_player(int(player.peer_id)).mag) < w.mag_size,
+			"reload_left=%s mag=%s size=%s" % [player.reload_left, GameState.ensure_player(int(player.peer_id)).mag, w.mag_size]
+		)
+		_ok(
+			"idle_reload_sfx_%s" % id,
+			str(AudioDirector.last_played_id).begins_with("reload"),
+			"sfx=%s" % AudioDirector.last_played_id
+		)
+		player._update_anim(0.016)
+		_ok(
+			"idle_reload_anim_%s" % id,
+			player.anim_sm != null and str(player.anim_sm.current_state()) == "reload",
+			"state=%s" % (player.anim_sm.current_state() if player.anim_sm else "none")
+		)
+		var shots_mid: int = int(player.shots_fired)
+		_ok("no_fire_during_auto_reload_%s" % id, not player._try_shoot())
+		_ok("shots_frozen_during_reload_%s" % id, int(player.shots_fired) == shots_mid)
+		player.abort_reload()
+		GameState.try_reload(int(player.peer_id))
+		player.reload_left = 0.0
+		player.idle_reload_timer = player.IDLE_RELOAD_SECONDS
+		player.test_fire_held = true
+		player._tick_idle_reload(0.1, true)
+		player._maybe_auto_reload()
+		_ok(
+			"firing_blocks_idle_reload_%s" % id,
+			player.reload_left <= 0.0 and player.idle_reload_timer <= 0.001,
+			"reload_left=%s idle=%s" % [player.reload_left, player.idle_reload_timer]
+		)
+		player.test_fire_held = false
+		player.idle_reload_timer = 0.0
+
+	for id in melee_ids:
+		GameState.unlock_weapon(id)
+		_ok("melee_equip_%s" % id, GameState.equip_weapon(int(player.peer_id), id))
+		player.refresh_weapon_visual()
+		player.reload_left = 0.5
+		player.idle_reload_timer = 9.0
+		player.abort_reload()
+		GameState.ensure_player(int(player.peer_id)).mag = 0
+		player._maybe_auto_reload()
+		player.idle_reload_timer = player.IDLE_RELOAD_SECONDS
+		player._maybe_auto_reload()
+		_ok("melee_never_reloads_%s" % id, player.reload_left <= 0.0 and not player.is_reloading())
+		_ok("melee_request_reload_false_%s" % id, player.request_reload() == false)
+		_ok("melee_cannot_auto_reload_%s" % id, player.can_auto_reload() == false)
+		player._update_anim(0.016)
+		_ok(
+			"melee_no_reload_state_%s" % id,
+			player.anim_sm == null or str(player.anim_sm.current_state()) != "reload",
+			"state=%s" % (player.anim_sm.current_state() if player.anim_sm else "none")
+		)
+
+	GameState.equip_weapon(int(player.peer_id), "pistol")
+	player.refresh_weapon_visual()
+	GameState.ensure_player(int(player.peer_id)).mag = 1
+	player.reload_left = 0.0
+	player.idle_reload_timer = 0.0
+	_ok("switch_prep_reload", player.request_reload())
+	_ok("switch_mid_reload_active", player.is_reloading())
+	_ok("switch_to_bat", player.select_loadout_slot(6) and str(player.equipped_weapon_id()) == "baseball_bat")
+	_ok("switch_to_melee_aborts_reload", not player.is_reloading() and player.reload_left <= 0.0)
+	player.fire_cooldown = 0.0
+	player.fire_buffer = 0.0
+	_ok("melee_fires_after_aborted_reload", player._try_shoot())
+	_ok("switch_to_pistol", player.select_loadout_slot(1) and str(player.equipped_weapon_id()) == "pistol")
+	_ok("switch_to_gun_not_stuck_reloading", not player.is_reloading())
+	player.fire_cooldown = 0.0
+	_ok("gun_fires_after_melee_switch", player._try_shoot())
+	GameState.ensure_player(int(player.peer_id)).mag = 0
+	player.reload_left = 0.0
+	player._maybe_auto_reload()
+	_ok("empty_after_switch_auto_reloads", player.is_reloading())
+	_ok("switch_to_chainsaw", player.select_loadout_slot(7) and str(player.equipped_weapon_id()) == "chainsaw")
+	_ok("chainsaw_aborts_gun_reload", not player.is_reloading() and player.reload_left <= 0.0)
+	player.fire_cooldown = 0.0
+	_ok("chainsaw_fires_after_aborted_reload", player._try_shoot())
+	GameState.equip_weapon(int(player.peer_id), "mp5")
+	player.refresh_weapon_visual()
+	var mp5: WeaponData = Catalog.get_weapon("mp5")
+	GameState.ensure_player(int(player.peer_id)).mag = mp5.mag_size - 3
+	player.reload_left = 0.0
+	player.idle_reload_timer = 0.0
+	player.set_auto_fire(false)
+	player.test_fire_held = false
+	player.fire_buffer = 0.0
+	player.fire_cooldown = 0.0
+	var waited := 0
+	while player.reload_left <= 0.0 and waited < 30:
+		player._physics_process(0.1)
+		waited += 1
+	_ok(
+		"physics_idle_topup_mp5",
+		player.reload_left > 0.0 and waited >= 10,
+		"waited=%s reload_left=%s mag=%s" % [waited, player.reload_left, GameState.ensure_player(int(player.peer_id)).mag]
+	)
+	player.abort_reload()
+	GameState.try_reload(int(player.peer_id))
+	GameState.ensure_player(int(player.peer_id)).mag = mp5.mag_size - 1
+	player.reload_left = 0.0
+	player.idle_reload_timer = 0.0
+	player.test_fire_held = true
+	player.fire_buffer = 0.0
+	player.fire_cooldown = 99.0
+	for i in range(25):
+		player._physics_process(0.1)
+	_ok(
+		"held_fire_skips_idle_topup",
+		player.reload_left <= 0.0,
+		"reload_left=%s idle=%s mag=%s" % [player.reload_left, player.idle_reload_timer, GameState.ensure_player(int(player.peer_id)).mag]
+	)
+	player.test_fire_held = false
+	player.set_auto_fire(false)
 	night.queue_free()
 	await get_tree().process_frame
 

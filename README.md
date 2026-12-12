@@ -23,7 +23,7 @@ Solo: Host Game, Ready, Start Night without a second player.
 | Sprint | Shift |
 | Aim | Mouse |
 | Fire | Left click or J |
-| Reload | R |
+| Reload | Automatic (empty mag, or a short pause with a partial mag) |
 | Weapons | 1 pistol, 2 hunting rifle, 3 revolver, 4 shotgun, 5 MP5, 6 baseball bat, 7 chainsaw; Q/E cycle |
 | Radio | T |
 | Pause (local UI only) | Esc |

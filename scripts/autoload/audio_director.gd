@@ -215,6 +215,14 @@ func _play_weapon_voice(id: String, stream: AudioStream) -> void:
 	p.play()
 
 
+func play_reload(weapon_id: String = "") -> void:
+	## Hook for auto-reload SFX. PR #44 replaces the generic "reload"
+	## stream with per-weapon recordings; keep this signature stable.
+	if weapon_id == "baseball_bat" or weapon_id == "chainsaw":
+		return
+	play("reload")
+
+
 func play_loop(id: String) -> void:
 	if _loop_id == id and _loop_player and _loop_player.playing:
 		return
