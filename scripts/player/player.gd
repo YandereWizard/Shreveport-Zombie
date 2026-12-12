@@ -188,7 +188,7 @@ func _walk_phase() -> float:
 func grip_hand_local() -> Vector2:
 	var pose := current_weapon_pose()
 	var left := ShootingFeel.aiming_left(aim_angle)
-	var s := _arm_scale()
+	var s := _palm_scale()
 	var shoulder := _shoulder_local()
 	if is_melee_equipped() and anim_sm and not anim_sm.uses_aim_arms():
 		return anim_sm.muzzle_local()
@@ -1155,6 +1155,10 @@ func _arm_scale() -> float:
 	return SurvivorAnimationLibrary.world_scale_for(character_id)
 
 
+func _palm_scale() -> float:
+	return SurvivorAnimationLibrary.overlay_arm_scale(_arm_scale())
+
+
 func _shoulder_local() -> Vector2:
 	if anim_sm == null:
 		return Vector2(0.0, -52.0)
@@ -1299,6 +1303,10 @@ func _apply_aim_arms() -> void:
 	var ang := WeaponGrip.weapon_angle(pose, aim_angle, left, reload_progress(), _reload_frame_index())
 	shoulder_pivot.rotation = SurvivorAnimationLibrary.arm_rotation_for_aim(ang)
 	shoulder_pivot.scale = Vector2(s, s)
+	arm_sprite.scale = Vector2(
+		SurvivorAnimationLibrary.ARM_OVERLAY_SCALE,
+		SurvivorAnimationLibrary.ARM_OVERLAY_SCALE
+	)
 	arm_sprite.flip_h = false
 	arm_sprite.flip_v = false
 

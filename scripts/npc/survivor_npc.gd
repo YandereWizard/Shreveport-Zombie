@@ -490,7 +490,7 @@ func _ensure_arm_nodes() -> void:
 		arm_sprite = Sprite2D.new()
 		arm_sprite.name = "Arm"
 		arm_sprite.centered = true
-		arm_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+		arm_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 		shoulder_pivot.add_child(arm_sprite)
 
 
@@ -526,6 +526,10 @@ func _arm_scale() -> float:
 	if sprite:
 		return sprite.scale.y
 	return world_scale()
+
+
+func _palm_scale() -> float:
+	return SurvivorAnimationLibrary.overlay_arm_scale(_arm_scale())
 
 
 func _shoulder_local() -> Vector2:
@@ -574,7 +578,7 @@ func _apply_aim_arms() -> void:
 	if tex:
 		arm_sprite.texture = tex
 	arm_sprite.offset = SurvivorAnimationLibrary.arm_sprite_offset()
-	arm_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	arm_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	var s := _arm_scale()
 	var left := facing < 0.0
 	if anim_sm:
@@ -587,6 +591,10 @@ func _apply_aim_arms() -> void:
 	shoulder_pivot.position = _shoulder_local()
 	shoulder_pivot.rotation = SurvivorAnimationLibrary.arm_rotation_for_aim(ang)
 	shoulder_pivot.scale = Vector2(s, s)
+	arm_sprite.scale = Vector2(
+		SurvivorAnimationLibrary.ARM_OVERLAY_SCALE,
+		SurvivorAnimationLibrary.ARM_OVERLAY_SCALE
+	)
 	arm_sprite.flip_h = false
 	arm_sprite.flip_v = false
 
@@ -604,9 +612,10 @@ func _orient_weapon() -> void:
 	if anim_sm:
 		left = anim_sm.facing_left
 	var aim := PI if left else 0.0
-	var s := _arm_scale()
+	var body_s := _arm_scale()
+	var palm_s := _palm_scale()
 	var cat := anim_sm.weapon_category if anim_sm else SurvivorAnimationLibrary.SMALL_WEAPON
-	var shoulder := SurvivorAnimationLibrary.shoulder_offset(profile_id, left, s, cat)
+	var shoulder := SurvivorAnimationLibrary.shoulder_offset(profile_id, left, body_s, cat)
 	var pose := WeaponGrip.POSE_RELOAD if reload_left > 0.0 else WeaponGrip.POSE_AIM
 	if anim_sm and anim_sm.current_state() == SurvivorAnimationLibrary.ATTACK:
 		pose = WeaponGrip.POSE_FIRE
@@ -615,13 +624,13 @@ func _orient_weapon() -> void:
 	_suppress_baked_reload_body()
 	muzzle.rotation = WeaponGrip.weapon_angle(pose, aim, left, progress)
 	if anim_sm and anim_sm.uses_aim_arms():
-		muzzle.position = WeaponGrip.hand_local(pose, left, s, shoulder, aim, progress)
+		muzzle.position = WeaponGrip.hand_local(pose, left, palm_s, shoulder, aim, progress)
 	elif pose == WeaponGrip.POSE_RELOAD:
-		muzzle.position = WeaponGrip.reload_hand_at(progress, left, s, shoulder)
+		muzzle.position = WeaponGrip.reload_hand_at(progress, left, palm_s, shoulder)
 	elif anim_sm:
 		muzzle.position = anim_sm.muzzle_local()
 	else:
-		muzzle.position = WeaponGrip.fallback_hand(left, s)
+		muzzle.position = WeaponGrip.fallback_hand(left, palm_s)
 	if weapon_sprite:
 		WeaponGrip.seat_overlay(weapon_sprite, wid, left)
 		weapon_sprite.z_index = 4

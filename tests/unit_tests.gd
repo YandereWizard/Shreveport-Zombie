@@ -66,6 +66,7 @@ func run(args: PackedStringArray) -> void:
 	await _test_casino_map()
 	await _test_map_depth_stack()
 	await _test_airline_dr_map()
+	await _test_survivor_defender_spacing()
 	await _test_gun_to_hand_all_states()
 	await _test_shared_weapon_groups_and_gunless_sheet()
 	await _test_player_zombie_animation_polish()
@@ -5167,6 +5168,15 @@ func _test_rescued_survivors() -> void:
 		if dee_n.has_method("_orient_weapon"):
 			dee_n._orient_weapon()
 		_ok("dee_has_aim_arm", dee_n.get("shoulder_pivot") != null and dee_n.get("arm_sprite") != null)
+		if dee_n.has_method("_apply_aim_arms"):
+			dee_n._apply_aim_arms()
+		_ok(
+			"dee_arm_overlay_slim",
+			dee_n.arm_sprite != null
+			and absf(dee_n.arm_sprite.scale.x - SurvivorAnimationLibrary.ARM_OVERLAY_SCALE) < 0.02
+			and dee_n.arm_sprite.texture_filter == CanvasItem.TEXTURE_FILTER_NEAREST,
+			"spr=%s" % (dee_n.arm_sprite.scale if dee_n.arm_sprite else Vector2.ZERO)
+		)
 		_ok("dee_has_contact_shadow", dee_n.get("ground_shadow") != null)
 	if rol_n:
 		_ok("roland_profile_not_caleb", str(rol_n.get("profile_id")) == "rescued_roland")
@@ -5176,14 +5186,24 @@ func _test_rescued_survivors() -> void:
 			<= ModelScale.HEIGHT_MATCH_TOLERANCE
 		)
 	if dee_n and rol_n:
-		_ok("followers_not_stacked", dee_n.global_position.distance_to(rol_n.global_position) > 8.0, "d=%s" % dee_n.global_position.distance_to(rol_n.global_position))
+		var follow_min := SurvivorPosts.min_pair_separation("residential", 3)
+		_ok(
+			"followers_not_stacked",
+			dee_n.global_position.distance_to(rol_n.global_position) >= follow_min - 0.5,
+			"d=%s min=%s" % [dee_n.global_position.distance_to(rol_n.global_position), follow_min]
+		)
 	var player: Node = null
 	for p in night.get_tree().get_nodes_in_group("players"):
 		player = p
 		break
 	_ok("player_present_for_follow", player != null)
 	if player and dee_n:
-		_ok("dee_not_on_caleb", dee_n.global_position.distance_to(player.global_position) > 10.0, "d=%s" % dee_n.global_position.distance_to(player.global_position))
+		var lead_min := SurvivorPosts.min_pair_separation("residential", 3)
+		_ok(
+			"dee_not_on_caleb",
+			dee_n.global_position.distance_to(player.global_position) >= lead_min - 0.5,
+			"d=%s min=%s" % [dee_n.global_position.distance_to(player.global_position), lead_min]
+		)
 		dee_n.global_position.x = BarricadeSystem.DEFENSE_MIN_X + 8.0
 		var start_x: float = dee_n.global_position.x
 		player.global_position.x = SurvivorPosts.lane_max_x() - 12.0
@@ -5202,7 +5222,7 @@ func _test_rescued_survivors() -> void:
 					saw_run = true
 		_ok("follow_moved", dee_n.global_position.x > start_x + 8.0, "x0=%s x1=%s" % [start_x, dee_n.global_position.x])
 		_ok("follow_walk_or_run", saw_walk or saw_run, "walk=%s run=%s state=%s" % [saw_walk, saw_run, dee_n.anim_sm.current_state() if dee_n.get("anim_sm") else ""])
-		player.global_position = dee_n.global_position + SurvivorPosts.follow_offset(0, -1.0)
+		player.global_position = dee_n.global_position - SurvivorPosts.follow_offset(int(dee_n.follow_index), -1.0)
 		for i in range(40):
 			dee_n._physics_process(0.016)
 		_ok("follow_settles_idle", dee_n.get("anim_sm") != null and str(dee_n.anim_sm.current_state()) == "idle", str(dee_n.anim_sm.current_state() if dee_n.get("anim_sm") else ""))
@@ -5773,7 +5793,7 @@ func _test_baseball_bat_melee() -> void:
 	player.facing = -1.0
 	player._orient_weapon()
 	if player.muzzle and player.anim_sm:
-		var palm: Vector2 = player._shoulder_local() + WeaponGrip.palm_local(player.aim_angle, player._arm_scale())
+		var palm: Vector2 = player._shoulder_local() + WeaponGrip.palm_local(player.aim_angle, player._palm_scale())
 		_ok(
 			"bat_grip_at_hands",
 			player.muzzle.position.distance_to(palm) < 4.0,
@@ -7186,6 +7206,91 @@ func _test_airline_dr_map() -> void:
 	GameState.location_id = "residential"
 
 
+func _assert_idle_crowd_spacing(night: Node, loc_id: String, tag: String) -> void:
+	var pts: Array = []
+	for p in night.get_tree().get_nodes_in_group("players"):
+		if p is Node2D:
+			pts.append({"id": "player", "pos": (p as Node2D).global_position})
+	for n in night.get_tree().get_nodes_in_group("survivor_npcs"):
+		if n is Node2D:
+			pts.append({"id": str(n.get("survivor_id")), "pos": (n as Node2D).global_position})
+	_ok("%s_crowd_size" % tag, pts.size() >= 3, "n=%s" % pts.size())
+	var min_d := SurvivorPosts.min_pair_separation(loc_id, maxi(pts.size(), 2))
+	for i in range(pts.size()):
+		for j in range(i + 1, pts.size()):
+			var a: Vector2 = pts[i]["pos"]
+			var b: Vector2 = pts[j]["pos"]
+			var d := a.distance_to(b)
+			_ok(
+				"%s_sep_%s_%s" % [tag, pts[i]["id"], pts[j]["id"]],
+				d + 0.5 >= min_d,
+				"d=%s min=%s a=%s b=%s" % [d, min_d, a, b]
+			)
+			_ok(
+				"%s_not_stacked_%s_%s" % [tag, pts[i]["id"], pts[j]["id"]],
+				absf(a.y - b.y) > 40.0 or absf(a.x - b.x) > 28.0,
+				"a=%s b=%s" % [a, b]
+			)
+			if absf(a.y - b.y) < SurvivorPosts.rendered_standing(loc_id) * 0.85:
+				var need_x := SurvivorPosts.min_x_separation(loc_id)
+				_ok(
+					"%s_x_split_%s_%s" % [tag, pts[i]["id"], pts[j]["id"]],
+					absf(a.x - b.x) >= need_x - 2.0,
+					"dx=%s need=%s a=%s b=%s" % [absf(a.x - b.x), need_x, a, b]
+				)
+
+
+func _spawn_spacing_night(loc_id: String, follow: bool) -> Node:
+	GameState.reset_run_economy()
+	GameState.test_mode = true
+	GameState.location_id = loc_id
+	GameState.night_index = 1
+	GameState.ensure_player(1, "convict")
+	GameState.recruit_survivor("dee")
+	GameState.recruit_survivor("roland")
+	if follow:
+		GameState.assign_survivor("dee", "")
+		GameState.assign_survivor("roland", "")
+	else:
+		GameState.apply_survivor_setup_defaults()
+	var night: Node = load("res://scenes/world/night_defense.tscn").instantiate()
+	add_child(night)
+	return night
+
+
+func _test_survivor_defender_spacing() -> void:
+	for loc_id in ["residential", "casino"]:
+		var tag := "airline" if loc_id == "residential" else "casino"
+		GameState.location_id = loc_id
+		var p0 := BarricadeSystem.player_spawn(0)
+		var p1 := BarricadeSystem.player_spawn(1)
+		_ok(
+			"%s_two_player_spawn_sep" % tag,
+			p0.distance_to(p1) >= 80.0 and absf(p0.y - p1.y) > 40.0,
+			"d=%s p0=%s p1=%s" % [p0.distance_to(p1), p0, p1]
+		)
+		var hold: Node = _spawn_spacing_night(loc_id, false)
+		await get_tree().process_frame
+		await get_tree().process_frame
+		for n in hold.get_tree().get_nodes_in_group("survivor_npcs"):
+			n._physics_process(0.016)
+			n._physics_process(0.016)
+		_assert_idle_crowd_spacing(hold, loc_id, "%s_hold" % tag)
+		hold.queue_free()
+		await get_tree().process_frame
+		var follow: Node = _spawn_spacing_night(loc_id, true)
+		await get_tree().process_frame
+		await get_tree().process_frame
+		for n in follow.get_tree().get_nodes_in_group("survivor_npcs"):
+			n._physics_process(0.016)
+			n._physics_process(0.016)
+			n._physics_process(0.016)
+		_assert_idle_crowd_spacing(follow, loc_id, "%s_follow" % tag)
+		follow.queue_free()
+		await get_tree().process_frame
+	GameState.location_id = "residential"
+
+
 func _test_threat_camera_zoom() -> void:
 	_ok("zoom_far_is_base", is_equal_approx(ThreatCamera.target_zoom_for_distance(999.0), ThreatCamera.BASE_ZOOM))
 	_ok("zoom_none_is_base", is_equal_approx(ThreatCamera.target_zoom_for_distance(INF), ThreatCamera.BASE_ZOOM))
@@ -8490,7 +8595,7 @@ func _test_gun_to_hand_all_states() -> void:
 					and absf(angle_difference(p.shoulder_pivot.rotation, SurvivorAnimationLibrary.arm_rotation_for_aim(p.muzzle.rotation))) < 0.08,
 					"arm=%s gun=%s" % [p.shoulder_pivot.rotation if p.shoulder_pivot else 0.0, p.muzzle.rotation if p.muzzle else 0.0]
 				)
-				var glued: Vector2 = p._shoulder_local() + WeaponGrip.palm_local(p.muzzle.rotation, p._arm_scale())
+				var glued: Vector2 = p._shoulder_local() + WeaponGrip.palm_local(p.muzzle.rotation, p._palm_scale())
 				_ok(
 					"reload_glued_to_palm_p%s_%s" % [str(int(step * 100.0)), wid],
 					p.muzzle != null and p.muzzle.position.distance_to(glued) < 3.5,
@@ -8505,7 +8610,7 @@ func _test_gun_to_hand_all_states() -> void:
 			p.reload_left = dur * 0.45
 			p._update_anim(0.0)
 			p._orient_weapon()
-			var glued_r: Vector2 = p._shoulder_local() + WeaponGrip.palm_local(p.muzzle.rotation, p._arm_scale())
+			var glued_r: Vector2 = p._shoulder_local() + WeaponGrip.palm_local(p.muzzle.rotation, p._palm_scale())
 			_ok(
 				"reload_glued_right_%s" % wid,
 				p.muzzle != null and p.muzzle.position.distance_to(glued_r) < 3.5,
@@ -8735,6 +8840,15 @@ func _test_shared_weapon_groups_and_gunless_sheet() -> void:
 	_ok(
 		"arm_filter_nearest",
 		p.arm_sprite != null and p.arm_sprite.texture_filter == CanvasItem.TEXTURE_FILTER_NEAREST
+	)
+	p._apply_aim_arms()
+	_ok(
+		"arm_overlay_slimmer_than_body",
+		SurvivorAnimationLibrary.ARM_OVERLAY_SCALE <= 0.62
+		and SurvivorAnimationLibrary.ARM_OVERLAY_SCALE >= 0.45
+		and p.arm_sprite != null
+		and absf(p.arm_sprite.scale.x - SurvivorAnimationLibrary.ARM_OVERLAY_SCALE) < 0.02,
+		"overlay=%s spr=%s" % [SurvivorAnimationLibrary.ARM_OVERLAY_SCALE, p.arm_sprite.scale if p.arm_sprite else Vector2.ZERO]
 	)
 	GameState.unlock_weapon("baseball_bat")
 	GameState.equip_weapon(int(p.peer_id), "baseball_bat")

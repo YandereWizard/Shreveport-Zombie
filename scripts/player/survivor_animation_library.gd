@@ -339,6 +339,14 @@ const ARM_TEXTURES := {
 const ARM_PIVOT_PX := Vector2(72, 24)
 const ARM_TEX_SIZE := Vector2(96, 56)
 const ARM_PALM_PX := Vector2(34, 25)
+## Painted overlay sleeve is ~1.7× the torso arm in the 160px cell. Shrink
+## toward the shoulder pivot so the sleeve matches the body at 1× and at
+## Airline Dr. 2.28× (where the mismatch reads as a blocky coat).
+const ARM_OVERLAY_SCALE := 0.56
+
+
+static func overlay_arm_scale(body_scale: float) -> float:
+	return body_scale * ARM_OVERLAY_SCALE
 
 
 static func uses_aim_arms(logical: String) -> bool:

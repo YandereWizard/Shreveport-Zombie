@@ -490,19 +490,23 @@ static func melee_section_for(pos: Vector2, line: Dictionary, assigned_section: 
 static func player_spawn(index: int) -> Vector2:
 	var loc: LocationData = Catalog.get_location(GameState.location_id) if Catalog else null
 	var loc_id := str(GameState.location_id) if GameState else ""
-	var lay := layout_for(loc_id, "front")
 	var spawn_x := loc.defense_spawn_x() if loc else DEFENSE_SPAWN_X
 	var max_x := loc.resolved_player_max_x() if loc else DEFENSE_MAX_X
 	var min_y := loc.player_min_y if loc else PLAYABLE_TOP + 8.0
 	var max_y := loc.player_max_y if loc else PLAYABLE_BOTTOM - 8.0
-	## Casino: skip the northmost bay so the player never stands on the awning.
-	var lane_a := 2 if loc_id == "casino" else 0
-	var lane_b := 4 if loc_id == "casino" else mini(2, SECTION_COUNT - 1)
-	var y0 := clampf(section_center_y(lane_a, float(lay.top), float(lay.section_h)), min_y, max_y)
-	var y1 := clampf(section_center_y(lane_b, float(lay.top), float(lay.section_h)), min_y, max_y)
+	var y_gap := SurvivorPosts.lane_y_gap(loc_id)
+	var x_gap := SurvivorPosts.lane_x_stagger(loc_id)
+	var mid := 0.5 * (min_y + max_y)
+	## Casino: bias south of mid so P1 never stands on the north awning.
+	if loc_id == "casino":
+		mid = clampf(mid + 8.0, min_y + 24.0, max_y - 8.0)
+	## P1 sits in the middle of the yard so rescued NPCs can take the
+	## north/south hold bays without stacking on the player.
+	var y0 := clampf(mid, min_y + 12.0, max_y - 12.0)
+	var y1 := clampf(mid + y_gap, min_y + 12.0, max_y - 12.0)
 	if index % 2 == 0:
 		return Vector2(spawn_x, y0)
-	return Vector2(minf(spawn_x + 40.0, max_x - 8.0), y1)
+	return Vector2(minf(spawn_x + x_gap, max_x - 8.0), y1)
 
 
 static func zombie_spawn(location_id: String, barricade_id: String, lane: int) -> Vector2:
