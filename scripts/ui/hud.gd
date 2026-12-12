@@ -15,6 +15,7 @@ var auto_fire_button: Button
 var reload_button: Button
 var pistol_button: Button
 var rifle_button: Button
+var bat_button: Button
 var auto_fire_fallback: bool = false
 var _auto_fire_button_lit: int = -1
 
@@ -64,6 +65,12 @@ func bind() -> void:
 	rifle_button.mouse_filter = Control.MOUSE_FILTER_STOP
 	rifle_button.add_theme_font_size_override("font_size", 13)
 	rifle_button.pressed.connect(func(): equip_weapon_id("hunting_rifle"))
+	bat_button = ThemeUtil.button(root, "6  BAT", Vector2(780, 668), Vector2(132, 36))
+	bat_button.name = "EquipBatButton"
+	bat_button.focus_mode = Control.FOCUS_NONE
+	bat_button.mouse_filter = Control.MOUSE_FILTER_STOP
+	bat_button.add_theme_font_size_override("font_size", 13)
+	bat_button.pressed.connect(func(): equip_weapon_id("baseball_bat"))
 	reload_button = ThemeUtil.button(root, "RELOAD", Vector2(820, 616), Vector2(148, 52))
 	reload_button.name = "ReloadButton"
 	reload_button.focus_mode = Control.FOCUS_NONE
@@ -87,6 +94,9 @@ func _process(_d: float) -> void:
 	if w:
 		ammo_label.text = ammo_readout(w, rt)
 		weapon_label.text = w.description
+		if reload_button:
+			reload_button.visible = not w.is_melee
+			reload_button.disabled = w.is_melee
 	_refresh_auto_fire_button()
 	var survived := int(GameState.current_survival_seconds)
 	night_label.text = "Night %d  •  %s  •  zombies %d  •  %02d:%02d  •  XP %d" % [
@@ -115,7 +125,7 @@ func ammo_readout(w: WeaponData, rt: Dictionary) -> String:
 	if w == null:
 		return ""
 	if w.is_melee:
-		return "%s  —  melee" % w.display_name
+		return "%s  Melee | ∞" % w.display_name
 	var mag: int = int(rt.get("mag", 0))
 	if GameState.INFINITE_RESERVE:
 		return "%s  %d | ∞" % [w.display_name, mag]

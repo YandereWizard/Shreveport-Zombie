@@ -100,6 +100,8 @@ const PISTOL_ON_SCREEN_MIN := 16.0
 const PISTOL_ON_SCREEN_MAX := 22.0
 const RIFLE_ON_SCREEN_MIN := 36.0
 const RIFLE_ON_SCREEN_MAX := 46.0
+const BAT_ON_SCREEN_MIN := 32.0
+const BAT_ON_SCREEN_MAX := 38.0
 
 const WEAPON_SPEC := {
 	"pistol": {"size": Vector2i(56, 28), "grip": Vector2(12, 20), "barrel_tip": Vector2(54, 10), "on_screen_length": 19.0},
@@ -107,7 +109,7 @@ const WEAPON_SPEC := {
 	"revolver": {"size": Vector2i(56, 28), "grip": Vector2(12, 20), "barrel_tip": Vector2(52, 10), "on_screen_length": 20.0},
 	"shotgun": {"size": Vector2i(96, 28), "grip": Vector2(20, 20), "barrel_tip": Vector2(92, 12), "on_screen_length": 40.0},
 	"assault_rifle": {"size": Vector2i(88, 28), "grip": Vector2(22, 20), "barrel_tip": Vector2(84, 11), "on_screen_length": 38.0},
-	"baseball_bat": {"size": Vector2i(72, 20), "grip": Vector2(8, 10), "barrel_tip": Vector2(68, 10), "on_screen_length": 40.0},
+	"baseball_bat": {"size": Vector2i(84, 24), "grip": Vector2(10, 12), "barrel_tip": Vector2(80, 12), "on_screen_length": 35.0},
 }
 
 
@@ -162,8 +164,7 @@ static func weapon_texture(id: String) -> Texture2D:
 			_draw_pistol(img)
 			_rect(img, 28, 6, 40, 5, Color(0.18, 0.2, 0.18))
 		"baseball_bat":
-			_rect(img, 4, 7, 62, 6, Color(0.55, 0.38, 0.2))
-			_rect(img, 4, 8, 14, 4, Color(0.32, 0.22, 0.14))
+			_draw_baseball_bat(img)
 		_:
 			_draw_pistol(img)
 	var tex := ImageTexture.create_from_image(img)
@@ -278,6 +279,46 @@ static func blood_ground_decal_texture() -> Texture2D:
 	var tex := ImageTexture.create_from_image(img)
 	_fx_cache["decal"] = tex
 	return tex
+
+
+static func _draw_baseball_bat(img: Image) -> void:
+	var outline := Color(0.12, 0.07, 0.04, 1)
+	var wood := Color(0.62, 0.4, 0.18, 1)
+	var wood_h := Color(0.78, 0.54, 0.26, 1)
+	var wood_d := Color(0.42, 0.25, 0.1, 1)
+	var grain := Color(0.5, 0.3, 0.12, 1)
+	var tape := Color(0.82, 0.78, 0.68, 1)
+	var tape_d := Color(0.58, 0.54, 0.44, 1)
+	var knob := Color(0.36, 0.2, 0.08, 1)
+	# Outline silhouette — knob, handle, tapering barrel.
+	_rect(img, 1, 8, 8, 8, outline)
+	_rect(img, 6, 9, 18, 6, outline)
+	_rect(img, 22, 8, 22, 8, outline)
+	_rect(img, 42, 6, 26, 12, outline)
+	_rect(img, 66, 5, 16, 14, outline)
+	# Knob.
+	_rect(img, 2, 9, 6, 6, knob)
+	_rect(img, 3, 10, 4, 2, wood_h)
+	# Taped handle.
+	_rect(img, 8, 10, 16, 4, tape)
+	_rect(img, 8, 10, 16, 1, tape_d)
+	for i in range(4):
+		_rect(img, 9 + i * 4, 11, 2, 3, tape_d)
+	# Mid taper / throat.
+	_rect(img, 24, 9, 20, 6, wood_d)
+	_rect(img, 26, 10, 16, 2, wood_h)
+	# Barrel.
+	_rect(img, 44, 7, 24, 10, wood)
+	_rect(img, 46, 8, 20, 2, wood_h)
+	_rect(img, 48, 13, 18, 3, wood_d)
+	_rect(img, 50, 9, 14, 1, grain)
+	_rect(img, 52, 11, 12, 1, grain)
+	# Sweet spot / barrel end.
+	_rect(img, 68, 6, 13, 12, wood)
+	_rect(img, 70, 7, 9, 3, wood_h)
+	_rect(img, 71, 14, 8, 3, wood_d)
+	_rect(img, 78, 9, 3, 6, wood_d)
+	_rect(img, 79, 10, 2, 4, Color(0.22, 0.12, 0.06, 1))
 
 
 static func _draw_pistol(img: Image) -> void:

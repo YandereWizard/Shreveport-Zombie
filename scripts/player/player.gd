@@ -36,6 +36,8 @@ var remote_category: String = ""
 @onready var name_label: Label = $NameLabel
 @onready var hp_bar: ColorRect = $HpBar
 var _weapon_visual_id: String = ""
+var last_melee_hits: int = 0
+var last_melee_killed: int = 0
 
 
 func _enter_tree() -> void:
@@ -241,7 +243,8 @@ func _try_shoot() -> bool:
 	if not is_inside_tree():
 		return false
 	if muzzle:
-		aim_angle = ShootingFeel.mouse_aim(muzzle.global_position, _cursor_world_pos())
+		var aim_from := melee_origin_global() if is_melee_equipped() else muzzle.global_position
+		aim_angle = ShootingFeel.mouse_aim(aim_from, _cursor_world_pos())
 		facing = ShootingFeel.aim_facing(aim_angle)
 		_apply_muzzle()
 	var res: Dictionary = GameState.try_fire(peer_id)
@@ -252,19 +255,27 @@ func _try_shoot() -> bool:
 	if w == null:
 		return false
 	fire_cooldown = ShootingFeel.fire_interval(w)
-	muzzle_flash = ShootingFeel.MUZZLE_FLASH
-	recoil_kick = ShootingFeel.kick_pixels(w)
-	aim_angle = ShootingFeel.apply_recoil(aim_angle, ShootingFeel.recoil_degrees(w), facing)
+	if w.is_melee:
+		muzzle_flash = 0.0
+		recoil_kick = 0.0
+	else:
+		muzzle_flash = ShootingFeel.MUZZLE_FLASH
+		recoil_kick = ShootingFeel.kick_pixels(w)
+		aim_angle = ShootingFeel.apply_recoil(aim_angle, ShootingFeel.recoil_degrees(w), facing)
 	shots_fired += 1
-	_orient_weapon()
 	if flash:
-		flash.visible = true
-		flash.modulate = w.tracer_color
-		flash.scale = Vector2(w.muzzle_size, w.muzzle_size * 0.55)
+		if w.is_melee:
+			flash.visible = false
+		else:
+			flash.visible = true
+			flash.modulate = w.tracer_color
+			flash.scale = Vector2(w.muzzle_size, w.muzzle_size * 0.55)
 	AudioDirector.play_weapon(w.id)
 	if anim_sm:
 		anim_sm.notify_attack()
-	var origin := barrel_tip_global()
+	## Orient after notify_attack so melee bats track the swing arc immediately.
+	_orient_weapon()
+	var origin := melee_origin_global() if w.is_melee else barrel_tip_global()
 	if Net.is_server(self):
 		GameState._sync_players()
 	if Net.has_peer(self) and not Net.is_server(self):
@@ -343,6 +354,52 @@ func _target_aim_point(zombie: Node) -> Vector2:
 func equipped_weapon_id() -> String:
 	var rt: Dictionary = GameState.player_runtime.get(peer_id, {})
 	return str(rt.get("weapon", "pistol"))
+
+
+func equipped_weapon() -> WeaponData:
+	return Catalog.get_weapon(equipped_weapon_id())
+
+
+func is_melee_equipped() -> bool:
+	var w := equipped_weapon()
+	return w != null and w.is_melee
+
+
+func melee_origin_global() -> Vector2:
+	## Hands / sheet muzzle — not the overlay grip, which sits behind the
+	## hands by the bat's on-screen length so the barrel tip matches the sheet.
+	if anim_sm:
+		return to_global(anim_sm.muzzle_local())
+	return global_position + Vector2(0.0, -36.0)
+
+
+func would_melee_hit(zombie: Node) -> bool:
+	var w := equipped_weapon()
+	if w == null or not w.is_melee:
+		return false
+	return CombatResolver.in_melee_arc(
+		melee_origin_global(),
+		Vector2.from_angle(aim_angle),
+		_target_aim_point(zombie),
+		CombatResolver.melee_range_of(w),
+		CombatResolver.melee_arc_degrees(w)
+	)
+
+
+func melee_swing_rotation() -> float:
+	if anim_sm == null:
+		return 0.0
+	if str(anim_sm.weapon_category) != SurvivorAnimationLibrary.MELEE_WEAPON:
+		return 0.0
+	if str(anim_sm.current_state()) != SurvivorAnimationLibrary.ATTACK:
+		return 0.0
+	var t := 0.35
+	if sprite and sprite.sprite_frames:
+		var clip := str(anim_sm.current_animation())
+		var n := sprite.sprite_frames.get_frame_count(clip)
+		if n > 1:
+			t = clampf(float(sprite.frame) / float(n - 1), 0.0, 1.0)
+	return lerp(deg_to_rad(-72.0), deg_to_rad(52.0), t)
 
 
 func is_weapon_aiming_left() -> bool:
@@ -442,15 +499,22 @@ func _orient_weapon() -> void:
 	var vis := SpriteFactory.weapon_display_scale(wid)
 	var left := ShootingFeel.aiming_left(aim_angle)
 	var aim_face := ShootingFeel.aim_facing(aim_angle)
+	var w := Catalog.get_weapon(wid)
+	var melee := w != null and w.is_melee
 	if muzzle:
 		muzzle.rotation = aim_angle
 		var barrel_tip_local := Vector2(aim_face * 18.0, -38.0)
 		if anim_sm:
 			barrel_tip_local = anim_sm.muzzle_local()
-		## Seat the overlay grip in the hands so the scaled barrel tip lands on
-		## the sheet muzzle instead of hanging a second, giant gun off it.
-		var barrel_world := SpriteFactory.weapon_barrel_length(wid) * vis
-		muzzle.position = barrel_tip_local - Vector2.from_angle(aim_angle) * barrel_world
+		if melee:
+			## Melee sheets muzzle at the hands — seat the grip there so the
+			## barrel extends forward along aim instead of behind Caleb.
+			muzzle.position = barrel_tip_local
+		else:
+			## Seat the overlay grip so the scaled barrel tip lands on the
+			## sheet muzzle instead of hanging a second, giant gun off it.
+			var barrel_world := SpriteFactory.weapon_barrel_length(wid) * vis
+			muzzle.position = barrel_tip_local - Vector2.from_angle(aim_angle) * barrel_world
 	if weapon_sprite:
 		weapon_sprite.centered = true
 		weapon_sprite.offset = Vector2(float(sz.x) * 0.5, float(sz.y) * 0.5) - grip
@@ -458,11 +522,15 @@ func _orient_weapon() -> void:
 		weapon_sprite.scale = Vector2(vis, -vis if left else vis)
 		weapon_sprite.flip_h = false
 		weapon_sprite.flip_v = false
-		weapon_sprite.z_index = 1
+		weapon_sprite.z_index = 4 if melee else 1
+		weapon_sprite.rotation = melee_swing_rotation() if melee else 0.0
 	if flash:
 		flash.position = tip - grip
-		flash.visible = muzzle_flash > 0.0
 		flash.centered = true
+		if melee:
+			flash.visible = false
+		else:
+			flash.visible = muzzle_flash > 0.0
 
 
 @rpc("any_peer", "call_remote", "reliable")
@@ -496,15 +564,15 @@ func server_reload() -> void:
 
 
 func _resolve_shots(angle: float, w: WeaponData) -> void:
+	if w.is_melee:
+		_melee(melee_origin_global(), Vector2.from_angle(angle), w)
+		return
 	var origin := barrel_tip_global()
 	var pellets := w.pellet_count
 	for i in range(pellets):
 		var spread := deg_to_rad(w.spread_degrees) * (randf() * 2.0 - 1.0)
 		var dir := Vector2.from_angle(angle + spread)
-		if w.is_melee:
-			_melee(origin, dir, w)
-		else:
-			_hitscan(origin, dir, w)
+		_hitscan(origin, dir, w)
 
 
 func _local_shot_fx(origin: Vector2, angle: float, w: WeaponData) -> void:
@@ -542,18 +610,30 @@ func _hitscan(origin: Vector2, dir: Vector2, w: WeaponData) -> void:
 
 
 func _melee(origin: Vector2, dir: Vector2, w: WeaponData) -> void:
-	var space := get_world_2d().direct_space_state
-	var query := PhysicsRayQueryParameters2D.create(origin, origin + dir * w.melee_range)
-	query.collision_mask = CombatResolver.MELEE_RAY_MASK
-	query.exclude = [self]
-	var hit := space.intersect_ray(query)
-	if hit.is_empty():
+	last_melee_hits = 0
+	last_melee_killed = 0
+	var reach := CombatResolver.melee_range_of(w)
+	var arc := CombatResolver.melee_arc_degrees(w)
+	if not is_inside_tree():
 		return
-	var zombie = hit.collider
-	while zombie and not zombie.is_in_group("zombies"):
-		zombie = zombie.get_parent()
-	if zombie and zombie.has_method("take_hit"):
-		zombie.take_hit(w, "body", peer_id)
+	for n in get_tree().get_nodes_in_group("zombies"):
+		if n == null or not is_instance_valid(n):
+			continue
+		if "alive" in n and not bool(n.alive):
+			continue
+		if "dying" in n and bool(n.dying):
+			continue
+		var target := _target_aim_point(n)
+		if not CombatResolver.in_melee_arc(origin, dir, target, reach, arc):
+			continue
+		var hp_before := float(n.get("hp")) if "hp" in n else 0.0
+		if n.has_method("take_hit"):
+			n.take_hit(w, "body", peer_id, dir)
+		last_melee_hits += 1
+		if "hp" in n and float(n.hp) < hp_before and float(n.hp) <= 0.0:
+			last_melee_killed += 1
+		elif "alive" in n and not bool(n.alive):
+			last_melee_killed += 1
 
 
 func _spawn_tracer(from: Vector2, to: Vector2, color: Color, _hit: bool) -> void:
@@ -574,15 +654,22 @@ func _rpc_shot_fx(origin: Vector2, angle: float, weapon_id: String) -> void:
 		return
 	var w: WeaponData = Catalog.get_weapon(weapon_id)
 	var color := w.tracer_color if w else Color(1.0, 0.82, 0.35, 0.85)
-	muzzle_flash = ShootingFeel.MUZZLE_FLASH
-	recoil_kick = ShootingFeel.kick_pixels(w) if w else recoil_kick
 	aim_angle = angle
+	if w and w.is_melee:
+		muzzle_flash = 0.0
+		recoil_kick = 0.0
+	else:
+		muzzle_flash = ShootingFeel.MUZZLE_FLASH
+		recoil_kick = ShootingFeel.kick_pixels(w) if w else recoil_kick
 	refresh_weapon_visual()
 	if flash:
-		flash.visible = true
-		flash.modulate = color
-		if w:
-			flash.scale = Vector2(w.muzzle_size, w.muzzle_size * 0.55)
+		if w and w.is_melee:
+			flash.visible = false
+		else:
+			flash.visible = true
+			flash.modulate = color
+			if w:
+				flash.scale = Vector2(w.muzzle_size, w.muzzle_size * 0.55)
 	if w and not w.is_melee:
 		var reach := minf(w.max_range, 420.0)
 		if "projectile_speed" in w:
@@ -654,6 +741,8 @@ func _setup_animation() -> void:
 func _update_anim(delta: float) -> void:
 	if anim_sm == null:
 		return
+	if equipped_weapon_id() != _weapon_visual_id:
+		refresh_weapon_visual()
 	_sync_weapon_category()
 	var rt: Dictionary = GameState.player_runtime.get(peer_id, {})
 	var downed := bool(rt.get("downed", false))

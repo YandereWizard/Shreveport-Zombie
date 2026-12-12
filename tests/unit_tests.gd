@@ -32,6 +32,7 @@ func run(args: PackedStringArray) -> void:
 	_test_pause_does_not_freeze()
 	await _test_skinny_zombie_anims()
 	await _test_survivor_anims()
+	await _test_baseball_bat_melee()
 	await _test_zombie_walk_run_pacing()
 	await _test_zombie_barricade_attack_and_death()
 	await _test_live_night_defense_melee_breaks_section()
@@ -209,7 +210,8 @@ func _test_weapons_and_combat() -> void:
 	GameState.ensure_player(1, "convict")
 	_ok("starts_with_pistol", GameState.has_weapon("pistol"))
 	_ok("starts_with_hunting_rifle", GameState.has_weapon("hunting_rifle"))
-	_ok("not_all_unlocked_at_start", GameState.unlocked_weapons.size() == 2)
+	_ok("starts_with_baseball_bat", GameState.has_weapon("baseball_bat"))
+	_ok("not_all_unlocked_at_start", GameState.unlocked_weapons.size() == 3)
 	for id in ids:
 		_ok("weapon_obtainable:" + id, GameState.weapon_in_any_loot_table(id))
 	var pistol: WeaponData = Catalog.get_weapon("pistol")
@@ -459,7 +461,12 @@ func _test_pistol_visual_and_hunting_rifle() -> void:
 			drawn.x >= 16.0 and drawn.x <= 46.0 and drawn.x < caleb_h * 0.70,
 			"w=%s" % drawn.x
 		)
-	_ok("cycle_back_to_pistol", player.cycle_weapon(1) == "pistol" or player.cycle_weapon(-1) == "pistol")
+	var found_pistol := false
+	for _i in range(maxi(GameState.unlocked_weapons.size(), 1)):
+		if player.cycle_weapon(1) == "pistol":
+			found_pistol = true
+			break
+	_ok("cycle_back_to_pistol", found_pistol)
 	GameState.equip_weapon(1, "pistol")
 	player.refresh_weapon_visual()
 	player.aim_angle = 0.0
@@ -483,8 +490,10 @@ func _test_pistol_visual_and_hunting_rifle() -> void:
 		hud.bind()
 	var pbtn: Button = hud.find_child("EquipPistolButton", true, false)
 	var rbtn: Button = hud.find_child("EquipRifleButton", true, false)
+	var bbtn: Button = hud.find_child("EquipBatButton", true, false)
 	_ok("hud_pistol_switch", pbtn != null)
 	_ok("hud_rifle_switch", rbtn != null)
+	_ok("hud_bat_switch", bbtn != null)
 	if hud.has_method("equip_weapon_id"):
 		hud.equip_weapon_id("hunting_rifle")
 	elif rbtn:
@@ -2106,6 +2115,271 @@ func _test_survivor_anims() -> void:
 		_ok("player_death", str(p.anim_sm.current_state()) == "death", str(p.anim_sm.current_state()))
 		_ok("player_still_in_tree", p.is_inside_tree())
 	p.queue_free()
+	await get_tree().process_frame
+	GameState.reset_run_economy()
+	GameState.ensure_player(1, "convict")
+	GameState.phase = GameState.Phase.MENU
+
+
+func _test_baseball_bat_melee() -> void:
+	var bat: WeaponData = Catalog.get_weapon("baseball_bat")
+	_ok("bat_exists", bat != null)
+	_ok("bat_is_melee", bat != null and bat.is_melee)
+	_ok("bat_no_ammo_key", bat != null and str(bat.ammo_key) == "")
+	_ok("bat_solid_damage", bat != null and bat.damage >= 32.0 and bat.damage <= 48.0, "dmg=%s" % (bat.damage if bat else 0))
+	_ok("bat_melee_range_close", bat != null and bat.melee_range >= 70.0 and bat.melee_range <= 110.0, "range=%s" % (bat.melee_range if bat else 0))
+	_ok("bat_swing_cooldown", bat != null and bat.swing_seconds >= 0.35 and bat.swing_seconds <= 0.75, "swing=%s" % (bat.swing_seconds if bat else 0))
+	_ok("bat_has_knockback", bat != null and CombatResolver.melee_knockback(bat) >= 60.0, "kb=%s" % CombatResolver.melee_knockback(bat))
+	_ok("bat_has_arc", bat != null and CombatResolver.melee_arc_degrees(bat) >= 50.0, "arc=%s" % CombatResolver.melee_arc_degrees(bat))
+	_ok("bat_no_reload_seconds", bat != null and bat.reload_seconds <= 0.001)
+	_ok(
+		"lib_cat_bat_equipped_melee",
+		SurvivorAnimationLibrary.category_for_weapon(bat) == SurvivorAnimationLibrary.MELEE_WEAPON
+	)
+
+	var origin := Vector2(200, 400)
+	var facing := Vector2.LEFT
+	var reach := CombatResolver.melee_range_of(bat)
+	var arc := CombatResolver.melee_arc_degrees(bat)
+	_ok(
+		"arc_hits_in_front",
+		CombatResolver.in_melee_arc(origin, facing, origin + Vector2(-reach * 0.6, 0), reach, arc)
+	)
+	_ok(
+		"arc_hits_slight_offset",
+		CombatResolver.in_melee_arc(origin, facing, origin + Vector2(-reach * 0.55, 18.0), reach, arc)
+	)
+	_ok(
+		"arc_misses_far",
+		not CombatResolver.in_melee_arc(origin, facing, origin + Vector2(-reach - 80.0, 0), reach, arc)
+	)
+	_ok(
+		"arc_misses_behind",
+		not CombatResolver.in_melee_arc(origin, facing, origin + Vector2(reach * 0.6, 0), reach, arc)
+	)
+	_ok(
+		"arc_respects_aim",
+		not CombatResolver.in_melee_arc(origin, Vector2.RIGHT, origin + Vector2(-40.0, 0), reach, arc)
+	)
+
+	GameState.reset_run_economy()
+	GameState.ensure_player(1, "convict")
+	_ok("starter_includes_bat", GameState.has_weapon("baseball_bat"))
+	_ok("hotkey_6_bat", str(Catalog.hotkey_weapon_ids()[5]) == "baseball_bat")
+	_ok("equip_bat_from_start", GameState.equip_weapon(1, "baseball_bat"))
+	_ok("runtime_weapon_is_bat", str(GameState.ensure_player(1).weapon) == "baseball_bat")
+	var fire := GameState.try_fire(1)
+	_ok("bat_fire_ok_no_ammo", fire.get("ok", false) and str(fire.get("reason", "")) == "melee", str(fire))
+	GameState.ensure_player(1).mag = 0
+	_ok("bat_fire_ok_empty_mag", GameState.try_fire(1).get("ok", false))
+	var rel := GameState.try_reload(1)
+	_ok("bat_reload_rejected", not rel.get("ok", true) and str(rel.get("reason", "")) == "melee", str(rel))
+
+	var hud: CanvasLayer = load("res://scenes/ui/hud.tscn").instantiate()
+	add_child(hud)
+	await get_tree().process_frame
+	if hud.has_method("bind"):
+		hud.bind()
+	await get_tree().process_frame
+	var readout: String = str(hud.ammo_readout(bat, GameState.ensure_player(1)))
+	_ok("hud_bat_melee_label", readout.contains("Melee"), readout)
+	_ok("hud_bat_infinity", "∞" in readout, readout)
+	_ok("hud_bat_no_empty_mag", not readout.contains(" 0 |") and not readout.to_lower().contains("reload"), readout)
+	if hud.has_method("equip_weapon_id"):
+		hud.equip_weapon_id("baseball_bat")
+	await get_tree().process_frame
+	var reload_btn: Button = hud.find_child("ReloadButton", true, false)
+	_ok("hud_hides_reload_on_melee", reload_btn == null or reload_btn.visible == false or reload_btn.disabled, "vis=%s dis=%s" % [reload_btn.visible if reload_btn else "missing", reload_btn.disabled if reload_btn else "missing"])
+	var bat_btn: Button = hud.find_child("EquipBatButton", true, false)
+	_ok("hud_has_bat_button", bat_btn != null)
+	hud.queue_free()
+	await get_tree().process_frame
+
+	var bat_tex: Texture2D = SpriteFactory.weapon_texture("baseball_bat")
+	_ok("bat_model_texture", bat_tex != null)
+	_ok(
+		"bat_model_not_stub",
+		bat_tex != null and bat_tex.get_width() >= 64 and bat_tex.get_height() >= 18,
+		"size=%sx%s" % [bat_tex.get_width() if bat_tex else 0, bat_tex.get_height() if bat_tex else 0]
+	)
+	var bat_stats := _weapon_tex_stats(bat_tex)
+	_ok("bat_has_wood", bool(bat_stats.get("wood", false)), str(bat_stats))
+	_ok("bat_has_outline", bool(bat_stats.get("dark", false)), str(bat_stats))
+	_ok(
+		"bat_on_screen_band",
+		SpriteFactory.weapon_on_screen_length("baseball_bat") >= SpriteFactory.BAT_ON_SCREEN_MIN
+		and SpriteFactory.weapon_on_screen_length("baseball_bat") <= SpriteFactory.BAT_ON_SCREEN_MAX,
+		"px=%s" % SpriteFactory.weapon_on_screen_length("baseball_bat")
+	)
+
+	GameState.location_id = "residential"
+	GameState.night_index = 1
+	GameState.reset_run_economy()
+	GameState.ensure_player(1, "convict")
+	var night: Node = load("res://scenes/world/night_defense.tscn").instantiate()
+	add_child(night)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var player: Node = null
+	for n in night.get_tree().get_nodes_in_group("players"):
+		player = n
+		break
+	_ok("bat_player_present", player != null)
+	if player == null:
+		night.queue_free()
+		await get_tree().process_frame
+		return
+	_ok("select_slot_6_bat", player.select_loadout_slot(6) and str(player.equipped_weapon_id()) == "baseball_bat")
+	player.refresh_weapon_visual()
+	player._sync_weapon_category()
+	player._update_anim(0.016)
+	_ok("bat_activates_melee_category", player.anim_sm != null and str(player.anim_sm.weapon_category) == SurvivorAnimationLibrary.MELEE_WEAPON, str(player.anim_sm.weapon_category if player.anim_sm else "none"))
+	_ok("bat_visual_assigned", player.weapon_sprite != null and player.weapon_sprite.texture == SpriteFactory.weapon_texture("baseball_bat"))
+	var bat_px: float = player.weapon_on_screen_length()
+	var caleb_h: float = SurvivorAnimationLibrary.standing_height_px("convict")
+	_ok(
+		"bat_held_scale",
+		bat_px >= SpriteFactory.BAT_ON_SCREEN_MIN and bat_px <= SpriteFactory.BAT_ON_SCREEN_MAX,
+		"px=%s scale=%s" % [bat_px, player.weapon_sprite.scale if player.weapon_sprite else Vector2.ZERO]
+	)
+	_ok("bat_not_dwarfing_caleb", bat_px < caleb_h * 0.55, "px=%s caleb=%s" % [bat_px, caleb_h])
+	_ok("bat_longer_than_pistol", bat_px > SpriteFactory.PISTOL_ON_SCREEN_MAX, "px=%s" % bat_px)
+	player.aim_angle = PI
+	player.facing = -1.0
+	player._orient_weapon()
+	if player.muzzle and player.anim_sm:
+		var hands: Vector2 = player.anim_sm.muzzle_local()
+		_ok(
+			"bat_grip_at_hands",
+			player.muzzle.position.distance_to(hands) < 8.0,
+			"muzzle=%s hands=%s" % [player.muzzle.position, hands]
+		)
+
+	player.velocity = Vector2.ZERO
+	player.sprinting = false
+	player.reload_left = 0.0
+	player.fire_cooldown = 0.0
+	player._update_anim(0.016)
+	_ok("bat_idle_melee_clip", player.anim_sm != null and str(player.anim_sm.current_animation()).begins_with("melee"), str(player.anim_sm.current_animation() if player.anim_sm else "none"))
+	player.velocity = Vector2(160.0, 0.0)
+	player._update_anim(0.016)
+	_ok("bat_walk_melee_clip", player.anim_sm != null and str(player.anim_sm.current_state()) == "walk", str(player.anim_sm.current_state() if player.anim_sm else "none"))
+	player.velocity = Vector2.ZERO
+	player._update_anim(0.016)
+
+	_ok("bat_request_reload_false", player.request_reload() == false)
+	_ok("bat_not_reloading", player.is_reloading() == false)
+	player._maybe_auto_reload()
+	_ok("bat_no_auto_reload", player.reload_left <= 0.0)
+
+	player.global_position = Vector2(BarricadeSystem.DEFENSE_MIN_X + 8.0, BarricadeSystem.section_center_y(1))
+	player.aim_angle = PI
+	player.facing = -1.0
+	player.test_aim_point = player.global_position + Vector2(-60.0, 0.0)
+	player._aim_from_mouse()
+	player._orient_weapon()
+	player._update_anim(0.0)
+
+	var near_z: Node = night.spawn_test_zombie("standard", 1)
+	await get_tree().process_frame
+	_ok("bat_near_zombie_spawned", near_z != null)
+	if near_z:
+		near_z.global_position = player.global_position + Vector2(-52.0, 0.0)
+		near_z.velocity = Vector2.ZERO
+		await get_tree().process_frame
+		_ok("bat_would_hit_near", player.would_melee_hit(near_z))
+		var hp0: float = float(near_z.hp)
+		player.reload_left = 0.0
+		player.fire_cooldown = 0.0
+		player.test_aim_point = player._target_aim_point(near_z)
+		player.aim_angle = ShootingFeel.mouse_aim(player.melee_origin_global(), player.test_aim_point)
+		player._orient_weapon()
+		_ok("bat_swing_connects", player._try_shoot())
+		_ok("bat_swing_is_attack", player.anim_sm != null and str(player.anim_sm.current_state()) == "attack", str(player.anim_sm.current_state() if player.anim_sm else "none"))
+		_ok("bat_swing_melee_clip", player.anim_sm != null and str(player.anim_sm.current_animation()).contains("melee"), str(player.anim_sm.current_animation() if player.anim_sm else "none"))
+		_ok("bat_no_muzzle_flash", player.muzzle_flash <= 0.001 and (player.flash == null or player.flash.visible == false))
+		_ok("bat_hit_count", int(player.last_melee_hits) >= 1, "hits=%s" % player.last_melee_hits)
+		_ok("bat_dealt_configured_damage", is_equal_approx(hp0 - float(near_z.hp), bat.damage) or float(near_z.hp) < hp0, "hp0=%s hp=%s dmg=%s" % [hp0, near_z.hp, bat.damage])
+		_ok("bat_swing_rotates", player.weapon_sprite != null and absf(player.weapon_sprite.rotation) > 0.05, "rot=%s" % (player.weapon_sprite.rotation if player.weapon_sprite else 0.0))
+		near_z.global_position = player.global_position + Vector2(-52.0, 0.0)
+		near_z.velocity = Vector2.ZERO
+		near_z.hp = 12.0
+		near_z.alive = true
+		near_z.dying = false
+		player.fire_cooldown = 0.0
+		player.reload_left = 0.0
+		player.test_aim_point = player._target_aim_point(near_z)
+		player.aim_angle = ShootingFeel.mouse_aim(player.melee_origin_global(), player.test_aim_point)
+		player._orient_weapon()
+		_ok("bat_finishing_swing", player._try_shoot())
+		_ok(
+			"bat_kills_low_hp",
+			(not bool(near_z.alive)) or float(near_z.hp) <= 0.0 or bool(near_z.get("dying")),
+			"alive=%s hp=%s dying=%s" % [near_z.alive, near_z.hp, near_z.get("dying")]
+		)
+
+	var far_z: Node = night.spawn_test_zombie("standard", 2)
+	await get_tree().process_frame
+	_ok("bat_far_zombie_spawned", far_z != null)
+	if far_z:
+		if near_z:
+			near_z.global_position = player.global_position + Vector2(400.0, 0.0)
+			near_z.alive = false
+			near_z.dying = true
+		far_z.global_position = player.global_position + Vector2(-280.0, 0.0)
+		far_z.velocity = Vector2.ZERO
+		await get_tree().process_frame
+		var far_hp: float = float(far_z.hp)
+		player.test_aim_point = player._target_aim_point(far_z)
+		player.aim_angle = ShootingFeel.mouse_aim(player.melee_origin_global(), player.test_aim_point)
+		player._orient_weapon()
+		_ok("bat_would_miss_far", not player.would_melee_hit(far_z))
+		player.fire_cooldown = 0.0
+		player.reload_left = 0.0
+		player._try_shoot()
+		_ok("bat_miss_far_no_damage", is_equal_approx(float(far_z.hp), far_hp), "hp=%s was=%s hits=%s" % [far_z.hp, far_hp, player.last_melee_hits])
+		_ok("bat_miss_hit_count_zero", int(player.last_melee_hits) == 0, "hits=%s" % player.last_melee_hits)
+
+	## Zombie on the far side of an intact barricade, still inside reach.
+	GameState.set_barricade_hp_pct("front", 100.0)
+	_ok("barricade_intact_for_bat", GameState.any_barricade_standing())
+	var wall_z: Node = night.spawn_test_zombie("standard", 1)
+	await get_tree().process_frame
+	if wall_z and player:
+		player.global_position = Vector2(BarricadeSystem.DEFENSE_MIN_X + 4.0, BarricadeSystem.section_center_y(1))
+		wall_z.global_position = Vector2(BarricadeSystem.BARRICADE_X - 36.0, player.global_position.y)
+		wall_z.velocity = Vector2.ZERO
+		await get_tree().process_frame
+		player.test_aim_point = player._target_aim_point(wall_z)
+		player.aim_angle = ShootingFeel.mouse_aim(player.melee_origin_global(), player.test_aim_point)
+		player.facing = -1.0
+		player._orient_weapon()
+		var wall_hp: float = float(wall_z.hp)
+		player.fire_cooldown = 0.0
+		player.reload_left = 0.0
+		_ok("bat_reach_across_barricade", player.would_melee_hit(wall_z) or player.global_position.distance_to(wall_z.global_position) <= bat.melee_range + 20.0)
+		player._try_shoot()
+		_ok(
+			"bat_not_blocked_by_barricade",
+			float(wall_z.hp) < wall_hp or int(player.last_melee_hits) >= 1,
+			"hp=%s was=%s hits=%s dist=%s" % [wall_z.hp, wall_hp, player.last_melee_hits, player.global_position.distance_to(wall_z.global_position)]
+		)
+
+	player.set_auto_fire(true)
+	player.fire_cooldown = 0.0
+	var shots0: int = int(player.shots_fired)
+	for i in range(20):
+		player._physics_process(0.016)
+		if int(player.shots_fired) > shots0:
+			break
+	_ok("bat_auto_attack_swings", int(player.shots_fired) > shots0, "shots=%s" % player.shots_fired)
+	player.set_auto_fire(false)
+
+	GameState.equip_weapon(1, "pistol")
+	player.refresh_weapon_visual()
+	player._sync_weapon_category()
+	_ok("unequip_bat_restores_small", player.anim_sm != null and str(player.anim_sm.weapon_category) == SurvivorAnimationLibrary.SMALL_WEAPON)
+	night.queue_free()
 	await get_tree().process_frame
 	GameState.reset_run_economy()
 	GameState.ensure_player(1, "convict")
