@@ -17,3 +17,4 @@ player_max_y = 640.0
 breach_min_x = 40.0
 breach_max_x = 1256.0
 barricade_x = 1008.0
+defense_lane_body_widths = 8.8

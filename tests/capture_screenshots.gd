@@ -827,24 +827,35 @@ func _shot_default_map_preview(filename: String) -> void:
 		player.global_position = Vector2(BarricadeSystem.DEFENSE_SPAWN_X, BarricadeSystem.section_center_y(1))
 		player.aim_angle = PI
 		player.facing = -1.0
+		if player.has_method("_sync_perspective"):
+			player._last_persp = -1.0
+			player._sync_perspective()
 		if player.has_method("_update_anim"):
 			player._update_anim(0.0)
 		DepthSort.apply(player)
 	if night.has_method("spawn_test_zombie"):
-		var z_street: Node = night.spawn_test_zombie("standard", 0)
-		if z_street:
-			z_street.global_position = Vector2(120.0, BarricadeSystem.section_center_y(0))
-			z_street.velocity = Vector2.ZERO
-			if z_street.has_method("_update_anim"):
-				z_street._update_anim(0.016)
-			DepthSort.apply(z_street)
-		var z_lawn: Node = night.spawn_test_zombie("standard", 2)
-		if z_lawn:
-			z_lawn.global_position = Vector2(620.0, BarricadeSystem.section_center_y(2))
-			z_lawn.velocity = Vector2.ZERO
-			if z_lawn.has_method("_update_anim"):
-				z_lawn._update_anim(0.016)
-			DepthSort.apply(z_lawn)
+		var spots: Array = [
+			Vector2(110.0, BarricadeSystem.PLAYABLE_TOP + 16.0),
+			Vector2(210.0, BarricadeSystem.section_center_y(0)),
+			Vector2(340.0, BarricadeSystem.section_center_y(1)),
+			Vector2(520.0, BarricadeSystem.section_center_y(2)),
+			Vector2(700.0, BarricadeSystem.section_center_y(3) - 18.0),
+			Vector2(160.0, BarricadeSystem.PLAYABLE_BOTTOM - 22.0),
+			Vector2(300.0, BarricadeSystem.PLAYABLE_BOTTOM - 36.0),
+			Vector2(460.0, BarricadeSystem.PLAYABLE_BOTTOM - 18.0),
+		]
+		for i in range(spots.size()):
+			var z: Node = night.spawn_test_zombie("standard", i % BarricadeSystem.SECTION_COUNT)
+			if z == null:
+				continue
+			z.global_position = spots[i]
+			z.velocity = Vector2.ZERO
+			if z.has_method("_sync_perspective"):
+				z._last_persp = -1.0
+				z._sync_perspective()
+			if z.has_method("_update_anim"):
+				z._update_anim(0.016)
+			DepthSort.apply(z)
 	var cam: Camera2D = night.get_node_or_null("Camera2D")
 	if cam:
 		cam.position = BarricadeSystem.CAMERA_CENTER

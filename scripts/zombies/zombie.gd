@@ -127,10 +127,22 @@ func _setup_animation() -> void:
 	_apply_archetype_visual()
 
 
+var _last_persp: float = -1.0
+
+
+func _sync_perspective() -> void:
+	var p := PerspectiveScale.at_y(global_position.y)
+	if absf(p - _last_persp) < 0.006:
+		return
+	_last_persp = p
+	_apply_archetype_visual()
+
+
 func _physics_process(delta: float) -> void:
 	if not is_inside_tree():
 		return
 	DepthSort.apply(self)
+	_sync_perspective()
 	if dying or not alive:
 		_tick_death(delta)
 		return
@@ -495,8 +507,12 @@ func _shape_contains(area: Area2D, local: Vector2) -> bool:
 	return r.has_point(local)
 
 
-func world_scale() -> float:
+func base_world_scale() -> float:
 	return ZombieAnimationLibrary.world_scale_for(type_id)
+
+
+func world_scale() -> float:
+	return PerspectiveScale.combined(base_world_scale(), global_position.y)
 
 
 func rendered_standing_height() -> float:

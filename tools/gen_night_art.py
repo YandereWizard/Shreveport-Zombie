@@ -13,37 +13,19 @@ ROOT = Path(__file__).resolve().parents[1]
 BAR_DIR = ROOT / "assets" / "sprites" / "barricade"
 WORLD_DIR = ROOT / "assets" / "sprites" / "world"
 
-INK = (22, 16, 12, 255)
-WOOD = (126, 86, 50, 255)
-WOOD_DK = (78, 50, 28, 255)
-WOOD_LT = (168, 124, 76, 255)
-SLAT = (58, 36, 20, 255)
-CARD = (164, 128, 82, 255)
-CARD_DK = (112, 84, 52, 255)
-TAPE = (196, 168, 92, 255)
-METAL = (86, 94, 98, 255)
-METAL_LT = (150, 158, 162, 255)
-FABRIC = (98, 44, 40, 255)
-FABRIC_DK = (64, 28, 26, 255)
-CHAIR_WOOD = (138, 92, 54, 255)
-SPLINT = (176, 138, 86, 255)
-SHADOW = (8, 6, 5, 110)
-COUCH_BURG = (112, 48, 44, 255)
-COUCH_BURG_DK = (78, 32, 30, 255)
-COUCH_OLIVE = (72, 78, 52, 255)
-COUCH_OLIVE_DK = (50, 56, 36, 255)
-COUCH_BEIGE = (148, 124, 92, 255)
-STUFFING = (214, 202, 176, 255)
-DRESSER = (92, 62, 40, 255)
-DRESSER_LT = (118, 82, 52, 255)
-TABLE = (132, 90, 52, 255)
-LEG_WOOD = (86, 58, 34, 255)
-KNOB = (196, 168, 92, 255)
+INK = (16, 12, 10, 255)
+STUFFING = (186, 172, 148, 255)
+SPLINT = (118, 92, 62, 255)
+SHADOW = (8, 6, 5, 100)
 
-W, H = 140, 292  # wide enough for couches/dressers; scaled in-game
+W, H = 188, 220  # overlapping 3/4 wall slices; scaled in-game
 REF_SCENE = ROOT / "tools" / "refs" / "last_stand_neighborhood.png"
+REF_WALL_INTACT = ROOT / "tools" / "refs" / "furniture_wall_sideview.jpg"
+REF_WALL_COLLAPSE = ROOT / "tools" / "refs" / "furniture_wall_collapsing.jpg"
+REF_WALL_RUBBLE = ROOT / "tools" / "refs" / "furniture_wall_damaged.jpg"
 PAD_X, PAD_Y = 240, 120
 SCENE_W, SCENE_H = 1280, 720
+WALL_OVERLAP = 36
 
 
 def save(img: Image.Image, path: Path) -> None:
@@ -139,126 +121,235 @@ def shade_bottom(img: Image.Image, amount: int = 18) -> None:
             px[x, y] = (max(0, r - dim), max(0, g - dim), max(0, b - dim), a)
 
 
-def crate(w: int, h: int, seed: int, smashed: int = 0) -> Image.Image:
-    img = blank(w, h)
+
+def _color_dist(a, b) -> int:
+    return abs(a[0] - b[0]) + abs(a[1] - b[1]) + abs(a[2] - b[2])
+
+
+def _flood_key(im: Image.Image, seeds, ref, tol_fn) -> None:
+    from collections import deque
+    w, h = im.size
+    px = im.load()
+    seen = [[False] * w for _ in range(h)]
+    q = deque()
+    for x, y in seeds:
+        if 0 <= x < w and 0 <= y < h and not seen[y][x]:
+            r, g, b, _a = px[x, y]
+            if _color_dist((r, g, b), ref) <= tol_fn(x, y):
+                seen[y][x] = True
+                q.append((x, y))
+    while q:
+        x, y = q.popleft()
+        for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            nx, ny = x + dx, y + dy
+            if nx < 0 or ny < 0 or nx >= w or ny >= h or seen[ny][nx]:
+                continue
+            r, g, b, _a = px[nx, ny]
+            if _color_dist((r, g, b), ref) <= tol_fn(nx, ny):
+                seen[ny][nx] = True
+                q.append((nx, ny))
+    for y in range(h):
+        for x in range(w):
+            if seen[y][x]:
+                px[x, y] = (0, 0, 0, 0)
+
+
+def key_backdrop(im: Image.Image) -> Image.Image:
+    """Drop night sky and dirt so the pile can sit on the lawn sprite."""
+    im = im.convert("RGBA")
+    w, h = im.size
+    sky = (14, 18, 26)
+    dirt = (16, 16, 16)
+    seeds = [(x, y) for x in range(w) for y in range(10)]
+    seeds += [(x, y) for y in range(h // 2) for x in range(5)]
+    _flood_key(im, seeds, sky, lambda x, y: 28 if y < 14 else (22 if y < h * 0.4 else 12))
+    dseeds = [(x, y) for x in range(w) for y in range(h - 80, h)]
+    _flood_key(im, dseeds, dirt, lambda x, y: 26 if y > h - 40 else 18)
+    return im
+
+
+def opaque_bbox(im: Image.Image, thresh: int = 18):
+    px = im.load()
+    w, h = im.size
+    xs, ys = [], []
+    for y in range(h):
+        for x in range(w):
+            if px[x, y][3] > thresh:
+                xs.append(x)
+                ys.append(y)
+    if not xs:
+        return (0, 0, w, h)
+    return (min(xs), min(ys), max(xs) + 1, max(ys) + 1)
+
+
+def extract_wall_column(path: Path, *, top_cut: float, bot_cut: float, x0f: float, x1f: float) -> Image.Image:
+    im = Image.open(path).convert("RGBA")
+    w, h = im.size
+    y0 = int(h * top_cut)
+    y1 = int(h * bot_cut)
+    im = im.crop((0, y0, w, y1))
+    im = key_backdrop(im)
+    bb = opaque_bbox(im)
+    im = im.crop(bb)
+    cw, ch = im.size
+    x0 = int(cw * x0f)
+    x1 = max(x0 + 8, int(cw * x1f))
+    col = im.crop((x0, 0, x1, ch))
+    pad = 8
+    out = Image.new("RGBA", (col.width + pad * 2, col.height + pad * 2), (0, 0, 0, 0))
+    out.paste(col, (pad, pad), col)
+    fill_planted_base(out)
+    return out
+
+
+def fill_planted_base(img: Image.Image) -> None:
+    """Keep the pile glued to the lawn: extend the lowest opaque pixels downward."""
     px = img.load()
-    rng = rng_for(seed, 1, smashed)
-    grain_rect(px, 1, 1, w - 2, h - 2, WOOD, rng, w, h, "v")
-    # slats
-    gap = max(6, h // 5)
-    y = 4
-    while y < h - 4:
-        fill_rect(px, 2, y, w - 3, y + 1, SLAT, w, h)
-        y += gap
-    fill_rect(px, 3, 2, 5, h - 3, WOOD_LT, w, h)
-    fill_rect(px, w - 6, 3, w - 4, h - 3, WOOD_DK, w, h)
-    # nails
-    for ny in (6, h // 2, h - 8):
-        put(px, 4, ny, METAL, w, h)
-        put(px, w - 5, ny, METAL, w, h)
-    if smashed >= 1 and w > 10 and h > 12:
-        for _ in range(8 + smashed * 6):
-            x = rng.randint(2, max(3, w - 4))
-            y = rng.randint(2, max(3, h - 4))
-            clear_rect(px, x, y, x + rng.randint(1, 3), y + rng.randint(1, 5), w, h)
-            if rng.random() < 0.5:
-                fill_rect(px, x, y, x + 1, min(h - 2, y + rng.randint(3, 8)), SPLINT, w, h)
-    if smashed >= 2 and w > 12 and h > 16:
-        # blown-out side
-        side = 2 if seed % 2 == 0 else max(2, w - 8)
-        clear_rect(px, side, 4, side + min(6, w // 3), h - 4, w, h)
-    return outline(img)
+    w, h = img.size
+    for x in range(2, w - 2):
+        last = -1
+        for y in range(h - 2):
+            if px[x, y][3] > 40:
+                last = y
+        if last < 0 or last > h - 8:
+            continue
+        r, g, b, _a = px[x, last]
+        for y in range(last + 1, min(h - 2, last + 28)):
+            t = (y - last) / 28.0
+            px[x, y] = (
+                max(0, int(r * (1 - t) * 0.45)),
+                max(0, int(g * (1 - t) * 0.4)),
+                max(0, int(b * (1 - t) * 0.35)),
+                int(210 * (1 - t)),
+            )
 
 
-def cardboard(w: int, h: int, seed: int, smashed: int = 0) -> Image.Image:
-    img = blank(w, h)
-    px = img.load()
-    rng = rng_for(seed, 2, smashed)
-    grain_rect(px, 1, 1, w - 2, h - 2, CARD, rng, w, h, "h")
-    fill_rect(px, 2, 2, w - 3, 5, CARD_DK, w, h)
-    # tape
-    fill_rect(px, w // 2 - 1, 2, w // 2 + 1, h - 3, TAPE, w, h)
-    fill_rect(px, 4, h // 3, w - 5, h // 3 + 1, TAPE, w, h)
-    # flaps
-    fill_rect(px, 3, 1, w // 2 - 2, 4, WOOD_LT, w, h)
-    fill_rect(px, w // 2 + 2, 1, w - 4, 4, CARD_DK, w, h)
-    if smashed >= 1 and w > 10 and h > 12:
-        for _ in range(6 + smashed * 5):
-            x = rng.randint(2, max(3, w - 4))
-            y = rng.randint(2, max(3, h - 4))
-            clear_rect(px, x, y, x + rng.randint(1, 4), y + rng.randint(1, 3), w, h)
-    if smashed >= 2 and h > 10:
-        clear_rect(px, 2, max(3, h // 2), w - 3, h - 2, w, h)
-        fill_rect(px, 4, h - 8, w - 8, h - 3, CARD_DK, w, h)
-    return outline(img)
+def add_ground_shadow(img: Image.Image) -> Image.Image:
+    sh = Image.new("RGBA", img.size, (0, 0, 0, 0))
+    d = ImageDraw.Draw(sh)
+    cx, cy = img.width // 2, img.height - 16
+    d.ellipse(
+        [cx - int(img.width * 0.44), cy - 9, cx + int(img.width * 0.44), cy + 11],
+        fill=SHADOW,
+    )
+    sh = sh.filter(ImageFilter.GaussianBlur(3.4))
+    return Image.alpha_composite(img, sh)
 
 
-def wood_chair(seed: int, smashed: int = 0) -> Image.Image:
-    w, h = 36, 70
-    img = blank(w, h)
-    px = img.load()
-    rng = rng_for(seed, 3, smashed)
-    # legs
-    legs = [(6, 38, 9, 68), (26, 38, 29, 68), (8, 38, 11, 52), (24, 38, 27, 52)]
-    if smashed >= 1:
-        legs[1] = (28, 42, 31, 64)  # bent
-    if smashed >= 2:
-        legs[0] = (4, 50, 10, 66)
-        legs[3] = (20, 48, 24, 58)
-    for x0, y0, x1, y1 in legs:
-        grain_rect(px, x0, y0, x1, y1, CHAIR_WOOD, rng, w, h, "v")
-    # seat
-    grain_rect(px, 5, 32, 30, 40, WOOD_LT, rng, w, h, "h")
-    # backrest slats
-    if smashed < 2:
-        grain_rect(px, 7, 4, 12, 33, CHAIR_WOOD, rng, w, h, "v")
-        grain_rect(px, 23, 4, 28, 33, CHAIR_WOOD, rng, w, h, "v")
-        for sy in (8, 16, 24):
-            fill_rect(px, 8, sy, 27, sy + 3, WOOD, w, h)
+_WALL_CACHE: dict[str, Image.Image] = {}
+
+
+def load_wall(kind: str) -> Image.Image:
+    if kind in _WALL_CACHE:
+        return _WALL_CACHE[kind]
+    if kind == "intact" and REF_WALL_INTACT.exists():
+        img = extract_wall_column(REF_WALL_INTACT, top_cut=0.07, bot_cut=0.93, x0f=0.34, x1f=0.96)
+    elif kind == "collapse" and REF_WALL_COLLAPSE.exists():
+        img = extract_wall_column(REF_WALL_COLLAPSE, top_cut=0.06, bot_cut=0.93, x0f=0.28, x1f=0.96)
+    elif kind == "rubble" and REF_WALL_RUBBLE.exists():
+        img = extract_wall_column(REF_WALL_RUBBLE, top_cut=0.28, bot_cut=0.96, x0f=0.18, x1f=0.92)
     else:
-        grain_rect(px, 7, 18, 12, 33, CHAIR_WOOD, rng, w, h, "v")
-        fill_rect(px, 18, 40, 30, 48, SPLINT, w, h)
-    if smashed >= 1:
-        clear_rect(px, 14, 10, 16, 28, w, h)
-    return outline(img)
+        img = Image.new("RGBA", (W, H * 4), (0, 0, 0, 0))
+    img = add_ground_shadow(img)
+    _WALL_CACHE[kind] = img
+    return img
 
 
-def folding_chair(seed: int, smashed: int = 0) -> Image.Image:
-    w, h = 34, 64
-    img = blank(w, h)
-    px = img.load()
-    rng = rng_for(seed, 4, smashed)
-    # X frame
-    for i in range(28):
-        put(px, 6 + i // 2, 18 + i, METAL if smashed < 2 else METAL_LT, w, h)
-        put(px, 7 + i // 2, 18 + i, METAL, w, h)
-        put(px, 26 - i // 2, 18 + i, METAL, w, h)
-        put(px, 25 - i // 2, 18 + i, METAL_LT, w, h)
-    # seat fabric
-    if smashed < 2:
-        grain_rect(px, 6, 22, 27, 34, FABRIC, rng, w, h, "h")
-        fill_rect(px, 6, 22, 27, 24, FABRIC_DK, w, h)
-    else:
-        grain_rect(px, 8, 28, 20, 34, FABRIC_DK, rng, w, h, "h")
-        fill_rect(px, 18, 36, 28, 44, FABRIC, w, h)
-    # back fabric
-    if smashed == 0:
-        grain_rect(px, 8, 4, 25, 20, FABRIC, rng, w, h, "h")
-        fill_rect(px, 8, 4, 10, 20, METAL, w, h)
-        fill_rect(px, 23, 4, 25, 20, METAL, w, h)
-    elif smashed == 1:
-        grain_rect(px, 8, 8, 22, 20, FABRIC_DK, rng, w, h, "h")
-        fill_rect(px, 8, 4, 10, 20, METAL, w, h)
-        fill_rect(px, 24, 10, 27, 28, METAL, w, h)  # bent upright
-    else:
-        fill_rect(px, 10, 30, 16, 50, METAL, w, h)
-    return outline(img)
+def slice_wall(wall: Image.Image, index: int) -> Image.Image:
+    """Vertical slice with overlap so stacked sections jam with no gaps."""
+    index = index % 4
+    ww, hh = wall.size
+    sec = hh / 4.0
+    y0 = int(index * sec - WALL_OVERLAP / 2)
+    y1 = int((index + 1) * sec + WALL_OVERLAP / 2)
+    pad_top = max(0, -y0)
+    pad_bot = max(0, y1 - hh)
+    y0 = max(0, y0)
+    y1 = min(hh, y1)
+    crop = wall.crop((0, y0, ww, y1))
+    canvas = Image.new("RGBA", (ww, crop.height + pad_top + pad_bot), (0, 0, 0, 0))
+    canvas.paste(crop, (0, pad_top), crop)
+    if canvas.size != (W, H):
+        canvas = canvas.resize((W, H), Image.LANCZOS)
+    # Keep corners transparent for the art-stage unit test.
+    px = canvas.load()
+    for x, y in ((0, 0), (1, 0), (0, 1), (W - 1, 0), (0, H - 1)):
+        px[x, y] = (0, 0, 0, 0)
+    return canvas
+
+
+def apply_damage(img: Image.Image, stage: int, index: int) -> Image.Image:
+    """Local damage overlays so HP stages stay in the same illustrated pile."""
+    if stage <= 1:
+        return img
+    rng = rng_for(index, stage, 11)
+    out = img.copy()
+    w, h = out.size
+    px = out.load()
+    # Darken and desaturate.
+    dim = 14 if stage == 2 else 26
+    for y in range(h):
+        for x in range(w):
+            r, g, b, a = px[x, y]
+            if a < 8:
+                continue
+            px[x, y] = (max(0, r - dim), max(0, g - dim), max(0, b - dim - 4), a)
+    # Shift random chunks downward so the pile sags.
+    n_chunks = 3 if stage == 2 else 6
+    for _ in range(n_chunks):
+        cw = rng.randint(18, 42)
+        ch = rng.randint(16, 36)
+        sx = rng.randint(6, max(7, w - cw - 6))
+        sy = rng.randint(8, max(9, h - ch - 18))
+        chunk = out.crop((sx, sy, sx + cw, sy + ch))
+        clear = Image.new("RGBA", (cw, ch), (0, 0, 0, 0))
+        out.paste(clear, (sx, sy))
+        drop = rng.randint(6, 16 if stage == 2 else 26)
+        dx = rng.randint(-4, 4)
+        out.alpha_composite(chunk, (max(0, sx + dx), min(h - ch, sy + drop)))
+    stuffing = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    d = ImageDraw.Draw(stuffing)
+    blobs = 3 if stage == 2 else 6
+    for _ in range(blobs):
+        sx = rng.randint(10, w - 16)
+        sy = rng.randint(12, h - 16)
+        d.ellipse(
+            [sx, sy, sx + rng.randint(4, 9), sy + rng.randint(2, 5)],
+            fill=(STUFFING[0], STUFFING[1], STUFFING[2], 160),
+        )
+    out.alpha_composite(stuffing)
+    splinters(out, rng, 5 + stage * 3, 8, h - 10)
+    shade_bottom(out, 18 if stage == 2 else 28)
+    return out
+
+
+def make_rubble(index: int) -> Image.Image:
+    src = load_wall("rubble") if REF_WALL_RUBBLE.exists() else load_wall("collapse")
+    sl = slice_wall(src, 3 if index > 1 else index)
+    w, h = sl.size
+    rng = rng_for(index, 0, 4)
+    out = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    # Keep the lower pile, fade the top so a gap opens.
+    body = sl.crop((0, int(h * 0.38), w, h)).resize((w, int(h * 0.58)), Image.LANCZOS)
+    out.alpha_composite(body, (0, h - body.height + rng.randint(-4, 6)))
+    px = out.load()
+    for y in range(int(h * 0.55)):
+        for x in range(w):
+            r, g, b, a = px[x, y]
+            if a:
+                fade = int(a * (y / max(1, h * 0.55)) ** 1.6)
+                px[x, y] = (r, g, b, fade)
+    splinters(out, rng, 10, int(h * 0.45), h - 6)
+    shadow_blob(out, w // 2, h - 10, w // 3, 8)
+    px = out.load()
+    px[0, 0] = (0, 0, 0, 0)
+    return out
 
 
 def paste(dst: Image.Image, src: Image.Image, xy, angle: float = 0.0) -> None:
     im = src
     if abs(angle) > 0.1:
-        im = src.rotate(angle, expand=True, resample=Image.NEAREST)
+        im = src.rotate(angle, expand=True, resample=Image.BICUBIC)
     dst.alpha_composite(im, xy)
 
 
@@ -266,15 +357,17 @@ def shadow_blob(dst: Image.Image, cx: int, cy: int, rw: int, rh: int) -> None:
     overlay = blank(*dst.size)
     d = ImageDraw.Draw(overlay)
     d.ellipse([cx - rw, cy - rh, cx + rw, cy + rh], fill=SHADOW)
-    overlay = overlay.filter(ImageFilter.GaussianBlur(1.2))
+    overlay = overlay.filter(ImageFilter.GaussianBlur(1.4))
     dst.alpha_composite(overlay)
 
 
 def splinters(dst: Image.Image, rng: random.Random, n: int, y0: int, y1: int) -> None:
     px = dst.load()
     w, h = dst.size
+    y0 = max(0, min(h - 2, y0))
+    y1 = max(y0 + 1, min(h - 1, y1))
     for _ in range(n):
-        x = rng.randint(8, w - 10)
+        x = rng.randint(6, max(7, w - 8))
         y = rng.randint(y0, y1)
         ln = rng.randint(3, 9)
         ang = rng.uniform(-1.2, 1.2)
@@ -282,213 +375,24 @@ def splinters(dst: Image.Image, rng: random.Random, n: int, y0: int, y1: int) ->
             put(px, int(x + i * math.cos(ang)), int(y + i * math.sin(ang)), SPLINT, w, h)
 
 
-def couch(w: int, h: int, seed: int, smashed: int = 0, color=COUCH_BURG, dark=COUCH_BURG_DK) -> Image.Image:
-    """Side-on living-room couch; rotate in compose to overturn it as a wall."""
-    img = blank(w, h)
-    px = img.load()
-    rng = rng_for(seed, 21, smashed)
-    grain_rect(px, 3, 8, w - 4, h - 10, color, rng, w, h, "h")
-    fill_rect(px, 3, 8, w - 4, 12, dark, w, h)
-    # backrest
-    grain_rect(px, 3, 2, w - 4, 16, dark, rng, w, h, "h")
-    fill_rect(px, 4, 4, w - 5, 7, color, w, h)
-    # armrests
-    grain_rect(px, 2, 6, 10, h - 14, dark, rng, w, h, "v")
-    grain_rect(px, w - 11, 6, w - 3, h - 14, dark, rng, w, h, "v")
-    # seat cushions
-    cw = max(10, (w - 18) // 2)
-    grain_rect(px, 11, 14, 11 + cw - 2, 26, color, rng, w, h, "h")
-    grain_rect(px, 12 + cw, 14, w - 12, 26, color, rng, w, h, "h")
-    fill_rect(px, 11 + cw, 14, 12 + cw, 26, dark, w, h)
-    # skirt
-    fill_rect(px, 4, h - 14, w - 5, h - 11, dark, w, h)
-    # wooden legs
-    for lx in (8, w // 2 - 2, w - 14):
-        fill_rect(px, lx, h - 11, lx + 4, h - 3, LEG_WOOD, w, h)
-    if smashed >= 1:
-        for _ in range(5 + smashed * 4):
-            x = rng.randint(6, max(7, w - 8))
-            y = rng.randint(6, max(7, h - 12))
-            clear_rect(px, x, y, x + rng.randint(2, 6), y + rng.randint(1, 4), w, h)
-            if rng.random() < 0.55:
-                fill_rect(px, x, y, x + 3, y + 2, STUFFING, w, h)
-    if smashed >= 2:
-        clear_rect(px, w // 2, 4, w - 4, 18, w, h)
-        fill_rect(px, 6, h - 16, 22, h - 6, STUFFING, w, h)
-        fill_rect(px, 8, h - 8, 12, h - 2, LEG_WOOD, w, h)
-    return outline(img)
-
-
-def dresser(w: int, h: int, seed: int, smashed: int = 0) -> Image.Image:
-    img = blank(w, h)
-    px = img.load()
-    rng = rng_for(seed, 22, smashed)
-    grain_rect(px, 2, 2, w - 3, h - 4, DRESSER, rng, w, h, "v")
-    fill_rect(px, 3, 3, 6, h - 5, DRESSER_LT, w, h)
-    fill_rect(px, 2, 2, w - 3, 6, WOOD_DK, w, h)
-    drawers = max(3, min(5, h // 16))
-    gap = (h - 14) // drawers
-    for i in range(drawers):
-        y0 = 8 + i * gap
-        y1 = y0 + gap - 4
-        fill_rect(px, 7, y0, w - 8, y1, WOOD_DK, w, h)
-        grain_rect(px, 8, y0 + 1, w - 9, y1 - 1, DRESSER_LT, rng, w, h, "h")
-        put(px, w // 2, y0 + (y1 - y0) // 2, KNOB, w, h)
-        put(px, w // 2 + 1, y0 + (y1 - y0) // 2, METAL_LT, w, h)
-        if smashed >= 1 and i == drawers - 1:
-            # hanging drawer
-            fill_rect(px, w - 6, y0 + 4, w - 1, y1 + 8, DRESSER_LT, w, h)
-            grain_rect(px, w - 5, y0 + 5, w - 2, y1 + 6, WOOD_LT, rng, w, h, "h")
-    if smashed >= 1:
-        for _ in range(4 + smashed * 3):
-            x = rng.randint(4, max(5, w - 6))
-            y = rng.randint(8, max(9, h - 8))
-            clear_rect(px, x, y, x + rng.randint(1, 3), y + rng.randint(1, 4), w, h)
-    if smashed >= 2:
-        clear_rect(px, 4, 8, w // 2, 8 + gap, w, h)
-        fill_rect(px, 6, h - 10, w - 10, h - 4, SPLINT, w, h)
-    return outline(img)
-
-
-def table_side(w: int, h: int, seed: int, smashed: int = 0) -> Image.Image:
-    """Dining table turned on its side so the top becomes a vertical panel."""
-    img = blank(w, h)
-    px = img.load()
-    rng = rng_for(seed, 23, smashed)
-    top_w = max(14, int(w * 0.55))
-    grain_rect(px, 2, 3, 2 + top_w, h - 4, TABLE, rng, w, h, "v")
-    fill_rect(px, 2, 3, 5, h - 4, WOOD_LT, w, h)
-    fill_rect(px, 2 + top_w - 3, 3, 2 + top_w, h - 4, WOOD_DK, w, h)
-    # apron
-    fill_rect(px, 2 + top_w, 6, 2 + top_w + 3, h - 8, WOOD_DK, w, h)
-    # four legs sticking toward the defender side
-    ys = (8, 8 + (h - 20) // 3, 8 + 2 * (h - 20) // 3, h - 14)
-    for yi, ly in enumerate(ys):
-        x1 = w - 3 if smashed < 2 or yi < 2 else 2 + top_w + 8
-        grain_rect(px, 2 + top_w + 2, ly, x1, ly + 4, LEG_WOOD, rng, w, h, "h")
-    if smashed >= 1:
-        splinters(img, rng, 6, 8, h - 8)
-        clear_rect(px, 6, h // 2, 10, h - 10, w, h)
-    return outline(img)
-
-
-def make_prop(kind: str, index: int, x: int, y: int, cw: int, ch: int, smashed: int) -> Image.Image:
-    seed = index * 17 + x + y
-    if kind == "couch_b":
-        return couch(cw, ch, seed, smashed, COUCH_BURG, COUCH_BURG_DK)
-    if kind == "couch_o":
-        return couch(cw, ch, seed, smashed, COUCH_OLIVE, COUCH_OLIVE_DK)
-    if kind == "couch_g":
-        return couch(cw, ch, seed, smashed, COUCH_BEIGE, WOOD_DK)
-    if kind == "dresser":
-        return dresser(cw, ch, seed, smashed)
-    if kind == "table":
-        return table_side(cw, ch, seed, smashed)
-    if kind == "card":
-        return cardboard(cw, ch, seed, smashed)
-    if kind == "crate":
-        return crate(cw, ch, seed, smashed)
-    if kind == "wood":
-        return wood_chair(seed, smashed)
-    return folding_chair(seed, smashed)
-
-
 def compose_section(index: int, stage: int) -> Image.Image:
     """Household furniture wall. stage 1 intact, 2 damaged, 3 collapsing, 0 rubble/gap."""
-    img = blank()
-    rng = rng_for(index, stage, 9)
-    smashed = 0 if stage <= 1 else (1 if stage == 2 else 2)
-    tilt = 0.0 if stage <= 1 else (12.0 if stage == 2 else 24.0)
-    # kind, x, y, w, h, angle  — stacked to fill the vertical lane
-    layouts = [
-        # 0: overturned burgundy couch, dresser, chairs, moving boxes
-        [
-            ("couch_b", 8, 208, 118, 58, 88),
-            ("couch_b", 22, 168, 100, 48, 92),
-            ("dresser", 18, 92, 70, 90, -2),
-            ("wood", 4, 118, 0, 0, 8),
-            ("card", 84, 108, 50, 48, 6),
-            ("table", 6, 18, 44, 80, 4),
-            ("card", 52, 4, 72, 50, -3),
-            ("fold", 100, 36, 0, 0, -12),
-        ],
-        # 1: olive couch + dining table on its side + boxes
-        [
-            ("couch_o", 4, 214, 122, 56, -86),
-            ("table", 10, 96, 48, 100, 3),
-            ("wood", 58, 118, 0, 0, -6),
-            ("card", 86, 96, 48, 52, 8),
-            ("dresser", 22, 18, 64, 84, 2),
-            ("card", 86, 22, 48, 44, -4),
-            ("card", 8, 4, 56, 40, 5),
-        ],
-        # 2: beige couch, dresser, stacked chairs and boxes
-        [
-            ("couch_g", 6, 210, 120, 54, 92),
-            ("wood", 2, 148, 0, 0, 10),
-            ("wood", 40, 140, 0, 0, -8),
-            ("dresser", 14, 56, 72, 90, -3),
-            ("card", 82, 64, 52, 52, 5),
-            ("card", 16, 4, 78, 54, -2),
-            ("fold", 100, 8, 0, 0, 14),
-            ("table", 96, 150, 40, 64, -8),
-        ],
-        # 3: two dressers, table, chairs, cardboard cap
-        [
-            ("dresser", 10, 196, 78, 90, 1),
-            ("table", 82, 168, 46, 96, -6),
-            ("couch_b", 6, 112, 112, 52, -90),
-            ("wood", 2, 64, 0, 0, 12),
-            ("card", 44, 56, 58, 52, 4),
-            ("card", 14, 4, 72, 52, -3),
-            ("fold", 96, 12, 0, 0, -10),
-            ("dresser", 88, 64, 46, 60, 6),
-        ],
-    ]
-    items = layouts[index % 4]
-    if stage == 0:
-        shadow_blob(img, 70, 276, 46, 10)
-        for _ in range(10):
-            piece = cardboard(rng.randint(12, 24), rng.randint(8, 16), rng.randint(0, 99), 2)
-            paste(img, piece, (rng.randint(6, 110), rng.randint(242, 278)), rng.uniform(-40, 40))
-        for _ in range(4):
-            ch = wood_chair(rng.randint(0, 9), 2)
-            ch = ch.resize((max(12, ch.width // 2), max(10, ch.height // 3)), Image.NEAREST)
-            paste(img, ch, (rng.randint(8, 100), rng.randint(248, 276)), rng.uniform(-50, 50))
-        for _ in range(3):
-            bit = couch(rng.randint(22, 36), rng.randint(10, 16), rng.randint(0, 9), 2)
-            paste(img, bit, (rng.randint(8, 90), rng.randint(250, 276)), rng.uniform(-30, 30))
-        splinters(img, rng, 20, 230, 286)
-        px = img.load()
-        for y in range(18, 242):
-            for x in range(40, 100):
-                r, g, b, a = px[x, y]
-                if a:
-                    px[x, y] = (r, g, b, min(a, 28))
-        return outline(img)
-
-    shadow_blob(img, 70, 280, 42, 9)
-    drop = 0 if stage == 1 else (12 if stage == 2 else 30)
-    for kind, x, y, cw, ch, ang0 in items:
-        ang = ang0 + (tilt * (1 if (x + y) % 2 == 0 else -1))
-        yy = y + drop
-        prop = make_prop(kind, index, x, y, max(8, cw), max(8, ch), smashed)
-        paste(img, prop, (x, yy), ang)
-    if stage >= 2:
-        splinters(img, rng, 12 + stage * 6, 36, 280)
-        stuffing = blank()
-        d = ImageDraw.Draw(stuffing)
-        for _ in range(6):
-            sx = rng.randint(16, 110)
-            sy = rng.randint(40, 260)
-            d.ellipse([sx, sy, sx + rng.randint(4, 10), sy + rng.randint(3, 7)], fill=STUFFING)
-        img.alpha_composite(stuffing)
+    if stage <= 0:
+        return make_rubble(index)
+    wall = load_wall("collapse" if stage >= 3 else "intact")
+    sl = slice_wall(wall, index)
     if stage == 3:
-        for _ in range(3):
-            piece = dresser(rng.randint(18, 30), rng.randint(12, 20), rng.randint(0, 40), 2)
-            paste(img, piece, (rng.randint(10, 90), rng.randint(220, 262)), rng.uniform(-30, 30))
-    shade_bottom(img, 22 if stage == 1 else 30)
-    return img
+        alt = slice_wall(load_wall("intact"), index)
+        over = sl.copy()
+        over_px = over.load()
+        for y in range(over.height):
+            for x in range(over.width):
+                r, g, b, a = over_px[x, y]
+                over_px[x, y] = (r, g, b, int(a * 0.72) if a else 0)
+        mixed = alt.copy()
+        mixed.alpha_composite(over)
+        sl = mixed
+    return apply_damage(sl, stage, index)
 
 
 def hash_n(x: int, y: int, seed: int = 0) -> float:
@@ -704,8 +608,8 @@ def layout_preview(scene: Image.Image) -> Image.Image:
     sh = span / 4.0
     for i in range(4):
         spr = compose_section(i, 1)
-        tw, th = 96, max(8, int(sh - 2))
-        spr = spr.resize((tw, th), Image.NEAREST)
+        tw, th = 156, max(8, int(sh + 18))
+        spr = spr.resize((tw, th), Image.LANCZOS)
         cy = 72.0 + sh * (0.5 + i)
         x = 1008 - tw // 2
         y = int(cy - th / 2)

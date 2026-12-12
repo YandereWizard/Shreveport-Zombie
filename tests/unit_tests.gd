@@ -26,6 +26,7 @@ func run(args: PackedStringArray) -> void:
 	_test_barricade_sections()
 	_test_barricade_art_stages()
 	_test_last_stand_layout()
+	await _test_y_perspective_scale()
 	_test_scavenge_and_survivors()
 	await _test_daytime_map_and_daylight_loop()
 	await _test_day_plan_multiselect_and_recap()
@@ -747,14 +748,15 @@ func _test_shots_pass_intact_barricade() -> void:
 			body != null and int(body.collision_layer) == CombatResolver.PHYSICS_LAYER_BARRICADE,
 			"layer=%s" % (body.collision_layer if body else -1)
 		)
-	var lawn_x: float = BarricadeSystem.DEFENSE_MAX_X - 8.0
+	var res_loc: LocationData = Catalog.get_location("residential")
+	var lawn_x: float = res_loc.resolved_player_max_x() - 8.0 if res_loc else BarricadeSystem.DEFENSE_MAX_X - 8.0
 	var lane_y: float = BarricadeSystem.section_center_y(1)
 	player.global_position = Vector2(lawn_x, lane_y)
 	_silence_night_combat(night, player)
 	var dist_from_wall: float = player.global_position.x - BarricadeSystem.BARRICADE_X
 	_ok(
 		"player_far_back_on_lawn",
-		dist_from_wall >= 180.0 and not is_equal_approx(player.global_position.x, BarricadeSystem.DEFENSE_MIN_X),
+		dist_from_wall >= 90.0 and not is_equal_approx(player.global_position.x, BarricadeSystem.DEFENSE_MIN_X),
 		"x=%s dist=%s" % [player.global_position.x, dist_from_wall]
 	)
 	var firearms: Array = []
@@ -1004,6 +1006,28 @@ func _test_last_stand_layout() -> void:
 	_ok("house_right_of_wall", BarricadeSystem.HOUSE_X > BarricadeSystem.BARRICADE_X)
 	_ok("house_behind_defender_lane", BarricadeSystem.HOUSE_X >= BarricadeSystem.DEFENSE_MIN_X)
 	_ok("furniture_visual_wider_than_hitbox", BarricadeSystem.BARRICADE_VISUAL_WIDTH > BarricadeSystem.SECTION_WIDTH)
+	_ok(
+		"residential_lane_4_to_7_bodies",
+		loc.defense_lane_body_widths >= 4.0 and loc.defense_lane_body_widths <= 7.0,
+		"w=%s" % loc.defense_lane_body_widths
+	)
+	_ok(
+		"residential_lane_px_band",
+		loc.defense_lane_width_px() >= 96.0 and loc.defense_lane_width_px() <= 168.0,
+		"px=%s" % loc.defense_lane_width_px()
+	)
+	var comm: LocationData = Catalog.get_location("commercial")
+	_ok(
+		"commercial_lane_configurable_wider",
+		comm != null and comm.defense_lane_body_widths > loc.defense_lane_body_widths,
+		"res=%s comm=%s" % [loc.defense_lane_body_widths, comm.defense_lane_body_widths if comm else -1]
+	)
+	_ok(
+		"perspective_far_smaller_than_near",
+		PerspectiveScale.at_y(BarricadeSystem.PLAYABLE_TOP) < PerspectiveScale.at_y(BarricadeSystem.PLAYABLE_BOTTOM)
+	)
+	var mid_y := 0.5 * (BarricadeSystem.PLAYABLE_TOP + BarricadeSystem.PLAYABLE_BOTTOM)
+	_ok("perspective_mid_near_one", absf(PerspectiveScale.at_y(mid_y) - 1.0) < 0.08, "s=%s" % PerspectiveScale.at_y(mid_y))
 	var depth_n := Node2D.new()
 	depth_n.position = Vector2(100.0, 400.0)
 	DepthSort.apply(depth_n)
@@ -1044,6 +1068,46 @@ func _test_last_stand_layout() -> void:
 	_ok("commercial_same_x", is_equal_approx(float(comm_front.x), float(comm_alley.x)))
 	_ok("player_min_y_allows_lanes", loc.player_max_y - loc.player_min_y > 400.0)
 	_ok("breach_opens_left_field", loc.breach_min_x < loc.barricade_x)
+
+
+func _test_y_perspective_scale() -> void:
+	var zsc: PackedScene = load("res://scenes/entities/zombie.tscn")
+	var z: Node = zsc.instantiate()
+	z.type_id = "standard"
+	add_child(z)
+	await get_tree().process_frame
+	z.global_position = Vector2(200.0, BarricadeSystem.PLAYABLE_TOP)
+	z._last_persp = -1.0
+	z._sync_perspective()
+	var far_s: float = z.sprite.scale.y if z.sprite else 0.0
+	var far_head: CollisionShape2D = z.head.get_node_or_null("CollisionShape2D") if z.head else null
+	var far_head_h: float = (far_head.shape as RectangleShape2D).size.y if far_head and far_head.shape is RectangleShape2D else 0.0
+	z.global_position.y = BarricadeSystem.PLAYABLE_BOTTOM
+	z._last_persp = -1.0
+	z._sync_perspective()
+	var near_s: float = z.sprite.scale.y if z.sprite else 0.0
+	var near_head: CollisionShape2D = z.head.get_node_or_null("CollisionShape2D") if z.head else null
+	var near_head_h: float = (near_head.shape as RectangleShape2D).size.y if near_head and near_head.shape is RectangleShape2D else 0.0
+	_ok("perspective_zombie_near_larger", near_s > far_s * 1.2, "far=%s near=%s" % [far_s, near_s])
+	_ok("perspective_head_hitbox_scales", near_head_h > far_head_h * 1.15, "far=%s near=%s" % [far_head_h, near_head_h])
+	_ok("perspective_world_scale_tracks_sprite", absf(z.world_scale() - near_s) < 0.02, "ws=%s spr=%s" % [z.world_scale(), near_s])
+	z.queue_free()
+	await get_tree().process_frame
+	var psc: PackedScene = load("res://scenes/entities/player.tscn")
+	var p: Node = psc.instantiate()
+	add_child(p)
+	await get_tree().process_frame
+	p.global_position = Vector2(BarricadeSystem.DEFENSE_SPAWN_X, BarricadeSystem.PLAYABLE_TOP)
+	p._last_persp = -1.0
+	p._sync_perspective()
+	var p_far: float = p.sprite.scale.y if p.sprite else 0.0
+	p.global_position.y = BarricadeSystem.PLAYABLE_BOTTOM
+	p._last_persp = -1.0
+	p._sync_perspective()
+	var p_near: float = p.sprite.scale.y if p.sprite else 0.0
+	_ok("perspective_player_near_larger", p_near > p_far * 1.2, "far=%s near=%s" % [p_far, p_near])
+	p.queue_free()
+	await get_tree().process_frame
 
 
 func _test_scavenge_and_survivors() -> void:
@@ -3007,8 +3071,9 @@ func _test_rescued_survivors() -> void:
 	_ok("player_present_for_follow", player != null)
 	if player and dee_n:
 		_ok("dee_not_on_caleb", dee_n.global_position.distance_to(player.global_position) > 10.0, "d=%s" % dee_n.global_position.distance_to(player.global_position))
+		dee_n.global_position.x = BarricadeSystem.DEFENSE_MIN_X + 8.0
 		var start_x: float = dee_n.global_position.x
-		player.global_position.x = player.global_position.x + 160.0
+		player.global_position.x = SurvivorPosts.lane_max_x() - 12.0
 		player.global_position.y = player.global_position.y
 		var saw_walk := false
 		var saw_run := false
@@ -4631,7 +4696,7 @@ func _test_live_playtest_batch() -> void:
 			_ok("arm_gib_tint_%s" % type_id, gib.get("variant_tint") == want_tint, "got=%s want=%s" % [gib.get("variant_tint"), want_tint])
 			_ok(
 				"arm_gib_scale_%s" % type_id,
-				gspr != null and is_equal_approx(gspr.scale.x, want_scale * 1.05),
+				gspr != null and absf(gspr.scale.x - want_scale * 1.05) < 0.02,
 				"scale=%s want=%s" % [gspr.scale.x if gspr else 0.0, want_scale * 1.05]
 			)
 			_ok("arm_gib_texture_%s" % type_id, gspr != null and gspr.texture != null)

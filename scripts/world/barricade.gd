@@ -57,7 +57,7 @@ func _ensure_sections() -> void:
 		var spr := Sprite2D.new()
 		spr.name = "Sprite"
 		spr.centered = true
-		spr.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		spr.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 		spr.z_index = 1
 		holder.add_child(spr)
 		var lab := Label.new()
@@ -150,6 +150,6 @@ func _apply_section_sprite(spr: Sprite2D, index: int, stage: int) -> void:
 	if tw < 1.0 or th < 1.0:
 		return
 	var target_w := BarricadeSystem.BARRICADE_VISUAL_WIDTH
-	var target_h := section_h - 2.0
+	var target_h := section_h + BarricadeSystem.BARRICADE_VISUAL_OVERLAP - 2.0
 	spr.scale = Vector2(target_w / tw, target_h / th)
 	spr.modulate = Color(1, 1, 1, 1)

@@ -16,12 +16,17 @@ const SECTION_HEIGHT := 146.0
 const BARRICADE_X := 1008.0
 const CURB_X := 360.0
 const HOUSE_X := 1108.0
+const BODY_WIDTH_PX := 24.0
+## Fallback lane width (Map 1). Per-map override lives on LocationData.
+const DEFENSE_LANE_BODY_WIDTHS := 5.5
 const DEFENSE_MIN_X := 1044.0
-const DEFENSE_MAX_X := 1256.0
-const DEFENSE_SPAWN_X := 1124.0
+const DEFENSE_MAX_X := DEFENSE_MIN_X + DEFENSE_LANE_BODY_WIDTHS * BODY_WIDTH_PX
+const DEFENSE_SPAWN_X := DEFENSE_MIN_X + DEFENSE_LANE_BODY_WIDTHS * BODY_WIDTH_PX * 0.5
 const ZOMBIE_SPAWN_X := 56.0
 ## Furniture pile is drawn wider than the collision box so couches/dressers read.
-const BARRICADE_VISUAL_WIDTH := 96.0
+const BARRICADE_VISUAL_WIDTH := 156.0
+## Extra sprite height so stacked sections overlap and hide slice seams.
+const BARRICADE_VISUAL_OVERLAP := 28.0
 ## Zombie CharacterBody2D body is 22px wide (half 11). Combined with SECTION_WIDTH/2
 ## the solid box face sits ~37px left of BARRICADE_X. Melee range must be at
 ## least that far out, or move_and_slide pins them in "approach" forever.
@@ -382,13 +387,16 @@ static func melee_section_for(pos: Vector2, line: Dictionary, assigned_section: 
 
 
 static func player_spawn(index: int) -> Vector2:
+	var loc: LocationData = Catalog.get_location(GameState.location_id) if Catalog else null
+	var spawn_x := loc.defense_spawn_x() if loc else DEFENSE_SPAWN_X
+	var max_x := loc.resolved_player_max_x() if loc else DEFENSE_MAX_X
 	var lane_a := 0
 	var lane_b := mini(2, SECTION_COUNT - 1)
 	var y0 := section_center_y(lane_a)
 	var y1 := section_center_y(lane_b)
 	if index % 2 == 0:
-		return Vector2(DEFENSE_SPAWN_X, y0)
-	return Vector2(DEFENSE_SPAWN_X + 52.0, y1)
+		return Vector2(spawn_x, y0)
+	return Vector2(minf(spawn_x + 40.0, max_x - 8.0), y1)
 
 
 static func zombie_spawn(location_id: String, barricade_id: String, lane: int) -> Vector2:
