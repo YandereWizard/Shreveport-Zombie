@@ -1,0 +1,16 @@
+[gd_resource type="Resource" script_class="ZombieData" format=3]
+
+[ext_resource type="Script" path="res://scripts/data/zombie_data.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+id = "heavy"
+display_name = "Heavy Zombie"
+move_speed = 28.0
+max_hp = 250.0
+has_helmet = false
+is_armed = false
+attack_damage = 10.0
+attack_interval = 1.35
+player_attack_damage = 14.0
+survivor_attack_damage = 24.0

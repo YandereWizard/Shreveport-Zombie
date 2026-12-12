@@ -55,10 +55,15 @@ static func zombie_texture(kind: String, frame: int = 0) -> Texture2D:
 		body = Color(0.18, 0.2, 0.22)
 	elif kind == "armed":
 		body = Color(0.24, 0.2, 0.14)
+	elif kind == "heavy":
+		body = Color(0.28, 0.16, 0.14)
 	var skin := Color(0.32, 0.38, 0.28)
+	if kind == "heavy":
+		skin = Color(0.42, 0.34, 0.28)
 	var lean := (frame % 4) - 1
 	var cx := w / 2 + lean
-	_rect(img, cx - 8, 26, 16, 32, body)
+	var bw := 22 if kind == "heavy" else 16
+	_rect(img, cx - bw / 2, 26, bw, 32, body)
 	_rect(img, cx - 14, 30, 8, 6, skin.darkened(0.2))
 	_rect(img, cx + 6, 32, 12, 5, skin.darkened(0.25))
 	_rect(img, cx - 7, 54, 6, 24, body.darkened(0.2))

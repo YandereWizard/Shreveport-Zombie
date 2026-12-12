@@ -150,7 +150,20 @@ func _net_spawn_zombie(
 	var host := get_parent().get_node_or_null("Entities/Zombies")
 	if host == null:
 		host = get_parent()
-	if host and host.get_node_or_null(node_name) != null:
+	var existing: Node = host.get_node_or_null(node_name) if host else null
+	if existing != null:
+		## MultiplayerSpawner already instantiated zombie.tscn (defaults to
+		## standard). Apply the real type so join peers see heavy/armored/armed.
+		if existing.has_method("apply_replicated_spawn"):
+			existing.apply_replicated_spawn(type_id, lane, sprinter, bid, section, pos)
+		else:
+			existing.set("type_id", type_id)
+			existing.set("lane", lane)
+			existing.set("is_sprinter", sprinter)
+			existing.set("starts_running", sprinter)
+			existing.set("target_barricade", bid)
+			existing.set("target_section", section)
+			existing.position = pos
 		return
 	var scene: PackedScene = load("res://scenes/entities/zombie.tscn")
 	if scene == null:

@@ -51,6 +51,8 @@ var gore_overlay: Sprite2D
 var stump_overlay: Sprite2D
 var leg_stump_overlay: Sprite2D
 var head_wound_overlay: Sprite2D
+var hp_bar: ColorRect
+var hp_bar_bg: ColorRect
 var posture: String = CombatResolver.POSTURE_STANDING
 var _leg_gib_spawned: bool = false
 var leg_severed: bool = false
@@ -93,6 +95,7 @@ func _ready() -> void:
 		starts_running = true
 		is_running = true
 	_setup_animation()
+	_ensure_hp_bar()
 	if Net.has_peer(self) and not Net.is_server(self):
 		set_physics_process(true)
 	groan_cd = randf_range(data.groan_interval_min, data.groan_interval_max)
@@ -100,6 +103,52 @@ func _ready() -> void:
 
 func _exit_tree() -> void:
 	set_physics_process(false)
+
+
+## Re-bind catalog data / sprites after MultiplayerSpawner instantiates the
+## default zombie.tscn (type_id = "standard") on a join peer. Spawn RPC and
+## _sync_z both call this so heavy/armored/armed identities survive replication.
+func apply_replicated_type(p_type_id: String, reset_vitals: bool = false) -> void:
+	if p_type_id == "":
+		return
+	var already := (
+		str(type_id) == p_type_id
+		and data != null
+		and str(data.id) == p_type_id
+		and str(sprite_set_id) == ZombieAnimationLibrary.set_for_type(p_type_id)
+	)
+	if already:
+		return
+	type_id = p_type_id
+	data = Catalog.get_zombie(type_id)
+	if data == null:
+		return
+	if reset_vitals:
+		hp = data.max_hp
+		helmet_hp = data.helmet_hp if data.has_helmet else 0.0
+	if not is_inside_tree():
+		return
+	_setup_animation()
+	_ensure_hp_bar()
+
+
+func apply_replicated_spawn(
+	p_type_id: String,
+	p_lane: int,
+	p_sprinter: bool,
+	p_bid: String,
+	p_section: int,
+	p_pos: Vector2
+) -> void:
+	lane = p_lane
+	is_sprinter = p_sprinter
+	starts_running = p_sprinter
+	if p_sprinter:
+		is_running = true
+	target_barricade = p_bid
+	target_section = p_section
+	position = p_pos
+	apply_replicated_type(p_type_id, true)
 
 
 func _setup_animation() -> void:
@@ -311,6 +360,7 @@ func apply_trap_damage(amount: float) -> void:
 	if Net.has_peer(self) and not Net.is_server(self) and not GameState.test_mode:
 		return
 	hp = maxf(0.0, hp - amount)
+	_update_hp_bar()
 	if hp <= 0.0:
 		_die()
 	elif anim_sm:
@@ -519,6 +569,12 @@ func world_scale() -> float:
 	return PerspectiveScale.combined(base_world_scale(), global_position.y)
 
 
+func head_hitbox_scale() -> float:
+	## Head box size stays locked to the standard skinny zombie so headshots
+	## remain the same precision target on tanky archetypes.
+	return ZombieAnimationLibrary.world_scale_for("standard")
+
+
 func rendered_standing_height() -> float:
 	return ZombieAnimationLibrary.standing_height_px(type_id)
 
@@ -529,10 +585,16 @@ func _scaled_rect(r: Rect2) -> Rect2:
 
 
 func _active_head_rect() -> Rect2:
+	var hs := head_hitbox_scale()
+	var s := world_scale()
+	var size := Vector2(20, 24) * hs
 	if is_crawling() or is_falling():
 		var facing := -1.0 if (anim_sm and anim_sm.facing_left) else 1.0
-		return _scaled_rect(Rect2(Vector2(8.0 * facing - 10.0, -20.0), Vector2(22, 18)))
-	return _scaled_rect(HEAD_LOCAL_RECT)
+		var center_down := Vector2((8.0 * facing - 10.0 + 11.0) * s, (-20.0 + 9.0) * s)
+		size = Vector2(22, 18) * hs
+		return Rect2(center_down - size * 0.5, size)
+	var center := Vector2(0.0, -82.0) * s
+	return Rect2(center - size * 0.5, size)
 
 
 func _active_leg_rect() -> Rect2:
@@ -578,6 +640,7 @@ func _apply_weapon_hit(weapon: WeaponData, zone: String) -> void:
 	var res := CombatResolver.apply_hit(state, weapon, zone)
 	hp = float(res.hp)
 	helmet_hp = float(res.helmet_hp)
+	_update_hp_bar()
 	if weapon and weapon.is_melee:
 		apply_knockback(last_hit_dir, CombatResolver.melee_knockback(weapon))
 	last_hit_zone = zone
@@ -640,6 +703,7 @@ func _begin_death() -> void:
 	dying = true
 	alive = false
 	velocity = Vector2.ZERO
+	_update_hp_bar()
 	collision_layer = 0
 	collision_mask = 0
 	if head:
@@ -742,6 +806,7 @@ func _apply_archetype_visual() -> void:
 	_apply_posture_hitboxes()
 	_refresh_wounded_sprite()
 	_sync_gore_overlay_flip()
+	_update_hp_bar()
 
 
 func has_stomach_gore() -> bool:
@@ -800,8 +865,50 @@ func _broadcast_sync() -> void:
 		trap_slow_timer,
 		leg_severed,
 		last_headshot_kill,
-		last_headshot_obliterate
+		last_headshot_obliterate,
+		type_id
 	)
+
+
+func _ensure_hp_bar() -> void:
+	if hp_bar_bg == null:
+		hp_bar_bg = get_node_or_null("HpBarBg") as ColorRect
+	if hp_bar_bg == null:
+		hp_bar_bg = ColorRect.new()
+		hp_bar_bg.name = "HpBarBg"
+		add_child(hp_bar_bg)
+	if hp_bar == null:
+		hp_bar = get_node_or_null("HpBar") as ColorRect
+	if hp_bar == null:
+		hp_bar = ColorRect.new()
+		hp_bar.name = "HpBar"
+		add_child(hp_bar)
+	_update_hp_bar()
+
+
+func _update_hp_bar() -> void:
+	if hp_bar == null or hp_bar_bg == null:
+		return
+	var mx := data.max_hp if data else 90.0
+	var pct := clampf(hp / maxf(mx, 1.0), 0.0, 1.0)
+	var width := 28.0 if type_id != "heavy" else 40.0
+	var y := -rendered_standing_height() - 10.0
+	hp_bar_bg.position = Vector2(-width * 0.5, y)
+	hp_bar_bg.size = Vector2(width, 4.0)
+	hp_bar_bg.color = Color(0.08, 0.06, 0.06, 0.85)
+	hp_bar_bg.z_index = 20
+	hp_bar.position = Vector2(-width * 0.5, y)
+	hp_bar.size = Vector2(width * pct, 4.0)
+	hp_bar.z_index = 21
+	if pct > 0.55:
+		hp_bar.color = Color(0.62, 0.18, 0.14, 1.0) if type_id == "heavy" else Color(0.42, 0.16, 0.12, 1.0)
+	elif pct > 0.28:
+		hp_bar.color = Color(0.72, 0.42, 0.12, 1.0)
+	else:
+		hp_bar.color = Color(0.55, 0.12, 0.10, 1.0)
+	var show := alive and not dying and mx > 0.0
+	hp_bar.visible = show
+	hp_bar_bg.visible = show
 
 
 func _ensure_gore_nodes() -> void:
@@ -1009,19 +1116,21 @@ func _apply_remote_posture(p_posture: String) -> void:
 func _apply_posture_hitboxes() -> void:
 	var facing := -1.0 if (anim_sm and anim_sm.facing_left) else 1.0
 	var s := world_scale()
+	var hs := head_hitbox_scale()
+	var tank := type_id == "heavy"
 	var phys := get_node_or_null("CollisionShape2D") as CollisionShape2D
 	if is_crawling() or is_falling():
-		_set_rect(head, Vector2(18.0 * facing, -12.0) * s, Vector2(16, 14) * s)
-		_set_rect(body, Vector2(2.0 * facing, -8.0) * s, Vector2(28, 14) * s)
+		_set_rect(head, Vector2(18.0 * facing, -12.0) * s, Vector2(16, 14) * hs)
+		_set_rect(body, Vector2(2.0 * facing, -8.0) * s, Vector2(32 if tank else 28, 14) * s)
 		_set_rect(arm, Vector2(10.0 * facing, -10.0) * s, Vector2(14, 12) * s)
 		_set_rect(legs, Vector2(-16.0 * facing, -6.0) * s, Vector2(20, 12) * s)
-		_set_rect_node(phys, Vector2(0.0, -8.0) * s, Vector2(40, 16) * s)
+		_set_rect_node(phys, Vector2(0.0, -8.0) * s, Vector2(44 if tank else 40, 16) * s)
 	else:
-		_set_rect(head, Vector2(0.0, -82.0) * s, Vector2(20, 24) * s)
-		_set_rect(body, Vector2(0.0, -58.0) * s, Vector2(24, 28) * s)
+		_set_rect(head, Vector2(0.0, -82.0) * s, Vector2(20, 24) * hs)
+		_set_rect(body, Vector2(0.0, -52.0 if tank else -58.0) * s, Vector2(32 if tank else 24, 34 if tank else 28) * s)
 		_set_rect(arm, Vector2(8.0, -52.0) * s, Vector2(16, 22) * s)
-		_set_rect(legs, Vector2(0.0, -21.0) * s, Vector2(28, 42) * s)
-		_set_rect_node(phys, Vector2(0.0, -34.0) * s, Vector2(24, 64) * s)
+		_set_rect(legs, Vector2(0.0, -21.0) * s, Vector2(32 if tank else 28, 42) * s)
+		_set_rect_node(phys, Vector2(0.0, -34.0) * s, Vector2(30 if tank else 24, 64) * s)
 
 
 func _set_rect(area: Area2D, pos: Vector2, size: Vector2) -> void:
@@ -1058,10 +1167,13 @@ func _sync_z(
 	p_slow_timer: float = 0.0,
 	p_leg_severed: bool = false,
 	p_headless: bool = false,
-	p_high_overkill: bool = false
+	p_high_overkill: bool = false,
+	p_type_id: String = ""
 ) -> void:
 	if not is_inside_tree():
 		return
+	if p_type_id != "":
+		apply_replicated_type(p_type_id, false)
 	if p_headless:
 		last_headshot_kill = true
 		last_hit_was_headshot = true
@@ -1073,6 +1185,7 @@ func _sync_z(
 	global_position = pos
 	hp = p_hp
 	helmet_hp = p_helm
+	_update_hp_bar()
 	velocity.x = vx
 	snagged = p_snagged
 	snag_timer = p_snag_timer
