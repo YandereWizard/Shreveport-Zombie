@@ -158,7 +158,7 @@ def capture_screenshots() -> None:
     else:
         cmd = [GODOT, "--headless"] + cmd[1:]
     try:
-        run(cmd, cwd=ROOT, timeout=60)
+        run(cmd, cwd=ROOT, timeout=90)
     except Exception as e:
         print("screenshot capture error", e)
     # Always write atmospheric fallback/key art so PR has images

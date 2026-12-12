@@ -32,6 +32,7 @@ func run(args: PackedStringArray) -> void:
 	_test_pause_does_not_freeze()
 	await _test_skinny_zombie_anims()
 	await _test_survivor_anims()
+	await _test_caleb_fire_reload_aim_and_splatter()
 	await _test_zombie_walk_run_pacing()
 	await _test_zombie_barricade_attack_and_death()
 	await _test_live_night_defense_melee_breaks_section()
@@ -541,6 +542,15 @@ func _test_pistol_visual_and_hunting_rifle() -> void:
 		)
 		_ok("headshot_splatter_has_ground_decal", decal_n != null)
 		_ok("headshot_splatter_directional", splat.shot_dir.x < 0.0, "dir=%s" % splat.shot_dir)
+		if splat is HeadshotSplatter:
+			var hs: HeadshotSplatter = splat
+			_ok(
+				"live_splatter_restrained_scale",
+				hs.spray_radius() <= HeadshotSplatter.MAX_SPRAY_RADIUS
+				and (spray_n as Node2D).scale.x <= HeadshotSplatter.MAX_SPRAY_SCALE_X
+				and (mist_n as Node2D).scale.x <= HeadshotSplatter.MAX_MIST_SCALE
+				and (decal_n as Node2D).scale.x <= HeadshotSplatter.MAX_DECAL_SCALE_X
+			)
 	z.queue_free()
 	await get_tree().process_frame
 	var tank_z: Node = zsc.instantiate()
@@ -2110,6 +2120,252 @@ func _test_survivor_anims() -> void:
 	GameState.reset_run_economy()
 	GameState.ensure_player(1, "convict")
 	GameState.phase = GameState.Phase.MENU
+
+
+func _sheet_cell(img: Image, row: int, col: int) -> Image:
+	var cell := Image.create(160, 160, false, Image.FORMAT_RGBA8)
+	cell.blit_rect(img, Rect2i(col * 160, row * 160, 160, 160), Vector2i.ZERO)
+	return cell
+
+
+func _opaque_in_kick_zone(cell: Image) -> int:
+	## Raised-boot leftovers live in the forward thigh pocket. Skip cool gun-metal
+	## so a planted fire pose with a rifle does not look like a kick.
+	var n := 0
+	for y in range(58, 88):
+		for x in range(0, 32):
+			var px := cell.get_pixel(x, y)
+			if px.a < 0.4:
+				continue
+			if px.b >= px.r - 0.04 and maxf(px.r, maxf(px.g, px.b)) < 0.32:
+				continue
+			if px.r > 0.15 and px.r > px.b + 0.04:
+				n += 1
+	return n
+
+
+func _lower_body_mismatch(cell: Image, idle: Image) -> int:
+	var n := 0
+	for y in range(100, 160):
+		for x in range(160):
+			var a := cell.get_pixel(x, y).a > 0.4
+			var b := idle.get_pixel(x, y).a > 0.4
+			if a != b:
+				n += 1
+	return n
+
+
+func _lowest_opaque_y(cell: Image) -> int:
+	for y in range(159, -1, -1):
+		for x in range(160):
+			if cell.get_pixel(x, y).a > 0.4:
+				return y
+	return 0
+
+
+func _hand_centroid_y(cell: Image) -> float:
+	var sy := 0.0
+	var n := 0
+	for y in range(18, 100):
+		for x in range(0, 82):
+			var px := cell.get_pixel(x, y)
+			if px.a < 0.4:
+				continue
+			sy += float(y)
+			n += 1
+	if n == 0:
+		return 0.0
+	return sy / float(n)
+
+
+func _test_caleb_fire_reload_aim_and_splatter() -> void:
+	var tex: Texture2D = load("res://assets/sprites/survivors/survivor_base_sheet.png")
+	_ok("caleb_sheet_for_pose_tests", tex != null)
+	var img: Image = tex.get_image() if tex else null
+	if img and img.is_compressed():
+		img.decompress()
+	_ok("caleb_sheet_image", img != null)
+	if img == null:
+		return
+	var idle_small := _sheet_cell(img, 7, 0)
+	var idle_large := _sheet_cell(img, 0, 0)
+	var idle_melee := _sheet_cell(img, 10, 0)
+	for f in range(4):
+		var fire_s := _sheet_cell(img, 8, f)
+		var kick_s := _opaque_in_kick_zone(fire_s)
+		var low_s := _lower_body_mismatch(fire_s, idle_small)
+		_ok(
+			"small_fire_f%d_grounded" % f,
+			_lowest_opaque_y(fire_s) >= 140 and kick_s < 12 and low_s < 40,
+			"lowest=%s boot_kick=%s lower_mismatch=%s" % [_lowest_opaque_y(fire_s), kick_s, low_s]
+		)
+		var fire_l := _sheet_cell(img, 3, f)
+		var kick_l := _opaque_in_kick_zone(fire_l)
+		var low_l := _lower_body_mismatch(fire_l, idle_large)
+		_ok(
+			"large_fire_f%d_grounded" % f,
+			_lowest_opaque_y(fire_l) >= 140 and kick_l < 12 and low_l < 40,
+			"lowest=%s boot_kick=%s lower_mismatch=%s" % [_lowest_opaque_y(fire_l), kick_l, low_l]
+		)
+	for f in range(5):
+		var melee := _sheet_cell(img, 11, f)
+		var kick_m := _opaque_in_kick_zone(melee)
+		var low_m := _lower_body_mismatch(melee, idle_melee)
+		_ok(
+			"melee_attack_f%d_grounded" % f,
+			_lowest_opaque_y(melee) >= 140 and kick_m < 12 and low_m < 40,
+			"lowest=%s boot_kick=%s lower_mismatch=%s" % [_lowest_opaque_y(melee), kick_m, low_m]
+		)
+	var aim_s := _hand_centroid_y(_sheet_cell(img, 8, 0))
+	var rel_s1 := _hand_centroid_y(_sheet_cell(img, 9, 1))
+	var rel_s2 := _hand_centroid_y(_sheet_cell(img, 9, 2))
+	_ok("small_reload_hand_drops_f1", rel_s1 > aim_s + 6.0, "aim=%s r1=%s" % [aim_s, rel_s1])
+	_ok("small_reload_hand_drops_f2", rel_s2 > aim_s + 6.0, "aim=%s r2=%s" % [aim_s, rel_s2])
+	var aim_l := _hand_centroid_y(_sheet_cell(img, 3, 0))
+	var rel_l1 := _hand_centroid_y(_sheet_cell(img, 4, 1))
+	var rel_l2 := _hand_centroid_y(_sheet_cell(img, 4, 2))
+	_ok("large_reload_hand_drops_f1", rel_l1 > aim_l + 4.0, "aim=%s r1=%s" % [aim_l, rel_l1])
+	_ok("large_reload_hand_drops_f2", rel_l2 > aim_l + 4.0, "aim=%s r2=%s" % [aim_l, rel_l2])
+
+	_ok("arm_tex_small", ResourceLoader.exists(SurvivorAnimationLibrary.arm_texture_path(SurvivorAnimationLibrary.SMALL_WEAPON)))
+	_ok("arm_tex_large", ResourceLoader.exists(SurvivorAnimationLibrary.arm_texture_path(SurvivorAnimationLibrary.LARGE_WEAPON)))
+	_ok("arm_tex_melee", ResourceLoader.exists(SurvivorAnimationLibrary.arm_texture_path(SurvivorAnimationLibrary.MELEE_WEAPON)))
+	_ok("arm_rot_level_left", is_equal_approx(SurvivorAnimationLibrary.arm_rotation_for_aim(PI), 0.0))
+	_ok(
+		"arm_rot_up",
+		absf(angle_difference(SurvivorAnimationLibrary.arm_rotation_for_aim(-PI / 2.0), PI / 2.0)) < 0.2
+	)
+	_ok(
+		"arm_rot_down",
+		absf(angle_difference(SurvivorAnimationLibrary.arm_rotation_for_aim(PI / 2.0), -PI / 2.0)) < 0.2
+	)
+
+	GameState.reset_run_economy()
+	GameState.ensure_player(1, "convict")
+	var scn: PackedScene = load("res://scenes/entities/player.tscn")
+	var p: Node = scn.instantiate()
+	p.name = "1"
+	add_child(p)
+	await get_tree().process_frame
+	p.velocity = Vector2.ZERO
+	p.aim_angle = PI
+	p.reload_left = 0.0
+	p._update_anim(0.0)
+	p._orient_weapon()
+	_ok("aim_arms_idle", p.anim_sm != null and p.anim_sm.uses_aim_arms())
+	_ok("shoulder_pivot_present", p.shoulder_pivot != null and p.arm_sprite != null)
+	_ok("arm_visible_idle", p.shoulder_pivot.visible)
+	var level_rot: float = p.arm_aim_rotation()
+	_ok("arm_tracks_level", absf(level_rot) < 0.25, "rot=%s" % level_rot)
+	p.aim_angle = -PI / 2.0
+	p._update_anim(0.0)
+	p._orient_weapon()
+	var up_rot: float = p.arm_aim_rotation()
+	_ok("arm_tracks_up", absf(angle_difference(up_rot, PI / 2.0)) < 0.35, "rot=%s" % up_rot)
+	p.aim_angle = PI / 2.0
+	p._update_anim(0.0)
+	p._orient_weapon()
+	var down_rot: float = p.arm_aim_rotation()
+	_ok("arm_tracks_down", absf(angle_difference(down_rot, -PI / 2.0)) < 0.35, "rot=%s" % down_rot)
+	p.aim_angle = 0.0
+	p._update_anim(0.0)
+	p._orient_weapon()
+	_ok("arm_flip_right", p.anim_sm != null and p.anim_sm.facing_left == false)
+	_ok("arm_tracks_right", absf(angle_difference(p.arm_aim_rotation(), -PI)) < 0.3, "rot=%s" % p.arm_aim_rotation())
+	p.aim_angle = PI
+	p._update_anim(0.0)
+	GameState.equip_weapon(int(p.peer_id), "pistol")
+	p._sync_weapon_category()
+	p.reload_left = 0.0
+	GameState.ensure_player(int(p.peer_id)).mag = 1
+	_ok("reload_starts", p.request_reload())
+	p._update_anim(0.016)
+	p._orient_weapon()
+	_ok("reload_state", p.anim_sm != null and str(p.anim_sm.current_state()) == "reload")
+	_ok("reload_hides_aim_arms", p.anim_sm != null and not p.anim_sm.uses_aim_arms())
+	p.reload_left = Catalog.get_weapon("pistol").reload_seconds * 0.45
+	p._orient_weapon()
+	_ok("weapon_tucked_mid_reload", p.is_weapon_tucked() and (p.weapon_sprite == null or p.weapon_sprite.visible == false or p.weapon_sprite.modulate.a < 0.15))
+	GameState.equip_weapon(int(p.peer_id), "hunting_rifle")
+	p._sync_weapon_category()
+	p.reload_left = Catalog.get_weapon("hunting_rifle").reload_seconds * 0.45
+	p.anim_sm.notify_reload()
+	p._update_anim(0.016)
+	p._orient_weapon()
+	_ok("large_weapon_tucked_reload", p.is_weapon_tucked())
+	GameState.unlock_weapon("baseball_bat")
+	GameState.equip_weapon(int(p.peer_id), "baseball_bat")
+	p._sync_weapon_category()
+	p.reload_left = 0.0
+	_ok("melee_reload_rejected", not p.request_reload())
+	_ok("melee_not_tucked", not p.is_weapon_tucked())
+	_ok("melee_no_reload_state", p.anim_sm != null and str(p.anim_sm.current_state()) != "reload")
+	p.queue_free()
+	await get_tree().process_frame
+
+	var spray_sf: SpriteFrames = SpriteFactory.blood_spray_frames()
+	var spray_tex: Texture2D = spray_sf.get_frame_texture("spray", 0) if spray_sf else null
+	_ok(
+		"spray_tex_restrained",
+		spray_tex != null
+		and spray_tex.get_width() <= HeadshotSplatter.SPRAY_TEX_MAX.x
+		and spray_tex.get_height() <= HeadshotSplatter.SPRAY_TEX_MAX.y,
+		"size=%sx%s" % [spray_tex.get_width() if spray_tex else 0, spray_tex.get_height() if spray_tex else 0]
+	)
+	var mist_tex: Texture2D = SpriteFactory.blood_mist_texture()
+	_ok(
+		"mist_tex_restrained",
+		mist_tex != null
+		and mist_tex.get_width() <= HeadshotSplatter.MIST_TEX_MAX.x
+		and mist_tex.get_height() <= HeadshotSplatter.MIST_TEX_MAX.y
+	)
+	var drop_tex: Texture2D = SpriteFactory.blood_droplet_texture()
+	_ok(
+		"droplet_tex_restrained",
+		drop_tex != null
+		and drop_tex.get_width() <= HeadshotSplatter.DROPLET_TEX_MAX.x
+		and drop_tex.get_height() <= HeadshotSplatter.DROPLET_TEX_MAX.y
+	)
+	var decal_tex: Texture2D = SpriteFactory.blood_ground_decal_texture()
+	_ok(
+		"decal_tex_restrained",
+		decal_tex != null
+		and decal_tex.get_width() <= HeadshotSplatter.DECAL_TEX_MAX.x
+		and decal_tex.get_height() <= HeadshotSplatter.DECAL_TEX_MAX.y
+	)
+	_ok(
+		"splatter_constants_tight",
+		HeadshotSplatter.SPRAY_SCALE.x <= 1.15
+		and HeadshotSplatter.MIST_SCALE_START <= 0.35
+		and HeadshotSplatter.DECAL_SCALE.x <= 0.9
+		and HeadshotSplatter.DROPLET_SPEED_MAX <= 140.0
+	)
+
+	var fx := HeadshotSplatter.new()
+	add_child(fx)
+	fx.setup(Vector2(0, -80), Vector2(-1, 0))
+	await get_tree().process_frame
+	var spray_n: Node2D = fx.get_node_or_null("Spray")
+	var mist_n: Node2D = fx.get_node_or_null("Mist")
+	var decal_n: Node2D = fx.get_node_or_null("GroundDecal")
+	_ok("restrained_spray_start", spray_n != null and spray_n.scale.x <= HeadshotSplatter.MAX_SPRAY_SCALE_X, "s=%s" % (spray_n.scale if spray_n else Vector2.ZERO))
+	_ok("restrained_mist_start", mist_n != null and mist_n.scale.x <= HeadshotSplatter.MAX_MIST_SCALE, "s=%s" % (mist_n.scale if mist_n else Vector2.ZERO))
+	_ok("restrained_decal_start", decal_n != null and decal_n.scale.x <= HeadshotSplatter.MAX_DECAL_SCALE_X, "s=%s" % (decal_n.scale if decal_n else Vector2.ZERO))
+	_ok("restrained_droplet_speed", fx.max_droplet_speed() <= HeadshotSplatter.MAX_DROPLET_SPEED, "spd=%s" % fx.max_droplet_speed())
+	_ok("restrained_spray_radius", fx.spray_radius() <= HeadshotSplatter.MAX_SPRAY_RADIUS, "r=%s" % fx.spray_radius())
+	fx._process(0.2)
+	_ok("restrained_spray_grown", spray_n != null and spray_n.scale.x <= HeadshotSplatter.MAX_SPRAY_SCALE_X)
+	_ok("restrained_mist_grown", mist_n != null and mist_n.scale.x <= HeadshotSplatter.MAX_MIST_SCALE)
+	_ok("restrained_decal_grown", decal_n != null and decal_n.scale.x <= HeadshotSplatter.MAX_DECAL_SCALE_X)
+	_ok("restrained_droplet_travel", fx.max_droplet_distance() <= HeadshotSplatter.MAX_DROPLET_DISTANCE, "d=%s" % fx.max_droplet_distance())
+	_ok("restrained_spray_radius_grown", fx.spray_radius() <= HeadshotSplatter.MAX_SPRAY_RADIUS, "r=%s" % fx.spray_radius())
+	_ok("restrained_mist_extent", fx.mist_extent() <= HeadshotSplatter.MAX_MIST_EXTENT, "e=%s" % fx.mist_extent())
+	_ok("restrained_decal_extent", fx.decal_extent() <= HeadshotSplatter.MAX_DECAL_EXTENT, "e=%s" % fx.decal_extent())
+	_ok("splatter_still_directional", fx.shot_dir.x < 0.0)
+	fx.queue_free()
+	await get_tree().process_frame
+	GameState.reset_run_economy()
+	GameState.ensure_player(1, "convict")
 
 
 func _test_zombie_walk_run_pacing() -> void:
