@@ -27,6 +27,7 @@ func run(args: PackedStringArray) -> void:
 	_test_breakable_segments()
 	_test_barricade_art_stages()
 	_test_last_stand_layout()
+	await _test_farm_map()
 	await _test_y_perspective_scale()
 	_test_scavenge_and_survivors()
 	await _test_daytime_map_and_daylight_loop()
@@ -1235,6 +1236,186 @@ func _test_last_stand_layout() -> void:
 	_ok("breach_opens_left_field", loc.breach_min_x < loc.barricade_x)
 
 
+func _test_farm_map() -> void:
+	var loc: LocationData = Catalog.get_location("farm")
+	_ok("farm_registered", loc != null and loc.id == "farm", str(loc.id if loc else "null"))
+	_ok("farm_display_name", loc != null and loc.display_name == "Rural Farm", str(loc.display_name if loc else ""))
+	_ok("farm_selectable", Catalog.locations.has("farm"))
+	_ok(
+		"farm_lane_is_6_bodies",
+		loc != null and is_equal_approx(loc.defense_lane_body_widths, 6.0),
+		"w=%s" % (loc.defense_lane_body_widths if loc else -1)
+	)
+	_ok(
+		"farm_lane_4_to_7_bodies",
+		loc != null and loc.defense_lane_body_widths >= 4.0 and loc.defense_lane_body_widths <= 7.0
+	)
+	_ok(
+		"farm_lane_wider_than_residential",
+		loc != null and loc.defense_lane_body_widths > Catalog.get_location("residential").defense_lane_body_widths
+	)
+	_ok(
+		"farm_lane_px",
+		loc != null and is_equal_approx(loc.defense_lane_width_px(), 144.0),
+		"px=%s" % (loc.defense_lane_width_px() if loc else -1)
+	)
+	_ok("farm_uses_farm_kit", loc != null and loc.barricade_kit_id == "farm")
+	_ok("farm_single_front_wall", loc != null and loc.barricade_ids.size() == 1 and loc.barricade_ids[0] == "front")
+	_ok("farm_scene_path", loc != null and loc.scene_path.contains("farm_scene"))
+	_ok("farm_scene_exists", loc != null and ResourceLoader.exists(loc.scene_path), loc.scene_path if loc else "")
+	_ok("farm_map_builder_scene", MapBuilder.scene_path_for("farm").contains("farm_scene"))
+	var kit: BarricadeKit = BarricadeSystem.kit_for("farm")
+	_ok("farm_kit_loaded", kit != null and kit.id == "farm", str(kit.id if kit else "null"))
+	_ok("catalog_has_farm_kit", Catalog.barricade_kits.has("farm"))
+	_ok("farm_kit_is_illustrated", kit != null and kit.visual_mode == "illustrated")
+	_ok("farm_kit_six_segments", kit != null and kit.resolved_segment_count() == 6 and kit.segments.size() == 6)
+	_ok("farm_kit_has_shoot_over", kit != null and kit.has_slot("shoot_over"))
+	_ok("farm_kit_has_north_anchor", kit != null and kit.has_slot("anchor_north"))
+	_ok("farm_kit_has_south_anchor", kit != null and kit.has_slot("anchor_south"))
+	_ok("farm_kit_slant", kit != null and absf(kit.slant_deg - 7.0) < 0.2)
+	_ok("farm_kit_overlap", kit != null and kit.visual_overlap >= 12.0)
+	_ok("farm_kit_sprites_not_residential", kit != null and kit.sprite_dir.contains("barricade_farm"))
+	_ok("farm_intact_exists", kit != null and ResourceLoader.exists(kit.intact_path), kit.intact_path if kit else "")
+	_ok("farm_damaged_exists", kit != null and ResourceLoader.exists(kit.damaged_path))
+	_ok("farm_collapsing_exists", kit != null and ResourceLoader.exists(kit.collapsing_path))
+	_ok("farm_rubble_exists", kit != null and ResourceLoader.exists(kit.rubble_path))
+	if kit:
+		var intact_tex: Texture2D = load(kit.intact_path) as Texture2D
+		for i in range(6):
+			_ok("farm_segment_intact_%d" % i, ResourceLoader.exists(kit.section_sprite_path(i, 1)))
+			_ok("farm_segment_damaged_%d" % i, ResourceLoader.exists(kit.section_sprite_path(i, 2)))
+			_ok("farm_segment_collapsing_%d" % i, ResourceLoader.exists(kit.section_sprite_path(i, 3)))
+			_ok("farm_segment_rubble_%d" % i, ResourceLoader.exists(kit.section_sprite_path(i, 0)))
+			var slice: Texture2D = load(kit.section_sprite_path(i, 1)) as Texture2D
+			_ok(
+				"farm_slice_full_canvas_%d" % i,
+				intact_tex != null and slice != null
+				and intact_tex.get_width() == slice.get_width()
+				and intact_tex.get_height() == slice.get_height()
+			)
+			for stage in [0, 1, 2, 3]:
+				var p := kit.section_sprite_path(i, stage)
+				var tex: Texture2D = load(p) as Texture2D
+				if tex:
+					var img: Image = tex.get_image()
+					_ok("farm_tex_no_green_%d_%d" % [i, stage], img != null and _image_has_no_green_fringe(img), p)
+		var s1: Texture2D = load(kit.section_sprite_path(2, 1)) as Texture2D
+		var s2: Texture2D = load(kit.section_sprite_path(2, 2)) as Texture2D
+		var s3: Texture2D = load(kit.section_sprite_path(2, 3)) as Texture2D
+		var s0: Texture2D = load(kit.section_sprite_path(2, 0)) as Texture2D
+		_ok("farm_all_four_stages_present", s1 != null and s2 != null and s3 != null and s0 != null)
+		if s1 and s2 and s3:
+			var i1: Image = s1.get_image()
+			var i2: Image = s2.get_image()
+			var i3: Image = s3.get_image()
+			var diffs12 := 0
+			var diffs13 := 0
+			var samples := 0
+			if i1 and i2 and i3:
+				for yy in range(8, i1.get_height() - 8, 17):
+					for xx in range(8, i1.get_width() - 8, 13):
+						var c1 := i1.get_pixel(xx, yy)
+						if c1.a < 0.4:
+							continue
+						samples += 1
+						if not c1.is_equal_approx(i2.get_pixel(xx, yy)):
+							diffs12 += 1
+						if not c1.is_equal_approx(i3.get_pixel(xx, yy)):
+							diffs13 += 1
+			_ok("farm_stage2_not_a_tint", samples > 0 and diffs12 > samples / 8, "diffs=%s samples=%s" % [diffs12, samples])
+			_ok("farm_stage3_not_a_tint", samples > 0 and diffs13 > samples / 8, "diffs=%s samples=%s" % [diffs13, samples])
+		_ok(
+			"farm_stage_thresholds",
+			BarricadeSystem.damage_stage_for_ratio(0.61) == 1
+			and BarricadeSystem.damage_stage_for_ratio(0.60) == 2
+			and BarricadeSystem.damage_stage_for_ratio(0.30) == 3
+			and BarricadeSystem.damage_stage_for_ratio(0.0) == 0
+		)
+	GameState.reset_run_economy()
+	GameState.location_id = "farm"
+	GameState._init_barricades_for_location()
+	_ok("farm_barricades_init", GameState.barricades.has("front") and GameState.barricades["front"].sections.size() == 6)
+	_ok("farm_runtime_kit", BarricadeSystem.kit_for().id == "farm", BarricadeSystem.kit_for().id)
+	GameState.damage_barricade_section("front", 2, 40.0)
+	_ok("farm_mid_stage2", BarricadeSystem.section_stage_from_hp(GameState.barricade_section_hp("front", 2)) == 2)
+	GameState.damage_barricade_section("front", 2, 30.0)
+	_ok("farm_mid_stage3", BarricadeSystem.section_stage_from_hp(GameState.barricade_section_hp("front", 2)) == 3)
+	GameState.damage_barricade_section("front", 2, 999.0)
+	_ok("farm_mid_rubble", BarricadeSystem.section_stage_from_hp(GameState.barricade_section_hp("front", 2)) == 0)
+	_ok("farm_neighbor_stands", GameState.barricade_section_hp("front", 1) > 99.0 and GameState.barricade_section_hp("front", 3) > 99.0)
+	GameState.select_location("farm")
+	_ok("farm_select_location", GameState.location_id == "farm")
+	var picker: Node = load("res://scenes/ui/location_select.tscn").instantiate()
+	add_child(picker)
+	await get_tree().process_frame
+	_ok("farm_picker_card", picker.find_child("Select_farm", true, false) != null)
+	_ok("farm_picker_residential_still_there", picker.find_child("Select_residential", true, false) != null)
+	picker.queue_free()
+	await get_tree().process_frame
+	GameState.test_mode = true
+	GameState.location_id = "farm"
+	GameState.night_index = 1
+	GameState.ensure_player(1, "convict")
+	GameState._init_barricades_for_location()
+	var night: Node = load("res://scenes/world/night_defense.tscn").instantiate()
+	add_child(night)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_ok("farm_night_ready", night != null)
+	var world: Node = night.get_node_or_null("World")
+	_ok("farm_night_world", world != null)
+	if world:
+		var scene_n: Sprite2D = world.get_node_or_null("NeighborhoodScene")
+		_ok(
+			"farm_scene_texture",
+			scene_n != null and scene_n.texture != null
+			and str(scene_n.texture.resource_path).contains("farm_scene"),
+			str(scene_n.texture.resource_path if scene_n and scene_n.texture else "missing")
+		)
+	var bar: Node = null
+	for n in night.get_tree().get_nodes_in_group("barricades"):
+		bar = n
+		break
+	_ok("farm_night_barricade", bar != null)
+	if bar:
+		_ok("farm_night_kit_id", str(bar.get("kit_id")) == "farm", str(bar.get("kit_id")))
+		for i in range(6):
+			var spr: Sprite2D = bar.get_node_or_null("Section%d/Sprite" % i)
+			_ok(
+				"farm_night_section_sprite_%d" % i,
+				spr != null and spr.texture != null
+				and str(spr.texture.resource_path).contains("barricade_farm")
+			)
+			_ok("farm_night_section_intact_%d" % i, bar.section_stage(i) == 1)
+		GameState.damage_barricade_section("front", 1, 50.0)
+		GameState.damage_barricade_section("front", 2, 80.0)
+		GameState.damage_barricade_section("front", 3, 999.0)
+		await get_tree().process_frame
+		_ok("farm_live_stage2", bar.section_stage(1) == 2)
+		_ok("farm_live_stage3", bar.section_stage(2) == 3)
+		_ok("farm_live_rubble", bar.section_stage(3) == 0)
+		_ok("farm_live_intact_neighbor", bar.section_stage(0) == 1 and bar.section_stage(5) == 1)
+	var z: Node = night.spawn_test_zombie("standard", 0) if night.has_method("spawn_test_zombie") else null
+	if z:
+		z.global_position = Vector2(200.0, BarricadeSystem.PLAYABLE_TOP)
+		if z.has_method("_sync_perspective"):
+			z._last_persp = -1.0
+			z._sync_perspective()
+		var far_s: float = z.sprite.scale.y if z.sprite else 0.0
+		z.global_position.y = BarricadeSystem.PLAYABLE_BOTTOM
+		if z.has_method("_sync_perspective"):
+			z._last_persp = -1.0
+			z._sync_perspective()
+		var near_s: float = z.sprite.scale.y if z.sprite else 0.0
+		_ok("farm_perspective_near_larger", near_s > far_s * 1.2, "far=%s near=%s" % [far_s, near_s])
+		z.queue_free()
+	night.queue_free()
+	await get_tree().process_frame
+	GameState.location_id = "residential"
+	GameState.reset_run_economy()
+	GameState._init_barricades_for_location()
+
+
 func _test_y_perspective_scale() -> void:
 	var zsc: PackedScene = load("res://scenes/entities/zombie.tscn")
 	var z: Node = zsc.instantiate()
@@ -1759,6 +1940,7 @@ func _test_nights_and_locations() -> void:
 	_ok("night3_heavier", n3.pressure > Catalog.get_night(1).pressure)
 	_ok("loc_residential", Catalog.get_location("residential").lane_count == 6)
 	_ok("loc_commercial", Catalog.get_location("commercial").lane_count >= 2)
+	_ok("loc_farm", Catalog.get_location("farm") != null and Catalog.get_location("farm").id == "farm")
 	_ok("commercial_two_barriers", Catalog.get_location("commercial").barricade_ids.size() >= 2)
 	GameState.night_index = 3
 	GameState.ensure_player(1, "convict")

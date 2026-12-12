@@ -8,10 +8,11 @@ Do **not** generate furniture with procedural Python cutouts, and do **not** fak
 
 ## What a kit is
 
-A kit is `data/barricade_kits/<id>.json`. Residential (`last_stand_illustrated`) is the first kit. Location resources point at it:
+A kit is `data/barricade_kits/<id>.json`. Residential (`last_stand_illustrated`) is the first kit; Rural Farm (`farm`) is the second. Location resources point at it:
 
 ```
-LocationData.barricade_kit_id = "residential"
+LocationData.barricade_kit_id = "residential"   # Highland porch
+LocationData.barricade_kit_id = "farm"          # Caddo Parish hay / tire / split-rail wall
 ```
 
 | Field | Role |
@@ -49,13 +50,13 @@ Segment sprites are **full-canvas masks** of the same illustrated plate. Intact 
 
 1. Paint **four** game-ready plates in the same 3/4 Last Stand view on flat `#00FF00`: 100% intact, 60% cracked, 30% collapsing, and a 0% rubble pile.
 2. Drop them in `tools/refs/` and copy `data/barricade_kits/residential.json` → `data/barricade_kits/<map>.json`.
-3. Point `source` / `source_damaged` / `source_collapsing` / `source_rubble` at the new art. Set `segment_count` and `segments[]` to the natural structural bays of **that** illustration — e.g. six furniture bays on Highland, individual slot machines on the riverfront casino, diner booths, luggage carts, farmhouse hay bales. Overlap ≥ 12 px, shoot-over at chest-or-below, ~7° slant, front edge aligned to the collision box.
+3. Point `source` / `source_damaged` / `source_collapsing` / `source_rubble` at the new art. Set `segment_count` and `segments[]` to the natural structural bays of **that** illustration — e.g. six furniture bays on Highland, six hay-bale / tire bays on the Rural Farm, individual slot machines on the riverfront casino, diner booths, luggage carts. Overlap ≥ 12 px, shoot-over at chest-or-below, ~7° slant, front edge aligned to the collision box.
 4. Set `LocationData.barricade_kit_id` on the new location `.tres`.
 5. Run `python3 tools/gen_night_art.py` then the usual test suite.
 
 Optional `hook` ids are attached by `BarricadeHooks` (no-ops until a map implements them). Example: casino slot machines use `"hook": "spinning_reel"`.
 
-Future maps (scavenging, fairground, riverfront casino, airport, farmhouse, diner) only swap this sprite set and `segments[]`. They keep the same `Barricade` node, HP, melee Y-band, and ENet sync.
+Future maps (scavenging, fairground, riverfront casino, airport, diner) only swap this sprite set and `segments[]`. They keep the same `Barricade` node, HP, melee Y-band, and ENet sync.
 
 ## Shared rules (all kits)
 

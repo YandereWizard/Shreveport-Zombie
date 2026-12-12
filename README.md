@@ -43,7 +43,7 @@ Barricades are a **shared, data-driven illustrated wall**: maps plug in a chroma
 1. **Night** — hold the barricade(s). Standard, armored (helmet), and armed zombies (Night 2+).
 2. **Prep** — repair with materials, heal, equip scavenged guns, assign survivor NPCs.
 3. **Daylight map** — shared search budget, pick a building (grocery, houses, garage, tax office). Loot and occasional recruits sync for both players.
-4. After **Night 3**, pick the next hole: **Residential House** (one lane) or **Small Commercial Property** (front + alley).
+4. After **Night 3**, pick the next hole: **Residential House** (one lane), **Small Commercial Property** (front + alley), or **Rural Farm** (hay-and-tire wall, 6.0 body-width porch).
 
 Starter loadout is the **Pistol**, **Hunting Rifle** (bolt-action, 1-tap headshots), **Revolver**, **Shotgun**, **MP5**, **Baseball Bat**, and **Chainsaw**. The assault rifle still comes off the neighborhood. Hold fire on the chainsaw for a continuous buzz-saw; the bat remains a single swing.
 
