@@ -43,9 +43,11 @@ const TYPE_VISUAL := {
 ## Playback scale applied by ZombieAnimStateMachine on top of clip fps.
 const WALK_SPEED_SCALE := 0.8
 const RUN_SPEED_SCALE := 1.15
+const CRAWL_SPEED_SCALE := 0.7
 
 ## Compact spec. Directional clips expand to *_left / *_right.
 ## `run` reuses `walk` sheet rows when a sprite set has no dedicated run strip.
+## Crawl clips live on sheet rows 14+; standing row indices 0–13 stay fixed.
 const SPEC := {
 	"walk": {"frames": 6, "fps": 8.0, "loop": true, "directional": true},
 	"run": {"frames": 6, "fps": 13.0, "loop": true, "directional": true, "source": "walk"},
@@ -63,6 +65,11 @@ const SPEC := {
 	"hit_body": {"frames": 4, "fps": 12.0, "loop": false, "directional": true, "one_shot": true},
 	"hit_head": {"frames": 4, "fps": 12.0, "loop": false, "directional": true, "one_shot": true},
 	"death": {"frames": 6, "fps": 8.0, "loop": false, "one_shot": true, "flip": true, "aliases": ["fall"]},
+	"leg_stun": {"frames": 4, "fps": 12.0, "loop": false, "one_shot": true, "flip": true},
+	"fall_down": {"frames": 6, "fps": 10.0, "loop": false, "one_shot": true, "flip": true},
+	"crawl": {"frames": 6, "fps": 6.0, "loop": true, "directional": true},
+	"crawl_attack": {"frames": 4, "fps": 8.0, "loop": false, "directional": true, "one_shot": true},
+	"crawl_death": {"frames": 6, "fps": 8.0, "loop": false, "one_shot": true, "flip": true},
 }
 
 static var _sets: Dictionary = {}
@@ -183,6 +190,10 @@ static func frame_count(anim: String) -> int:
 
 static func is_one_shot(anim: String) -> bool:
 	return bool(spec_for(anim).get("one_shot", false))
+
+
+static func is_death_clip(anim: String) -> bool:
+	return anim == "death" or anim == "fall" or anim == "crawl_death"
 
 
 static func uses_flip(anim: String) -> bool:

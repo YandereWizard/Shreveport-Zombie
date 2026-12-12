@@ -41,6 +41,7 @@ window/vsync/vsync_mode=1
 2d_physics/layer_5="head"
 2d_physics/layer_6="body"
 2d_physics/layer_7="survivor"
+2d_physics/layer_8="leg"
 2d_render/layer_1="world"
 2d_render/layer_2="entities"
 2d_render/layer_3="lights"

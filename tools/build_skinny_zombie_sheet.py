@@ -48,6 +48,7 @@ ANIMATIONS: list[dict] = [
     {"name": "hit_head_right", "frames": 4, "fps": 12.0, "loop": False, "row": 12},
     {"name": "death", "frames": 6, "fps": 8.0, "loop": False, "row": 13},
     {"name": "fall", "frames": 6, "fps": 8.0, "loop": False, "row": 13, "alias_of": "death"},
+    # Rows 14–20 are appended by tools/extend_skinny_zombie_crawl.py after this pack.
 ]
 
 
@@ -623,6 +624,10 @@ def render_preview(sheet: Image.Image, cell_w: int, cell_h: int, packed: dict) -
 
 def main() -> int:
     build()
+    # Standing pack must not clobber crawl rows — append them after.
+    from extend_skinny_zombie_crawl import build as build_crawl
+
+    build_crawl()
     return 0
 
 

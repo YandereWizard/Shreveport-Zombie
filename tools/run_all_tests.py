@@ -177,6 +177,8 @@ def capture_screenshots() -> None:
             "02_lobby.png": gen_art.location_art(),
             "03_night_defense.png": gen_art.night_bg("res"),
             "04_scavenge_map.png": gen_art.scavenge_map(),
+            "04_scavenge_map_multiselect.png": gen_art.scavenge_map(),
+            "05_day_recap.png": gen_art.scavenge_map(),
             "05_location_select.png": gen_art.location_art(),
         }
         for name, img in mapping.items():
@@ -213,6 +215,8 @@ def main() -> int:
     run([sys.executable, str(ROOT / "tools" / "gen_audio.py")], check=False)
     run([sys.executable, str(ROOT / "tools" / "gen_art.py")], check=False)
     run([sys.executable, str(ROOT / "tools" / "gen_night_art.py")], check=False)
+    run([sys.executable, str(ROOT / "tools" / "extend_skinny_zombie_crawl.py")], check=False)
+    run([sys.executable, str(ROOT / "tools" / "render_crawl_proof.py")], check=False)
     import_project()
     unit = unit_tests()
     mp = mp_tests()
