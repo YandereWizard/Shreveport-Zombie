@@ -169,6 +169,10 @@ def capture_screenshots() -> None:
         run([sys.executable, str(ROOT / "tools" / "render_trap_grid_proof.py")], cwd=ROOT, timeout=20)
     except Exception as e:
         print("trap grid proof error", e)
+    try:
+        run([sys.executable, str(ROOT / "tools" / "render_rescued_survivor_shots.py")], cwd=ROOT, timeout=30)
+    except Exception as e:
+        print("rescued survivor stills error", e)
     # Always write atmospheric fallback/key art so PR has images
     try:
         from PIL import Image
@@ -207,6 +211,9 @@ def summarize(unit: dict, mp: dict) -> int:
     failed = int(unit.get("failed", 0) or 0)
     if unit.get("exit", 1) not in (0,):
         failed += 1
+    if "passed" not in unit or "failed" not in unit:
+        print("unit json missing passed/failed — treating as failure")
+        failed += 1
     host_ok = mp.get("host_exit", 1) == 0 and _mp_checks_ok(mp.get("host"))
     join_ok = mp.get("join_exit", 1) == 0 and _mp_checks_ok(mp.get("join"))
     if not host_ok or not join_ok:
@@ -229,7 +236,9 @@ def main() -> int:
     run([sys.executable, str(ROOT / "tools" / "gen_art.py")], check=False)
     run([sys.executable, str(ROOT / "tools" / "gen_night_art.py")], check=False)
     run([sys.executable, str(ROOT / "tools" / "extend_skinny_zombie_crawl.py")], check=False)
+    run([sys.executable, str(ROOT / "tools" / "build_rescued_survivor_sheets.py")], check=False)
     run([sys.executable, str(ROOT / "tools" / "render_crawl_proof.py")], check=False)
+    run([sys.executable, str(ROOT / "tools" / "render_rescued_survivor_shots.py")], check=False)
     import_project()
     unit = unit_tests()
     mp = mp_tests()

@@ -20,6 +20,8 @@ const RELOAD := "reload"
 const HIT := "hit"
 const HURT := "hurt"
 const DEATH := "death"
+const FOLLOWING := "following"
+const RESCUED := "rescued"
 
 const LARGE_WEAPON := "large_weapon"
 const SMALL_WEAPON := "small_weapon"
@@ -33,11 +35,12 @@ const CATEGORY_PREFIX := {
 	MELEE_WEAPON: "melee",
 }
 
-const LOGICAL_STATES := [IDLE, WALK, RUN, ATTACK, RELOAD, HIT, DEATH]
+const LOGICAL_STATES := [IDLE, WALK, RUN, ATTACK, RELOAD, HIT, DEATH, FOLLOWING]
 
 const ALIASES := {
 	FIRE: ATTACK,
 	HURT: HIT,
+	RESCUED: FOLLOWING,
 }
 
 ## Base clip table. `row` is the 12-row layout; clips with min_rows > sheet
@@ -78,6 +81,8 @@ const CLIP_SPEC := {
 	"melee_idle": {"frames": 4, "fps": 6.0, "loop": true, "row": 10, "min_rows": 12, "fallback": "idle", "logical": IDLE, "category": MELEE_WEAPON},
 	"melee_attack": {"frames": 5, "fps": 14.0, "loop": false, "one_shot": true, "row": 11, "min_rows": 12, "fallback": "attack", "logical": ATTACK, "category": MELEE_WEAPON},
 	"melee_fire": {"frames": 5, "fps": 14.0, "loop": false, "one_shot": true, "row": 11, "min_rows": 12, "fallback": "fire", "logical": ATTACK, "category": MELEE_WEAPON},
+	"following": {"frames": 4, "fps": 6.0, "loop": true, "row": 0, "logical": FOLLOWING, "shared": true, "source": "idle"},
+	"rescued": {"frames": 4, "fps": 6.0, "loop": true, "row": 0, "logical": FOLLOWING, "shared": true, "source": "idle"},
 }
 
 const SMALL_WEAPON_IDS := ["pistol", "revolver", "handgun", "smg"]

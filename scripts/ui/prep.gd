@@ -100,6 +100,13 @@ func _refresh() -> void:
 
 
 func _start_night() -> void:
+	if GameState.has_alive_survivors():
+		GameState.apply_survivor_setup_defaults()
+		GameState.set_phase(GameState.Phase.SURVIVOR_SETUP, "survivor_setup")
+		if GameState.test_mode:
+			return
+		get_tree().change_scene_to_file("res://scenes/ui/survivor_setup.tscn")
+		return
 	if Net.has_peer(self):
 		rpc("_rpc_go_night")
 	else:

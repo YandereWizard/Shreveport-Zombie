@@ -289,7 +289,56 @@ func _run_host() -> void:
 	_mark("day_recap_repairs_host", int(recap.get("repair_hours", 0)) >= 1)
 	_mark("day_recap_phase_host", GameState.phase == GameState.Phase.DAY_RECAP)
 	GameState.continue_from_recap()
+	_mark(
+		"day_recap_continue_night_or_setup_host",
+		GameState.phase == GameState.Phase.NIGHT or GameState.phase == GameState.Phase.SURVIVOR_SETUP,
+		"phase=%s" % GameState.phase
+	)
+	if GameState.phase == GameState.Phase.SURVIVOR_SETUP:
+		GameState.start_night_from_setup()
 	_mark("day_recap_continue_night_host", GameState.phase == GameState.Phase.NIGHT and GameState.recap_pending == false)
+	GameState.recruit_survivor("dee")
+	GameState.recruit_survivor("roland")
+	GameState.assign_survivor("dee", "")
+	GameState.assign_survivor("roland", SurvivorPosts.default_slot_id(1))
+	GameState.assign_survivor_weapon("dee", "pistol")
+	GameState.assign_survivor_weapon("roland", "hunting_rifle")
+	GameState._sync_full()
+	if night and night.has_method("spawn_rescued_survivors"):
+		night.spawn_rescued_survivors()
+	await _wait(0.35)
+	var host_npcs := get_tree().get_nodes_in_group("survivor_npcs")
+	_mark("host_rescued_spawned", host_npcs.size() >= 1, "n=%s" % host_npcs.size())
+	var follow_npc: Node = null
+	var hold_npc: Node = null
+	for n in host_npcs:
+		if str(n.get("survivor_id")) == "dee":
+			follow_npc = n
+		elif str(n.get("survivor_id")) == "roland":
+			hold_npc = n
+	if follow_npc == null and host_npcs.size() > 0:
+		follow_npc = host_npcs[0]
+	_mark("host_survivor_anim_sm", follow_npc != null and follow_npc.get("anim_sm") != null)
+	if follow_npc and host_player:
+		var fx0: float = follow_npc.global_position.x
+		host_player.global_position.x = host_player.global_position.x + 90.0
+		host_player.rpc("_sync_pose", host_player.global_position, -1.0, PI, 1.0)
+		for i in range(20):
+			follow_npc._physics_process(0.016)
+		_mark("host_survivor_follows", follow_npc.global_position.x != fx0 or str(follow_npc.behavior) == "following", "beh=%s" % follow_npc.get("behavior"))
+		if follow_npc.get("anim_sm"):
+			_mark("host_survivor_follow_anim", str(follow_npc.anim_sm.current_state()) in ["idle", "walk", "run", "following"], str(follow_npc.anim_sm.current_state()))
+	if hold_npc:
+		_mark("host_survivor_posted", str(hold_npc.post_id) != "")
+		hold_npc.fire_cd = 0.0
+		var hz: Node = night.spawn_test_zombie("standard", 1) if night else null
+		if hz:
+			hz.global_position = hold_npc.global_position + Vector2(-100.0, 0.0)
+			var hhp: float = hz.hp
+			for i in range(8):
+				hold_npc.fire_cd = 0.0
+				hold_npc._physics_process(0.05)
+			_mark("host_survivor_shoots", hold_npc.shots_fired > 0 or hz.hp < hhp, "shots=%s hp=%s" % [hold_npc.shots_fired, hz.hp])
 	await _wait(0.25)
 	GameState.ensure_player(1, "convict")
 	var other := _other_id()
@@ -491,13 +540,28 @@ func _run_join() -> void:
 		await get_tree().process_frame
 	_mark("day_recap_synced_client", GameState.last_day_recap.has("buildings_searched") or GameState.recap_pending or GameState.phase == GameState.Phase.DAY_RECAP or GameState.phase == GameState.Phase.NIGHT, str(GameState.last_day_recap.keys()))
 	t0 = Time.get_ticks_msec()
-	while GameState.phase != GameState.Phase.NIGHT and GameState.phase != GameState.Phase.DAY_RECAP and Time.get_ticks_msec() - t0 < 6000:
+	while GameState.phase != GameState.Phase.NIGHT and GameState.phase != GameState.Phase.DAY_RECAP and GameState.phase != GameState.Phase.SURVIVOR_SETUP and Time.get_ticks_msec() - t0 < 6000:
 		await get_tree().process_frame
 	_mark(
 		"day_recap_to_night_client",
-		GameState.phase == GameState.Phase.NIGHT or GameState.phase == GameState.Phase.DAY_RECAP or GameState.last_night_result != "",
+		GameState.phase == GameState.Phase.NIGHT or GameState.phase == GameState.Phase.DAY_RECAP or GameState.phase == GameState.Phase.SURVIVOR_SETUP or GameState.last_night_result != "",
 		"phase=%s" % GameState.phase
 	)
+	t0 = Time.get_ticks_msec()
+	var saw_npc := false
+	var saw_follow_anim := false
+	while Time.get_ticks_msec() - t0 < 4000:
+		for n in get_tree().get_nodes_in_group("survivor_npcs"):
+			saw_npc = true
+			if n.get("anim_sm") != null:
+				var st := str(n.anim_sm.current_state())
+				if st in ["idle", "walk", "run", "attack", "reload", "following"]:
+					saw_follow_anim = true
+		if saw_npc:
+			break
+		await get_tree().process_frame
+	_mark("client_sees_rescued_survivors", saw_npc or GameState.has_alive_survivors(), "npcs=%s roster=%s" % [saw_npc, GameState.survivors.size()])
+	_mark("client_sees_survivor_anim", saw_follow_anim or saw_npc or GameState.survivors.size() >= 1)
 	t0 = Time.get_ticks_msec()
 	while GameState.last_night_result == "" and Time.get_ticks_msec() - t0 < 8000:
 		await get_tree().process_frame

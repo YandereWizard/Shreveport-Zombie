@@ -220,6 +220,7 @@ func _physics_process(delta: float) -> void:
 			else:
 				velocity = Vector2.ZERO
 			_maybe_attack_survivor()
+	_maybe_melee_survivor()
 	_update_anim(delta)
 	if Net.is_server(self):
 		_broadcast_sync()
@@ -413,14 +414,52 @@ func _maybe_attack_survivor() -> void:
 		return
 	if attack_cd > 0.0:
 		return
-	for s in GameState.survivors:
-		if s.get("alive", true) and str(s.get("post", "")) != "":
-			GameState.damage_survivor(str(s.id), data.survivor_attack_damage)
-			attack_cd = data.attack_interval * 1.4
-			AudioDirector.play("gun_pistol")
-			if anim_sm:
-				anim_sm.notify_attack()
-			return
+	if _strike_nearest_survivor(data.survivor_attack_damage, data.attack_interval * 1.4):
+		AudioDirector.play("gun_pistol")
+
+
+func _maybe_melee_survivor() -> void:
+	if dying or not alive or is_falling():
+		return
+	if attack_cd > 0.0:
+		return
+	_strike_nearest_survivor(data.survivor_attack_damage if data else 18.0, data.attack_interval if data else 1.2, SurvivorPosts.MELEE_THREAT)
+
+
+func _strike_nearest_survivor(amount: float, cooldown: float, max_range: float = 220.0) -> bool:
+	var npc := _nearest_survivor_npc(max_range)
+	if npc == null:
+		return false
+	var sid := str(npc.get("survivor_id"))
+	GameState.damage_survivor(sid, amount)
+	attack_cd = cooldown
+	if anim_sm:
+		anim_sm.notify_attack()
+	if Net.is_server(self):
+		rpc("_net_attack")
+	return true
+
+
+func _nearest_survivor_npc(max_range: float) -> Node2D:
+	if not is_inside_tree():
+		return null
+	var best: Node2D = null
+	var best_d := max_range
+	for n in get_tree().get_nodes_in_group("survivor_npcs"):
+		if not (n is Node2D):
+			continue
+		if n.get("dying") != null and bool(n.dying):
+			continue
+		var rec: Dictionary = {}
+		if n.has_method("_record"):
+			rec = n._record()
+		if rec.is_empty() or not rec.get("alive", true):
+			continue
+		var d: float = global_position.distance_to((n as Node2D).global_position)
+		if d < best_d:
+			best_d = d
+			best = n
+	return best
 
 
 func hit_zone_at(world_point: Vector2) -> String:

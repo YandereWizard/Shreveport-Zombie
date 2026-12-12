@@ -7,7 +7,12 @@ func _ready() -> void:
 	_ensure_default_inputs()
 	var args := OS.get_cmdline_user_args()
 	if "--run-tests" in args:
-		var t = load("res://tests/unit_tests.gd").new()
+		var script: Script = load("res://tests/unit_tests.gd")
+		if script == null:
+			push_error("unit_tests.gd failed to load")
+			get_tree().quit(1)
+			return
+		var t: Node = script.new()
 		t.name = "UnitTests"
 		add_child(t)
 		await t.run(args)

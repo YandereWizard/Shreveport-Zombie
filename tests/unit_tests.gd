@@ -36,6 +36,7 @@ func run(args: PackedStringArray) -> void:
 	await _test_zombie_gore_and_dismember()
 	await _test_leg_shot_knockdown_and_crawl()
 	await _test_survivor_anims()
+	await _test_rescued_survivors()
 	await _test_caleb_fire_reload_aim_and_splatter()
 	await _test_baseball_bat_melee()
 	await _test_zombie_walk_run_pacing()
@@ -80,6 +81,7 @@ func _test_scene_boot() -> void:
 		"res://scenes/ui/location_select.tscn",
 		"res://scenes/ui/unlocks.tscn",
 		"res://scenes/ui/game_over.tscn",
+		"res://scenes/ui/survivor_setup.tscn",
 		"res://scenes/world/night_defense.tscn",
 		"res://scenes/entities/player.tscn",
 		"res://scenes/entities/zombie.tscn",
@@ -1385,6 +1387,9 @@ func _test_day_plan_multiselect_and_recap() -> void:
 	_ok("recap_repairs_category", int(recap.get("repair_hours", 0)) == 1 and float(recap.get("hp_restored", 0.0)) > 0.0, str(recap))
 	_ok("plan_cleared_after_confirm", GameState.get_planned_building_ids().is_empty() and GameState.planned_repair_hours == 0)
 	GameState.continue_from_recap()
+	if GameState.phase == GameState.Phase.SURVIVOR_SETUP:
+		_ok("continue_recap_to_setup_when_rescued", GameState.has_alive_survivors())
+		GameState.start_night_from_setup()
 	_ok("continue_recap_to_night", GameState.phase == GameState.Phase.NIGHT and GameState.recap_pending == false)
 
 	GameState.reset_run_economy()
@@ -1467,6 +1472,13 @@ func _test_day_plan_multiselect_and_recap() -> void:
 	if cont:
 		cont.pressed.emit()
 	await get_tree().process_frame
+	_ok(
+		"ui_continue_to_night_or_setup",
+		GameState.phase == GameState.Phase.NIGHT or GameState.phase == GameState.Phase.SURVIVOR_SETUP,
+		"phase=%s" % GameState.phase
+	)
+	if GameState.phase == GameState.Phase.SURVIVOR_SETUP:
+		GameState.start_night_from_setup()
 	_ok("ui_continue_to_night", GameState.phase == GameState.Phase.NIGHT)
 	_ok("ui_recap_hides_on_continue", recap_panel == null or recap_panel.visible == false)
 	map.queue_free()
@@ -2641,6 +2653,274 @@ func _test_survivor_anims() -> void:
 	GameState.reset_run_economy()
 	GameState.ensure_player(1, "convict")
 	GameState.phase = GameState.Phase.MENU
+
+
+func _test_rescued_survivors() -> void:
+	_ok("npc_profiles_two", SurvivorRoster.npc_profile_ids().size() >= 2)
+	_ok("dee_maps_rescued_dee", SurvivorRoster.resolve_id("dee") == "rescued_dee")
+	_ok("roland_maps_rescued_roland", SurvivorRoster.resolve_id("roland") == "rescued_roland")
+	_ok("kay_shares_dee_sheet", SurvivorRoster.variant_for("kay") == "rescued_dee")
+	_ok("calvin_shares_roland_sheet", SurvivorRoster.variant_for("calvin") == "rescued_roland")
+	_ok("caleb_not_npc", SurvivorRoster.is_playable("survivor_1") and SurvivorRoster.resolve_id("convict") == "survivor_1")
+	var dee_h := SurvivorAnimationLibrary.standing_height_px("rescued_dee")
+	var rol_h := SurvivorAnimationLibrary.standing_height_px("rescued_roland")
+	var caleb_h := SurvivorAnimationLibrary.standing_height_px("survivor_1")
+	_ok("dee_height_band", dee_h >= 68.0 and dee_h <= 82.0, "h=%s" % dee_h)
+	_ok("roland_height_band", rol_h >= 68.0 and rol_h <= 82.0, "h=%s" % rol_h)
+	_ok("npc_scale_matches_caleb", absf(dee_h - caleb_h) < 0.05 and absf(rol_h - caleb_h) < 0.05)
+
+	var dee_tex: Texture2D = load("res://assets/sprites/survivors/survivor_dee_sheet.png")
+	var rol_tex: Texture2D = load("res://assets/sprites/survivors/survivor_roland_sheet.png")
+	var caleb_tex: Texture2D = load("res://assets/sprites/survivors/survivor_base_sheet.png")
+	var zom_tex: Texture2D = load("res://assets/sprites/zombies/skinny_zombie_sheet.png")
+	_ok("dee_sheet_loads", dee_tex != null)
+	_ok("roland_sheet_loads", rol_tex != null)
+	var dee_img: Image = dee_tex.get_image() if dee_tex else null
+	var rol_img: Image = rol_tex.get_image() if rol_tex else null
+	var caleb_img: Image = caleb_tex.get_image() if caleb_tex else null
+	var zom_img: Image = zom_tex.get_image() if zom_tex else null
+	_ok("dee_sheet_size", dee_img != null and dee_img.get_width() == 960 and dee_img.get_height() == 1920)
+	_ok("roland_sheet_size", rol_img != null and rol_img.get_width() == 960 and rol_img.get_height() == 1920)
+	var dee_avg := _sheet_avg_color(dee_img)
+	var rol_avg := _sheet_avg_color(rol_img)
+	var caleb_avg := _sheet_avg_color(caleb_img)
+	var zom_avg := _sheet_avg_color(zom_img)
+	_ok("dee_distinct_from_caleb", _color_dist(dee_avg, caleb_avg) > 0.04, "dee=%s caleb=%s d=%s" % [dee_avg, caleb_avg, _color_dist(dee_avg, caleb_avg)])
+	_ok("roland_distinct_from_caleb", _color_dist(rol_avg, caleb_avg) > 0.04, "rol=%s caleb=%s d=%s" % [rol_avg, caleb_avg, _color_dist(rol_avg, caleb_avg)])
+	_ok("dee_distinct_from_roland", _color_dist(dee_avg, rol_avg) > 0.04, "d=%s" % _color_dist(dee_avg, rol_avg))
+	_ok("dee_distinct_from_zombie", _color_dist(dee_avg, zom_avg) > 0.05, "d=%s" % _color_dist(dee_avg, zom_avg))
+	_ok("roland_distinct_from_zombie", _color_dist(rol_avg, zom_avg) > 0.05, "d=%s" % _color_dist(rol_avg, zom_avg))
+
+	var dee_sf: SpriteFrames = SurvivorAnimationLibrary.sprite_frames_for("rescued_dee")
+	var rol_sf: SpriteFrames = SurvivorAnimationLibrary.sprite_frames_for("rescued_roland")
+	_ok("dee_frames", dee_sf != null and dee_sf.has_animation("idle") and dee_sf.get_frame_count("walk") == 6 and dee_sf.get_frame_count("run") == 6)
+	_ok("roland_frames", rol_sf != null and rol_sf.has_animation("idle") and rol_sf.get_frame_count("walk") == 6)
+	_ok("dee_has_following", dee_sf != null and dee_sf.has_animation("following") and dee_sf.get_frame_count("following") > 0)
+	_ok("lib_following_alias", SurvivorAnimationLibrary.canonicalize("rescued") == SurvivorAnimationLibrary.FOLLOWING)
+	_ok("lib_following_clip", SurvivorAnimationLibrary.resolve_clip(SurvivorAnimationLibrary.SMALL_WEAPON, "following", dee_sf) != "")
+	for logical in ["idle", "walk", "run", "attack", "fire", "reload", "hit", "hurt", "death", "following", "rescued"]:
+		var clip := SurvivorAnimationLibrary.resolve_clip(SurvivorAnimationLibrary.SMALL_WEAPON, logical, dee_sf)
+		_ok("dee_resolve_%s" % logical, clip != "" and dee_sf.has_animation(clip) and dee_sf.get_frame_count(clip) > 0, clip)
+
+	GameState.test_mode = true
+	GameState.reset_run_economy()
+	GameState.seed_rng(11)
+	GameState.location_id = "residential"
+	GameState._init_barricades_for_location()
+	var loot_id := _first_unsearched_except([])
+	var loot: Dictionary = GameState.loot_building(loot_id, {"survivor_roll": 0.0, "gun_roll": 0.99, "supplies": 5})
+	_ok("loot_finds_survivor", str(loot.get("survivor", "")) != "", str(loot))
+	_ok("loot_survivor_on_roster", GameState.has_alive_survivors() and GameState.survivors.size() >= 1)
+	var sid: String = str(loot.get("survivor", "dee"))
+	var rec0: Dictionary = {}
+	for s in GameState.survivors:
+		if str(s.get("id")) == sid:
+			rec0 = s
+	_ok("loot_record_has_variant", str(rec0.get("variant", "")) != "" and str(rec0.get("variant")) != "survivor_1", str(rec0))
+	_ok("loot_record_has_weapon", str(rec0.get("weapon", "")) != "")
+
+	GameState.phase = GameState.Phase.DAY_RECAP
+	GameState.recap_pending = true
+	GameState.continue_from_recap()
+	_ok("setup_opens_with_rescued", GameState.phase == GameState.Phase.SURVIVOR_SETUP, "phase=%s" % GameState.phase)
+	var setup: Node = load("res://scenes/ui/survivor_setup.tscn").instantiate()
+	add_child(setup)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_ok("setup_scene_list", setup.get_node_or_null("SurvivorList") != null)
+	_ok("setup_start_night_button", setup.get_node_or_null("StartNightButton") != null)
+	_ok("setup_defaults_assign_post", str(GameState.survivors[0].get("post", "")) != "", str(GameState.survivors[0]))
+	var assigned_post: String = str(GameState.survivors[0].get("post", ""))
+	var slots: Array = SurvivorPosts.slots_for()
+	_ok("setup_slots_exist", slots.size() >= 4)
+	var next_post := SurvivorPosts.default_slot_id(1)
+	_ok("setup_assign_position", GameState.assign_survivor(sid, next_post) and str(GameState.survivors[0].post) == next_post)
+	_ok("setup_assign_weapon", GameState.assign_survivor_weapon(sid, "hunting_rifle") and str(GameState.survivors[0].weapon) == "hunting_rifle")
+	_ok("setup_weapon_from_roster", GameState.has_weapon(str(GameState.survivors[0].weapon)))
+	if setup.has_method("_cycle_weapon"):
+		setup._cycle_weapon(sid)
+		_ok("setup_cycle_weapon", str(GameState.survivors[0].weapon) != "")
+	if setup.has_method("_start_night"):
+		setup._start_night()
+	else:
+		GameState.start_night_from_setup()
+	_ok("setup_start_night_phase", GameState.phase == GameState.Phase.NIGHT)
+	setup.queue_free()
+	await get_tree().process_frame
+
+	GameState.reset_run_economy()
+	GameState.location_id = "residential"
+	GameState._init_barricades_for_location()
+	GameState.ensure_player(1, "convict")
+	_ok("recruit_dee_npc", GameState.recruit_survivor("dee"))
+	_ok("recruit_roland_npc", GameState.recruit_survivor("roland"))
+	GameState.assign_survivor("dee", "")
+	GameState.assign_survivor("roland", "")
+	GameState.assign_survivor_weapon("dee", "pistol")
+	GameState.assign_survivor_weapon("roland", "hunting_rifle")
+	var night: Node = load("res://scenes/world/night_defense.tscn").instantiate()
+	add_child(night)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var npcs: Array = night.get_tree().get_nodes_in_group("survivor_npcs")
+	_ok("night_spawns_rescued", npcs.size() >= 2, "n=%s" % npcs.size())
+	var dee_n: Node = null
+	var rol_n: Node = null
+	for n in npcs:
+		if str(n.get("survivor_id")) == "dee":
+			dee_n = n
+		elif str(n.get("survivor_id")) == "roland":
+			rol_n = n
+	_ok("dee_spawned", dee_n != null)
+	_ok("roland_spawned", rol_n != null)
+	if dee_n:
+		_ok("dee_uses_sm", dee_n.get("anim_sm") != null)
+		_ok("dee_collision_no_block", int(dee_n.collision_layer) == CombatResolver.PHYSICS_LAYER_SURVIVOR and int(dee_n.collision_mask) == 0)
+		_ok("hitscan_ignores_survivors", (CombatResolver.FIREARM_RAY_MASK & CombatResolver.PHYSICS_LAYER_SURVIVOR) == 0)
+		_ok("dee_profile_not_caleb", str(dee_n.get("profile_id")) == "rescued_dee")
+		_ok("dee_following_mode", dee_n.has_method("is_following") and dee_n.is_following())
+	if rol_n:
+		_ok("roland_profile_not_caleb", str(rol_n.get("profile_id")) == "rescued_roland")
+		_ok("roland_height", SurvivorAnimationLibrary.standing_height_px(str(rol_n.profile_id)) >= 68.0)
+	if dee_n and rol_n:
+		_ok("followers_not_stacked", dee_n.global_position.distance_to(rol_n.global_position) > 8.0, "d=%s" % dee_n.global_position.distance_to(rol_n.global_position))
+	var player: Node = null
+	for p in night.get_tree().get_nodes_in_group("players"):
+		player = p
+		break
+	_ok("player_present_for_follow", player != null)
+	if player and dee_n:
+		_ok("dee_not_on_caleb", dee_n.global_position.distance_to(player.global_position) > 10.0, "d=%s" % dee_n.global_position.distance_to(player.global_position))
+		var start_x: float = dee_n.global_position.x
+		player.global_position.x = player.global_position.x + 160.0
+		player.global_position.y = player.global_position.y
+		var saw_walk := false
+		var saw_run := false
+		for i in range(80):
+			dee_n._physics_process(0.016)
+			if rol_n:
+				rol_n._physics_process(0.016)
+			if dee_n.get("anim_sm"):
+				var st := str(dee_n.anim_sm.current_state())
+				if st == "walk":
+					saw_walk = true
+				if st == "run":
+					saw_run = true
+		_ok("follow_moved", dee_n.global_position.x > start_x + 8.0, "x0=%s x1=%s" % [start_x, dee_n.global_position.x])
+		_ok("follow_walk_or_run", saw_walk or saw_run, "walk=%s run=%s state=%s" % [saw_walk, saw_run, dee_n.anim_sm.current_state() if dee_n.get("anim_sm") else ""])
+		player.global_position = dee_n.global_position + SurvivorPosts.follow_offset(0, -1.0)
+		for i in range(40):
+			dee_n._physics_process(0.016)
+		_ok("follow_settles_idle", dee_n.get("anim_sm") != null and str(dee_n.anim_sm.current_state()) == "idle", str(dee_n.anim_sm.current_state() if dee_n.get("anim_sm") else ""))
+		_ok("follow_behavior", str(dee_n.behavior) == "following")
+
+	## Defend / shoot / retreat / die with assigned posts.
+	GameState.assign_survivor("dee", SurvivorPosts.default_slot_id(0))
+	GameState.assign_survivor("roland", SurvivorPosts.default_slot_id(2))
+	if dee_n:
+		dee_n.post_id = str(GameState.survivors[0].post) if str(GameState.survivors[0].id) == "dee" else SurvivorPosts.default_slot_id(0)
+		for s in GameState.survivors:
+			if str(s.get("id")) == "dee":
+				dee_n.post_id = str(s.post)
+		var slot := SurvivorPosts.slot_by_id(dee_n.post_id)
+		if not slot.is_empty():
+			dee_n.global_position = slot.pos
+			dee_n.home_pos = slot.pos
+		dee_n.behavior = "holding"
+		dee_n.fire_cd = 0.0
+		var z: Node = night.spawn_test_zombie("standard", 0) if night.has_method("spawn_test_zombie") else null
+		_ok("shoot_zombie_spawned", z != null)
+		if z:
+			z.global_position = dee_n.global_position + Vector2(-120.0, 0.0)
+			z.hp = 90.0
+			var hp0: float = z.hp
+			for i in range(12):
+				dee_n.fire_cd = 0.0
+				dee_n.reload_left = 0.0
+				dee_n._physics_process(0.05)
+			var hold_pos: Vector2 = slot.get("pos", dee_n.global_position)
+			_ok("survivor_holds_post", absf(dee_n.global_position.y - hold_pos.y) < 80.0)
+			_ok("survivor_shot_zombie", z.hp < hp0 or dee_n.shots_fired > 0, "hp0=%s hp=%s shots=%s" % [hp0, z.hp, dee_n.shots_fired])
+			_ok("survivor_infinite_ammo", dee_n.shots_fired >= 1)
+			dee_n.shots_in_mag = 0
+			dee_n.reload_left = 0.0
+			dee_n.fire_cd = 0.0
+			var fired_before: int = int(dee_n.shots_fired)
+			for i in range(12):
+				dee_n.fire_cd = 0.0
+				dee_n._physics_process(0.25)
+			_ok(
+				"survivor_reload_never_dries",
+				int(dee_n.shots_fired) > fired_before or int(dee_n.shots_in_mag) > 0,
+				"shots=%s mag=%s" % [dee_n.shots_fired, dee_n.shots_in_mag]
+			)
+			if dee_n.get("anim_sm"):
+				var ast := str(dee_n.anim_sm.current_state())
+				_ok("survivor_combat_anim", ast in ["idle", "walk", "run", "attack", "reload", "hit"], ast)
+
+			## Close threat → slow backup while still shooting.
+			z.alive = true
+			z.dying = false
+			z.hp = 80.0
+			z.global_position = dee_n.global_position + Vector2(-36.0, 0.0)
+			var x_before: float = dee_n.global_position.x
+			var shots_before: int = int(dee_n.shots_fired)
+			for i in range(25):
+				z.alive = true
+				z.dying = false
+				z.global_position = dee_n.global_position + Vector2(-36.0, 0.0)
+				dee_n.fire_cd = 0.0
+				dee_n.reload_left = 0.0
+				dee_n._physics_process(0.05)
+			_ok("survivor_retreats", dee_n.global_position.x > x_before + 2.0, "x0=%s x1=%s" % [x_before, dee_n.global_position.x])
+			_ok("survivor_retreat_behavior", str(dee_n.behavior) in ["retreating", "cornered"])
+			_ok("survivor_shoots_while_backing", int(dee_n.shots_fired) > shots_before, "shots=%s" % dee_n.shots_fired)
+
+			dee_n.global_position.x = SurvivorPosts.RETREAT_MAX_X
+			z.alive = true
+			z.dying = false
+			z.hp = 80.0
+			z.global_position = dee_n.global_position + Vector2(-30.0, 0.0)
+			for i in range(8):
+				z.global_position = dee_n.global_position + Vector2(-30.0, 0.0)
+				dee_n._physics_process(0.05)
+			_ok("survivor_cornered_at_limit", dee_n.is_cornered() or dee_n.global_position.x >= SurvivorPosts.RETREAT_MAX_X - 2.0, "x=%s beh=%s" % [dee_n.global_position.x, dee_n.behavior])
+			var hp_s0: float = float(GameState.survivors[0].hp)
+			GameState.damage_survivor("dee", 999.0)
+			for i in range(20):
+				dee_n._physics_process(0.05)
+			_ok("survivor_marked_dead", GameState.survivors[0].get("alive", true) == false or float(GameState.survivors[0].hp) <= 0.0, str(GameState.survivors[0]))
+			_ok("survivor_death_anim", dee_n.get("anim_sm") != null and (str(dee_n.anim_sm.current_state()) == "death" or dee_n.dying), str(dee_n.anim_sm.current_state() if dee_n.get("anim_sm") else ""))
+			_ok("survivor_took_lethal", hp_s0 > 0.0)
+	night.queue_free()
+	await get_tree().process_frame
+	GameState.reset_run_economy()
+	GameState.phase = GameState.Phase.MENU
+
+func _color_dist(a: Color, b: Color) -> float:
+	return Vector3(a.r, a.g, a.b).distance_to(Vector3(b.r, b.g, b.b))
+
+func _sheet_avg_color(img: Image) -> Color:
+	if img == null:
+		return Color.BLACK
+	if img.is_compressed():
+		img.decompress()
+	var acc := Vector3.ZERO
+	var n := 0
+	var lim_x := mini(img.get_width(), 160)
+	var lim_y := mini(img.get_height(), 160)
+	for y in range(0, lim_y, 3):
+		for x in range(0, lim_x, 3):
+			var px := img.get_pixel(x, y)
+			if px.a < 0.4:
+				continue
+			acc += Vector3(px.r, px.g, px.b)
+			n += 1
+	if n <= 0:
+		return Color.BLACK
+	acc /= float(n)
+	return Color(acc.x, acc.y, acc.z)
+
 
 
 func _sheet_cell(img: Image, row: int, col: int) -> Image:

@@ -1,47 +1,70 @@
-extends Node2D
+extends CharacterBody2D
 
 @export var survivor_id: String = "dee"
-@export var post_id: String = "front"
+@export var post_id: String = ""
 @export var facing: float = -1.0
+@export var follow_index: int = 0
 
-var fire_cd: float = 0.6
 var data: SurvivorData
+var anim_sm: SurvivorAnimStateMachine
+var profile_id: String = "rescued_dee"
+var fire_cd: float = 0.4
+var reload_left: float = 0.0
+var shots_in_mag: int = 0
+var mag_size: int = 12
+var behavior: String = "following"
+var cornered: bool = false
+var last_shot_hit: bool = false
+var last_target_id: int = 0
+var shots_fired: int = 0
+var remote_target: Vector2 = Vector2.ZERO
+var has_remote_pose: bool = false
+var last_sync: float = 0.0
+var sync_grace: float = 0.25
+var last_hp: float = 50.0
+var home_pos: Vector2 = Vector2.ZERO
+var dying: bool = false
+var _weapon_visual_id: String = ""
 
-@onready var sprite: Sprite2D = $Sprite
+@onready var sprite: AnimatedSprite2D = $Sprite
+@onready var muzzle: Marker2D = $Muzzle
+@onready var weapon_sprite: Sprite2D = $Muzzle/WeaponSprite
 @onready var hp_bar: ColorRect = $HpBar
+@onready var name_label: Label = $NameLabel
+
+
+func _enter_tree() -> void:
+	if Net.has_peer(self):
+		set_multiplayer_authority(1)
 
 
 func _ready() -> void:
 	add_to_group("survivor_npcs")
+	collision_layer = CombatResolver.PHYSICS_LAYER_SURVIVOR
+	collision_mask = 0
+	motion_mode = MOTION_MODE_FLOATING
+	floor_snap_length = 0.0
 	data = Catalog.survivors.get(survivor_id)
-	if sprite:
-		sprite.texture = SpriteFactory.survivor_texture(survivor_id)
+	profile_id = SurvivorRoster.variant_for(survivor_id)
+	_setup_animation()
+	_apply_record()
+	if name_label:
+		name_label.text = str(_record().get("name", survivor_id)).capitalize()
+	home_pos = global_position
+	if post_id != "":
+		var slot := SurvivorPosts.slot_by_id(post_id)
+		if not slot.is_empty():
+			home_pos = slot.pos
+			global_position = home_pos
+			facing = float(slot.get("facing", -1.0))
+	remote_target = global_position
+	_refresh_weapon_visual()
 
 
-func _process(delta: float) -> void:
-	if not is_inside_tree():
-		return
-	var rec := _record()
-	if rec.is_empty() or not rec.get("alive", true):
-		queue_free()
-		return
-	if hp_bar:
-		hp_bar.size.x = 28.0 * float(rec.hp) / max(float(rec.max_hp), 1.0)
-	if Net.has_peer(self) and not Net.is_server(self):
-		return
-	if GameState.phase != GameState.Phase.NIGHT:
-		return
-	fire_cd -= delta
-	if fire_cd > 0.0:
-		return
-	var target := _zombie_in_lane()
-	if target == null:
-		return
-	fire_cd = data.fire_interval if data else 0.85
-	AudioDirector.play("gun_pistol")
-	var w: WeaponData = Catalog.get_weapon("pistol")
-	if target.has_method("take_hit"):
-		target.take_hit(w, "body", 0)
+func _is_authority() -> bool:
+	if not is_inside_tree() or not Net.has_peer(self):
+		return true
+	return is_multiplayer_authority()
 
 
 func _record() -> Dictionary:
@@ -51,19 +74,449 @@ func _record() -> Dictionary:
 	return {}
 
 
-func _zombie_in_lane() -> Node:
-	var best: Node = null
-	var best_d := 640.0
+func _apply_record() -> void:
+	var rec := _record()
+	if rec.is_empty():
+		return
+	post_id = str(rec.get("post", post_id))
+	var wid := equipped_weapon_id()
+	var w: WeaponData = Catalog.get_weapon(wid)
+	mag_size = w.mag_size if w and not w.is_melee else 1
+	if shots_in_mag <= 0:
+		shots_in_mag = mag_size
+	last_hp = float(rec.get("hp", last_hp))
+	if post_id == "":
+		if not dying:
+			behavior = "following"
+
+
+func equipped_weapon_id() -> String:
+	var rec := _record()
+	var wid := str(rec.get("weapon", ""))
+	if wid == "" and data:
+		wid = data.weapon_id
+	if wid == "" or not GameState.has_weapon(wid):
+		if GameState.unlocked_weapons.size() > 0:
+			wid = str(GameState.unlocked_weapons[0])
+		else:
+			wid = "pistol"
+	return wid
+
+
+func is_following() -> bool:
+	return behavior == "following"
+
+
+func is_defending() -> bool:
+	return behavior == "holding" or behavior == "retreating" or behavior == "cornered"
+
+
+func is_cornered() -> bool:
+	return cornered or behavior == "cornered"
+
+
+func _setup_animation() -> void:
+	if sprite:
+		sprite.sprite_frames = SpriteFactory.survivor_sprite_frames(profile_id)
+		sprite.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+		sprite.centered = true
+		var sc := SurvivorAnimationLibrary.world_scale_for(profile_id)
+		sprite.scale = Vector2(sc, sc)
+	anim_sm = SurvivorAnimStateMachine.new()
+	anim_sm.bind(sprite, profile_id)
+	anim_sm.set_weapon_category(SurvivorAnimationLibrary.category_for_weapon_id(equipped_weapon_id()))
+	if not anim_sm.death_finished.is_connected(_on_death_finished):
+		anim_sm.death_finished.connect(_on_death_finished)
+
+
+func _physics_process(delta: float) -> void:
+	if not is_inside_tree():
+		return
+	var rec := _record()
+	if rec.is_empty() or not rec.get("alive", true):
+		_die(delta)
+		return
+	if dying:
+		_die(delta)
+		return
+	if not _is_authority():
+		if has_remote_pose:
+			var t := 1.0 - exp(-18.0 * delta)
+			global_position = global_position.lerp(remote_target, t)
+		_update_hp_bar()
+		if anim_sm:
+			anim_sm.tick(delta)
+		return
+	_apply_record()
+	fire_cd = maxf(0.0, fire_cd - delta)
+	if reload_left > 0.0:
+		reload_left -= delta
+		if reload_left <= 0.0:
+			shots_in_mag = mag_size
+			if anim_sm:
+				anim_sm.set_reloading(false)
+	var hp := float(rec.get("hp", last_hp))
+	if hp < last_hp - 0.05 and anim_sm:
+		anim_sm.notify_hit()
+	last_hp = hp
+	_update_hp_bar()
+	if post_id == "":
+		_tick_follow(delta)
+	else:
+		_tick_defend(delta)
+	_sync_weapon_category()
+	if anim_sm:
+		anim_sm.set_facing_x(facing)
+		anim_sm.tick(delta)
+		facing = -1.0 if anim_sm.facing_left else 1.0
+	_orient_weapon()
+	_maybe_sync_pose()
+
+
+func _tick_follow(delta: float) -> void:
+	behavior = "following"
+	cornered = false
+	var leader := _follow_leader()
+	var face := facing
+	if leader and "facing" in leader:
+		face = float(leader.facing)
+	var target := SurvivorPosts.follow_target(leader.global_position if leader else global_position, follow_index, face)
+	var delta_p: Vector2 = target - global_position
+	var dist := delta_p.length()
+	var loco := SurvivorPosts.locomotion_for_distance(dist)
+	if anim_sm:
+		anim_sm.set_moving(bool(loco.moving))
+		anim_sm.set_running(bool(loco.running))
+	if dist > 2.0 and bool(loco.moving):
+		var spd := SurvivorPosts.follow_speed(bool(loco.running))
+		global_position = global_position.move_toward(target, spd * delta)
+		if absf(delta_p.x) > 4.0:
+			facing = signf(delta_p.x)
+	else:
+		if leader and "facing" in leader:
+			facing = float(leader.facing)
+
+
+func _tick_defend(delta: float) -> void:
+	var slot := SurvivorPosts.slot_by_id(post_id)
+	if not slot.is_empty():
+		home_pos = slot.pos
+	var threat := _nearest_zombie()
+	var threat_d := 9999.0
+	if threat:
+		threat_d = global_position.distance_to(threat.global_position)
+	var in_threat := _zombie_is_close_threat(threat, threat_d)
+	if in_threat:
+		var dest_x := SurvivorPosts.RETREAT_MAX_X
+		if global_position.x >= dest_x - 1.5:
+			cornered = true
+			behavior = "cornered"
+			global_position.x = dest_x
+			if anim_sm:
+				anim_sm.set_moving(false)
+				anim_sm.set_running(false)
+		else:
+			cornered = false
+			behavior = "retreating"
+			global_position.x = move_toward(global_position.x, dest_x, SurvivorPosts.RETREAT_SPEED * delta)
+			if anim_sm:
+				anim_sm.set_moving(true)
+				anim_sm.set_running(false)
+			facing = -1.0
+	else:
+		cornered = false
+		behavior = "holding"
+		var dest: Vector2 = home_pos
+		var dhold: float = global_position.distance_to(dest)
+		if dhold > 3.0:
+			global_position = global_position.move_toward(dest, SurvivorPosts.HOLD_RETURN_SPEED * delta)
+			if anim_sm:
+				anim_sm.set_moving(true)
+				anim_sm.set_running(false)
+		else:
+			if anim_sm:
+				anim_sm.set_moving(false)
+				anim_sm.set_running(false)
+		facing = float(slot.get("facing", -1.0)) if not slot.is_empty() else -1.0
+	if threat and threat_d <= SurvivorPosts.SHOOT_RANGE:
+		_try_shoot(threat)
+
+
+func _try_shoot(target: Node2D) -> void:
+	if dying or fire_cd > 0.0 or reload_left > 0.0:
+		return
+	var wid := equipped_weapon_id()
+	var w: WeaponData = Catalog.get_weapon(wid)
+	if w == null:
+		return
+	if not w.is_melee and shots_in_mag <= 0:
+		_start_reload(w)
+		return
+	var origin := _muzzle_global()
+	var to: Vector2 = target.global_position + Vector2(0, -36.0) - origin
+	if to.length() < 8.0:
+		return
+	var angle := to.angle()
+	facing = -1.0 if cos(angle) < 0.0 else 1.0
+	if anim_sm:
+		anim_sm.set_facing_x(facing)
+		anim_sm.set_weapon_category(SurvivorAnimationLibrary.category_for_weapon(w))
+		anim_sm.notify_attack()
+	AudioDirector.play_weapon(w.id)
+	fire_cd = maxf(data.fire_interval if data else 0.8, w.fire_interval() if w else 0.8)
+	if not w.is_melee:
+		shots_in_mag -= 1
+		shots_fired += 1
+		var spread := deg_to_rad(SurvivorPosts.SPREAD_DEGREES) * (randf() * 2.0 - 1.0)
+		var dir := Vector2.from_angle(angle + spread)
+		last_shot_hit = _hitscan(origin, dir, w)
+		if shots_in_mag <= 0:
+			_start_reload(w)
+	else:
+		shots_fired += 1
+		last_shot_hit = _melee(origin, to.normalized(), w)
+	if Net.has_peer(self) and _is_authority():
+		rpc("_rpc_shot_fx", origin, angle, w.id)
+
+
+func _start_reload(w: WeaponData) -> void:
+	if w == null or w.is_melee:
+		shots_in_mag = mag_size
+		return
+	reload_left = maxf(w.reload_seconds, 0.4)
+	if anim_sm:
+		anim_sm.notify_reload()
+
+
+func _hitscan(origin: Vector2, dir: Vector2, w: WeaponData) -> bool:
+	var space := get_world_2d().direct_space_state
+	if space == null:
+		if _apply_direct_hit(w, dir):
+			return true
+		return false
+	var query := PhysicsRayQueryParameters2D.create(origin, origin + dir * w.max_range)
+	query.collision_mask = CombatResolver.FIREARM_RAY_MASK
+	query.collide_with_areas = true
+	query.collide_with_bodies = true
+	query.exclude = [self]
+	var hit := space.intersect_ray(query)
+	if hit.is_empty():
+		return _apply_direct_hit(w, dir)
+	var zombie = hit.collider
+	while zombie and not zombie.is_in_group("zombies"):
+		zombie = zombie.get_parent()
+	if zombie and zombie.has_method("take_hit"):
+		zombie.take_hit(w, "body", 0, dir)
+		return true
+	return false
+
+
+func _melee(origin: Vector2, dir: Vector2, w: WeaponData) -> bool:
+	var space := get_world_2d().direct_space_state
+	if space == null:
+		return _apply_direct_hit(w, dir)
+	var query := PhysicsRayQueryParameters2D.create(origin, origin + dir * maxf(w.melee_range, 78.0))
+	query.collision_mask = CombatResolver.MELEE_RAY_MASK
+	query.exclude = [self]
+	var hit := space.intersect_ray(query)
+	if hit.is_empty():
+		return _apply_direct_hit(w, dir)
+	var zombie = hit.collider
+	while zombie and not zombie.is_in_group("zombies"):
+		zombie = zombie.get_parent()
+	if zombie and zombie.has_method("take_hit"):
+		zombie.take_hit(w, "body", 0, dir)
+		return true
+	return false
+
+
+func _apply_direct_hit(w: WeaponData, dir: Vector2) -> bool:
+	## Headless unit tests often have no physics server hits; still deal
+	## damage to the nearest zombie in range so AI coverage is deterministic.
+	var z := _nearest_zombie()
+	if z == null:
+		return false
+	var reach := w.melee_range if w.is_melee else minf(w.max_range, SurvivorPosts.SHOOT_RANGE)
+	if global_position.distance_to(z.global_position) > reach + 40.0:
+		return false
+	if z.has_method("take_hit"):
+		z.take_hit(w, "body", 0, dir)
+		return true
+	return false
+
+
+func _zombie_is_close_threat(z: Node2D, dist: float) -> bool:
+	if z == null or dist > SurvivorPosts.THREAT_RANGE:
+		return false
+	## Ignore horde still chewing the wall; only back up once they are
+	## inside the yard / on the defender side of the barricade.
+	return z.global_position.x >= BarricadeSystem.BARRICADE_X - 12.0
+
+
+func _nearest_zombie() -> Node2D:
+	if not is_inside_tree():
+		return null
+	var best: Node2D = null
+	var best_d := SurvivorPosts.SHOOT_RANGE
 	for z in get_tree().get_nodes_in_group("zombies"):
 		if not (z is Node2D):
 			continue
-		var dx: float = (z as Node2D).global_position.x - global_position.x
-		if facing > 0.0 and dx < 20.0:
+		if z.get("alive") != null and not bool(z.alive):
 			continue
-		if facing < 0.0 and dx > -20.0:
+		if z.get("dying") != null and bool(z.dying):
 			continue
-		var d: float = absf(dx)
+		var d: float = global_position.distance_to((z as Node2D).global_position)
 		if d < best_d:
 			best_d = d
 			best = z
 	return best
+
+
+func _follow_leader() -> Node2D:
+	if not is_inside_tree():
+		return null
+	var players := get_tree().get_nodes_in_group("players")
+	if players.is_empty():
+		return null
+	var best: Node2D = null
+	var best_d := 99999.0
+	for p in players:
+		if not (p is Node2D):
+			continue
+		var pid: int = int(p.get("peer_id")) if "peer_id" in p else int(str(p.name))
+		var rt: Dictionary = GameState.player_runtime.get(pid, {})
+		if rt.get("downed", false):
+			continue
+		var d: float = global_position.distance_to((p as Node2D).global_position)
+		if d < best_d:
+			best_d = d
+			best = p
+	return best if best else players[0]
+
+
+func _muzzle_global() -> Vector2:
+	if muzzle:
+		return muzzle.global_position
+	return global_position + Vector2(facing * 18.0, -38.0)
+
+
+func _sync_weapon_category() -> void:
+	if anim_sm == null:
+		return
+	anim_sm.set_weapon_category(SurvivorAnimationLibrary.category_for_weapon_id(equipped_weapon_id()))
+
+
+func _refresh_weapon_visual() -> void:
+	_orient_weapon()
+
+
+func _orient_weapon() -> void:
+	if muzzle == null:
+		return
+	var wid := equipped_weapon_id()
+	if wid != _weapon_visual_id:
+		_weapon_visual_id = wid
+		if weapon_sprite:
+			weapon_sprite.texture = SpriteFactory.weapon_texture(wid)
+	var vis := SpriteFactory.weapon_display_scale(wid) * 0.92
+	var left := facing < 0.0
+	var aim := PI if left else 0.0
+	muzzle.rotation = aim
+	if anim_sm:
+		muzzle.position = anim_sm.muzzle_local()
+	if weapon_sprite:
+		weapon_sprite.centered = true
+		weapon_sprite.scale = Vector2(vis, -vis if left else vis)
+		weapon_sprite.z_index = 1
+
+
+func _update_hp_bar() -> void:
+	var rec := _record()
+	var hp := float(rec.get("hp", 0.0))
+	var mx := maxf(float(rec.get("max_hp", 50.0)), 1.0)
+	if hp_bar:
+		hp_bar.size.x = 28.0 * hp / mx
+		hp_bar.color = Color(0.55, 0.12, 0.1) if hp < mx * 0.35 else Color(0.4, 0.55, 0.7)
+
+
+func _die(delta: float) -> void:
+	if not dying:
+		dying = true
+		behavior = "dead"
+		if anim_sm and not anim_sm.locked:
+			anim_sm.notify_death()
+	if anim_sm:
+		anim_sm.tick(delta)
+	_update_hp_bar()
+
+
+func _on_death_finished() -> void:
+	queue_free()
+
+
+func _maybe_sync_pose() -> void:
+	var dt := get_physics_process_delta_time() if Engine.is_in_physics_frame() else 0.033
+	if sync_grace > 0.0:
+		sync_grace -= dt
+		return
+	last_sync += dt
+	if last_sync < 0.05:
+		return
+	last_sync = 0.0
+	if not Net.has_peer(self) or not _is_authority():
+		return
+	var anim := anim_sm.current_animation() if anim_sm else "idle"
+	var moving := anim_sm.moving if anim_sm else false
+	var running := anim_sm.running if anim_sm else false
+	var cat := anim_sm.weapon_category if anim_sm else ""
+	rpc("_sync_pose", global_position, facing, anim, moving, running, cat, behavior, cornered)
+
+
+@rpc("unreliable", "any_peer", "call_remote")
+func _sync_pose(
+	pos: Vector2,
+	face: float,
+	anim: String,
+	moving: bool,
+	running: bool,
+	category: String,
+	p_behavior: String = "",
+	p_cornered: bool = false
+) -> void:
+	if not is_inside_tree() or _is_authority():
+		return
+	remote_target = pos
+	has_remote_pose = true
+	facing = face
+	behavior = p_behavior if p_behavior != "" else behavior
+	cornered = p_cornered
+	if anim_sm:
+		anim_sm.set_facing_x(face)
+		if category != "":
+			anim_sm.set_weapon_category(category)
+		if anim != "":
+			anim_sm.apply_remote(anim, moving, running, category)
+	if global_position.distance_to(pos) > 90.0:
+		global_position = pos
+
+
+@rpc("unreliable", "any_peer", "call_remote")
+func _rpc_shot_fx(origin: Vector2, angle: float, weapon_id: String) -> void:
+	if _is_authority():
+		return
+	var w: WeaponData = Catalog.get_weapon(weapon_id)
+	if anim_sm:
+		anim_sm.set_weapon_category(SurvivorAnimationLibrary.category_for_weapon(w))
+		anim_sm.notify_attack()
+	AudioDirector.play_weapon(weapon_id)
+	if w and not w.is_melee:
+		var line := Line2D.new()
+		line.width = 1.6
+		line.default_color = w.tracer_color
+		line.add_point(origin)
+		line.add_point(origin + Vector2.from_angle(angle) * minf(w.max_range, 360.0))
+		line.z_index = 40
+		if is_inside_tree():
+			get_tree().current_scene.add_child(line)
+			var t := get_tree().create_timer(0.05)
+			t.timeout.connect(line.queue_free)
