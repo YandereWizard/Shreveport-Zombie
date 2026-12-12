@@ -5,10 +5,16 @@
 [resource]
 script = ExtResource("1")
 id = "garage"
-display_name = "Side-Lot Garage"
-flavor = "Mike's cousin kept tools and a locked cabinet."
+display_name = "Auto Repair"
+flavor = "Mike's cousin kept tools and a locked cabinet. Something in there still rattles."
+building_type = "Garage"
+loot_hint = "Tools, batteries, long guns"
 danger_rating = 3
+hour_cost = 2
 survivor_chance = 0.12
+gun_chance = 0.20
+supplies_min = 8
+supplies_max = 16
 loot_weights = {
 "food": 0.6,
 "ammo_shotgun": 1.8,
@@ -19,4 +25,4 @@ loot_weights = {
 "weapon": 0.7
 }
 weapon_pool = PackedStringArray("shotgun", "assault_rifle", "hunting_rifle")
-map_position = Vector2(420, 360)
+map_position = Vector2(600, 118)

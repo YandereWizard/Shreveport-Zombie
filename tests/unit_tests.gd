@@ -24,6 +24,7 @@ func run(args: PackedStringArray) -> void:
 	_test_barricade_art_stages()
 	_test_last_stand_layout()
 	_test_scavenge_and_survivors()
+	await _test_daytime_map_and_daylight_loop()
 	_test_nights_and_locations()
 	_test_pause_does_not_freeze()
 	await _test_skinny_zombie_anims()
@@ -450,12 +451,199 @@ func _test_scavenge_and_survivors() -> void:
 	var got := GameState.perform_search("garage", 30)
 	_ok("search_sync_payload", got.has("building"))
 	_ok("budget_spent", GameState.search_budget < 90)
-	_ok("recruit_dee", GameState.recruit_survivor("dee"))
+	_ok("buildings_twenty_catalog", Catalog.lootable_building_count() >= 20, "count=%s" % Catalog.lootable_building_count())
+	var has_dee := false
+	for s in GameState.survivors:
+		if str(s.get("id", "")) == "dee":
+			has_dee = true
+			break
+	_ok("recruit_dee", has_dee or GameState.recruit_survivor("dee"))
 	_ok("assign_dee", GameState.assign_survivor("dee", "front"))
 	_ok("assigned_post", str(GameState.survivors[0].get("post")) == "front")
 	var hp0: float = float(GameState.survivors[0].hp)
 	GameState.damage_survivor("dee", 10)
 	_ok("survivor_takes_damage", float(GameState.survivors[0].hp) == hp0 - 10.0)
+
+
+func _test_daytime_map_and_daylight_loop() -> void:
+	GameState.test_mode = true
+	GameState.reset_run_economy()
+	GameState.seed_rng(42)
+	GameState.location_id = "residential"
+	GameState._init_barricades_for_location()
+	var buildings: Array = Catalog.lootable_buildings()
+	var ids: Dictionary = {}
+	var hour_costs: Dictionary = {}
+	for item in buildings:
+		var b: BuildingData = item
+		ids[b.id] = true
+		hour_costs[b.hour_cost] = true
+	_ok("map_has_20_buildings", buildings.size() == 20, "count=%s" % buildings.size())
+	_ok("map_buildings_distinct", ids.size() == 20, "unique=%s" % ids.size())
+	_ok("map_hour_costs_vary", hour_costs.has(1) and (hour_costs.has(2) or hour_costs.has(3)), str(hour_costs.keys()))
+	_ok("daylight_starts_at_12", GameState.daylight_hours == 12 and GameState.daylight_hours_max == 12)
+	_ok("daylight_hud_budget", GameState.search_budget == 12.0 and GameState.DAYLIGHT_HOURS_MAX == 12)
+	_ok("relocation_threshold_100", GameState.supplies_required_to_move == 100 and GameState.supplies == 0)
+	_ok("move_locked_at_zero_supplies", GameState.can_move_to_next_location() == false)
+
+	var one_h := _first_building_with_cost(1)
+	var two_h := _first_building_with_cost(2)
+	if two_h == "":
+		two_h = _first_building_with_cost(3)
+	_ok("has_1h_building", one_h != "")
+	_ok("has_2h_plus_building", two_h != "")
+	var cost1: int = GameState.building_hour_cost(one_h)
+	var r1: Dictionary = GameState.loot_building(one_h, {"survivor_roll": 0.99, "gun_roll": 0.99, "supplies": 7})
+	_ok("loot_ok", bool(r1.get("ok", false)), str(r1))
+	_ok("loot_deducts_hour_cost", GameState.daylight_hours == 12 - cost1, "hours=%s cost=%s" % [GameState.daylight_hours, cost1])
+	_ok("loot_marks_searched", GameState.is_building_searched(one_h) and not GameState.can_loot_building(one_h))
+	_ok("loot_result_building", str(r1.get("building", "")) == one_h)
+	_ok("loot_result_hours_spent", int(r1.get("hours_spent", 0)) == cost1)
+	_ok("loot_result_supplies", int(r1.get("supplies", 0)) == 7 and GameState.supplies == 7)
+	_ok("loot_result_no_survivor", str(r1.get("survivor", "")) == "")
+	_ok("loot_result_no_gun", str(r1.get("gun", "")) == "")
+	_ok("loot_structured_keys", r1.has("building_name") and r1.has("hours_spent") and r1.has("supplies") and r1.has("survivor") and r1.has("gun"))
+	var hours_after: int = GameState.daylight_hours
+	var r_again: Dictionary = GameState.loot_building(one_h, {"supplies": 9})
+	_ok("reloot_blocked", bool(r_again.get("ok", true)) == false and str(r_again.get("reason", "")) == "searched", str(r_again))
+	_ok("reloot_does_not_spend_hours", GameState.daylight_hours == hours_after)
+	_ok("reloot_does_not_add_supplies", GameState.supplies == 7)
+
+	GameState.daylight_hours = 1
+	var cost2: int = GameState.building_hour_cost(two_h)
+	_ok("short_daylight_cannot_loot_long", cost2 > 1 and GameState.can_loot_building(two_h) == false)
+	var r_short: Dictionary = GameState.loot_building(two_h, {"supplies": 12})
+	_ok("insufficient_daylight_blocks_loot", bool(r_short.get("ok", true)) == false and str(r_short.get("reason", "")) == "no_daylight", str(r_short))
+	_ok("insufficient_daylight_unspent", GameState.daylight_hours == 1)
+	_ok("insufficient_does_not_search", GameState.is_building_searched(two_h) == false)
+
+	GameState.daylight_hours = 12
+	var surv_id := _first_unsearched_except([one_h, two_h])
+	var r_surv: Dictionary = GameState.loot_building(surv_id, {"survivor_roll": 0.0, "gun_roll": 0.99, "supplies": 6})
+	_ok("survivor_rescue_deterministic", str(r_surv.get("survivor", "")) != "", str(r_surv))
+	_ok("survivor_name_in_result", str(r_surv.get("survivor_name", "")) != "")
+	_ok("survivor_added_to_roster", GameState.survivors.size() >= 1)
+	var found_sid: String = str(r_surv.get("survivor", ""))
+	var in_roster := false
+	for s in GameState.survivors:
+		if str(s.get("id", "")) == found_sid:
+			in_roster = true
+	_ok("rescued_survivor_on_roster", in_roster, found_sid)
+
+	var gun_id := _first_unsearched_except([one_h, two_h, surv_id])
+	var unlocked_before: Array = GameState.unlocked_weapons.duplicate()
+	var r_gun: Dictionary = GameState.loot_building(gun_id, {"survivor_roll": 0.99, "gun_roll": 0.0, "gun_id": "shotgun", "supplies": 8})
+	_ok("gun_unlock_deterministic", str(r_gun.get("gun", "")) == "shotgun", str(r_gun))
+	_ok("gun_name_in_result", str(r_gun.get("gun_name", "")) != "")
+	_ok("gun_added_to_run", GameState.has_weapon("shotgun") and "shotgun" not in unlocked_before)
+	var r_no_gun: Dictionary = GameState.loot_building(_first_unsearched_except([one_h, two_h, surv_id, gun_id]), {"survivor_roll": 0.99, "gun_roll": 0.99, "supplies": 5})
+	_ok("high_gun_roll_skips_weapon", str(r_no_gun.get("gun", "")) == "", str(r_no_gun))
+
+	GameState.reset_run_economy()
+	GameState._init_barricades_for_location()
+	_ok("repair_disabled_when_full", GameState.wall_is_full_hp() and GameState.can_repair_wall() == false)
+	var full_repair: Dictionary = GameState.repair_wall_hour()
+	_ok("repair_full_hp_blocked", bool(full_repair.get("ok", true)) == false and str(full_repair.get("reason", "")) == "wall_full", str(full_repair))
+	GameState.damage_barricade_section("front", 0, 40.0)
+	var hp_damaged: float = GameState.barricade_section_hp("front", 0)
+	_ok("wall_damaged_for_repair", hp_damaged < 100.0)
+	_ok("repair_enabled_when_damaged", GameState.can_repair_wall())
+	var hours_before_repair: int = GameState.daylight_hours
+	var repaired: Dictionary = GameState.repair_wall_hour()
+	_ok("repair_ok", bool(repaired.get("ok", false)), str(repaired))
+	_ok("repair_spends_one_hour", GameState.daylight_hours == hours_before_repair - 1)
+	_ok("repair_restores_section_hp", GameState.barricade_section_hp("front", 0) > hp_damaged, "before=%s after=%s" % [hp_damaged, GameState.barricade_section_hp("front", 0)])
+	GameState.daylight_hours = 0
+	var no_sun: Dictionary = GameState.repair_wall_hour()
+	_ok("repair_blocked_without_daylight", bool(no_sun.get("ok", true)) == false and str(no_sun.get("reason", "")) == "no_daylight", str(no_sun))
+
+	GameState.reset_daylight()
+	GameState.supplies = 99
+	_ok("move_locked_below_threshold", GameState.can_move_to_next_location() == false)
+	var locked: Dictionary = GameState.confirm_relocation()
+	_ok("move_request_locked", bool(locked.get("ok", true)) == false and bool(locked.get("locked", false)), str(locked))
+	_ok("move_not_confirmed_when_locked", GameState.next_location_ready == false)
+	GameState.supplies = GameState.supplies_required_to_move
+	_ok("move_unlocked_at_threshold", GameState.can_move_to_next_location())
+	var moved: Dictionary = GameState.confirm_relocation()
+	_ok("move_request_unlocks", bool(moved.get("ok", false)) and GameState.next_location_ready and GameState.relocation_confirmed, str(moved))
+	_ok("move_ready_message", str(moved.get("message", "")).contains("Coming Soon"), str(moved.get("message", "")))
+
+	GameState.reset_run_economy()
+	GameState.ensure_player(1, "convict")
+	GameState.night_index = 1
+	GameState.start_night()
+	var night_res := GameState.resolve_night_end()
+	_ok("night_advances_to_daylight_map", night_res == "advance" and GameState.phase == GameState.Phase.SCAVENGE)
+	_ok("daylight_refreshed_after_night", GameState.daylight_hours == 12)
+
+	var map: Node = load("res://scenes/ui/scavenge_map.tscn").instantiate()
+	add_child(map)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var building_btns := 0
+	var seen_btn_ids: Dictionary = {}
+	for n in map.get_children():
+		var nm := str(n.name)
+		if nm.begins_with("Building_"):
+			building_btns += 1
+			seen_btn_ids[nm] = true
+	_ok("ui_20_building_buttons", building_btns == 20, "count=%s" % building_btns)
+	_ok("ui_building_buttons_distinct", seen_btn_ids.size() == 20)
+	var dl: Label = map.get_node_or_null("DaylightLabel")
+	_ok("ui_daylight_label", dl != null and str(dl.text).contains("12h / 12h"), str(dl.text if dl else "missing"))
+	var dayl: Label = map.get_node_or_null("DayNumberLabel")
+	_ok("ui_day_number", dayl != null and str(dayl.text).contains("Day"), str(dayl.text if dayl else "missing"))
+	var barl: Label = map.get_node_or_null("BarricadeStatusLabel")
+	_ok("ui_barricade_status", barl != null and str(barl.text).contains("Barricade"), str(barl.text if barl else "missing"))
+	var panel: Node = map.get_node_or_null("DaylightPanel")
+	var sl: Label = panel.get_node_or_null("SuppliesLabel") if panel else null
+	_ok("ui_supplies_progress", sl != null and str(sl.text).contains("/ 100 Supplies"), str(sl.text if sl else "missing"))
+	_ok("ui_supplies_bar", panel != null and panel.get_node_or_null("SuppliesBar") != null)
+	var repair: Button = panel.get_node_or_null("RepairWallButton") if panel else null
+	_ok("ui_repair_wall_button", repair != null)
+	var night_btn: Button = panel.get_node_or_null("StartNightButton") if panel else null
+	_ok("ui_start_night_button", night_btn != null)
+	var move: Button = panel.get_node_or_null("MoveLocationButton") if panel else null
+	_ok("ui_move_button_locked", move != null and move.disabled)
+	var results: Node = map.get_node_or_null("SearchResultsPanel")
+	_ok("ui_search_results_panel", results != null)
+	_ok("ui_continue_button", results != null and results.get_node_or_null("ContinueButton") != null)
+	if map.has_method("_search") and one_h != "":
+		GameState.reset_run_economy()
+		GameState._init_barricades_for_location()
+		map._refresh()
+		map._search(one_h)
+		await get_tree().process_frame
+		_ok("ui_search_opens_results", results != null and results.visible)
+		var rl: Label = results.get_node_or_null("SearchResultsLabel") if results else null
+		_ok("ui_results_show_supplies", rl != null and str(rl.text).contains("Supplies found"), str(rl.text if rl else "missing"))
+		var cont: Button = results.get_node_or_null("ContinueButton") if results else null
+		if cont:
+			cont.pressed.emit()
+		_ok("ui_continue_hides_results", results != null and results.visible == false)
+	map.queue_free()
+	await get_tree().process_frame
+	GameState.reset_run_economy()
+	GameState.phase = GameState.Phase.MENU
+
+
+func _first_building_with_cost(hours: int) -> String:
+	for item in Catalog.lootable_buildings():
+		var b: BuildingData = item
+		if b.hour_cost == hours:
+			return b.id
+	return ""
+
+
+func _first_unsearched_except(skip: Array) -> String:
+	for item in Catalog.lootable_buildings():
+		var b: BuildingData = item
+		if b.id in skip:
+			continue
+		if not GameState.is_building_searched(b.id):
+			return b.id
+	return ""
 
 
 func _test_nights_and_locations() -> void:

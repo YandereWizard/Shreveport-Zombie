@@ -27,6 +27,20 @@ func get_building(id: String) -> BuildingData:
 	return buildings.get(id)
 
 
+func lootable_buildings() -> Array:
+	var out: Array = []
+	for item in buildings.values():
+		if item == null or not ("id" in item) or str(item.id) == "":
+			continue
+		out.append(item)
+	out.sort_custom(func(a, b): return str(a.id) < str(b.id))
+	return out
+
+
+func lootable_building_count() -> int:
+	return lootable_buildings().size()
+
+
 func get_night(n: int) -> NightData:
 	return nights.get(n, nights.get(1))
 
@@ -103,22 +117,133 @@ func _build_defaults() -> void:
 	locations["residential"] = _loc("residential", "Residential House", "One primary approach off a quiet Highland block. Four vertical lanes, right-side porch defense.", PackedStringArray(["front"]), 4, 656, 1044, 1256, 1256, 88, 640, 40)
 	locations["commercial"] = _loc("commercial", "Small Commercial Property", "A boarded storefront on Line Ave. Front lot (upper) and alley (lower) — two vertical 4-section walls.", PackedStringArray(["front", "alley"]), 4, 656, 1044, 1256, 1256, 88, 640, 40)
 
-	buildings["convenience"] = _bldg("convenience", "Caddo Corner Grocery", "Coolers are warm. The lot is worse.", 2, 0.16, {
+	buildings["convenience"] = _bldg("convenience", "Caddo Corner Mart", "Coolers are warm. The lot is worse.", 2, 0.16, {
 		"food": 3.0, "ammo_pistol": 2.2, "ammo_revolver": 0.6, "meds": 1.2, "materials": 0.8, "misc": 1.4, "weapon": 0.35
-	}, PackedStringArray(["revolver", "shotgun"]), Vector2(280, 210))
-	buildings["houses"] = _bldg("houses", "Highland Shotgun Houses", "Neighbors who didn't make it. Kitchens, closets, a kid's bat in the hall.", 1, 0.22, {
-		"food": 2.2, "ammo_pistol": 1.1, "meds": 1.6, "materials": 2.4, "misc": 1.8, "weapon": 0.45
-	}, PackedStringArray(["baseball_bat", "hunting_rifle"]), Vector2(620, 180))
-	buildings["garage"] = _bldg("garage", "Side-Lot Garage", "Mike's cousin kept tools and a locked cabinet. Something in there still rattles.", 3, 0.12, {
+	}, PackedStringArray(["revolver", "shotgun"]), Vector2(36, 118), {
+		"hour_cost": 1, "building_type": "Grocery", "loot_hint": "Food, smokes, cheap ammo",
+		"gun_chance": 0.16, "supplies_min": 4, "supplies_max": 8,
+	})
+	buildings["pawn"] = _bldg("pawn", "Barksdale Pawn", "Guns behind cracked glass. The clerk is long gone.", 3, 0.14, {
+		"food": 0.4, "ammo_pistol": 2.0, "ammo_revolver": 1.8, "materials": 1.0, "misc": 2.2, "weapon": 0.9
+	}, PackedStringArray(["revolver", "shotgun", "baseball_bat"]), Vector2(224, 118), {
+		"hour_cost": 2, "building_type": "Pawn", "loot_hint": "Handguns, tools, jewelry trays",
+		"gun_chance": 0.22, "supplies_min": 8, "supplies_max": 16,
+	})
+	buildings["hardware"] = _bldg("hardware", "Shreveport Hardware", "Lumber, nails, a wall of hammers. The porch could use all of it.", 2, 0.12, {
+		"food": 0.5, "materials": 4.0, "misc": 1.4, "ammo_pistol": 0.4, "weapon": 0.35
+	}, PackedStringArray(["baseball_bat"]), Vector2(412, 118), {
+		"hour_cost": 2, "building_type": "Hardware", "loot_hint": "Boards, nails, hand tools",
+		"gun_chance": 0.14, "supplies_min": 8, "supplies_max": 16,
+	})
+	buildings["garage"] = _bldg("garage", "Auto Repair", "Mike's cousin kept tools and a locked cabinet. Something in there still rattles.", 3, 0.12, {
 		"food": 0.6, "ammo_shotgun": 1.8, "ammo_rifle": 1.4, "ammo_assault": 0.9, "materials": 3.2, "misc": 1.0, "weapon": 0.7
-	}, PackedStringArray(["shotgun", "assault_rifle", "hunting_rifle"]), Vector2(420, 360))
-	buildings["business"] = _bldg("business", "Closed Tax Office", "Line Avenue. Armed once, maybe still. Bad idea. Good shelves.", 4, 0.28, {
+	}, PackedStringArray(["shotgun", "assault_rifle", "hunting_rifle"]), Vector2(600, 118), {
+		"hour_cost": 2, "building_type": "Garage", "loot_hint": "Tools, batteries, long guns",
+		"gun_chance": 0.20, "supplies_min": 8, "supplies_max": 16,
+	})
+	buildings["pharmacy"] = _bldg("pharmacy", "Corner Pharmacy", "The gate is half-rolled. Meds if you're quiet about it.", 2, 0.18, {
+		"food": 0.8, "meds": 3.4, "misc": 1.1, "ammo_pistol": 0.5, "weapon": 0.2
+	}, PackedStringArray(["pistol"]), Vector2(788, 118), {
+		"hour_cost": 1, "building_type": "Pharmacy", "loot_hint": "Meds, first-aid, batteries",
+		"gun_chance": 0.12, "supplies_min": 4, "supplies_max": 8,
+	})
+	buildings["diner"] = _bldg("diner", "Bayou Diner", "Coffee burned black two days ago. Walk-in still holds a little.", 1, 0.20, {
+		"food": 3.6, "meds": 0.6, "misc": 1.2, "materials": 0.4, "weapon": 0.15
+	}, PackedStringArray(["baseball_bat"]), Vector2(36, 210), {
+		"hour_cost": 1, "building_type": "Diner", "loot_hint": "Canned food, grease, a fryer knife",
+		"gun_chance": 0.12, "supplies_min": 4, "supplies_max": 8,
+	})
+	buildings["laundromat"] = _bldg("laundromat", "Line Ave Laundromat", "Change machine pried open. Someone slept in the back.", 1, 0.19, {
+		"food": 1.0, "misc": 2.4, "meds": 0.8, "materials": 0.6, "weapon": 0.2
+	}, PackedStringArray(["baseball_bat"]), Vector2(224, 210), {
+		"hour_cost": 1, "building_type": "Laundry", "loot_hint": "Change, detergent, lost-and-found",
+		"gun_chance": 0.14, "supplies_min": 4, "supplies_max": 8,
+	})
+	buildings["firehouse"] = _bldg("firehouse", "Firehouse Annex", "The engines rolled and never came back. Lockers, axes, a radio.", 3, 0.17, {
+		"food": 1.2, "meds": 2.0, "materials": 2.2, "ammo_pistol": 1.0, "weapon": 0.4
+	}, PackedStringArray(["shotgun", "baseball_bat"]), Vector2(412, 210), {
+		"hour_cost": 2, "building_type": "Civic", "loot_hint": "Axes, med kits, turnout gear",
+		"gun_chance": 0.18, "supplies_min": 8, "supplies_max": 16,
+	})
+	buildings["houses"] = _bldg("houses", "Highland Duplexes", "Neighbors who didn't make it. Kitchens, closets, a kid's bat in the hall.", 1, 0.22, {
+		"food": 2.2, "ammo_pistol": 1.1, "meds": 1.6, "materials": 2.4, "misc": 1.8, "weapon": 0.45
+	}, PackedStringArray(["baseball_bat", "hunting_rifle"]), Vector2(600, 210), {
+		"hour_cost": 2, "building_type": "Residences", "loot_hint": "Pantries, closets, a hallway bat",
+		"gun_chance": 0.18, "supplies_min": 8, "supplies_max": 16,
+	})
+	buildings["storage"] = _bldg("storage", "Mini-Storage", "Unit 14B is still padlocked. The rest are already gutted.", 2, 0.15, {
+		"food": 1.0, "materials": 2.8, "misc": 2.6, "ammo_rifle": 0.8, "weapon": 0.5
+	}, PackedStringArray(["hunting_rifle", "baseball_bat"]), Vector2(788, 210), {
+		"hour_cost": 2, "building_type": "Storage", "loot_hint": "Crates, camping gear, hidden caches",
+		"gun_chance": 0.18, "supplies_min": 8, "supplies_max": 16,
+	})
+	buildings["gas"] = _bldg("gas", "Highland Gas Station", "Pumps are dry. The kiosk isn't. Maps on the counter.", 2, 0.16, {
+		"food": 2.4, "ammo_pistol": 1.2, "misc": 1.8, "materials": 0.7, "weapon": 0.25
+	}, PackedStringArray(["revolver"]), Vector2(36, 302), {
+		"hour_cost": 1, "building_type": "Fuel", "loot_hint": "Snacks, maps, lighter fluid",
+		"gun_chance": 0.15, "supplies_min": 4, "supplies_max": 8,
+	})
+	buildings["sporting"] = _bldg("sporting", "Sporting Goods", "Deer season never ended. The rifle case is the whole argument.", 3, 0.13, {
+		"food": 0.7, "ammo_rifle": 2.6, "ammo_shotgun": 2.0, "materials": 1.0, "weapon": 0.85
+	}, PackedStringArray(["hunting_rifle", "shotgun"]), Vector2(224, 302), {
+		"hour_cost": 2, "building_type": "Sporting", "loot_hint": "Rifles, shells, camping stoves",
+		"gun_chance": 0.22, "supplies_min": 8, "supplies_max": 16,
+	})
+	buildings["clinic"] = _bldg("clinic", "Walk-In Clinic", "Waiting room magazines and a locked pharmacy closet.", 2, 0.19, {
+		"food": 0.6, "meds": 3.8, "misc": 1.0, "ammo_pistol": 0.6, "weapon": 0.2
+	}, PackedStringArray(["pistol"]), Vector2(412, 302), {
+		"hour_cost": 2, "building_type": "Medical", "loot_hint": "Trauma kits, antibiotics, gloves",
+		"gun_chance": 0.14, "supplies_min": 8, "supplies_max": 16,
+	})
+	buildings["church"] = _bldg("church", "St. Vincent Parish Hall", "Cots in the fellowship hall. Someone left a note on the pulpit.", 1, 0.20, {
+		"food": 2.0, "meds": 1.4, "misc": 1.6, "materials": 1.2, "weapon": 0.2
+	}, PackedStringArray(["baseball_bat"]), Vector2(600, 302), {
+		"hour_cost": 1, "building_type": "Civic", "loot_hint": "Canned drives, blankets, a collection plate",
+		"gun_chance": 0.12, "supplies_min": 4, "supplies_max": 8,
+	})
+	buildings["school"] = _bldg("school", "Creswell Elementary", "Cafeteria stores. A teacher's purse in the office. Too many rooms.", 3, 0.18, {
+		"food": 2.8, "meds": 1.2, "materials": 1.6, "misc": 1.8, "weapon": 0.3
+	}, PackedStringArray(["baseball_bat"]), Vector2(788, 302), {
+		"hour_cost": 3, "building_type": "School", "loot_hint": "Cafeteria stores, first-aid, radios",
+		"gun_chance": 0.16, "supplies_min": 12, "supplies_max": 24,
+	})
+	buildings["motel"] = _bldg("motel", "Roadside Motel", "Doors kicked. Ice machine humming on nothing. Nightstand drawers.", 2, 0.21, {
+		"food": 1.4, "meds": 1.0, "misc": 2.2, "ammo_pistol": 1.1, "weapon": 0.4
+	}, PackedStringArray(["revolver", "pistol"]), Vector2(36, 394), {
+		"hour_cost": 2, "building_type": "Lodging", "loot_hint": "Mini-fridges, luggage, a night clerk's pistol",
+		"gun_chance": 0.18, "supplies_min": 8, "supplies_max": 16,
+	})
+	buildings["liquor"] = _bldg("liquor", "Package Store", "The front window is a mosaic. Back room still has cases.", 2, 0.15, {
+		"food": 1.8, "misc": 2.8, "ammo_pistol": 0.8, "materials": 0.5, "weapon": 0.3
+	}, PackedStringArray(["revolver", "baseball_bat"]), Vector2(224, 394), {
+		"hour_cost": 1, "building_type": "Liquor", "loot_hint": "Bottles, cash drawer, a sawed display",
+		"gun_chance": 0.16, "supplies_min": 4, "supplies_max": 8,
+	})
+	buildings["apartments"] = _bldg("apartments", "Caddo Court Apartments", "Three floors, one stairwell, too many closed doors.", 3, 0.20, {
+		"food": 2.4, "meds": 1.8, "materials": 2.0, "misc": 1.6, "ammo_pistol": 1.0, "weapon": 0.45
+	}, PackedStringArray(["pistol", "revolver", "baseball_bat"]), Vector2(412, 394), {
+		"hour_cost": 3, "building_type": "Residences", "loot_hint": "Pantries, medicine cabinets, a gun safe",
+		"gun_chance": 0.20, "supplies_min": 12, "supplies_max": 24,
+	})
+	buildings["warehouse"] = _bldg("warehouse", "Freight Warehouse", "Pallets and a night watchman's locker. Echoes like a church.", 4, 0.14, {
+		"food": 1.6, "materials": 3.4, "ammo_assault": 1.4, "ammo_shotgun": 1.2, "misc": 1.2, "weapon": 0.7
+	}, PackedStringArray(["assault_rifle", "shotgun"]), Vector2(600, 394), {
+		"hour_cost": 3, "building_type": "Warehouse", "loot_hint": "Pallets, a watchman's rifle, diesel cans",
+		"gun_chance": 0.20, "supplies_min": 12, "supplies_max": 24,
+	})
+	buildings["business"] = _bldg("business", "Closed Tax Office", "Line Avenue. Armed once, maybe still. Bad idea. Good shelves.", 4, 0.18, {
 		"food": 0.8, "ammo_pistol": 1.5, "ammo_revolver": 1.2, "ammo_assault": 1.6, "meds": 2.0, "materials": 1.1, "misc": 0.9, "weapon": 0.85
-	}, PackedStringArray(["assault_rifle", "revolver", "hunting_rifle"]), Vector2(860, 300))
+	}, PackedStringArray(["assault_rifle", "revolver", "hunting_rifle"]), Vector2(788, 394), {
+		"hour_cost": 3, "building_type": "Office", "loot_hint": "Locked drawers, a security pistol, paper for kindling",
+		"gun_chance": 0.22, "supplies_min": 12, "supplies_max": 24,
+	})
 
 	survivors["dee"] = _surv("dee", "Dee", "Night-shift nurse. Still wearing the badge.", 55, 0.8, 15)
 	survivors["roland"] = _surv("roland", "Roland", "Retired millwright. Hands don't shake.", 48, 0.95, 16)
 	survivors["kay"] = _surv("kay", "Kay", "Runs her mouth. Shoots straighter than she talks.", 42, 0.7, 14)
+	survivors["tasha"] = _surv("tasha", "Tasha", "Parish dispatcher. Knows every street that still answers.", 46, 0.75, 14)
+	survivors["calvin"] = _surv("calvin", "Calvin", "Ex-Caddo deputy. Keeps the cylinder loaded out of habit.", 52, 0.9, 17)
+	survivors["june"] = _surv("june", "June", "Creswell teacher. Quieter than the rifle she found.", 44, 0.85, 15)
 
 	nights[1] = _night(1, "Night 1 — First Watch", "They found the street. Not many. Enough.", 3.2, 1.0, [
 		{"delay": 1.5, "spawns": [{"type": "standard", "count": 2, "interval": 1.3, "lane": 0}, {"type": "standard", "count": 2, "interval": 1.4, "lane": 2}]},
@@ -216,7 +341,7 @@ func _loc(id, name, desc, bids, lanes, gy, pmin, pmax, bmax, pminy := 88.0, pmax
 	return l
 
 
-func _bldg(id, name, flavor, danger, surv, loot, pool, pos) -> BuildingData:
+func _bldg(id, name, flavor, danger, surv, loot, pool, pos, extra: Dictionary = {}) -> BuildingData:
 	var b := BuildingData.new()
 	b.id = id
 	b.display_name = name
@@ -226,6 +351,13 @@ func _bldg(id, name, flavor, danger, surv, loot, pool, pos) -> BuildingData:
 	b.loot_weights = loot
 	b.weapon_pool = pool
 	b.map_position = pos
+	b.hour_cost = int(extra.get("hour_cost", 1))
+	b.building_type = str(extra.get("building_type", "Building"))
+	b.loot_hint = str(extra.get("loot_hint", "Supplies"))
+	b.gun_chance = float(extra.get("gun_chance", 0.18))
+	var hours: int = maxi(1, b.hour_cost)
+	b.supplies_min = int(extra.get("supplies_min", hours * 4))
+	b.supplies_max = int(extra.get("supplies_max", hours * 8))
 	return b
 
 

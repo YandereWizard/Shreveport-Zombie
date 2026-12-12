@@ -10,7 +10,7 @@ func _ready() -> void:
 	GameState.begin_prep()
 	ThemeUtil.paint_root(self)
 	ThemeUtil.label(self, "BETWEEN NIGHTS — PREPARE", Vector2(48, 24), 26, ThemeUtil.AMBER)
-	ThemeUtil.label(self, "Repair, heal, equip, assign. Then go back out, or wait for dark.", Vector2(48, 62), 14, ThemeUtil.DIM)
+	ThemeUtil.label(self, "Heal, equip, assign. Daylight hours are spent on the neighborhood map.", Vector2(48, 62), 14, ThemeUtil.DIM)
 	inv_label = ThemeUtil.label(self, "", Vector2(48, 96), 15, ThemeUtil.TEXT)
 	inv_label.name = "InvLabel"
 	ThemeUtil.label(self, "Barricades", Vector2(48, 140), 16, ThemeUtil.AMBER)
@@ -29,7 +29,7 @@ func _ready() -> void:
 	surv_box.position = Vector2(48, 458)
 	surv_box.name = "SurvivorBox"
 	add_child(surv_box)
-	var scv := ThemeUtil.button(self, "Neighborhood Map (Scavenge)", Vector2(720, 168), Vector2(420, 48))
+	var scv := ThemeUtil.button(self, "Daylight Map (Loot / Repair Wall)", Vector2(720, 168), Vector2(420, 48))
 	scv.name = "ScavengeButton"
 	scv.pressed.connect(func(): get_tree().change_scene_to_file("res://scenes/ui/scavenge_map.tscn"))
 	var heal := ThemeUtil.button(self, "Use Medical Supplies (self)", Vector2(720, 232), Vector2(420, 44))
