@@ -32,6 +32,7 @@ func run(args: PackedStringArray) -> void:
 	_test_nights_and_locations()
 	_test_pause_does_not_freeze()
 	await _test_skinny_zombie_anims()
+	await _test_zombie_gore_and_dismember()
 	await _test_leg_shot_knockdown_and_crawl()
 	await _test_survivor_anims()
 	await _test_zombie_walk_run_pacing()
@@ -1912,6 +1913,8 @@ func _test_skinny_zombie_anims() -> void:
 		"walk_left", "walk_right", "run_left", "run_right", "idle",
 		"attack_left", "attack_right",
 		"injured_torso", "injured_arm", "injured_leg",
+		"walk_one_arm", "run_one_arm", "idle_one_arm",
+		"attack_one_arm_left", "attack_one_arm_right",
 		"hit_recoil", "hit_body_left", "hit_body_right",
 		"hit_head_left", "hit_head_right",
 		"death", "fall",
@@ -1924,6 +1927,8 @@ func _test_skinny_zombie_anims() -> void:
 		"walk_left": 6, "walk_right": 6, "run_left": 6, "run_right": 6, "idle": 4,
 		"attack_left": 4, "attack_right": 4,
 		"injured_torso": 4, "injured_arm": 4, "injured_leg": 4,
+		"walk_one_arm": 4, "run_one_arm": 4, "idle_one_arm": 4,
+		"attack_one_arm_left": 4, "attack_one_arm_right": 4,
 		"hit_recoil": 4, "hit_body_left": 4, "hit_body_right": 4,
 		"hit_head_left": 4, "hit_head_right": 4,
 		"death": 6, "fall": 6,
@@ -1988,16 +1993,35 @@ func _test_skinny_zombie_anims() -> void:
 	sm.tick(2.0)
 	_ok("sm_after_attack_idle", sm.current_animation() == "idle")
 	sm.notify_hit("body")
-	_ok("sm_hit_body_right", sm.current_animation() == "hit_body_right")
+	_ok("sm_body_hit_no_hit_body", not str(sm.current_animation()).begins_with("hit_body"), str(sm.current_animation()))
+	_ok("sm_body_hit_no_injured_torso", sm.current_animation() != "injured_torso")
 	sm.tick(2.0)
 	sm.set_moving(true)
 	sm.tick(0.016)
-	_ok("sm_injured_torso", sm.current_animation() == "injured_torso")
-	sm.notify_hit("arm")
-	_ok("sm_hit_recoil", sm.current_animation() == "hit_recoil")
+	_ok("sm_body_hit_keeps_walk", sm.current_animation() == "walk_right", str(sm.current_animation()))
+	sm.set_one_armed(true)
+	sm.tick(0.016)
+	_ok("sm_walk_one_arm", sm.current_animation() == "walk_one_arm" or sm.current_animation() == "injured_arm", str(sm.current_animation()))
+	sm.notify_attack()
+	_ok("sm_attack_one_arm", str(sm.current_animation()).begins_with("attack_one_arm"), str(sm.current_animation()))
 	sm.tick(2.0)
 	sm.tick(0.016)
-	_ok("sm_injured_arm", sm.current_animation() == "injured_arm")
+	_ok("sm_one_arm_after_attack", sm.current_animation() == "walk_one_arm" or sm.current_animation() == "injured_arm", str(sm.current_animation()))
+	sm.set_crawling(true)
+	sm.set_moving(true)
+	sm.tick(0.016)
+	_ok("sm_one_arm_crawl_uses_crawl", str(sm.current_animation()).begins_with("crawl"), str(sm.current_animation()))
+	sm.notify_attack()
+	_ok("sm_one_arm_crawl_attack", str(sm.current_animation()).begins_with("crawl_attack"), str(sm.current_animation()))
+	sm.tick(2.0)
+	sm.set_crawling(false)
+	sm.crawling = false
+	sm.falling = false
+	sm.wound = ""
+	sm.set_one_armed(false)
+	sm.set_moving(true)
+	sm.tick(0.016)
+	_ok("sm_two_arm_walk_after_one_arm", sm.current_animation() == "walk_right", str(sm.current_animation()))
 	sm.set_facing_x(-1.0)
 	sm.notify_hit("head")
 	_ok("sm_hit_head_left", sm.current_animation() == "hit_head_left")
@@ -2078,11 +2102,155 @@ func _test_skinny_zombie_anims() -> void:
 		z.velocity = Vector2.ZERO
 	if z.has_method("take_hit") and "hp" in z:
 		var hp0: float = float(z.hp)
+		z.velocity = Vector2(40.0, 0.0)
+		z._update_anim(0.016)
+		var speed0: float = z.current_move_speed()
 		z.take_hit(Catalog.get_weapon("pistol"), "body", 1)
 		_ok("zombie_hit_keeps_combat", float(z.hp) < hp0)
+		_ok("zombie_body_hit_no_speed_penalty", is_equal_approx(z.current_move_speed(), speed0), "speed=%s was=%s" % [z.current_move_speed(), speed0])
 		if z.get("anim_sm") != null:
-			_ok("zombie_hit_plays_body", str(z.anim_sm.current_animation()).begins_with("hit_body"))
+			_ok("zombie_hit_no_stomach_grab", not ZombieGore.is_stomach_grab_anim(str(z.anim_sm.current_animation())), str(z.anim_sm.current_animation()))
+			_ok("zombie_hit_activates_gore", z.has_stomach_gore() and z.stomach_gore_visible())
 	z.queue_free()
+	await get_tree().process_frame
+
+
+func _test_zombie_gore_and_dismember() -> void:
+	var pistol: WeaponData = Catalog.get_weapon("pistol")
+	var shotgun: WeaponData = Catalog.get_weapon("shotgun")
+	var rifle: WeaponData = Catalog.get_weapon("hunting_rifle")
+	var bat: WeaponData = Catalog.get_weapon("baseball_bat")
+	_ok("gore_torso_zones", ZombieGore.is_torso_zone("body") and ZombieGore.is_torso_zone("arm") and ZombieGore.is_torso_zone("stomach"))
+	_ok("gore_head_not_torso", not ZombieGore.is_torso_zone("head"))
+	_ok("gore_shotgun_detected", ZombieGore.is_shotgun(shotgun) and not ZombieGore.is_shotgun(pistol))
+	_ok("gore_pistol_is_firearm", ZombieGore.is_firearm(pistol) and not ZombieGore.is_firearm(bat))
+	_ok("gore_shotgun_severs_first", ZombieGore.should_sever_arm(shotgun, "body", 1, false))
+	_ok("gore_pistol_needs_three", not ZombieGore.should_sever_arm(pistol, "body", 1, false) and not ZombieGore.should_sever_arm(pistol, "body", 2, false) and ZombieGore.should_sever_arm(pistol, "body", 3, false))
+	_ok("gore_other_firearm_three", ZombieGore.should_sever_arm(rifle, "arm", 3, false))
+	_ok("gore_melee_never_severs", not ZombieGore.should_sever_arm(bat, "body", 9, false))
+	_ok("gore_head_never_severs", not ZombieGore.should_sever_arm(shotgun, "head", 5, false))
+	_ok("gore_already_severed_noop", not ZombieGore.should_sever_arm(shotgun, "body", 1, true))
+	_ok("gore_level_from_hits", ZombieGore.gore_level_for_hits(0) == 0 and ZombieGore.gore_level_for_hits(1) == 1 and ZombieGore.gore_level_for_hits(9) == ZombieGore.MAX_GORE_LEVEL)
+	_ok("gore_no_speed_penalty", is_equal_approx(ZombieGore.movement_multiplier(3, true), 1.0))
+	_ok("gore_grab_anims_flagged", ZombieGore.is_stomach_grab_anim("injured_torso") and ZombieGore.is_stomach_grab_anim("hit_body_right"))
+	_ok("gore_one_arm_anims_flagged", ZombieGore.is_one_arm_anim("walk_one_arm") and ZombieGore.is_one_arm_anim("attack_one_arm_right"))
+	var gore_tex: Texture2D = SpriteFactory.stomach_gore_texture(2)
+	_ok("gore_texture_built", gore_tex != null)
+	_ok("gore_texture_flesh_and_blood", SpriteFactory.gore_texture_has_flesh_and_blood(gore_tex))
+	_ok("severed_arm_texture", SpriteFactory.severed_arm_texture() != null)
+	_ok("arm_stump_texture", SpriteFactory.arm_stump_texture() != null)
+
+	GameState.reset_run_economy()
+	GameState.test_mode = true
+	GameState.location_id = "residential"
+	GameState.night_index = 1
+	GameState._init_barricades_for_location()
+	var night: Node = load("res://scenes/world/night_defense.tscn").instantiate()
+	add_child(night)
+	await get_tree().process_frame
+	await get_tree().process_frame
+
+	var walker: Node = night.spawn_test_zombie("standard", 0)
+	await get_tree().process_frame
+	_ok("gore_walker_spawned", walker != null)
+	if walker:
+		walker.global_position = Vector2(220.0, BarricadeSystem.section_center_y(1))
+		walker.hp = 90.0
+		for i in range(8):
+			await get_tree().physics_frame
+		var speed_before: float = walker.current_move_speed()
+		var vx_before: float = absf(walker.velocity.x)
+		var anim_before: String = str(walker.anim_sm.current_animation()) if walker.get("anim_sm") else ""
+		walker.take_hit(pistol, "body", 1)
+		await get_tree().process_frame
+		await get_tree().physics_frame
+		_ok("gore_body_hit_no_injured_torso", walker.get("anim_sm") == null or not ZombieGore.is_stomach_grab_anim(str(walker.anim_sm.current_animation())), str(walker.anim_sm.current_animation() if walker.get("anim_sm") else ""))
+		_ok("gore_body_hit_same_speed", is_equal_approx(walker.current_move_speed(), speed_before), "before=%s after=%s" % [speed_before, walker.current_move_speed()])
+		_ok("gore_body_hit_still_moving", absf(walker.velocity.x) >= vx_before * 0.85 - 1.0, "vx_before=%s vx=%s" % [vx_before, walker.velocity.x])
+		_ok("gore_stomach_state_on", walker.has_stomach_gore() and int(walker.stomach_gore_level) >= 1)
+		_ok("gore_overlay_visible", walker.stomach_gore_visible())
+		if walker.gore_overlay and walker.gore_overlay.texture:
+			_ok("gore_overlay_missing_flesh_blood", SpriteFactory.gore_texture_has_flesh_and_blood(walker.gore_overlay.texture))
+		else:
+			_ok("gore_overlay_missing_flesh_blood", false, "overlay missing")
+		_ok("gore_still_walking_clip", walker.get("anim_sm") == null or str(walker.anim_sm.current_animation()).begins_with("walk") or str(walker.anim_sm.current_animation()).begins_with("run"), "anim=%s was=%s" % [walker.anim_sm.current_animation() if walker.get("anim_sm") else "", anim_before])
+		walker.take_hit(pistol, "body", 1)
+		_ok("gore_two_pistol_no_sever", walker.arm_severed == false)
+		walker.take_hit(pistol, "body", 1)
+		await get_tree().process_frame
+		for i in range(4):
+			await get_tree().physics_frame
+		_ok("gore_three_pistol_severs", walker.arm_severed == true)
+		_ok("gore_one_armed_flag", walker.is_one_armed())
+		if walker.get("anim_sm"):
+			_ok("gore_one_armed_sm", walker.anim_sm.one_armed == true)
+			_ok("gore_one_armed_anim", ZombieGore.is_one_arm_anim(str(walker.anim_sm.current_animation())), str(walker.anim_sm.current_animation()))
+		var gibs: Array = walker.get_tree().get_nodes_in_group("zombie_gibs")
+		_ok("gore_arm_gib_spawned", gibs.size() >= 1, "gibs=%s" % gibs.size())
+		if gibs.size() > 0:
+			var gib: Node = gibs[0]
+			_ok("gore_arm_gib_flying", gib is ZombieArmGib and ((gib as ZombieArmGib).velocity.length() > 8.0 or (gib as ZombieArmGib).grounded))
+			_ok("gore_arm_gib_has_sprite", gib.get_node_or_null("Sprite") != null)
+		walker.take_hit(pistol, "leg", 1)
+		_ok("gore_one_arm_leg_shot_falls", walker.is_falling() or (walker.anim_sm != null and walker.anim_sm.falling))
+		for i in range(90):
+			await get_tree().physics_frame
+			if walker.is_crawling():
+				break
+		_ok("gore_one_arm_then_crawls", walker.is_crawling() and walker.arm_severed)
+		if walker.get("anim_sm"):
+			_ok("gore_crawl_not_one_arm_walk", str(walker.anim_sm.current_animation()).begins_with("crawl"), str(walker.anim_sm.current_animation()))
+			_ok("gore_crawler_still_one_armed_flag", walker.anim_sm.one_armed)
+
+	var armored: Node = night.spawn_test_zombie("armored", 2)
+	await get_tree().process_frame
+	_ok("gore_armored_spawned", armored != null)
+	if armored:
+		armored.hp = 130.0
+		armored.global_position = Vector2(260.0, BarricadeSystem.section_center_y(2))
+		for i in range(4):
+			await get_tree().physics_frame
+		var a_speed: float = armored.current_move_speed()
+		armored.take_hit(shotgun, "body", 1)
+		await get_tree().process_frame
+		await get_tree().physics_frame
+		_ok("gore_shotgun_severs_armored", armored.arm_severed == true)
+		_ok("gore_shotgun_stomach_gore", armored.has_stomach_gore())
+		_ok("gore_shotgun_no_slow", is_equal_approx(armored.current_move_speed(), a_speed))
+		_ok("gore_shotgun_no_grab", armored.get("anim_sm") == null or not ZombieGore.is_stomach_grab_anim(str(armored.anim_sm.current_animation())), str(armored.anim_sm.current_animation() if armored.get("anim_sm") else ""))
+		if armored.get("anim_sm"):
+			_ok("gore_armored_one_arm_anim", ZombieGore.is_one_arm_anim(str(armored.anim_sm.current_animation())) or armored.anim_sm.one_armed, str(armored.anim_sm.current_animation()))
+			armored.anim_sm.notify_attack()
+			_ok("gore_one_arm_attack", str(armored.anim_sm.current_animation()).begins_with("attack_one_arm") or str(armored.anim_sm.current_animation()) == "injured_arm", str(armored.anim_sm.current_animation()))
+
+	var armed_z: Node = night.spawn_test_zombie("armed", 3)
+	await get_tree().process_frame
+	if armed_z:
+		armed_z.hp = 100.0
+		armed_z.take_hit(pistol, "arm", 1)
+		armed_z.take_hit(pistol, "torso", 1)
+		armed_z.take_hit(pistol, "gut", 1)
+		await get_tree().process_frame
+		_ok("gore_armed_archetype_severs", armed_z.arm_severed == true)
+		_ok("gore_armed_uses_skinny_sheet", str(armed_z.sprite_set_id) == "skinny")
+
+	var crawler_sever: Node = night.spawn_test_zombie("standard", 1)
+	await get_tree().process_frame
+	if crawler_sever:
+		crawler_sever.hp = 90.0
+		crawler_sever.take_hit(pistol, "leg", 1)
+		for i in range(90):
+			await get_tree().physics_frame
+			if crawler_sever.is_crawling():
+				break
+		_ok("gore_crawler_ready", crawler_sever.is_crawling())
+		crawler_sever.take_hit(shotgun, "body", 1)
+		await get_tree().process_frame
+		_ok("gore_crawl_shotgun_severs", crawler_sever.arm_severed and crawler_sever.is_crawling())
+		if crawler_sever.get("anim_sm"):
+			_ok("gore_crawl_keeps_crawl_clip", str(crawler_sever.anim_sm.current_animation()).begins_with("crawl") or crawler_sever.anim_sm.crawling, str(crawler_sever.anim_sm.current_animation()))
+
+	night.queue_free()
 	await get_tree().process_frame
 
 
@@ -2119,6 +2287,7 @@ func _test_leg_shot_knockdown_and_crawl() -> void:
 				probe.get_node("Leg").has_meta("hit_zone") and str(probe.get_node("Leg").get_meta("hit_zone")) == "leg"
 			)
 			_ok("standing_head_high_%s" % type_id, str(probe.hit_zone_at(probe.to_global(Vector2(0, -84)))) == "head")
+			_ok("arm_zone_on_%s" % type_id, probe.get_node_or_null("Arm") != null)
 			probe.queue_free()
 			await get_tree().process_frame
 
@@ -2217,6 +2386,7 @@ func _test_leg_shot_knockdown_and_crawl() -> void:
 
 	night.queue_free()
 	await get_tree().process_frame
+
 
 
 func _test_survivor_anims() -> void:

@@ -56,6 +56,11 @@ const SPEC := {
 	"injured_torso": {"frames": 4, "fps": 6.0, "loop": true, "flip": true},
 	"injured_arm": {"frames": 4, "fps": 6.0, "loop": true, "flip": true},
 	"injured_leg": {"frames": 4, "fps": 6.0, "loop": true, "flip": true},
+	## Authored one-armed walk (bloody stump) from injured_arm row.
+	"walk_one_arm": {"frames": 4, "fps": 8.0, "loop": true, "flip": true, "source": "injured_arm"},
+	"run_one_arm": {"frames": 4, "fps": 13.0, "loop": true, "flip": true, "source": "injured_arm"},
+	"idle_one_arm": {"frames": 4, "fps": 4.0, "loop": true, "flip": true, "source": "injured_arm"},
+	"attack_one_arm": {"frames": 4, "fps": 10.0, "loop": false, "directional": true, "one_shot": true, "flip": true, "source": "injured_arm"},
 	"hit_recoil": {"frames": 4, "fps": 12.0, "loop": false, "one_shot": true, "flip": true},
 	"hit_body": {"frames": 4, "fps": 12.0, "loop": false, "directional": true, "one_shot": true},
 	"hit_head": {"frames": 4, "fps": 12.0, "loop": false, "directional": true, "one_shot": true},
@@ -270,7 +275,32 @@ static func _from_sheet(set_id: String) -> SpriteFrames:
 			atlas.filter_clip = true
 			atlas.region = Rect2(float((col0 + i) * cell_w), float(row * cell_h), float(cell_w), float(cell_h))
 			sf.add_frame(anim, atlas)
+	_ensure_one_arm_clips(sf)
 	return sf
+
+
+static func _ensure_one_arm_clips(sf: SpriteFrames) -> void:
+	_copy_clip_frames(sf, "injured_arm", "walk_one_arm")
+	_copy_clip_frames(sf, "injured_arm", "run_one_arm")
+	_copy_clip_frames(sf, "injured_arm", "idle_one_arm")
+	_copy_clip_frames(sf, "injured_arm", "attack_one_arm_left")
+	_copy_clip_frames(sf, "injured_arm", "attack_one_arm_right")
+
+
+static func _copy_clip_frames(sf: SpriteFrames, src: String, dst: String) -> void:
+	if sf == null or not sf.has_animation(src):
+		return
+	if not sf.has_animation(dst):
+		sf.add_animation(dst)
+	if sf.get_frame_count(dst) > 0:
+		return
+	if sf.get_frame_count(src) <= 0:
+		return
+	var spec := spec_for(dst)
+	sf.set_animation_speed(dst, float(spec.get("fps", sf.get_animation_speed(src))))
+	sf.set_animation_loop(dst, bool(spec.get("loop", sf.get_animation_loop(src))))
+	for i in range(sf.get_frame_count(src)):
+		sf.add_frame(dst, sf.get_frame_texture(src, i))
 
 
 static func _source_sheet_entry(anim: String, packed: Dictionary) -> Dictionary:
