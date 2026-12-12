@@ -161,6 +161,10 @@ func play_weapon(weapon_id: String) -> void:
 
 
 func play_reload(weapon_id: String = "") -> void:
+	## Auto-reload (PR #46) calls this; per-weapon recordings (PR #44) live
+	## on the Weapons bus. Melee has no magazine, so skip the click.
+	if weapon_id == "baseball_bat" or weapon_id == "chainsaw":
+		return
 	var stream_id := reload_stream_id(weapon_id)
 	play(stream_id, _weapons_bus_name())
 
@@ -213,14 +217,6 @@ func _play_weapon_voice(id: String, stream: AudioStream) -> void:
 	p.stream = stream
 	p.volume_db = float(STREAM_GAIN_DB.get(id, 0.0))
 	p.play()
-
-
-func play_reload(weapon_id: String = "") -> void:
-	## Hook for auto-reload SFX. PR #44 replaces the generic "reload"
-	## stream with per-weapon recordings; keep this signature stable.
-	if weapon_id == "baseball_bat" or weapon_id == "chainsaw":
-		return
-	play("reload")
 
 
 func play_loop(id: String) -> void:

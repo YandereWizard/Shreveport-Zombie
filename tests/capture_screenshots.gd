@@ -324,8 +324,130 @@ func run(args: PackedStringArray) -> void:
 	await _shot_integrated_maps("integrated_smoke_maps.png")
 	await _shot_integrated_combat("integrated_smoke_combat.png")
 	await _shot_human_one_hit_hud("human_one_hit_no_hp_hud.png")
+	await _shot_integrated_live_map("residential", "integrated_default_map.png")
+	await _shot_integrated_live_map("casino", "integrated_casino_map.png")
 	print("SCREENSHOTS written to ", out_dir)
 	get_tree().quit(0)
+
+
+func capture_integrated_pr_maps(args: PackedStringArray) -> void:
+	var i := args.find("--out")
+	if i >= 0 and i + 1 < args.size():
+		out_dir = args[i + 1]
+	DirAccess.make_dir_recursive_absolute(out_dir)
+	await _shot_integrated_live_map("residential", "integrated_default_map.png")
+	await _shot_integrated_live_map("casino", "integrated_casino_map.png")
+	print("INTEGRATED MAPS written to ", out_dir)
+	get_tree().quit(0)
+
+
+func _shot_integrated_live_map(location_id: String, filename: String) -> void:
+	## Full 1280×720 still with live actors, barricade, fat zombie, and the
+	## combined HUD (ammo flush left, AUTO-FIRE right, no RELOAD, no HP).
+	GameState.reset_run_economy()
+	GameState.test_mode = true
+	GameState.location_id = location_id
+	GameState.night_index = 1 if location_id == "residential" else 3
+	GameState.ensure_player(1, "convict")
+	GameState.unlock_weapon("assault_rifle")
+	GameState.equip_weapon(1, "assault_rifle")
+	var night: Node = load("res://scenes/world/night_defense.tscn").instantiate()
+	add_child(night)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var hud: Node = night.get_node_or_null("HUD")
+	if hud:
+		hud.visible = true
+		if hud.has_method("bind"):
+			hud.bind()
+		var dialogue: Node = hud.find_child("DialogueLabel", true, false)
+		if dialogue:
+			dialogue.visible = false
+		var radio: Node = hud.find_child("RadioPanel", true, false)
+		if radio:
+			radio.visible = false
+	var pause: Node = night.get_node_or_null("PauseMenu")
+	if pause:
+		pause.visible = false
+	var grid: Node = night.get_node_or_null("TrapGrid")
+	if grid:
+		var trap_hud: Node = grid.get_node_or_null("TrapHud")
+		if trap_hud:
+			trap_hud.visible = false
+	for n in night.get_tree().get_nodes_in_group("map_built"):
+		if n is Label:
+			n.visible = false
+	var loc: LocationData = Catalog.get_location(location_id)
+	var lay: Dictionary = BarricadeSystem.layout_for(location_id, "front")
+	var player: Node = null
+	for n in night.get_tree().get_nodes_in_group("players"):
+		player = n
+		break
+	if player:
+		var py: float = BarricadeSystem.section_center_y(2, float(lay.top), float(lay.section_h))
+		if loc:
+			py = clampf(py, loc.player_min_y, loc.player_max_y)
+		var px: float = loc.defense_spawn_x() if loc else BarricadeSystem.DEFENSE_SPAWN_X
+		player.global_position = Vector2(px, py)
+		player.aim_angle = PI
+		player.facing = -1.0
+		if player.has_method("refresh_weapon_visual"):
+			player.refresh_weapon_visual()
+		if player.has_method("_sync_perspective"):
+			player._last_persp = -1.0
+			player._sync_perspective()
+		if player.has_method("_orient_weapon"):
+			player._orient_weapon()
+		if player.has_method("_update_anim"):
+			player._update_anim(0.0)
+		if player.has_method("_strip_overhead_hp_bar"):
+			player._strip_overhead_hp_bar()
+		var nametag: Node = player.get_node_or_null("NameLabel")
+		if nametag:
+			nametag.visible = false
+		DepthSort.apply(player, 2)
+	if night.has_method("spawn_test_zombie"):
+		var types: PackedStringArray = PackedStringArray(["fat", "standard", "heavy", "standard", "fat", "standard"])
+		for i in range(types.size()):
+			var z: Node = night.spawn_test_zombie(types[i], i % BarricadeSystem.SECTION_COUNT)
+			if z == null:
+				continue
+			var y: float = BarricadeSystem.section_center_y(i % BarricadeSystem.SECTION_COUNT, float(lay.top), float(lay.section_h))
+			var x: float = 140.0 + float(i) * 95.0
+			if loc:
+				z.global_position = loc.clamp_walkable(Vector2(x, y))
+			else:
+				z.global_position = Vector2(x, y)
+			if z.has_method("clamp_to_walkable"):
+				z.clamp_to_walkable()
+			z.velocity = Vector2.ZERO
+			if z.has_method("_sync_perspective"):
+				z._last_persp = -1.0
+				z._sync_perspective()
+			if z.has_method("_update_anim"):
+				z._update_anim(0.016)
+			if z.has_method("_ensure_hp_bar"):
+				z._ensure_hp_bar()
+			if z.has_method("_update_hp_bar"):
+				z._update_hp_bar()
+			DepthSort.apply(z)
+	var cam: Camera2D = night.get_node_or_null("Camera2D")
+	if cam:
+		cam.set_process(false)
+		cam.position = BarricadeSystem.CAMERA_CENTER
+		cam.zoom = Vector2(ThreatCamera.BASE_ZOOM, ThreatCamera.BASE_ZOOM)
+		cam.enabled = true
+		cam.make_current()
+		if cam.has_method("reset_smoothing"):
+			cam.reset_smoothing()
+		if cam.has_method("force_update_scroll"):
+			cam.force_update_scroll()
+	await get_tree().process_frame
+	await get_tree().create_timer(0.35).timeout
+	await _save_shot(filename)
+	night.queue_free()
+	await get_tree().process_frame
+	GameState.location_id = "residential"
 
 
 func _shot_zombie_gore() -> void:
