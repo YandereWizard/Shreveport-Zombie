@@ -992,6 +992,10 @@ func _shot_casino_map_preview(filename: String) -> void:
 	GameState.damage_barricade_section("front", 4, 50.0)
 	await get_tree().process_frame
 	await get_tree().process_frame
+	for bar in night.get_tree().get_nodes_in_group("barricades"):
+		var intact: Node = bar.get_node_or_null("Section0")
+		if intact:
+			BarricadeHooks.trigger_hit(intact, 1)
 	_preview_caption(night, "SLOT STAGES  —  100% / 60% / 30% / 0% rubble")
 	await get_tree().process_frame
 	await get_tree().create_timer(0.25).timeout

@@ -11,7 +11,8 @@ const CURB_PATH := "res://assets/sprites/world/curb.png"
 const SCENE_PATH := "res://assets/sprites/world/neighborhood_scene.png"
 const HOUSE_PATH := "res://assets/sprites/world/house_facade.png"
 const PORCH_PATH := "res://assets/sprites/world/porch_yard.png"
-const CASINO_SCENE_PATH := "res://assets/sprites/world/casino_scene.png"
+const CASINO_SCENE_PATH := "res://assets/sprites/world/casino_scene_padded.png"
+const CASINO_SCENE_SRC_PATH := "res://assets/sprites/world/casino_scene.png"
 const CASINO_SKY_PATH := "res://assets/sprites/world/casino_sky.png"
 const CASINO_BACKDROP_PATH := "res://assets/sprites/world/casino_backdrop.png"
 const CASINO_TERRACE_PATH := "res://assets/sprites/world/casino_terrace.png"
@@ -24,7 +25,7 @@ static func world_texture_paths() -> PackedStringArray:
 	return PackedStringArray([
 		SKY_PATH, BACKDROP_PATH, STREET_PATH, LAWN_PATH, CURB_PATH,
 		SCENE_PATH, HOUSE_PATH, PORCH_PATH,
-		CASINO_SCENE_PATH, CASINO_SKY_PATH, CASINO_BACKDROP_PATH,
+		CASINO_SCENE_PATH, CASINO_SCENE_SRC_PATH, CASINO_SKY_PATH, CASINO_BACKDROP_PATH,
 		CASINO_TERRACE_PATH, CASINO_ENTRANCE_PATH, CASINO_RIVER_PATH,
 		CASINO_RIVER_FULL_PATH,
 	])
@@ -159,6 +160,11 @@ static func _red_river(parent: Node2D) -> void:
 	var river: Sprite2D = load("res://scripts/world/red_river_water.gd").new()
 	river.name = "RedRiverWater"
 	river.centered = false
+	## Same transform as CasinoScene so the water mask sits on the painted river.
+	var size := Vector2(
+		BarricadeSystem.PLAYFIELD_WIDTH + ART_MARGIN * 2.0,
+		BarricadeSystem.PLAYFIELD_HEIGHT + ART_MARGIN_Y * 2.0
+	)
 	river.position = Vector2(-ART_MARGIN, -ART_MARGIN_Y)
 	river.z_index = -11
 	river.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
@@ -166,20 +172,18 @@ static func _red_river(parent: Node2D) -> void:
 	if tex == null:
 		tex = load(CASINO_RIVER_FULL_PATH) as Texture2D
 	river.texture = tex
-	var cover_w := BarricadeSystem.PLAYFIELD_WIDTH + ART_MARGIN * 2.0
-	var band_h := BarricadeSystem.PLAYABLE_TOP + ART_MARGIN_Y + 24.0
 	if tex:
 		var tw := float(tex.get_width())
 		var th := float(tex.get_height())
 		if tw > 0.0 and th > 0.0:
-			river.scale = Vector2(cover_w / tw, band_h / th)
+			river.scale = Vector2(size.x / tw, size.y / th)
 	var sh: Shader = load("res://shaders/red_river_flow.gdshader") as Shader
 	if sh:
 		var mat := ShaderMaterial.new()
 		mat.shader = sh
-		mat.set_shader_parameter("flow_speed", 0.07)
-		mat.set_shader_parameter("ripple_amp", 0.012)
-		mat.set_shader_parameter("shimmer", 0.10)
+		mat.set_shader_parameter("flow_speed", 0.055)
+		mat.set_shader_parameter("ripple_amp", 0.008)
+		mat.set_shader_parameter("shimmer", 0.14)
 		river.material = mat
 	_tag(river)
 	parent.add_child(river)

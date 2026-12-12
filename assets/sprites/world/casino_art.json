@@ -3,10 +3,7 @@
     1280,
     720
   ],
-  "river_band": [
-    1280,
-    110
-  ],
-  "cleaned": true,
+  "river": "full_frame_water_mask",
+  "promenade": "empty",
   "bright_palette": true
 }

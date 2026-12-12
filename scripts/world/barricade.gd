@@ -211,13 +211,21 @@ func _apply_kit_hooks(holder: Node2D, index: int, stage: int) -> void:
 
 func _reel_placement(kit: BarricadeKit, index: int, base: Dictionary) -> Dictionary:
 	var p: Dictionary = base.duplicate()
+	if kit and index >= 0 and index < kit.segments.size() and typeof(kit.segments[index]) == TYPE_DICTIONARY:
+		var seg: Dictionary = kit.segments[index]
+		if not p.has("reel_u") and seg.has("reel_u"):
+			p["reel_u"] = float(seg["reel_u"])
+		if not p.has("reel_v") and seg.has("reel_v"):
+			p["reel_v"] = float(seg["reel_v"])
 	var frac := BarricadeSystem.segment_frac(index, kit)
-	if not p.has("reel_u0"):
-		p["reel_u0"] = 0.30
-	if not p.has("reel_u1"):
-		p["reel_u1"] = 0.64
-	if not p.has("reel_v0"):
-		p["reel_v0"] = lerpf(frac.x, frac.y, 0.20)
-	if not p.has("reel_v1"):
-		p["reel_v1"] = lerpf(frac.x, frac.y, 0.42)
+	## One cabinet's glass: UV of this bay on the full-canvas sprite, then a
+	## tiny game-pixel window so the strip cannot span neighboring machines.
+	if not p.has("reel_u"):
+		p["reel_u"] = 0.40
+	if not p.has("reel_v"):
+		p["reel_v"] = lerpf(frac.x, frac.y, 0.58)
+	if not p.has("reel_game_w"):
+		p["reel_game_w"] = 22.0
+	if not p.has("reel_game_h"):
+		p["reel_game_h"] = 12.0
 	return p

@@ -18,6 +18,10 @@
   "bright_palette": true,
   "fit_visual_width": true,
   "hook": "spinning_reel",
+  "reel_game_w": 22,
+  "reel_game_h": 12,
+  "reel_u": 0.40,
+  "reel_v_in_bay": 0.58,
   "slant_deg": 7.0,
   "front_u": 0.232,
   "canvas_w": 491,
@@ -34,12 +38,12 @@
   },
   "props": {},
   "segments": [
-    {"id": "slot_north", "y0": 0.00, "y1": 0.12, "slot": "shoot_over", "hook": "spinning_reel"},
-    {"id": "slot_2", "y0": 0.12, "y1": 0.24, "slot": "shoot_over", "hook": "spinning_reel"},
-    {"id": "slot_3", "y0": 0.24, "y1": 0.38, "slot": "shoot_over", "hook": "spinning_reel"},
-    {"id": "slot_4", "y0": 0.38, "y1": 0.52, "slot": "shoot_over", "hook": "spinning_reel"},
-    {"id": "slot_5", "y0": 0.52, "y1": 0.68, "slot": "shoot_over", "hook": "spinning_reel"},
-    {"id": "slot_south", "y0": 0.68, "y1": 1.00, "slot": "shoot_over", "hook": "spinning_reel"}
+    {"id": "slot_north", "y0": 0.00, "y1": 0.12, "slot": "shoot_over", "hook": "spinning_reel", "reel_u": 0.250, "reel_v": 0.083},
+    {"id": "slot_2", "y0": 0.12, "y1": 0.24, "slot": "shoot_over", "hook": "spinning_reel", "reel_u": 0.320, "reel_v": 0.204},
+    {"id": "slot_3", "y0": 0.24, "y1": 0.38, "slot": "shoot_over", "hook": "spinning_reel", "reel_u": 0.418, "reel_v": 0.335},
+    {"id": "slot_4", "y0": 0.38, "y1": 0.52, "slot": "shoot_over", "hook": "spinning_reel", "reel_u": 0.483, "reel_v": 0.481},
+    {"id": "slot_5", "y0": 0.52, "y1": 0.68, "slot": "shoot_over", "hook": "spinning_reel", "reel_u": 0.597, "reel_v": 0.631},
+    {"id": "slot_south", "y0": 0.68, "y1": 1.00, "slot": "shoot_over", "hook": "spinning_reel", "reel_u": 0.634, "reel_v": 0.799}
   ],
   "sections": [
     [{"slot": "shoot_over", "h": 54, "hook": "spinning_reel"}],

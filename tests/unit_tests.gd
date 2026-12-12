@@ -4642,6 +4642,9 @@ func _test_casino_map() -> void:
 			_ok("casino_river_shader_uses_time", "TIME" in code)
 			_ok("casino_river_shader_flows", "flow" in code.to_lower() or "UV" in code)
 		_ok("casino_river_process", river.is_processing())
+		var rtex: Texture2D = river.get("texture") as Texture2D
+		if rtex:
+			_ok("casino_river_full_frame", rtex.get_height() > 200, "h=%s" % rtex.get_height())
 	var mod: Node = world.get_node_or_null("NightModulate") if world else null
 	if mod is CanvasModulate:
 		var c: Color = (mod as CanvasModulate).color
@@ -4659,6 +4662,11 @@ func _test_casino_map() -> void:
 			_ok("casino_live_stage1_%d" % i, bar.section_stage(i) == 1)
 		var s0: Sprite2D = bar.get_node_or_null("Section0/Sprite")
 		_ok("casino_sprite_from_kit", s0 != null and s0.texture != null and str(s0.texture.resource_path).contains("barricade_casino"))
+		var s0h: Node = bar.get_node_or_null("Section0")
+		if s0h and s0h.has_meta("reel_placement"):
+			var rp: Dictionary = s0h.get_meta("reel_placement")
+			_ok("casino_reel_u_on_bay0_glass", float(rp.get("reel_u", 0.5)) < 0.32, "u=%s" % rp.get("reel_u"))
+			_ok("casino_reel_v_on_bay0_glass", float(rp.get("reel_v", 1.0)) < 0.12, "v=%s" % rp.get("reel_v"))
 		var before_id := AudioDirector.last_played_id
 		GameState.damage_barricade_section("front", 2, 12.0)
 		await get_tree().process_frame
@@ -4676,6 +4684,26 @@ func _test_casino_map() -> void:
 		_ok("casino_reel_overlay", fx != null)
 		if fx:
 			_ok("casino_reel_spinning", bool(fx.get("spinning")), "spinning=%s" % fx.get("spinning"))
+			var clip: CanvasItem = fx.get_node_or_null("Clip") as CanvasItem
+			_ok(
+				"casino_reel_clipped",
+				clip != null and clip.clip_children != CanvasItem.CLIP_CHILDREN_DISABLED
+			)
+			if clip:
+				var gs: Vector2 = fx.global_scale if fx is Node2D else Vector2.ONE
+				var gw := 0.0
+				var gh := 0.0
+				if clip is Sprite2D:
+					var ctex: Texture2D = (clip as Sprite2D).texture
+					var csc: Vector2 = (clip as Sprite2D).scale
+					if ctex:
+						gw = float(ctex.get_width()) * absf(csc.x) * absf(gs.x)
+						gh = float(ctex.get_height()) * absf(csc.y) * absf(gs.y)
+				elif clip is ColorRect:
+					gw = (clip as ColorRect).size.x * absf(gs.x)
+					gh = (clip as ColorRect).size.y * absf(gs.y)
+				_ok("casino_reel_window_w", gw >= 16.0 and gw <= 28.0, "w=%s" % gw)
+				_ok("casino_reel_window_h", gh >= 8.0 and gh <= 16.0, "h=%s" % gh)
 		_ok("casino_no_coin_burst", holder != null and not BarricadeHooks.has_coin_burst(holder))
 		_ok("casino_still_standing_after_hit", bar.section_stage(2) == 1)
 		GameState.damage_barricade_section("front", 2, 40.0)

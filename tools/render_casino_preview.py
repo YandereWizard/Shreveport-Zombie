@@ -84,6 +84,7 @@ def _actors(img: Image.Image) -> None:
 
 def main() -> None:
     if OUT.exists() and OUT.stat().st_size > 40000:
+        ## Prefer the Godot 2-panel capture (survivor + live Y-depth).
         print("keep existing", OUT, OUT.stat().st_size)
         return
     kit = json.loads(KIT.read_text()) if KIT.exists() else {}

@@ -18,6 +18,8 @@ static func attach(host: Node2D, hook_id: String, placement: Dictionary, stage: 
 	match hook_id:
 		REEL_HOOK:
 			host.set_meta("hook_spinning_reel", stage > 0)
+			if not placement.is_empty():
+				host.set_meta("reel_placement", placement)
 			_ensure_reel_overlay(host, placement, stage)
 		_:
 			host.set_meta("barricade_hook_%s" % hook_id, placement)
@@ -31,7 +33,8 @@ static func trigger_hit(host: Node2D, stage: int = 1) -> bool:
 	var hook := str(host.get_meta("barricade_hook", ""))
 	if hook != REEL_HOOK and not bool(host.get_meta("hook_spinning_reel", false)):
 		return false
-	_ensure_reel_overlay(host, {}, stage)
+	var stored: Dictionary = host.get_meta("reel_placement", {}) if host.has_meta("reel_placement") else {}
+	_ensure_reel_overlay(host, stored, stage)
 	var fx: Node = _reel_node(host)
 	if fx and fx.has_method("trigger"):
 		fx.call("trigger")
@@ -82,8 +85,11 @@ static func _ensure_reel_overlay(host: Node2D, placement: Dictionary, stage: int
 		fx = load("res://scripts/world/reel_spin_fx.gd").new()
 		fx.name = "ReelWindow"
 		parent.add_child(fx)
-	if spr and spr.texture:
-		_layout_reel(fx as Sprite2D, spr, placement)
+	var p: Dictionary = placement
+	if p.is_empty() and host.has_meta("reel_placement"):
+		p = host.get_meta("reel_placement", {})
+	if spr and spr.texture and fx.has_method("layout_on") and not p.is_empty():
+		fx.call("layout_on", spr, p)
 	if fx is CanvasItem:
 		var spinning := bool(fx.get("spinning")) if fx.get("spinning") != null else false
 		if not spinning:
@@ -92,26 +98,3 @@ static func _ensure_reel_overlay(host: Node2D, placement: Dictionary, stage: int
 			(fx as CanvasItem).visible = false
 			if fx.get("spinning") != null:
 				fx.set("spinning", false)
-
-
-static func _layout_reel(fx: Sprite2D, spr: Sprite2D, placement: Dictionary) -> void:
-	if fx == null or spr == null or spr.texture == null:
-		return
-	var tw := float(spr.texture.get_width())
-	var th := float(spr.texture.get_height())
-	if tw < 1.0 or th < 1.0:
-		return
-	var u0 := float(placement.get("reel_u0", 0.28))
-	var u1 := float(placement.get("reel_u1", 0.62))
-	var v0 := float(placement.get("reel_v0", 0.22))
-	var v1 := float(placement.get("reel_v1", 0.42))
-	var px := ((u0 + u1) * 0.5 - 0.5) * tw
-	var py := ((v0 + v1) * 0.5 - 0.5) * th
-	fx.position = Vector2(px, py)
-	var rw := maxf(8.0, (u1 - u0) * tw)
-	var rh := maxf(8.0, (v1 - v0) * th)
-	if fx.texture:
-		var ftw := float(fx.texture.get_width())
-		var fth := float(fx.texture.get_height())
-		if ftw > 0.0 and fth > 0.0:
-			fx.scale = Vector2(rw / ftw, rh / fth)
