@@ -80,9 +80,9 @@ const CLIP_SPEC := {
 	"melee_fire": {"frames": 5, "fps": 14.0, "loop": false, "one_shot": true, "row": 11, "min_rows": 12, "fallback": "fire", "logical": ATTACK, "category": MELEE_WEAPON},
 }
 
-const SMALL_WEAPON_IDS := ["pistol", "revolver", "handgun", "smg"]
-const LARGE_WEAPON_IDS := ["hunting_rifle", "shotgun", "assault_rifle", "rifle", "carbine"]
-const MELEE_WEAPON_IDS := ["baseball_bat", "bat", "crowbar", "machete", "melee"]
+const SMALL_WEAPON_IDS := ["pistol", "revolver", "handgun"]
+const LARGE_WEAPON_IDS := ["hunting_rifle", "shotgun", "assault_rifle", "rifle", "carbine", "mp5"]
+const MELEE_WEAPON_IDS := ["baseball_bat", "bat", "crowbar", "machete", "melee", "chainsaw"]
 
 static var _cache: Dictionary = {}
 static var _meta_cache: Dictionary = {}
@@ -123,11 +123,11 @@ static func resolve_category(category: String) -> String:
 	if category in CATEGORIES:
 		return category
 	match category:
-		"large", "rifle", "shotgun", "carbine":
+		"large", "rifle", "shotgun", "carbine", "mp5":
 			return LARGE_WEAPON
-		"small", "pistol", "handgun", "smg":
+		"small", "pistol", "handgun":
 			return SMALL_WEAPON
-		"melee", "bat", "crowbar", "machete":
+		"melee", "bat", "crowbar", "machete", "chainsaw":
 			return MELEE_WEAPON
 		_:
 			return LARGE_WEAPON
@@ -155,11 +155,11 @@ static func category_for_weapon_id(weapon_id: String, is_melee: bool = false) ->
 		return SMALL_WEAPON
 	if id in LARGE_WEAPON_IDS:
 		return LARGE_WEAPON
-	if id.contains("bat") or id.contains("crow") or id.contains("machete") or id.contains("melee"):
+	if id.contains("bat") or id.contains("crow") or id.contains("machete") or id.contains("melee") or id.contains("chainsaw") or id.contains("saw"):
 		return MELEE_WEAPON
-	if id.contains("pistol") or id.contains("revolver") or id.contains("smg") or id.contains("handgun"):
+	if id.contains("pistol") or id.contains("revolver") or id.contains("handgun"):
 		return SMALL_WEAPON
-	if id.contains("rifle") or id.contains("shot") or id.contains("carbine"):
+	if id.contains("rifle") or id.contains("shot") or id.contains("carbine") or id.contains("mp5") or id.contains("smg"):
 		return LARGE_WEAPON
 	return LARGE_WEAPON
 

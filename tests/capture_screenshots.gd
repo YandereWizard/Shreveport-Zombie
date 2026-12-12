@@ -25,6 +25,14 @@ func run(args: PackedStringArray) -> void:
 	await _shot_headshot_splatter("caleb_headshot_splatter.png")
 	await _shot_caleb_bat("caleb_holding_baseball_bat.png", false)
 	await _shot_caleb_bat("caleb_bat_swing_hit.png", true)
+	await _shot_caleb_weapon("shotgun", "caleb_holding_shotgun.png", false)
+	await _shot_caleb_weapon("shotgun", "caleb_firing_shotgun.png", true)
+	await _shot_caleb_weapon("mp5", "caleb_holding_mp5.png", false)
+	await _shot_caleb_weapon("mp5", "caleb_firing_mp5.png", true)
+	await _shot_caleb_weapon("revolver", "caleb_holding_revolver.png", false)
+	await _shot_caleb_weapon("revolver", "caleb_firing_revolver.png", true)
+	await _shot_caleb_weapon("chainsaw", "caleb_holding_chainsaw.png", false)
+	await _shot_caleb_weapon("chainsaw", "caleb_chainsaw_buzz.png", true)
 	await _shot_leg_crawl_sequence()
 	await _shot_scene("res://scenes/ui/scavenge_map.tscn", "04_scavenge_map.png", "hardware")
 	GameState.reset_run_economy()
@@ -197,6 +205,75 @@ func _shot_caleb_bat(filename: String, swinging: bool) -> void:
 				player.anim_sm.tick(0.12)
 			if player.has_method("_orient_weapon"):
 				player._orient_weapon()
+		var cam: Camera2D = night.get_node_or_null("Camera2D")
+		if cam:
+			cam.position = player.global_position + Vector2(-28.0, -36.0)
+			cam.zoom = Vector2(3.4, 3.4)
+			cam.enabled = true
+			cam.make_current()
+	await get_tree().process_frame
+	await get_tree().create_timer(0.10).timeout
+	await _save_shot(filename)
+	night.queue_free()
+	await get_tree().process_frame
+
+
+func _shot_caleb_weapon(weapon_id: String, filename: String, firing: bool) -> void:
+	GameState.reset_run_economy()
+	GameState.test_mode = true
+	GameState.location_id = "residential"
+	GameState.night_index = 1
+	GameState.ensure_player(1, "convict")
+	GameState.unlock_weapon(weapon_id)
+	GameState.equip_weapon(1, weapon_id)
+	var night: Node = load("res://scenes/world/night_defense.tscn").instantiate()
+	add_child(night)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var player: Node = null
+	for n in night.get_tree().get_nodes_in_group("players"):
+		player = n
+		break
+	var zombie: Node = null
+	if night.has_method("spawn_test_zombie"):
+		zombie = night.spawn_test_zombie("standard", 1)
+	if player:
+		player.global_position = Vector2(BarricadeSystem.DEFENSE_SPAWN_X - 18.0, BarricadeSystem.section_center_y(1))
+		GameState.equip_weapon(int(player.peer_id), weapon_id)
+		player.refresh_weapon_visual()
+		player.aim_angle = PI
+		player.facing = -1.0
+		if player.has_method("_sync_weapon_category"):
+			player._sync_weapon_category()
+		if zombie:
+			zombie.global_position = player.global_position + Vector2(-56.0, 6.0)
+			zombie.velocity = Vector2.ZERO
+			zombie.hp = 400.0
+			player.test_aim_point = zombie.global_position + Vector2(0.0, -36.0)
+			var origin: Vector2 = player.melee_origin_global() if player.has_method("melee_origin_global") else player.global_position
+			player.aim_angle = ShootingFeel.mouse_aim(origin, player.test_aim_point)
+		if player.has_method("_orient_weapon"):
+			player._orient_weapon()
+		if player.has_method("_update_anim"):
+			player._update_anim(0.0)
+		var wdat: WeaponData = Catalog.get_weapon(weapon_id)
+		if player.anim_sm and wdat and not wdat.is_melee:
+			## Aim-arm idle hides the overlay gun; pop a fire pose so the model shows.
+			player.anim_sm.notify_attack()
+			player._orient_weapon()
+		if firing:
+			player.fire_cooldown = 0.0
+			player.reload_left = 0.0
+			if weapon_id == "chainsaw" and player.has_method("set_holding_attack"):
+				player.set_holding_attack(true)
+			player._try_shoot()
+			if weapon_id == "chainsaw":
+				player.fire_cooldown = 0.0
+				player._try_shoot()
+			if player.has_method("_orient_weapon"):
+				player._orient_weapon()
+			if player.has_method("_update_anim"):
+				player._update_anim(0.016)
 		var cam: Camera2D = night.get_node_or_null("Camera2D")
 		if cam:
 			cam.position = player.global_position + Vector2(-28.0, -36.0)

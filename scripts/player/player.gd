@@ -28,6 +28,11 @@ var remote_moving: bool = false
 var remote_running: bool = false
 var remote_anim: String = ""
 var remote_category: String = ""
+var remote_holding: bool = false
+var holding_attack: bool = false
+## Unit tests can hold fire without synthesizing InputEvent.
+var test_fire_held: bool = false
+var buzz_phase: float = 0.0
 
 @onready var sprite: AnimatedSprite2D = $Sprite
 @onready var shoulder_pivot: Node2D = $ShoulderPivot
@@ -72,6 +77,7 @@ func _ready() -> void:
 
 
 func _exit_tree() -> void:
+	set_holding_attack(false)
 	set_physics_process(false)
 	set_process(false)
 
@@ -221,9 +227,11 @@ func _physics_process(delta: float) -> void:
 	var automatic := ShootingFeel.is_automatic(w)
 	var hud_block := _hud_blocks_shot()
 	var just_pressed := (not hud_block) and Input.is_action_just_pressed("fire")
-	var holding := (not hud_block) and Input.is_action_pressed("fire")
+	var holding := (not hud_block) and (Input.is_action_pressed("fire") or test_fire_held)
 	var mag_ready := w == null or w.is_melee or int(rt.get("mag", 0)) > 0
 	var auto_hold := auto_fire and mag_ready and reload_left <= 0.0
+	var want_buzz := w != null and w.is_continuous_melee() and (holding or auto_hold) and reload_left <= 0.0
+	set_holding_attack(want_buzz)
 	fire_buffer = ShootingFeel.tick_buffer(
 		fire_buffer,
 		just_pressed,
@@ -241,7 +249,8 @@ func _physics_process(delta: float) -> void:
 		cycle_weapon(1)
 	if Input.is_action_just_pressed("weapon_prev"):
 		cycle_weapon(-1)
-	for i in range(6):
+	var slots := Catalog.hotkey_weapon_ids().size()
+	for i in range(slots):
 		if Input.is_action_just_pressed("weapon_%d" % (i + 1)):
 			select_loadout_slot(i + 1)
 	_update_hp_bar()
@@ -294,9 +303,12 @@ func _try_shoot() -> bool:
 			flash.visible = true
 			flash.modulate = w.tracer_color
 			flash.scale = Vector2(w.muzzle_size, w.muzzle_size * 0.55)
-	AudioDirector.play_weapon(w.id)
-	if anim_sm:
-		anim_sm.notify_attack()
+	if w.is_continuous_melee():
+		set_holding_attack(true)
+	else:
+		AudioDirector.play_weapon(w.id)
+		if anim_sm:
+			anim_sm.notify_attack()
 	## Orient after notify_attack so melee bats track the swing arc immediately.
 	_orient_weapon()
 	var origin := melee_origin_global() if w.is_melee else barrel_tip_global()
@@ -389,6 +401,28 @@ func is_melee_equipped() -> bool:
 	return w != null and w.is_melee
 
 
+func is_continuous_melee_equipped() -> bool:
+	var w := equipped_weapon()
+	return w != null and w.is_continuous_melee()
+
+
+func set_holding_attack(on: bool) -> void:
+	var want := on and is_continuous_melee_equipped()
+	if holding_attack == want:
+		if want and anim_sm:
+			anim_sm.set_holding_attack(true)
+		return
+	holding_attack = want
+	if anim_sm:
+		anim_sm.set_holding_attack(want)
+	if _is_local_authority():
+		if want:
+			AudioDirector.play_loop("chainsaw_buzz")
+		else:
+			AudioDirector.stop_loop("chainsaw_buzz")
+	_orient_weapon()
+
+
 func melee_origin_global() -> Vector2:
 	## Hands / sheet muzzle — not the overlay grip, which sits behind the
 	## hands by the bat's on-screen length so the barrel tip matches the sheet.
@@ -401,19 +435,36 @@ func would_melee_hit(zombie: Node) -> bool:
 	var w := equipped_weapon()
 	if w == null or not w.is_melee:
 		return false
-	return CombatResolver.in_melee_arc(
-		melee_origin_global(),
-		Vector2.from_angle(aim_angle),
-		_target_aim_point(zombie),
-		CombatResolver.melee_range_of(w),
-		CombatResolver.melee_arc_degrees(w)
-	)
+	var origin := melee_origin_global()
+	var dir := Vector2.from_angle(aim_angle)
+	var reach := CombatResolver.melee_range_of(w)
+	var arc := CombatResolver.melee_arc_degrees(w)
+	for pt in _melee_target_points(zombie):
+		if CombatResolver.in_melee_arc(origin, dir, pt, reach, arc):
+			return true
+	return false
+
+
+func _melee_target_points(zombie: Node) -> Array:
+	var pts: Array = [_target_aim_point(zombie)]
+	if zombie is Node2D:
+		var feet: Vector2 = (zombie as Node2D).global_position
+		pts.append(feet + Vector2(0.0, -46.0))
+		pts.append(feet + Vector2(0.0, -34.0))
+		var body_n := zombie.get_node_or_null("Body")
+		if body_n is Node2D:
+			var shape: Node = (body_n as Node2D).get_node_or_null("CollisionShape2D")
+			if shape is Node2D:
+				pts.append((shape as Node2D).global_position)
+	return pts
 
 
 func melee_swing_rotation() -> float:
 	if anim_sm == null:
 		return 0.0
 	if str(anim_sm.weapon_category) != SurvivorAnimationLibrary.MELEE_WEAPON:
+		return 0.0
+	if is_continuous_melee_equipped():
 		return 0.0
 	if str(anim_sm.current_state()) != SurvivorAnimationLibrary.ATTACK:
 		return 0.0
@@ -474,8 +525,10 @@ func refresh_weapon_visual() -> void:
 	_ensure_weapon_nodes()
 	var wid := equipped_weapon_id()
 	_weapon_visual_id = wid
+	if not is_continuous_melee_equipped():
+		set_holding_attack(false)
 	if weapon_sprite:
-		weapon_sprite.texture = SpriteFactory.weapon_texture(wid)
+		weapon_sprite.texture = SpriteFactory.weapon_texture(wid, holding_attack and wid == "chainsaw")
 		weapon_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	if flash and flash.texture == null:
 		flash.texture = SpriteFactory.muzzle_flash_texture()
@@ -551,9 +604,16 @@ func _orient_weapon() -> void:
 			if _weapon_tucked:
 				muzzle.position += Vector2(0.0, 10.0)
 	if weapon_sprite:
+		var buzzing := holding_attack and is_continuous_melee_equipped()
+		if wid == "chainsaw" or wid == "chainsaw_buzz":
+			weapon_sprite.texture = SpriteFactory.weapon_texture("chainsaw", buzzing)
 		weapon_sprite.centered = true
 		weapon_sprite.offset = Vector2(float(sz.x) * 0.5, float(sz.y) * 0.5) - grip
-		weapon_sprite.position = Vector2(-recoil_kick, 0.0)
+		var jitter := Vector2.ZERO
+		if buzzing:
+			buzz_phase += 0.55
+			jitter = Vector2(sin(buzz_phase * 9.0) * 1.2, cos(buzz_phase * 13.0) * 0.8)
+		weapon_sprite.position = Vector2(-recoil_kick, 0.0) + jitter
 		weapon_sprite.scale = Vector2(vis, -vis if left else vis)
 		weapon_sprite.flip_h = false
 		weapon_sprite.flip_v = false
@@ -668,16 +728,50 @@ func _melee(origin: Vector2, dir: Vector2, w: WeaponData) -> void:
 		if "dying" in n and bool(n.dying):
 			continue
 		var target := _target_aim_point(n)
-		if not CombatResolver.in_melee_arc(origin, dir, target, reach, arc):
+		var connected := false
+		for pt in _melee_target_points(n):
+			if CombatResolver.in_melee_arc(origin, dir, pt, reach, arc):
+				target = pt
+				connected = true
+				break
+		if not connected:
 			continue
 		var hp_before := float(n.get("hp")) if "hp" in n else 0.0
 		if n.has_method("take_hit"):
 			n.take_hit(w, "body", peer_id, dir)
 		last_melee_hits += 1
+		if CombatResolver.is_continuous_melee(w):
+			_spawn_buzz_gore(target, dir)
 		if "hp" in n and float(n.hp) < hp_before and float(n.hp) <= 0.0:
 			last_melee_killed += 1
 		elif "alive" in n and not bool(n.alive):
 			last_melee_killed += 1
+
+
+func _spawn_buzz_gore(at: Vector2, dir: Vector2) -> void:
+	if not is_inside_tree() or get_tree().current_scene == null:
+		return
+	var burst := Sprite2D.new()
+	burst.texture = SpriteFactory.blood_burst_texture()
+	burst.centered = true
+	burst.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	burst.z_index = 52
+	burst.global_position = at
+	burst.rotation = dir.angle()
+	burst.scale = Vector2(1.15, 0.85)
+	get_tree().current_scene.add_child(burst)
+	var spark := Sprite2D.new()
+	spark.texture = SpriteFactory.blood_droplet_texture()
+	spark.centered = true
+	spark.z_index = 53
+	spark.global_position = at + dir.normalized() * 10.0 + Vector2(0, -6)
+	spark.modulate = Color(1.0, 0.82, 0.35, 0.95)
+	get_tree().current_scene.add_child(spark)
+	var tree := get_tree()
+	var t := tree.create_timer(0.12)
+	t.timeout.connect(burst.queue_free)
+	var t2 := tree.create_timer(0.16)
+	t2.timeout.connect(spark.queue_free)
 
 
 func _spawn_tracer(from: Vector2, to: Vector2, color: Color, _hit: bool) -> void:
@@ -720,10 +814,16 @@ func _rpc_shot_fx(origin: Vector2, angle: float, weapon_id: String) -> void:
 			reach = minf(w.max_range, maxf(360.0, float(w.projectile_speed) * 0.22))
 		_spawn_tracer(origin, origin + Vector2.from_angle(angle) * reach, color, false)
 	if w:
-		AudioDirector.play_weapon(w.id)
+		if w.is_continuous_melee():
+			set_holding_attack(true)
+		else:
+			AudioDirector.play_weapon(w.id)
 	if anim_sm:
 		anim_sm.set_weapon_category(SurvivorAnimationLibrary.category_for_weapon(w))
-		anim_sm.notify_attack()
+		if w and w.is_continuous_melee():
+			anim_sm.set_holding_attack(true)
+		else:
+			anim_sm.notify_attack()
 
 
 @rpc("unreliable", "any_peer", "call_remote")
@@ -735,7 +835,8 @@ func _sync_pose(
 	anim: String = "",
 	moving: bool = false,
 	running: bool = false,
-	category: String = ""
+	category: String = "",
+	holding: bool = false
 ) -> void:
 	if not is_inside_tree():
 		return
@@ -750,11 +851,13 @@ func _sync_pose(
 	remote_moving = moving
 	remote_running = running
 	remote_category = category
+	remote_holding = holding
 	if anim_sm:
 		anim_sm.set_facing_x(face)
 		if category != "":
 			anim_sm.set_weapon_category(category)
-		if anim != "":
+		set_holding_attack(holding)
+		if anim != "" and not holding:
 			anim_sm.apply_remote(anim, moving, running, category)
 	_apply_muzzle()
 	if global_position.distance_to(pos) > 80.0:
@@ -802,7 +905,9 @@ func _update_anim(delta: float) -> void:
 		anim_sm.notify_hit()
 	last_hp = hp
 	if not _is_local_authority():
-		if remote_anim != "":
+		if remote_holding:
+			set_holding_attack(true)
+		if remote_anim != "" and not remote_holding:
 			anim_sm.apply_remote(remote_anim, remote_moving, remote_running, remote_category)
 		anim_sm.set_facing_x(facing)
 		anim_sm.tick(delta)
@@ -898,7 +1003,7 @@ func _maybe_sync_pose() -> void:
 	var anim := anim_sm.current_animation() if anim_sm else "idle"
 	var moving := velocity.length() > SurvivorAnimStateMachine.IDLE_SPEED
 	var cat := anim_sm.weapon_category if anim_sm else ""
-	rpc("_sync_pose", global_position, facing, aim_angle, walk_frame, anim, moving, sprinting, cat)
+	rpc("_sync_pose", global_position, facing, aim_angle, walk_frame, anim, moving, sprinting, cat, holding_attack)
 
 
 func _refresh_sprite() -> void:

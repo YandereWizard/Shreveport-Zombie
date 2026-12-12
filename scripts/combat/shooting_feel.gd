@@ -13,8 +13,10 @@ const AUTO_RPM := 400.0
 
 
 static func is_automatic(weapon: WeaponData) -> bool:
-	if weapon == null or weapon.is_melee:
+	if weapon == null:
 		return false
+	if weapon.is_melee:
+		return weapon.is_continuous_melee()
 	if "automatic" in weapon and bool(weapon.automatic):
 		return true
 	return weapon.rounds_per_minute >= AUTO_RPM

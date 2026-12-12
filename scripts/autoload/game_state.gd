@@ -28,8 +28,8 @@ var test_mode: bool = false
 var rng := RandomNumberGenerator.new()
 
 var shared_inventory: Dictionary = {}
-const STARTER_WEAPONS: Array = ["pistol", "hunting_rifle", "baseball_bat"]
-var unlocked_weapons: Array = ["pistol", "hunting_rifle", "baseball_bat"]
+const STARTER_WEAPONS: Array = ["pistol", "hunting_rifle", "baseball_bat", "revolver", "shotgun", "mp5", "chainsaw"]
+var unlocked_weapons: Array = ["pistol", "hunting_rifle", "baseball_bat", "revolver", "shotgun", "mp5", "chainsaw"]
 var barricades: Dictionary = {}
 var survivors: Array = []
 var player_runtime: Dictionary = {}

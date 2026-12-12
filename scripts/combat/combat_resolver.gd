@@ -99,11 +99,23 @@ static func visual_barricade_state(pct: float) -> String:
 	return "intact"
 
 
+static func is_continuous_melee(weapon: WeaponData) -> bool:
+	if weapon == null or not weapon.is_melee:
+		return false
+	if weapon.has_method("is_continuous_melee"):
+		return weapon.is_continuous_melee()
+	if "continuous_melee" in weapon:
+		return bool(weapon.continuous_melee)
+	return weapon.id == "chainsaw"
+
+
 static func melee_arc_degrees(weapon: WeaponData) -> float:
 	if weapon == null:
 		return DEFAULT_MELEE_ARC_DEGREES
 	if "melee_arc_degrees" in weapon and float(weapon.melee_arc_degrees) > 0.0:
 		return float(weapon.melee_arc_degrees)
+	if is_continuous_melee(weapon):
+		return 34.0
 	return DEFAULT_MELEE_ARC_DEGREES
 
 

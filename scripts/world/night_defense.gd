@@ -56,7 +56,7 @@ func _setup_inputs() -> void:
 	_ensure_key("weapon_prev", [KEY_Q, KEY_COMMA])
 	_ensure_key("pause", [KEY_ESCAPE])
 	_ensure_key("radio_toggle", [KEY_T])
-	for i in range(6):
+	for i in range(8):
 		_ensure_key("weapon_%d" % (i + 1), [KEY_1 + i])
 
 

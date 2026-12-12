@@ -21,6 +21,7 @@ var one_shot: String = ""
 var one_shot_left: float = 0.0
 var locked: bool = false
 var death_done: bool = false
+var holding_attack: bool = false
 
 
 func bind(p_sprite: AnimatedSprite2D, p_profile_id: String = "") -> void:
@@ -45,6 +46,7 @@ func set_weapon_category(category: String) -> void:
 	if resolved == weapon_category:
 		return
 	weapon_category = resolved
+	holding_attack = false
 	if not SurvivorAnimationLibrary.category_has_reload(weapon_category):
 		reloading = false
 		if state == SurvivorAnimationLibrary.RELOAD:
@@ -93,7 +95,41 @@ func current_state() -> String:
 
 
 func current_animation() -> String:
+	if holding_attack:
+		return _clip(SurvivorAnimationLibrary.IDLE)
 	return _clip(state)
+
+
+func set_holding_attack(on: bool) -> void:
+	if locked:
+		return
+	if on == holding_attack:
+		if on:
+			state = SurvivorAnimationLibrary.ATTACK
+			one_shot = ""
+			one_shot_left = 0.0
+			_play_hold_pose()
+		return
+	holding_attack = on
+	if on:
+		one_shot = ""
+		one_shot_left = 0.0
+		state = SurvivorAnimationLibrary.ATTACK
+		_play_hold_pose()
+	else:
+		_resume_locomotion()
+
+
+func _play_hold_pose() -> void:
+	## Continuous buzz-saw / thrust: hold melee idle, never the bat swing clip.
+	if sprite == null or sprite.sprite_frames == null:
+		return
+	var play_name := _clip(SurvivorAnimationLibrary.IDLE)
+	if play_name == "" or not _clip_has_frames(play_name):
+		return
+	_apply_layout()
+	if sprite.animation != play_name or not sprite.is_playing():
+		sprite.play(play_name)
 
 
 func uses_aim_arms() -> bool:
@@ -110,6 +146,11 @@ func notify_fire() -> void:
 
 func notify_attack() -> void:
 	if locked:
+		return
+	if holding_attack:
+		state = SurvivorAnimationLibrary.ATTACK
+		one_shot = ""
+		_play_hold_pose()
 		return
 	_start_one_shot(SurvivorAnimationLibrary.ATTACK)
 
@@ -141,6 +182,7 @@ func notify_death() -> void:
 	locked = true
 	moving = false
 	reloading = false
+	holding_attack = false
 	one_shot = SurvivorAnimationLibrary.DEATH
 	one_shot_left = maxf(SurvivorAnimationLibrary.one_shot_duration(SurvivorAnimationLibrary.DEATH), 0.5)
 	state = SurvivorAnimationLibrary.DEATH
@@ -182,6 +224,12 @@ func apply_remote(anim: String, p_moving: bool, p_running: bool, category: Strin
 
 
 func tick(delta: float) -> void:
+	if holding_attack and not locked:
+		state = SurvivorAnimationLibrary.ATTACK
+		one_shot = ""
+		_play_hold_pose()
+		_apply_layout()
+		return
 	if locked:
 		if not death_done:
 			one_shot_left -= delta
