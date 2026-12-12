@@ -22,6 +22,7 @@ func run(args: PackedStringArray) -> void:
 	await _shot_map_preview("farm", "farm_map_preview.png")
 	await _shot_casino_map_preview("casino_map_preview.png")
 	await _shot_scene("res://scenes/world/night_defense.tscn", "03_night_defense.png")
+	await _shot_hud_no_reload_button("hud_no_reload_button.png")
 	await _shot_trap_grid()
 	await _shot_zombie_gore()
 	await _shot_weapon_scale("weapon_scale_check.png")
@@ -724,6 +725,44 @@ func _save_shot(filename: String) -> void:
 		var dest := out_dir.path_join(filename)
 		img.save_png(dest)
 		print("saved ", dest, " ", img.get_width(), "x", img.get_height())
+
+
+func _shot_hud_no_reload_button(filename: String) -> void:
+	GameState.reset_run_economy()
+	GameState.test_mode = true
+	GameState.location_id = "residential"
+	GameState.night_index = 1
+	GameState.ensure_player(1, "convict")
+	var night: Node = load("res://scenes/world/night_defense.tscn").instantiate()
+	add_child(night)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var hud: Node = night.get_node_or_null("HUD")
+	if hud:
+		hud.visible = true
+	var player: Node = null
+	for n in night.get_tree().get_nodes_in_group("players"):
+		player = n
+		break
+	if player:
+		GameState.ensure_player(int(player.peer_id)).mag = 4
+		var pistol: WeaponData = Catalog.get_weapon("pistol")
+		if pistol:
+			player.reload_left = pistol.reload_seconds * 0.45
+		if player.anim_sm:
+			player.anim_sm.notify_reload()
+		if player.has_method("_update_anim"):
+			player._update_anim(0.016)
+	if hud and hud.has_method("_process"):
+		hud._process(0.016)
+	var cam: Camera2D = night.get_node_or_null("Camera2D")
+	if cam:
+		cam.zoom = Vector2(1.0, 1.0)
+		cam.enabled = true
+		cam.make_current()
+	await _save_shot(filename)
+	night.queue_free()
+	await get_tree().process_frame
 
 
 func _shot_aim_up_level_down(filename: String) -> void:

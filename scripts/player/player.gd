@@ -7,6 +7,9 @@ var facing: float = -1.0
 var aim_angle: float = PI
 var fire_cooldown: float = 0.0
 var reload_left: float = 0.0
+## Seconds without firing before a partial mag auto-tops itself off.
+const IDLE_RELOAD_SECONDS := 1.75
+var idle_reload_timer: float = 0.0
 var muzzle_flash: float = 0.0
 var walk_frame: float = 0.0
 var last_sync: float = 0.0
@@ -116,6 +119,13 @@ func toggle_auto_fire() -> bool:
 
 func request_reload() -> bool:
 	return _start_reload()
+
+
+func abort_reload() -> void:
+	reload_left = 0.0
+	idle_reload_timer = 0.0
+	if anim_sm:
+		anim_sm.set_reloading(false)
 
 
 func is_reloading() -> bool:
@@ -242,11 +252,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		if _hud_blocks_shot():
 			return
 		fire_buffer = ShootingFeel.FIRE_BUFFER
-		get_viewport().set_input_as_handled()
-	if event.is_action_pressed("reload") or _is_reload_key(event):
-		if _hud_blocks_shot() and not (event is InputEventKey):
-			return
-		request_reload()
+		idle_reload_timer = 0.0
 		get_viewport().set_input_as_handled()
 	if event is InputEventMouseMotion:
 		_aim_from_mouse()
@@ -362,12 +368,14 @@ func _physics_process(delta: float) -> void:
 	global_position.y = clampf(global_position.y, min_y, max_y)
 	_apply_muzzle()
 	fire_cooldown = maxf(0.0, fire_cooldown - delta)
-	if reload_left > 0.0:
+	rt = GameState.ensure_player(peer_id, character_id)
+	var w: WeaponData = Catalog.get_weapon(str(rt.get("weapon", "pistol")))
+	if w != null and w.is_melee and reload_left > 0.0:
+		abort_reload()
+	elif reload_left > 0.0:
 		reload_left -= delta
 		if reload_left <= 0.0:
 			_finish_reload()
-	rt = GameState.ensure_player(peer_id, character_id)
-	var w: WeaponData = Catalog.get_weapon(str(rt.get("weapon", "pistol")))
 	var automatic := ShootingFeel.is_automatic(w)
 	var hud_block := _hud_blocks_shot()
 	var just_pressed := (not hud_block) and Input.is_action_just_pressed("fire")
@@ -386,9 +394,9 @@ func _physics_process(delta: float) -> void:
 	if ShootingFeel.wants_shot(fire_buffer, fire_cooldown, reload_left > 0.0, false):
 		if _try_shoot():
 			fire_buffer = 0.0
+	var firing_now := just_pressed or holding or auto_hold or fire_buffer > 0.0
+	_tick_idle_reload(delta, firing_now)
 	_maybe_auto_reload()
-	if Input.is_action_just_pressed("reload"):
-		_start_reload()
 	if Input.is_action_just_pressed("weapon_next"):
 		cycle_weapon(1)
 	if Input.is_action_just_pressed("weapon_prev"):
@@ -421,6 +429,8 @@ func _aim_from_mouse() -> void:
 func _try_shoot() -> bool:
 	if not is_inside_tree():
 		return false
+	if reload_left > 0.0:
+		return false
 	if muzzle:
 		var aim_from := melee_origin_global() if is_melee_equipped() else muzzle.global_position
 		aim_angle = ShootingFeel.mouse_aim(aim_from, _cursor_world_pos())
@@ -442,6 +452,7 @@ func _try_shoot() -> bool:
 		recoil_kick = ShootingFeel.kick_pixels(w)
 		aim_angle = ShootingFeel.apply_recoil(aim_angle, ShootingFeel.recoil_degrees(w), facing)
 	shots_fired += 1
+	idle_reload_timer = 0.0
 	if flash:
 		if w.is_melee:
 			flash.visible = false
@@ -471,19 +482,47 @@ func _try_shoot() -> bool:
 	return true
 
 
-func _maybe_auto_reload() -> void:
-	if reload_left > 0.0:
+func _tick_idle_reload(delta: float, firing: bool) -> void:
+	if reload_left > 0.0 or is_melee_equipped():
+		idle_reload_timer = 0.0
 		return
+	if firing:
+		idle_reload_timer = 0.0
+		return
+	idle_reload_timer += delta
+
+
+func can_auto_reload() -> bool:
 	var rt := GameState.ensure_player(peer_id)
 	var w: WeaponData = Catalog.get_weapon(str(rt.get("weapon", "pistol")))
 	if w == null or w.is_melee:
+		return false
+	if int(rt.get("mag", 0)) >= w.mag_size:
+		return false
+	if GameState.INFINITE_RESERVE:
+		return true
+	return GameState.ammo_for(w.id) > 0
+
+
+func _maybe_auto_reload() -> void:
+	if reload_left > 0.0:
 		return
-	if int(rt.get("mag", 0)) > 0:
+	if is_melee_equipped():
+		idle_reload_timer = 0.0
 		return
-	_start_reload()
+	if not can_auto_reload():
+		return
+	var rt := GameState.ensure_player(peer_id)
+	var mag := int(rt.get("mag", 0))
+	if mag <= 0:
+		_start_reload()
+		return
+	if idle_reload_timer >= IDLE_RELOAD_SECONDS:
+		_start_reload()
 
 
 func _finish_reload() -> void:
+	idle_reload_timer = 0.0
 	GameState.try_reload(peer_id)
 	if Net.has_peer(self) and not Net.is_server(self):
 		rpc_id(1, "server_reload")
@@ -498,18 +537,23 @@ func _start_reload() -> bool:
 		return false
 	if int(rt.get("mag", 0)) >= w.mag_size:
 		return false
+	if not GameState.INFINITE_RESERVE and GameState.ammo_for(w.id) <= 0:
+		return false
 	reload_left = w.reload_seconds
-	AudioDirector.play("reload")
+	idle_reload_timer = 0.0
+	_play_reload_sfx(w.id)
 	if anim_sm:
 		anim_sm.notify_reload()
 	return true
 
 
-func _is_reload_key(event: InputEvent) -> bool:
-	if not (event is InputEventKey) or not event.pressed or event.echo:
-		return false
-	var k: InputEventKey = event
-	return k.physical_keycode == KEY_R or k.keycode == KEY_R
+func _play_reload_sfx(weapon_id: String) -> void:
+	## Prefer play_reload(weapon_id) so PR #44's per-weapon recordings fire
+	## automatically. Fall back to the generic reload stream on current main.
+	if AudioDirector.has_method("play_reload"):
+		AudioDirector.play_reload(weapon_id)
+	else:
+		AudioDirector.play("reload")
 
 
 func _hud_blocks_shot() -> bool:
@@ -647,6 +691,7 @@ func select_loadout_slot(slot: int) -> bool:
 	var ids := Catalog.hotkey_weapon_ids()
 	if slot < 1 or slot > ids.size():
 		return false
+	abort_reload()
 	var ok := GameState.equip_weapon(peer_id, str(ids[slot - 1]))
 	if ok:
 		refresh_weapon_visual()
@@ -657,6 +702,7 @@ func cycle_weapon(dir: int) -> String:
 	var owned: Array = GameState.unlocked_weapons
 	if owned.is_empty():
 		return equipped_weapon_id()
+	abort_reload()
 	var rt := GameState.ensure_player(peer_id)
 	var idx := owned.find(rt.weapon)
 	idx = (idx + dir + owned.size()) % owned.size()
@@ -672,6 +718,9 @@ func _cycle_weapon(dir: int) -> void:
 func refresh_weapon_visual() -> void:
 	_ensure_weapon_nodes()
 	var wid := equipped_weapon_id()
+	var w := Catalog.get_weapon(wid)
+	if w != null and w.is_melee and reload_left > 0.0:
+		abort_reload()
 	_weapon_visual_id = wid
 	if not is_continuous_melee_equipped():
 		set_holding_attack(false)
