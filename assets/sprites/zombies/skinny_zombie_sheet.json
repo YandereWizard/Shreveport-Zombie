@@ -4,7 +4,7 @@
   "cell_width": 146,
   "cell_height": 128,
   "columns": 6,
-  "rows": 21,
+  "rows": 22,
   "baseline": 120,
   "target_standing": 96,
   "animations": {
@@ -214,6 +214,13 @@
     },
     "crawl_death": {
       "row": 20,
+      "col": 0,
+      "frames": 6,
+      "fps": 8.0,
+      "loop": false
+    },
+    "headshot_death": {
+      "row": 21,
       "col": 0,
       "frames": 6,
       "fps": 8.0,

@@ -550,7 +550,9 @@ def build() -> dict:
         if min(xors) < 40:
             print("WARNING: crawl frames look too similar after alignment")
 
-    out = np.zeros(((ORIG_ROWS + NEW_ROWS) * CELL_H, SHEET_COLS * CELL_W, 4), dtype=np.uint8)
+    crawl_h = (ORIG_ROWS + NEW_ROWS) * CELL_H
+    extra = orig[crawl_h:, : SHEET_COLS * CELL_W].copy() if orig.shape[0] > crawl_h else None
+    out = np.zeros((crawl_h, SHEET_COLS * CELL_W, 4), dtype=np.uint8)
     out[: ORIG_ROWS * CELL_H] = standing
     for spec in NEW_ANIMS:
         frames = rows_frames[spec["name"]]
@@ -560,12 +562,14 @@ def build() -> dict:
             y = row * CELL_H
             x = i * CELL_W
             out[y : y + CELL_H, x : x + CELL_W] = cell
+    if extra is not None and extra.size:
+        out = np.concatenate([out, extra], axis=0)
 
     Image.fromarray(out, "RGBA").save(SHEET_PATH, "PNG", optimize=True)
     print("wrote", SHEET_PATH, out.shape[1], "x", out.shape[0])
 
     meta = json.loads(JSON_PATH.read_text())
-    meta["rows"] = ORIG_ROWS + NEW_ROWS
+    meta["rows"] = out.shape[0] // CELL_H
     packed = meta.setdefault("animations", {})
     for spec in NEW_ANIMS:
         packed[spec["name"]] = {

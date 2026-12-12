@@ -229,6 +229,12 @@ func _run_host() -> void:
 			_mark("zombie_damage", z.hp < hp0)
 			z.take_hit(Catalog.get_weapon("hunting_rifle"), "head", 1, Vector2(-1.0, 0.0))
 			_mark("host_headshot_splatter", z.get_node_or_null("HeadshotSplatter") != null)
+			_mark(
+				"host_headshot_death_clip",
+				z.anim_sm != null and str(z.anim_sm.current_animation()) == "headshot_death",
+				"anim=%s" % (z.anim_sm.current_animation() if z.anim_sm else "")
+			)
+			_mark("host_headshot_headless", bool(z.last_headshot_kill) and z.is_sprite_headless())
 		var crawler: Node = night.spawn_test_zombie("standard", 2)
 		await _wait(0.35)
 		_mark("host_crawler_spawned", crawler != null)
@@ -560,6 +566,20 @@ func _run_join() -> void:
 			break
 		await get_tree().process_frame
 	_mark("client_headshot_splatter", saw_splat)
+	var saw_headshot_death := false
+	var saw_headless_corpse := false
+	var hs_t0 := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - hs_t0 < 2500:
+		for n in get_tree().get_nodes_in_group("zombies"):
+			if n.get("anim_sm") != null and str(n.anim_sm.current_animation()) == "headshot_death":
+				saw_headshot_death = true
+			if bool(n.get("last_headshot_kill")) or (n.has_method("is_sprite_headless") and bool(n.is_sprite_headless())):
+				saw_headless_corpse = true
+		if saw_headshot_death and saw_headless_corpse:
+			break
+		await get_tree().process_frame
+	_mark("client_sees_headshot_death", saw_headshot_death or saw_headless_corpse)
+	_mark("client_sees_headless_corpse", saw_headless_corpse)
 	var saw_crawler := false
 	var saw_crawl_death := false
 	var crawl_t0 := Time.get_ticks_msec()

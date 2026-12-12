@@ -21,6 +21,7 @@ var locked: bool = false
 var death_done: bool = false
 var falling: bool = false
 var crawling: bool = false
+var _death_clip: String = "death"
 
 
 func bind(p_sprite: AnimatedSprite2D) -> void:
@@ -124,12 +125,15 @@ func notify_attack() -> void:
 	_start_one_shot(_dir("attack"))
 
 
-func notify_death() -> void:
+func notify_death(headshot: bool = false) -> void:
+	var clip := "crawl_death" if (crawling or falling) else ("headshot_death" if headshot else "death")
+	if locked and state == clip and one_shot == clip:
+		return
 	locked = true
 	moving = false
 	running = false
-	var clip := "crawl_death" if (crawling or falling) else "death"
 	falling = false
+	_death_clip = clip
 	one_shot = clip
 	one_shot_left = maxf(ZombieAnimationLibrary.one_shot_duration(clip), 0.5)
 	state = clip
@@ -146,7 +150,7 @@ func tick(delta: float) -> void:
 			elif sprite != null and not sprite.is_playing():
 				var anim := str(sprite.animation)
 				if not ZombieAnimationLibrary.is_death_clip(anim):
-					_restart_clip("crawl_death" if crawling else "death")
+					_restart_clip(_active_death_clip())
 		return
 	if one_shot != "":
 		one_shot_left -= delta
@@ -271,12 +275,24 @@ func _play(anim: String) -> void:
 	sprite.play(play_name)
 
 
+func _active_death_clip() -> String:
+	if _death_clip != "" and _clip_has_frames(_death_clip):
+		return _death_clip
+	if crawling and _clip_has_frames("crawl_death"):
+		return "crawl_death"
+	if _death_clip == "headshot_death" and _clip_has_frames("headshot_death"):
+		return "headshot_death"
+	return "death"
+
+
 func _resolve_clip(anim: String) -> String:
 	if sprite == null or sprite.sprite_frames == null:
 		return ""
 	var play_name := anim
 	if anim == "death" and not _clip_has_frames("death") and _clip_has_frames("fall"):
 		play_name = "fall"
+	if anim == "headshot_death" and not _clip_has_frames("headshot_death") and _clip_has_frames("death"):
+		play_name = "death"
 	if anim == "crawl_death" and not _clip_has_frames("crawl_death") and _clip_has_frames("death"):
 		play_name = "death"
 	if not _clip_has_frames(play_name):
@@ -318,7 +334,7 @@ func _on_sprite_finished() -> void:
 		if sprite != null:
 			var anim := str(sprite.animation)
 			if not ZombieAnimationLibrary.is_death_clip(anim):
-				_restart_clip("crawl_death" if crawling else "death")
+				_restart_clip(_active_death_clip())
 				return
 		if one_shot_left > 0.12:
 			return

@@ -76,6 +76,7 @@ const SPEC := {
 	"hit_body": {"frames": 4, "fps": 12.0, "loop": false, "directional": true, "one_shot": true},
 	"hit_head": {"frames": 4, "fps": 12.0, "loop": false, "directional": true, "one_shot": true},
 	"death": {"frames": 6, "fps": 8.0, "loop": false, "one_shot": true, "flip": true, "aliases": ["fall"]},
+	"headshot_death": {"frames": 6, "fps": 8.0, "loop": false, "one_shot": true, "flip": true},
 	"leg_stun": {"frames": 4, "fps": 12.0, "loop": false, "one_shot": true, "flip": true},
 	"fall_down": {"frames": 6, "fps": 10.0, "loop": false, "one_shot": true, "flip": true},
 	"crawl": {"frames": 6, "fps": 6.0, "loop": true, "directional": true},
@@ -243,7 +244,7 @@ static func is_one_shot(anim: String) -> bool:
 
 
 static func is_death_clip(anim: String) -> bool:
-	return anim == "death" or anim == "fall" or anim == "crawl_death"
+	return anim == "death" or anim == "fall" or anim == "crawl_death" or anim == "headshot_death"
 
 
 static func uses_flip(anim: String) -> bool:
