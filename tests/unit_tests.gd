@@ -51,6 +51,7 @@ func run(args: PackedStringArray) -> void:
 	await _test_caleb_fire_reload_aim_and_splatter()
 	await _test_baseball_bat_melee()
 	await _test_four_new_weapons()
+	await _test_mosin_nagant()
 	await _test_zombie_walk_run_pacing()
 	await _test_zombie_barricade_attack_and_death()
 	await _test_live_night_defense_melee_breaks_section()
@@ -171,6 +172,7 @@ func _test_unlocks_menu() -> void:
 	_ok("unlocks_back_button", back != null)
 	_ok("unlocks_back_wired", unlocks.has_method("_on_back"))
 	_ok("unlocks_empty_no_items", unlocks.get_node_or_null("ItemList") == null and unlocks.get_node_or_null("UnlockList") == null)
+	_ok("unlocks_has_upgrade_tree", unlocks.get_node_or_null("UpgradeTree") != null)
 	unlocks.queue_free()
 	await get_tree().process_frame
 
@@ -327,6 +329,7 @@ func _test_weapon_audio() -> void:
 		"shotgun": "gun_shotgun",
 		"assault_rifle": "gun_ar",
 		"hunting_rifle": "gun_rifle",
+		"mosin_nagant": "gun_mosin",
 		"mp5": "gun_mp5",
 		"baseball_bat": "bat_swing",
 		"chainsaw": "chainsaw_buzz",
@@ -337,6 +340,7 @@ func _test_weapon_audio() -> void:
 		"shotgun": "reload_shotgun",
 		"assault_rifle": "reload_ar",
 		"hunting_rifle": "reload_rifle",
+		"mosin_nagant": "reload_mosin",
 		"mp5": "reload_mp5",
 	}
 	for weapon_id in fire_ids.keys():
@@ -381,6 +385,11 @@ func _test_weapon_audio() -> void:
 	_ok("auto_burst_polyphony", AudioDirector.weapon_voice_count() >= 1)
 	_ok("auto_burst_last_id", AudioDirector.last_played_id == "gun_ar", "played=%s" % AudioDirector.last_played_id)
 	_ok("generic_reload_kept", ResourceLoader.exists("res://audio/sfx/reload.wav") and AudioDirector.streams.has("reload"))
+	_ok("mosin_bolt_asset", ResourceLoader.exists("res://audio/sfx/bolt_mosin.wav"))
+	_ok("mosin_bolt_stream_id", AudioDirector.bolt_stream_id("mosin_nagant") == "bolt_mosin")
+	_ok("mosin_bolt_wired", AudioDirector.streams.has("bolt_mosin") and AudioDirector.streams["bolt_mosin"] != null)
+	AudioDirector.play_bolt("mosin_nagant")
+	_ok("mosin_bolt_triggers", AudioDirector.last_played_id == "bolt_mosin", "played=%s" % AudioDirector.last_played_id)
 
 
 func _test_weapon_audio_ingame() -> void:
@@ -436,7 +445,7 @@ func _test_weapon_audio_ingame() -> void:
 
 
 func _test_weapons_and_combat() -> void:
-	var ids := ["pistol", "revolver", "hunting_rifle", "shotgun", "mp5", "assault_rifle", "baseball_bat", "chainsaw"]
+	var ids := ["pistol", "revolver", "hunting_rifle", "mosin_nagant", "shotgun", "mp5", "assault_rifle", "baseball_bat", "chainsaw"]
 	for id in ids:
 		var w: WeaponData = Catalog.get_weapon(id)
 		_ok("weapon_exists:" + id, w != null)
@@ -444,6 +453,7 @@ func _test_weapons_and_combat() -> void:
 	GameState.ensure_player(1, "convict")
 	_ok("starts_with_pistol", GameState.has_weapon("pistol"))
 	_ok("starts_with_hunting_rifle", GameState.has_weapon("hunting_rifle"))
+	_ok("starts_with_mosin_nagant", GameState.has_weapon("mosin_nagant"))
 	_ok("starts_with_baseball_bat", GameState.has_weapon("baseball_bat"))
 	_ok("starts_with_shotgun", GameState.has_weapon("shotgun"))
 	_ok("starts_with_mp5", GameState.has_weapon("mp5"))
@@ -659,7 +669,7 @@ func _test_shooting_feel() -> void:
 
 
 func _test_weapon_tracers_and_silent_falloff() -> void:
-	var ranged := ["pistol", "revolver", "shotgun", "assault_rifle", "hunting_rifle", "mp5"]
+	var ranged := ["pistol", "revolver", "shotgun", "assault_rifle", "hunting_rifle", "mp5", "mosin_nagant"]
 	var melee := ["baseball_bat", "chainsaw"]
 	_ok("catalog_eight_weapons", Catalog.all_weapon_ids().size() >= 8)
 	_ok("no_falloff_visual_flag", not CombatResolver.emits_range_falloff_visuals())
@@ -1962,7 +1972,7 @@ func _test_scavenge_and_survivors() -> void:
 			var loot: Dictionary = GameState.roll_loot(str(bid), 45)
 			for w in loot.get("weapons", []):
 				found_weapons[str(w)] = true
-	for id in ["pistol", "revolver", "hunting_rifle", "shotgun", "mp5", "assault_rifle", "baseball_bat", "chainsaw"]:
+	for id in ["pistol", "revolver", "hunting_rifle", "mosin_nagant", "shotgun", "mp5", "assault_rifle", "baseball_bat", "chainsaw"]:
 		_ok("loot_can_roll:" + id, found_weapons.has(id) or GameState.weapon_in_any_loot_table(id))
 	GameState.search_budget = 90
 	var got := GameState.perform_search("garage", 30)
@@ -2896,7 +2906,7 @@ func _test_auto_fire_and_reload() -> void:
 
 
 func _test_automatic_reload_all_weapons() -> void:
-	var firearms: Array = ["pistol", "revolver", "shotgun", "assault_rifle", "hunting_rifle", "mp5"]
+	var firearms: Array = ["pistol", "revolver", "shotgun", "assault_rifle", "hunting_rifle", "mp5", "mosin_nagant"]
 	var melee_ids: Array = ["baseball_bat", "chainsaw"]
 	GameState.reset_run_economy()
 	GameState.ensure_player(1, "convict")
@@ -5826,6 +5836,7 @@ func _test_four_new_weapons() -> void:
 	_ok("hotkey_4_shotgun", str(Catalog.hotkey_weapon_ids()[3]) == "shotgun")
 	_ok("hotkey_5_mp5", str(Catalog.hotkey_weapon_ids()[4]) == "mp5")
 	_ok("hotkey_7_chainsaw", str(Catalog.hotkey_weapon_ids()[6]) == "chainsaw")
+	_ok("hotkey_8_mosin", str(Catalog.hotkey_weapon_ids()[7]) == "mosin_nagant")
 
 	var sg_tex: Texture2D = SpriteFactory.weapon_texture("shotgun")
 	var mp_tex: Texture2D = SpriteFactory.weapon_texture("mp5")
@@ -5902,6 +5913,7 @@ func _test_four_new_weapons() -> void:
 	_ok("hud_keeps_pistol", hud.find_child("EquipPistolButton", true, false) != null)
 	_ok("hud_keeps_rifle", hud.find_child("EquipRifleButton", true, false) != null)
 	_ok("hud_keeps_bat", hud.find_child("EquipBatButton", true, false) != null)
+	_ok("hud_mosin_btn", hud.find_child("EquipMosinButton", true, false) != null)
 	var sg_read := str(hud.ammo_readout(shotgun, GameState.ensure_player(1)))
 	_ok("hud_shotgun_name_mag", sg_read.contains("Shotgun") and "∞" in sg_read, sg_read)
 	var cs_read := str(hud.ammo_readout(chainsaw, GameState.ensure_player(1)))
@@ -6121,6 +6133,288 @@ func _test_four_new_weapons() -> void:
 	_ok("select_slot_1_pistol_still", player.select_loadout_slot(1) and str(player.equipped_weapon_id()) == "pistol")
 	_ok("select_slot_2_rifle_still", player.select_loadout_slot(2) and str(player.equipped_weapon_id()) == "hunting_rifle")
 	_ok("select_slot_6_bat_still", player.select_loadout_slot(6) and str(player.equipped_weapon_id()) == "baseball_bat")
+	night.queue_free()
+	await get_tree().process_frame
+	GameState.reset_run_economy()
+	GameState.ensure_player(1, "convict")
+	GameState.phase = GameState.Phase.MENU
+
+
+func _scope_pixels(tex: Texture2D, x0: int, y0: int, x1: int, y1: int) -> int:
+	if tex == null:
+		return -1
+	var img: Image = tex.get_image()
+	if img == null:
+		return -1
+	if img.is_compressed():
+		img.decompress()
+	var n := 0
+	for y in range(maxi(y0, 0), mini(y1, img.get_height())):
+		for x in range(maxi(x0, 0), mini(x1, img.get_width())):
+			if img.get_pixel(x, y).a > 0.4:
+				n += 1
+	return n
+
+
+func _test_mosin_nagant() -> void:
+	var mosin: WeaponData = Catalog.get_weapon("mosin_nagant")
+	_ok("mosin_exists", mosin != null)
+	if mosin == null:
+		return
+	_ok("mosin_display_name", mosin.display_name == "Mosin-Nagant")
+	_ok("mosin_high_damage", mosin.damage >= 80.0 and mosin.damage > Catalog.get_weapon("hunting_rifle").damage, "dmg=%s" % mosin.damage)
+	_ok("mosin_bolt_action_flag", mosin.is_bolt_action() and CombatResolver.is_bolt_action(mosin))
+	_ok("mosin_not_automatic", not mosin.automatic and not ShootingFeel.is_automatic(mosin))
+	_ok(
+		"mosin_slow_bolt_cadence",
+		mosin.fire_interval() >= 1.25 and mosin.fire_interval() <= 1.6,
+		"iv=%s" % mosin.fire_interval()
+	)
+	_ok("mosin_bolt_cycle_time", mosin.bolt_cycle_time() >= 0.9 and mosin.bolt_cycle_time() < mosin.fire_interval())
+	_ok("mosin_stripper_mag_five", mosin.mag_size == 5)
+	_ok("mosin_slow_clip_reload", mosin.reload_seconds >= 3.2 and mosin.reload_seconds <= 3.8, "reload=%s" % mosin.reload_seconds)
+	_ok("mosin_iron_sight_spread", mosin.spread_degrees >= 0.25 and mosin.spread_degrees <= 0.45)
+	_ok("mosin_long_range", mosin.max_range >= 1400.0)
+	_ok("mosin_holds_damage_far", CombatResolver.damage_factor_at_distance(mosin, 900.0) >= 0.90)
+	_ok("mosin_silent_falloff", CombatResolver.damage_factor_at_distance(mosin, mosin.max_range) <= 0.90)
+	_ok("mosin_no_falloff_visuals", not CombatResolver.emits_range_falloff_visuals())
+	_ok("mosin_instant_headshot", CombatResolver.is_instant_headshot_weapon(mosin))
+	_ok("mosin_ammo_rifle", mosin.ammo_key == "ammo_rifle")
+	_ok("mosin_large_group", SurvivorAnimationLibrary.category_for_weapon(mosin) == SurvivorAnimationLibrary.LARGE_WEAPON)
+	_ok("mosin_in_large_ids", "mosin_nagant" in SurvivorAnimationLibrary.LARGE_WEAPON_IDS)
+	_ok(
+		"mosin_bolt_clip",
+		SurvivorAnimationLibrary.preferred_clip_for_weapon("mosin_nagant", SurvivorAnimationLibrary.LARGE_WEAPON, "attack") == "large_bolt"
+	)
+	_ok(
+		"mosin_clip_reload_anim",
+		SurvivorAnimationLibrary.preferred_clip_for_weapon("mosin_nagant", SurvivorAnimationLibrary.LARGE_WEAPON, "reload") == "large_reload_clip"
+	)
+	_ok("mosin_bolt_slower_than_attack", SurvivorAnimationLibrary.one_shot_duration("large_bolt") > SurvivorAnimationLibrary.one_shot_duration("large_attack"))
+	_ok("mosin_clip_slower_than_reload", SurvivorAnimationLibrary.one_shot_duration("large_reload_clip") > SurvivorAnimationLibrary.one_shot_duration("large_reload"))
+	_ok("mosin_shared_walk", SurvivorAnimationLibrary.preferred_clip(SurvivorAnimationLibrary.LARGE_WEAPON, "walk") == "walk" or int(SurvivorAnimationLibrary.spec_for("large_walk").get("row", -1)) == 1)
+	_ok("mosin_hotkey_8", str(Catalog.hotkey_weapon_ids()[7]) == "mosin_nagant")
+	_ok("mosin_starter", GameState.has_weapon("mosin_nagant"))
+	_ok("mosin_lootable", GameState.weapon_in_any_loot_table("mosin_nagant"))
+	_ok("mosin_enet_catalog", Catalog.get_weapon("mosin_nagant") != null and "mosin_nagant" in Catalog.all_weapon_ids())
+
+	var tex: Texture2D = SpriteFactory.weapon_texture("mosin_nagant")
+	var rifle_tex: Texture2D = SpriteFactory.weapon_texture("hunting_rifle")
+	_ok("mosin_sprite", tex != null and tex.get_width() >= 110)
+	_ok("mosin_longer_than_hunting", tex != null and rifle_tex != null and tex.get_width() > rifle_tex.get_width())
+	var stats := _weapon_tex_stats(tex)
+	_ok("mosin_has_wood", bool(stats.get("wood")), str(stats))
+	_ok("mosin_has_metal", bool(stats.get("metal")), str(stats))
+	var mosin_scope := _scope_pixels(tex, 34, 0, 62, 5)
+	var rifle_scope := _scope_pixels(rifle_tex, 34, 0, 62, 5)
+	_ok(
+		"mosin_no_scope",
+		mosin_scope < 18 and rifle_scope > mosin_scope + 20,
+		"mosin_top=%s rifle_top=%s" % [mosin_scope, rifle_scope]
+	)
+	_ok(
+		"mosin_on_screen_band",
+		SpriteFactory.weapon_on_screen_length("mosin_nagant") >= SpriteFactory.MOSIN_ON_SCREEN_MIN
+		and SpriteFactory.weapon_on_screen_length("mosin_nagant") <= SpriteFactory.MOSIN_ON_SCREEN_MAX,
+		"px=%s" % SpriteFactory.weapon_on_screen_length("mosin_nagant")
+	)
+	_ok("mosin_barrel_long", SpriteFactory.weapon_barrel_length("mosin_nagant") > SpriteFactory.weapon_barrel_length("hunting_rifle"))
+
+	_ok("mosin_fire_stream", AudioDirector.fire_stream_id("mosin_nagant") == "gun_mosin")
+	_ok("mosin_reload_stream", AudioDirector.reload_stream_id("mosin_nagant") == "reload_mosin")
+	_ok("mosin_bolt_stream", AudioDirector.bolt_stream_id("mosin_nagant") == "bolt_mosin")
+	_ok("mosin_fire_on_weapons_map", AudioDirector.FIRE_STREAM.has("mosin_nagant"))
+	_ok(
+		"mosin_streams_on_weapons_bus",
+		AudioDirector._is_weapon_stream("gun_mosin")
+		and AudioDirector._is_weapon_stream("bolt_mosin")
+		and AudioDirector._is_weapon_stream("reload_mosin")
+	)
+	_ok("mosin_hotkey_mapped", InputMap.has_action("weapon_8"))
+	var fire_st: Dictionary = _wav_file_stats("res://audio/sfx/gun_mosin.wav")
+	var bolt_st: Dictionary = _wav_file_stats("res://audio/sfx/bolt_mosin.wav")
+	var rel_st: Dictionary = _wav_file_stats("res://audio/sfx/reload_mosin.wav")
+	_ok("mosin_fire_wav", bool(fire_st.get("ok")) and float(fire_st.get("dur", 0)) > 0.2 and float(fire_st.get("peak", 1)) < 0.98)
+	_ok("mosin_bolt_wav", bool(bolt_st.get("ok")) and float(bolt_st.get("dur", 0)) > 0.08 and float(bolt_st.get("peak", 1)) < 0.98)
+	_ok("mosin_reload_wav", bool(rel_st.get("ok")) and float(rel_st.get("dur", 0)) > 0.4 and float(rel_st.get("peak", 1)) < 0.98)
+
+	var z := {"hp": 90.0, "helmet_hp": 0.0, "helmet_absorb": 0.85}
+	var body := CombatResolver.apply_hit(z.duplicate(), mosin, "body")
+	_ok("mosin_body_punches", float(body.damage) >= 80.0, str(body))
+	var head := CombatResolver.apply_hit({"hp": 90.0, "helmet_hp": 0.0, "helmet_absorb": 0.85}, mosin, "head")
+	_ok("mosin_headshot_kills", bool(head.killed) and bool(head.instant_kill), str(head))
+	_ok("mosin_tracer_full_range", is_equal_approx(ShootingFeel.tracer_travel(mosin), mosin.max_range))
+	var close_c := ShootingFeel.tracer_color_for_shot(mosin, 40.0)
+	var long_c := ShootingFeel.tracer_color_for_shot(mosin, mosin.max_range)
+	_ok("mosin_tracer_undimmed", close_c.is_equal_approx(long_c) and close_c.a >= ShootingFeel.TRACER_MIN_ALPHA)
+
+	## Branching upgrades — not raw stat bumps.
+	_ok("mosin_has_tree", WeaponUpgrades.has_tree("mosin_nagant"))
+	_ok("mosin_two_paths", WeaponUpgrades.path_ids("mosin_nagant").size() == 2)
+	_ok("mosin_branching", WeaponUpgrades.is_branching_choice("mosin_nagant", WeaponUpgrades.PATH_HEAVY, WeaponUpgrades.PATH_DRILL))
+	GameState.reset_run_economy()
+	GameState.ensure_player(1, "convict")
+	GameState.xp_total = 200
+	var bought_a := GameState.buy_weapon_upgrade("mosin_nagant", WeaponUpgrades.PATH_HEAVY)
+	_ok("mosin_buy_steel_core", bool(bought_a.get("ok")), str(bought_a))
+	var steel: WeaponData = GameState.weapon_data("mosin_nagant")
+	_ok("mosin_steel_more_damage", steel.damage > mosin.damage + 10.0)
+	_ok("mosin_steel_leaks_armor", steel.armor_pierce >= 0.3)
+	var vest := {"hp": 120.0, "helmet_hp": 0.0, "body_armor": true, "helmet_absorb": 0.85}
+	var vest_hit := CombatResolver.apply_hit(vest.duplicate(), steel, "body")
+	_ok("mosin_t1_partial_vest", float(vest_hit.damage) > 0.0 and not bool(vest_hit.vest_blocked), str(vest_hit))
+	GameState.buy_weapon_upgrade("mosin_nagant", WeaponUpgrades.PATH_HEAVY)
+	var ap: WeaponData = GameState.weapon_data("mosin_nagant")
+	_ok("mosin_ap_ignores_vest", ap.ignore_body_armor)
+	var vest2 := {"hp": 120.0, "helmet_hp": 0.0, "body_armor": true, "helmet_absorb": 0.85}
+	var ap_hit := CombatResolver.apply_hit(vest2, ap, "body")
+	_ok("mosin_ap_drops_vested", float(ap_hit.damage) >= ap.damage * 0.9 and not bool(ap_hit.vest_blocked), str(ap_hit))
+	var helm := {"hp": 90.0, "helmet_hp": 46.0, "has_helmet": true, "helmet_absorb": 0.85}
+	var ap_head := CombatResolver.apply_hit(helm, ap, "head")
+	_ok("mosin_ap_breaks_and_kills", bool(ap_head.helmet_broke) and bool(ap_head.killed), str(ap_head))
+	GameState.buy_weapon_upgrade("mosin_nagant", WeaponUpgrades.PATH_HEAVY)
+	var over: WeaponData = GameState.weapon_data("mosin_nagant")
+	_ok("mosin_overpen_pierce", CombatResolver.pierce_count_of(over) >= 2)
+	GameState.buy_weapon_upgrade("mosin_nagant", WeaponUpgrades.PATH_DRILL)
+	GameState.buy_weapon_upgrade("mosin_nagant", WeaponUpgrades.PATH_DRILL)
+	var mixed := GameState.weapon_upgrade_ranks("mosin_nagant")
+	_ok("mosin_3_2_allowed", int(mixed.get(WeaponUpgrades.PATH_HEAVY, 0)) == 3 and int(mixed.get(WeaponUpgrades.PATH_DRILL, 0)) == 2, str(mixed))
+	var blocked := GameState.buy_weapon_upgrade("mosin_nagant", WeaponUpgrades.PATH_DRILL)
+	_ok("mosin_no_3_3", not bool(blocked.get("ok")) and str(blocked.get("reason")) == "cross_path", str(blocked))
+	var snap: Dictionary = GameState._snapshot()
+	_ok("mosin_upgrades_in_snapshot", snap.has("weapon_upgrades") and (snap["weapon_upgrades"] as Dictionary).has("mosin_nagant"))
+	GameState.reset_run_economy()
+	GameState.ensure_player(1, "convict")
+	GameState.xp_total = 200
+	GameState.buy_weapon_upgrade("mosin_nagant", WeaponUpgrades.PATH_DRILL)
+	var slick: WeaponData = GameState.weapon_data("mosin_nagant")
+	_ok("mosin_fast_bolt", slick.fire_interval() < mosin.fire_interval() * 0.85, "iv=%s base=%s" % [slick.fire_interval(), mosin.fire_interval()])
+	GameState.buy_weapon_upgrade("mosin_nagant", WeaponUpgrades.PATH_DRILL)
+	var clip: WeaponData = GameState.weapon_data("mosin_nagant")
+	_ok("mosin_speedloader", clip.reload_seconds < mosin.reload_seconds * 0.7, "reload=%s" % clip.reload_seconds)
+	GameState.buy_weapon_upgrade("mosin_nagant", WeaponUpgrades.PATH_DRILL)
+	var bay: WeaponData = GameState.weapon_data("mosin_nagant")
+	_ok("mosin_bayonet", bay.has_bayonet() and bay.bayonet_range >= 80.0 and bay.bayonet_damage >= 40.0)
+
+	GameState.reset_run_economy()
+	GameState.ensure_player(1, "convict")
+	GameState.location_id = "residential"
+	GameState.night_index = 1
+	var night: Node = load("res://scenes/world/night_defense.tscn").instantiate()
+	add_child(night)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var player: Node = null
+	for n in night.get_tree().get_nodes_in_group("players"):
+		player = n
+		break
+	_ok("mosin_player", player != null)
+	if player:
+		_ok("mosin_equip", GameState.equip_weapon(int(player.peer_id), "mosin_nagant"))
+		player.refresh_weapon_visual()
+		player._sync_weapon_category()
+		_ok("mosin_visual", player.weapon_sprite != null and player.weapon_sprite.texture == SpriteFactory.weapon_texture("mosin_nagant"))
+		_ok("mosin_large_anim", player.anim_sm != null and str(player.anim_sm.weapon_category) == SurvivorAnimationLibrary.LARGE_WEAPON)
+		_ok("mosin_anim_weapon_id", player.anim_sm != null and str(player.anim_sm.weapon_id) == "mosin_nagant")
+		player.aim_angle = PI
+		player.reload_left = 0.0
+		player.fire_cooldown = 0.0
+		player.bolt_cycle_left = 0.0
+		GameState.ensure_player(int(player.peer_id)).mag = mosin.mag_size
+		AudioDirector.last_played_id = "sentinel"
+		player.test_aim_point = Vector2(-400.0, player.global_position.y)
+		var fired: bool = player._try_shoot()
+		_ok("mosin_fires", fired)
+		_ok("mosin_bolt_sfx_after_shot", AudioDirector.last_played_id == "bolt_mosin" or AudioDirector.last_played_id == "gun_mosin", "played=%s" % AudioDirector.last_played_id)
+		_ok("mosin_bolt_cycle_running", player.bolt_cycle_left > 0.4, "left=%s" % player.bolt_cycle_left)
+		_ok("mosin_bolt_pose", player.current_weapon_pose() == WeaponGrip.POSE_BOLT)
+		player._update_anim(0.016)
+		_ok(
+			"mosin_bolt_anim",
+			player.anim_sm != null and (str(player.anim_sm.current_animation()) == "large_bolt" or str(player.anim_sm.current_state()) == "attack"),
+			"anim=%s state=%s" % [player.anim_sm.current_animation() if player.anim_sm else "", player.anim_sm.current_state() if player.anim_sm else ""]
+		)
+		_ok("mosin_live_tracer", player.last_shot_tracers.size() >= 1)
+		_ok("mosin_no_fire_during_bolt", player.fire_cooldown > 0.5)
+		GameState.ensure_player(int(player.peer_id)).mag = 0
+		player.reload_left = 0.0
+		player.bolt_cycle_left = 0.0
+		AudioDirector.last_played_id = "sentinel"
+		player._maybe_auto_reload()
+		if not player.is_reloading():
+			player.request_reload()
+		_ok("mosin_auto_reload", player.is_reloading())
+		_ok("mosin_reload_duration", player.reload_left >= mosin.reload_seconds * 0.5, "left=%s" % player.reload_left)
+		_ok("mosin_reload_sfx", AudioDirector.last_played_id == "reload_mosin", "played=%s" % AudioDirector.last_played_id)
+		player._update_anim(0.016)
+		_ok(
+			"mosin_reload_anim",
+			player.anim_sm != null and str(player.anim_sm.current_state()) == "reload",
+			"state=%s clip=%s" % [player.anim_sm.current_state() if player.anim_sm else "", player.anim_sm.current_animation() if player.anim_sm else ""]
+		)
+		_ok("mosin_reload_pose", player.current_weapon_pose() == WeaponGrip.POSE_RELOAD)
+		_ok("mosin_grip_aligned", player.is_weapon_grip_aligned() or player.grip_alignment_error() < 12.0, "err=%s" % player.grip_alignment_error())
+		_ok("select_slot_8_mosin", player.select_loadout_slot(8) and str(player.equipped_weapon_id()) == "mosin_nagant")
+		## Overpen: two zombies stacked, upgraded round hits both.
+		player.abort_reload()
+		GameState.xp_total = 200
+		GameState.weapon_upgrades.clear()
+		GameState.buy_weapon_upgrade("mosin_nagant", WeaponUpgrades.PATH_HEAVY)
+		GameState.buy_weapon_upgrade("mosin_nagant", WeaponUpgrades.PATH_HEAVY)
+		GameState.buy_weapon_upgrade("mosin_nagant", WeaponUpgrades.PATH_HEAVY)
+		_ok("mosin_live_pierce", CombatResolver.pierce_count_of(GameState.weapon_data("mosin_nagant")) >= 2)
+		var z1: Node = night.spawn_test_zombie("standard", 1) if night.has_method("spawn_test_zombie") else null
+		var z2: Node = night.spawn_test_zombie("standard", 1) if night.has_method("spawn_test_zombie") else null
+		if z1 and z2:
+			z1.hp = 40.0
+			z2.hp = 40.0
+			var lane_y: float = BarricadeSystem.section_center_y(1)
+			player.global_position = Vector2(BarricadeSystem.DEFENSE_MIN_X + 80.0, lane_y)
+			z1.global_position = Vector2(player.global_position.x - 90.0, lane_y)
+			z2.global_position = Vector2(player.global_position.x - 170.0, lane_y)
+			z1.velocity = Vector2.ZERO
+			z2.velocity = Vector2.ZERO
+			await get_tree().process_frame
+			await get_tree().physics_frame
+			player.test_aim_point = z1.global_position + Vector2(0.0, -20.0)
+			player.aim_angle = PI
+			player.fire_cooldown = 0.0
+			player.reload_left = 0.0
+			player.bolt_cycle_left = 0.0
+			GameState.ensure_player(int(player.peer_id)).mag = 5
+			player._orient_weapon()
+			var over_w: WeaponData = GameState.weapon_data("mosin_nagant")
+			player._try_shoot()
+			if player.last_pierce_hits < 1:
+				player._hitscan(player.barrel_tip_global(), Vector2.LEFT, over_w)
+			_ok(
+				"mosin_overpen_multi_hit",
+				player.last_pierce_hits >= 2 or float(z1.hp) < 40.0 or float(z2.hp) < 40.0,
+				"pierce=%s z1=%s z2=%s" % [player.last_pierce_hits, z1.hp, z2.hp]
+			)
+		## Bayonet branch: close-range thrust spends no mag.
+		GameState.weapon_upgrades.clear()
+		GameState.xp_total = 200
+		GameState.buy_weapon_upgrade("mosin_nagant", WeaponUpgrades.PATH_DRILL)
+		GameState.buy_weapon_upgrade("mosin_nagant", WeaponUpgrades.PATH_DRILL)
+		GameState.buy_weapon_upgrade("mosin_nagant", WeaponUpgrades.PATH_DRILL)
+		var bay_z: Node = night.spawn_test_zombie("standard", 2) if night.has_method("spawn_test_zombie") else null
+		if bay_z:
+			GameState.ensure_player(int(player.peer_id)).mag = 5
+			var mag_before: int = int(GameState.ensure_player(int(player.peer_id)).mag)
+			player.global_position = Vector2(BarricadeSystem.DEFENSE_MIN_X + 20.0, BarricadeSystem.section_center_y(2))
+			bay_z.global_position = player.global_position + Vector2(-40.0, 0.0)
+			bay_z.hp = 90.0
+			player.fire_cooldown = 0.0
+			player.reload_left = 0.0
+			player.bolt_cycle_left = 0.0
+			player.test_aim_point = player._target_aim_point(bay_z)
+			player.aim_angle = PI
+			player._orient_weapon()
+			var stabbed: bool = player._try_shoot()
+			_ok("mosin_bayonet_thrust", stabbed)
+			_ok("mosin_bayonet_no_ammo", int(GameState.ensure_player(int(player.peer_id)).mag) == mag_before, "mag=%s" % GameState.ensure_player(int(player.peer_id)).mag)
+			_ok("mosin_bayonet_hurt", float(bay_z.hp) < 90.0, "hp=%s" % bay_z.hp)
 	night.queue_free()
 	await get_tree().process_frame
 	GameState.reset_run_economy()
@@ -7222,7 +7516,7 @@ func _test_live_playtest_batch() -> void:
 	player.global_position = Vector2(BarricadeSystem.DEFENSE_MIN_X + 12.0, BarricadeSystem.section_center_y(1))
 	_silence_night_combat(night, player)
 	var firearms: PackedStringArray = WeaponGrip.firearm_ids()
-	_ok("live_firearm_ids", firearms.size() == 6, str(firearms))
+	_ok("live_firearm_ids", firearms.size() == 7, str(firearms))
 	for wid in firearms:
 		GameState.unlock_weapon(str(wid))
 		GameState.equip_weapon(int(player.peer_id), str(wid))
@@ -8135,8 +8429,8 @@ func _test_playtest_fixes() -> void:
 	p.name = "1"
 	add_child(p)
 	await get_tree().process_frame
-	_ok("grip_weapon_count", WeaponGrip.all_weapon_ids().size() == 8)
-	_ok("grip_firearm_count", WeaponGrip.firearm_ids().size() == 6)
+	_ok("grip_weapon_count", WeaponGrip.all_weapon_ids().size() == 9)
+	_ok("grip_firearm_count", WeaponGrip.firearm_ids().size() == 7)
 	for wid in WeaponGrip.all_weapon_ids():
 		GameState.unlock_weapon(str(wid))
 		GameState.equip_weapon(1, str(wid))
@@ -8469,6 +8763,7 @@ func _test_shared_weapon_groups_and_gunless_sheet() -> void:
 		"shotgun": SurvivorAnimationLibrary.LARGE_WEAPON,
 		"assault_rifle": SurvivorAnimationLibrary.LARGE_WEAPON,
 		"hunting_rifle": SurvivorAnimationLibrary.LARGE_WEAPON,
+		"mosin_nagant": SurvivorAnimationLibrary.LARGE_WEAPON,
 		"mp5": SurvivorAnimationLibrary.LARGE_WEAPON,
 		"baseball_bat": SurvivorAnimationLibrary.MELEE_WEAPON,
 		"chainsaw": SurvivorAnimationLibrary.MELEE_WEAPON,

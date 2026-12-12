@@ -21,6 +21,7 @@ var revolver_button: Button
 var shotgun_button: Button
 var mp5_button: Button
 var chainsaw_button: Button
+var mosin_button: Button
 var auto_fire_fallback: bool = false
 var _auto_fire_button_lit: int = -1
 
@@ -44,11 +45,13 @@ func bind() -> void:
 	ammo_label.name = "AmmoLabel"
 	## Flavor sits well above the ammo readout so it never collides with
 	## "Pistol 12 | ∞" on any map.
-	weapon_label = ThemeUtil.label(root, "", Vector2(24, 572), 13, ThemeUtil.DIM)
+	weapon_label = ThemeUtil.label(root, "", Vector2(24, 500), 13, ThemeUtil.DIM)
 	weapon_label.name = "WeaponFlavorLabel"
 	weapon_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	weapon_label.custom_minimum_size = Vector2(320, 48)
-	weapon_label.size = Vector2(320, 48)
+	weapon_label.custom_minimum_size = Vector2(320, 72)
+	weapon_label.size = Vector2(320, 72)
+	weapon_label.clip_contents = true
+	weapon_label.clip_text = true
 	bar_label = ThemeUtil.label(root, "Barricade 100%", Vector2(500, 656), 18, ThemeUtil.TEXT)
 	bar_label.name = "BarricadeLabel"
 	night_label = ThemeUtil.label(root, "Night 1  •  Highland", Vector2(24, 16), 16, ThemeUtil.AMBER)
@@ -72,6 +75,7 @@ func bind() -> void:
 	mp5_button = _equip_btn(root, "5  MP5", "EquipMp5Button", Vector2(400, 688), "mp5")
 	bat_button = _equip_btn(root, "6  BAT", "EquipBatButton", Vector2(494, 688), "baseball_bat")
 	chainsaw_button = _equip_btn(root, "7  SAW", "EquipChainsawButton", Vector2(588, 688), "chainsaw")
+	mosin_button = _equip_btn(root, "8  MOSIN", "EquipMosinButton", Vector2(682, 688), "mosin_nagant")
 	mag_bar_bg = ColorRect.new()
 	mag_bar_bg.name = "MagBarBg"
 	mag_bar_bg.position = Vector2(24, 662)
@@ -103,10 +107,11 @@ func _process(_d: float) -> void:
 	if hp_label:
 		hp_label.visible = false
 		hp_label.text = ""
-	var w: WeaponData = Catalog.get_weapon(str(rt.get("weapon", "pistol")))
+	var w: WeaponData = GameState.weapon_data(str(rt.get("weapon", "pistol")))
 	if w:
 		ammo_label.text = ammo_readout(w, rt)
 		weapon_label.text = w.description
+		weapon_label.size = Vector2(320, 72)
 		_refresh_mag_bar(w, rt)
 	_refresh_auto_fire_button()
 	var survived := int(GameState.current_survival_seconds)

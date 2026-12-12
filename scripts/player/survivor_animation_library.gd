@@ -4,7 +4,7 @@ extends RefCounted
 ## Master animation table shared by every playable survivor.
 ## Sprite sets (Caleb today, Characters #2–#4 later) plug in a 6×12
 ## sheet (7-row masters still fall back cleanly). Three weapon categories swap on the same rig:
-##   large_weapon  — shotgun, assault_rifle, hunting_rifle, mp5
+##   large_weapon  — shotgun, assault_rifle, hunting_rifle, mosin_nagant, mp5
 ##   small_weapon  — pistol, revolver
 ##   melee_weapon  — baseball_bat, chainsaw
 ## Walk / run / hurt / death are ONE shared unarmed set (no baked guns).
@@ -62,6 +62,12 @@ const CLIP_SPEC := {
 	"large_fire": {"frames": 4, "fps": 14.0, "loop": false, "one_shot": true, "row": 3, "logical": ATTACK, "category": LARGE_WEAPON, "source": "large_attack"},
 	"large_reload": {"frames": 4, "fps": 8.0, "loop": false, "one_shot": true, "row": 4, "logical": RELOAD, "category": LARGE_WEAPON},
 	"reload": {"frames": 4, "fps": 8.0, "loop": false, "one_shot": true, "row": 4, "logical": RELOAD, "category": LARGE_WEAPON, "source": "large_reload"},
+	## Bolt-cycle reuses the large attack row at a slower fps so Mosin
+	## cycling is distinct from a semi-auto muzzle twitch.
+	"large_bolt": {"frames": 4, "fps": 5.0, "loop": false, "one_shot": true, "row": 3, "logical": ATTACK, "category": LARGE_WEAPON, "source": "large_attack"},
+	## Stripper-clip reload is the large reload row played slower.
+	## Name keeps "reload" so gunless-body tests still match the shared clip family.
+	"large_reload_clip": {"frames": 4, "fps": 3.5, "loop": false, "one_shot": true, "row": 4, "logical": RELOAD, "category": LARGE_WEAPON, "source": "large_reload"},
 	"hurt": {"frames": 3, "fps": 10.0, "loop": false, "one_shot": true, "row": 5, "logical": HIT, "shared": true},
 	"hit": {"frames": 3, "fps": 10.0, "loop": false, "one_shot": true, "row": 5, "logical": HIT, "shared": true, "source": "hurt"},
 	"large_hit": {"frames": 3, "fps": 10.0, "loop": false, "one_shot": true, "row": 5, "logical": HIT, "category": LARGE_WEAPON, "source": "hurt"},
@@ -86,7 +92,7 @@ const CLIP_SPEC := {
 }
 
 const SMALL_WEAPON_IDS := ["pistol", "revolver", "handgun"]
-const LARGE_WEAPON_IDS := ["hunting_rifle", "shotgun", "assault_rifle", "rifle", "carbine", "mp5"]
+const LARGE_WEAPON_IDS := ["hunting_rifle", "mosin_nagant", "shotgun", "assault_rifle", "rifle", "carbine", "mp5"]
 const MELEE_WEAPON_IDS := ["baseball_bat", "bat", "crowbar", "machete", "melee", "chainsaw"]
 
 static var _cache: Dictionary = {}
@@ -164,7 +170,7 @@ static func category_for_weapon_id(weapon_id: String, is_melee: bool = false) ->
 		return MELEE_WEAPON
 	if id.contains("pistol") or id.contains("revolver") or id.contains("handgun"):
 		return SMALL_WEAPON
-	if id.contains("rifle") or id.contains("shot") or id.contains("carbine") or id.contains("mp5") or id.contains("smg"):
+	if id.contains("rifle") or id.contains("mosin") or id.contains("nagant") or id.contains("shot") or id.contains("carbine") or id.contains("mp5") or id.contains("smg"):
 		return LARGE_WEAPON
 	return LARGE_WEAPON
 
@@ -193,6 +199,17 @@ static func one_shot_duration(anim: String) -> float:
 	var spec := spec_for(anim)
 	var fps := maxf(float(spec.get("fps", 10.0)), 0.01)
 	return float(spec.get("frames", 1)) / fps
+
+
+static func preferred_clip_for_weapon(weapon_id: String, category: String, logical: String) -> String:
+	var state := canonicalize(logical)
+	var id := weapon_id.to_lower()
+	if id == "mosin_nagant" or id.contains("mosin"):
+		if state == ATTACK and CLIP_SPEC.has("large_bolt"):
+			return "large_bolt"
+		if state == RELOAD and CLIP_SPEC.has("large_reload_clip"):
+			return "large_reload_clip"
+	return preferred_clip(category, logical)
 
 
 static func preferred_clip(category: String, logical: String) -> String:

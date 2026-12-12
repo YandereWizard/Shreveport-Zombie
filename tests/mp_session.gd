@@ -152,8 +152,20 @@ func _run_host() -> void:
 			_mark("host_bat_hit", float(bat_z.hp) < zhp, "hp=%s was=%s" % [bat_z.hp, zhp])
 			host_player.rpc("_rpc_shot_fx", host_player.melee_origin_global(), host_player.aim_angle, "baseball_bat")
 		await _wait(0.45)
-		for wid in ["shotgun", "mp5", "revolver", "chainsaw"]:
+		for wid in ["shotgun", "mp5", "revolver", "chainsaw", "mosin_nagant"]:
 			GameState.unlock_weapon(wid)
+		_mark("host_mosin_catalog", Catalog.get_weapon("mosin_nagant") != null)
+		_mark("host_mosin_unlocked", GameState.has_weapon("mosin_nagant"))
+		_mark("host_mosin_bolt", Catalog.get_weapon("mosin_nagant") != null and Catalog.get_weapon("mosin_nagant").is_bolt_action())
+		_mark("host_mosin_equip", GameState.equip_weapon(1, "mosin_nagant"))
+		host_player.refresh_weapon_visual()
+		_mark("host_mosin_large", host_player.anim_sm != null and str(host_player.anim_sm.weapon_category) == SurvivorAnimationLibrary.LARGE_WEAPON)
+		host_player.fire_cooldown = 0.0
+		host_player.reload_left = 0.0
+		host_player.bolt_cycle_left = 0.0
+		host_player._try_shoot()
+		_mark("host_mosin_bolt_cycle", host_player.bolt_cycle_left > 0.2, "left=%s" % host_player.bolt_cycle_left)
+		host_player.rpc("_rpc_shot_fx", host_player.barrel_tip_global(), host_player.aim_angle, "mosin_nagant")
 		_mark("host_shotgun_equip", GameState.equip_weapon(1, "shotgun"))
 		host_player.refresh_weapon_visual()
 		_mark("host_shotgun_large", host_player.anim_sm != null and str(host_player.anim_sm.weapon_category) == SurvivorAnimationLibrary.LARGE_WEAPON)
@@ -722,14 +734,16 @@ func _run_join() -> void:
 	var new_t0 := Time.get_ticks_msec()
 	while Time.get_ticks_msec() - new_t0 < 2500:
 		var wpn := str(GameState.player_runtime.get(1, {}).get("weapon", ""))
-		if wpn in ["shotgun", "mp5", "revolver", "chainsaw"]:
+		if wpn in ["shotgun", "mp5", "revolver", "chainsaw", "mosin_nagant"]:
 			saw_new = true
 			break
-		if GameState.has_weapon("mp5") or GameState.has_weapon("chainsaw") or GameState.has_weapon("shotgun"):
+		if GameState.has_weapon("mp5") or GameState.has_weapon("chainsaw") or GameState.has_weapon("shotgun") or GameState.has_weapon("mosin_nagant"):
 			saw_new = true
 			break
 		await get_tree().process_frame
-	_mark("join_sees_new_weapons", saw_new or GameState.has_weapon("shotgun") or GameState.has_weapon("mp5") or GameState.has_weapon("chainsaw") or GameState.has_weapon("revolver"))
+	_mark("join_sees_new_weapons", saw_new or GameState.has_weapon("shotgun") or GameState.has_weapon("mp5") or GameState.has_weapon("chainsaw") or GameState.has_weapon("revolver") or GameState.has_weapon("mosin_nagant"))
+	_mark("join_mosin_catalog", Catalog.get_weapon("mosin_nagant") != null)
+	_mark("join_mosin_unlock", GameState.has_weapon("mosin_nagant") or "mosin_nagant" in GameState.unlocked_weapons)
 	if me:
 		_mark("client_player_on_right", me.global_position.x > BarricadeSystem.BARRICADE_X, "x=%s" % me.global_position.x)
 		var x0: float = me.global_position.x

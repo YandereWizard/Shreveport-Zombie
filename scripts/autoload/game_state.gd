@@ -34,8 +34,10 @@ var test_mode: bool = false
 var rng := RandomNumberGenerator.new()
 
 var shared_inventory: Dictionary = {}
-const STARTER_WEAPONS: Array = ["pistol", "hunting_rifle", "baseball_bat", "revolver", "shotgun", "mp5", "chainsaw"]
-var unlocked_weapons: Array = ["pistol", "hunting_rifle", "baseball_bat", "revolver", "shotgun", "mp5", "chainsaw"]
+const STARTER_WEAPONS: Array = ["pistol", "hunting_rifle", "baseball_bat", "revolver", "shotgun", "mp5", "chainsaw", "mosin_nagant"]
+var unlocked_weapons: Array = ["pistol", "hunting_rifle", "baseball_bat", "revolver", "shotgun", "mp5", "chainsaw", "mosin_nagant"]
+## Bloons-style ranks per weapon: {weapon_id: {path_id: tier}}.
+var weapon_upgrades: Dictionary = {}
 var barricades: Dictionary = {}
 var survivors: Array = []
 var player_runtime: Dictionary = {}
@@ -137,6 +139,7 @@ func reset_run_economy() -> void:
 		"ammo_assault": 0,
 	}
 	unlocked_weapons = STARTER_WEAPONS.duplicate()
+	weapon_upgrades.clear()
 	survivors.clear()
 	last_loot.clear()
 	last_search_result.clear()
@@ -451,6 +454,26 @@ func equip_weapon(peer_id: int, weapon_id: String) -> bool:
 	player_runtime[peer_id] = p
 	_sync_players()
 	return true
+
+
+func weapon_data(weapon_id: String) -> WeaponData:
+	var base: WeaponData = Catalog.get_weapon(weapon_id)
+	return WeaponUpgrades.apply(base, weapon_upgrades)
+
+
+func buy_weapon_upgrade(weapon_id: String, path: String) -> Dictionary:
+	var res := WeaponUpgrades.buy(weapon_upgrades, weapon_id, path, xp_total)
+	if not bool(res.get("ok", false)):
+		return res
+	xp_total = int(res.get("xp_left", xp_total))
+	progression_changed.emit()
+	_sync_economy()
+	_sync_full()
+	return res
+
+
+func weapon_upgrade_ranks(weapon_id: String) -> Dictionary:
+	return WeaponUpgrades.ranks_for(weapon_upgrades, weapon_id)
 
 
 func ammo_for(weapon_id: String) -> int:
@@ -1614,6 +1637,7 @@ func _snapshot() -> Dictionary:
 		"location_id": location_id,
 		"shared_inventory": shared_inventory,
 		"unlocked_weapons": unlocked_weapons,
+		"weapon_upgrades": weapon_upgrades,
 		"barricades": barricades,
 		"survivors": survivors,
 		"player_runtime": player_runtime,
@@ -1660,6 +1684,9 @@ func _apply_snapshot(data: Dictionary) -> void:
 	location_id = str(data.get("location_id", location_id))
 	shared_inventory = data.get("shared_inventory", shared_inventory)
 	unlocked_weapons = data.get("unlocked_weapons", unlocked_weapons)
+	weapon_upgrades = data.get("weapon_upgrades", weapon_upgrades)
+	if weapon_upgrades == null:
+		weapon_upgrades = {}
 	barricades = data.get("barricades", barricades)
 	for bid in barricades.keys():
 		var line: Dictionary = barricades[bid]

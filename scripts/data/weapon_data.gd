@@ -29,6 +29,19 @@ extends Resource
 @export var falloff_start: float = -1.0
 ## Damage multiplier at max_range. Negative = derive from weapon class. 1.0 = no falloff.
 @export var min_damage_factor: float = -1.0
+## Bolt-action rifles cycle the bolt after each shot (slow cadence, distinct anim/SFX).
+@export var bolt_action: bool = false
+## Seconds the bolt-cycle animation/SFX occupies. 0 = derive from fire interval.
+@export var bolt_cycle_seconds: float = 0.0
+## Extra zombies the round can pass through after the first hit (0 = stop on impact).
+@export var pierce_count: int = 0
+## 0–1 fraction of damage that leaks through helmets / vests.
+@export var armor_pierce: float = 0.0
+## True when the round ignores riot/body armor plates entirely.
+@export var ignore_body_armor: bool = false
+## Close-range bayonet thrust reach. 0 = no bayonet.
+@export var bayonet_range: float = 0.0
+@export var bayonet_damage: float = 0.0
 
 
 func is_continuous_melee() -> bool:
@@ -43,3 +56,19 @@ func shots_per_second() -> float:
 
 func fire_interval() -> float:
 	return 1.0 / max(shots_per_second(), 0.01)
+
+
+func is_bolt_action() -> bool:
+	return bolt_action and not is_melee
+
+
+func bolt_cycle_time() -> float:
+	if not is_bolt_action():
+		return 0.0
+	if bolt_cycle_seconds > 0.01:
+		return bolt_cycle_seconds
+	return fire_interval() * 0.75
+
+
+func has_bayonet() -> bool:
+	return bayonet_range > 0.5 and bayonet_damage > 0.0

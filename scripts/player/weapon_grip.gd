@@ -7,9 +7,10 @@ extends RefCounted
 
 const POSE_AIM := "aim"
 const POSE_FIRE := "fire"
+const POSE_BOLT := "bolt"
 const POSE_RELOAD := "reload"
 const POSE_LOWERED := "lowered"
-const POSES := [POSE_AIM, POSE_FIRE, POSE_RELOAD, POSE_LOWERED]
+const POSES := [POSE_AIM, POSE_FIRE, POSE_BOLT, POSE_RELOAD, POSE_LOWERED]
 
 const GRIP_TOLERANCE_PX := 8.0
 ## Center of the painted fist on the 96×56 left-pointing arm (pivot 72, 24).
@@ -33,13 +34,13 @@ const WALK_BOB_PX := 7.0
 
 static func all_weapon_ids() -> PackedStringArray:
 	return PackedStringArray([
-		"pistol", "hunting_rifle", "assault_rifle", "revolver", "shotgun", "mp5", "baseball_bat", "chainsaw",
+		"pistol", "hunting_rifle", "mosin_nagant", "assault_rifle", "revolver", "shotgun", "mp5", "baseball_bat", "chainsaw",
 	])
 
 
 static func firearm_ids() -> PackedStringArray:
 	return PackedStringArray([
-		"pistol", "hunting_rifle", "assault_rifle", "revolver", "shotgun", "mp5",
+		"pistol", "hunting_rifle", "mosin_nagant", "assault_rifle", "revolver", "shotgun", "mp5",
 	])
 
 
@@ -118,6 +119,10 @@ static func weapon_angle(pose: String, aim_angle: float, facing_left: bool, prog
 		POSE_RELOAD:
 			var dip := reload_dip_at(progress, frame_index)
 			return (PI - dip) if facing_left else dip
+		POSE_BOLT:
+			## Working the bolt kicks the rifle a hair off the sight picture.
+			var kick := 0.18
+			return aim_angle + (-kick if facing_left else kick)
 		_:
 			return aim_angle
 

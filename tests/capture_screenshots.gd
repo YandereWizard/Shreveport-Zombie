@@ -299,6 +299,8 @@ func run(args: PackedStringArray) -> void:
 	await _shot_caleb_weapon("revolver", "caleb_firing_revolver.png", true)
 	await _shot_caleb_weapon("chainsaw", "caleb_holding_chainsaw.png", false)
 	await _shot_caleb_weapon("chainsaw", "caleb_chainsaw_buzz.png", true)
+	await _shot_caleb_weapon("mosin_nagant", "caleb_holding_mosin_nagant.png", false)
+	await _shot_caleb_weapon("mosin_nagant", "caleb_firing_mosin_nagant.png", true)
 	await _shot_leg_crawl_sequence()
 	await _shot_weapon_grip_proof()
 	await _shot_player_guns_reload_check()
@@ -860,6 +862,9 @@ func _shot_weapon_grip_proof() -> void:
 	await _shot_grip_pose("pistol", WeaponGrip.POSE_FIRE, "caleb_pistol_grip_fire.png")
 	await _shot_grip_pose("hunting_rifle", WeaponGrip.POSE_AIM, "caleb_rifle_grip_idle.png")
 	await _shot_grip_pose("hunting_rifle", WeaponGrip.POSE_RELOAD, "caleb_rifle_grip_reload.png")
+	await _shot_grip_pose("mosin_nagant", WeaponGrip.POSE_AIM, "caleb_mosin_grip_idle.png")
+	await _shot_grip_pose("mosin_nagant", WeaponGrip.POSE_BOLT, "caleb_mosin_grip_bolt.png")
+	await _shot_grip_pose("mosin_nagant", WeaponGrip.POSE_RELOAD, "caleb_mosin_grip_reload.png")
 	await _shot_grip_pose("revolver", WeaponGrip.POSE_LOWERED, "caleb_revolver_grip_lowered.png")
 	await _shot_grip_pose("shotgun", WeaponGrip.POSE_AIM, "caleb_shotgun_grip_idle.png")
 	await _shot_grip_pose("mp5", WeaponGrip.POSE_RELOAD, "caleb_mp5_grip_reload.png")
@@ -900,6 +905,9 @@ func _shot_grip_pose(weapon_id: String, pose: String, filename: String) -> void:
 			player.reload_left = (w.reload_seconds if w else 1.0) * 0.45
 		if pose == WeaponGrip.POSE_FIRE:
 			player.muzzle_flash = 0.4
+		if pose == WeaponGrip.POSE_BOLT:
+			player.bolt_cycle_left = 0.8
+			player.muzzle_flash = 0.0
 		if player.has_method("_update_anim"):
 			player._update_anim(0.0)
 		if player.has_method("_orient_weapon"):

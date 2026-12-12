@@ -60,6 +60,8 @@ var _weapon_visual_id: String = ""
 var _weapon_tucked: bool = false
 var last_melee_hits: int = 0
 var last_melee_killed: int = 0
+var bolt_cycle_left: float = 0.0
+var last_pierce_hits: int = 0
 
 
 func _enter_tree() -> void:
@@ -127,6 +129,7 @@ func request_reload() -> bool:
 func abort_reload() -> void:
 	reload_left = 0.0
 	idle_reload_timer = 0.0
+	bolt_cycle_left = 0.0
 	if anim_sm:
 		anim_sm.set_reloading(false)
 
@@ -148,6 +151,8 @@ func current_weapon_pose() -> String:
 		return test_force_pose
 	if reload_left > 0.0:
 		return WeaponGrip.POSE_RELOAD
+	if bolt_cycle_left > 0.0:
+		return WeaponGrip.POSE_BOLT
 	if muzzle_flash > 0.0 or holding_attack:
 		return WeaponGrip.POSE_FIRE
 	if test_weapon_lowered:
@@ -236,7 +241,7 @@ func reload_progress() -> float:
 	if reload_left <= 0.0:
 		return 0.0
 	var rt := GameState.ensure_player(peer_id)
-	var w: WeaponData = Catalog.get_weapon(str(rt.get("weapon", "pistol")))
+	var w: WeaponData = GameState.weapon_data(str(rt.get("weapon", "pistol")))
 	if w == null or w.reload_seconds <= 0.001:
 		return 0.0
 	return clampf(1.0 - reload_left / w.reload_seconds, 0.0, 1.0)
@@ -376,8 +381,10 @@ func _physics_process(delta: float) -> void:
 	global_position.y = clampf(global_position.y, min_y, max_y)
 	_apply_muzzle()
 	fire_cooldown = maxf(0.0, fire_cooldown - delta)
+	if bolt_cycle_left > 0.0:
+		bolt_cycle_left = maxf(0.0, bolt_cycle_left - delta)
 	rt = GameState.ensure_player(peer_id, character_id)
-	var w: WeaponData = Catalog.get_weapon(str(rt.get("weapon", "pistol")))
+	var w: WeaponData = GameState.weapon_data(str(rt.get("weapon", "pistol")))
 	if w != null and w.is_melee and reload_left > 0.0:
 		abort_reload()
 	elif reload_left > 0.0:
@@ -439,19 +446,26 @@ func _try_shoot() -> bool:
 		return false
 	if reload_left > 0.0:
 		return false
+	if bolt_cycle_left > 0.0:
+		return false
 	if muzzle:
 		var aim_from := melee_origin_global() if is_melee_equipped() else muzzle.global_position
 		aim_angle = ShootingFeel.mouse_aim(aim_from, _cursor_world_pos())
 		facing = ShootingFeel.aim_facing(aim_angle)
 		_apply_muzzle()
+	var live: WeaponData = GameState.weapon_data(equipped_weapon_id())
+	if live and live.has_bayonet() and _try_bayonet(live):
+		return true
 	var res: Dictionary = GameState.try_fire(peer_id)
 	if not res.get("ok", false):
 		_maybe_auto_reload()
 		return false
-	var w: WeaponData = Catalog.get_weapon(str(res.weapon))
+	var w: WeaponData = GameState.weapon_data(str(res.weapon))
 	if w == null:
 		return false
 	fire_cooldown = ShootingFeel.fire_interval(w)
+	if w.is_bolt_action():
+		bolt_cycle_left = w.bolt_cycle_time()
 	if w.is_melee:
 		muzzle_flash = 0.0
 		recoil_kick = 0.0
@@ -472,6 +486,8 @@ func _try_shoot() -> bool:
 		set_holding_attack(true)
 	else:
 		AudioDirector.play_weapon(w.id)
+		if w.is_bolt_action() and AudioDirector.has_method("play_bolt"):
+			AudioDirector.play_bolt(w.id)
 		if anim_sm:
 			anim_sm.notify_attack()
 	## Orient after notify_attack so melee bats track the swing arc immediately.
@@ -502,7 +518,7 @@ func _tick_idle_reload(delta: float, firing: bool) -> void:
 
 func can_auto_reload() -> bool:
 	var rt := GameState.ensure_player(peer_id)
-	var w: WeaponData = Catalog.get_weapon(str(rt.get("weapon", "pistol")))
+	var w: WeaponData = GameState.weapon_data(str(rt.get("weapon", "pistol")))
 	if w == null or w.is_melee:
 		return false
 	if int(rt.get("mag", 0)) >= w.mag_size:
@@ -538,7 +554,7 @@ func _finish_reload() -> void:
 
 func _start_reload() -> bool:
 	var rt := GameState.ensure_player(peer_id)
-	var w: WeaponData = Catalog.get_weapon(rt.weapon)
+	var w: WeaponData = GameState.weapon_data(str(rt.weapon))
 	if w == null or w.is_melee:
 		return false
 	if reload_left > 0.0:
@@ -591,7 +607,7 @@ func equipped_weapon_id() -> String:
 
 
 func equipped_weapon() -> WeaponData:
-	return Catalog.get_weapon(equipped_weapon_id())
+	return GameState.weapon_data(equipped_weapon_id())
 
 
 func is_melee_equipped() -> bool:
@@ -741,9 +757,11 @@ func _cycle_weapon(dir: int) -> void:
 func refresh_weapon_visual() -> void:
 	_ensure_weapon_nodes()
 	var wid := equipped_weapon_id()
-	var w := Catalog.get_weapon(wid)
+	var w := GameState.weapon_data(wid)
 	if w != null and w.is_melee and reload_left > 0.0:
 		abort_reload()
+	if wid != _weapon_visual_id or w == null or not w.is_bolt_action():
+		bolt_cycle_left = 0.0
 	_weapon_visual_id = wid
 	if not is_continuous_melee_equipped():
 		set_holding_attack(false)
@@ -794,7 +812,7 @@ func _orient_weapon() -> void:
 	var grip: Vector2 = spec["grip"]
 	var tip: Vector2 = spec["barrel_tip"]
 	var left := ShootingFeel.aiming_left(aim_angle)
-	var w := Catalog.get_weapon(wid)
+	var w := GameState.weapon_data(wid)
 	var melee := w != null and w.is_melee
 	var progress := reload_progress()
 	_weapon_tucked = reload_left > 0.0 and SurvivorAnimationLibrary.reload_weapon_hidden(progress)
@@ -837,7 +855,7 @@ func server_fire(angle: float, weapon_id: String) -> void:
 	var sender := mp.get_remote_sender_id() if mp else 0
 	if sender != 0 and sender != peer_id:
 		return
-	var w: WeaponData = Catalog.get_weapon(weapon_id)
+	var w: WeaponData = GameState.weapon_data(weapon_id)
 	if w == null:
 		return
 	# Host copy of ammo: consume once on the authority so mag stays synced.
@@ -880,17 +898,96 @@ func _hitscan(origin: Vector2, dir: Vector2, w: WeaponData) -> void:
 	var travel := ShootingFeel.tracer_travel(w)
 	var dest := origin + dir * travel
 	var space := get_world_2d().direct_space_state
-	var hit := CombatResolver.firearm_intersect(space, origin, dest, [self])
-	if hit.is_empty():
-		_spawn_tracer(origin, dest, ShootingFeel.tracer_color_for_shot(w, travel), false)
+	var pierce_left := CombatResolver.pierce_count_of(w)
+	var exclude: Array = [self]
+	var from := origin
+	var last_pos := dest
+	var any_hit := false
+	last_pierce_hits = 0
+	while true:
+		var hit := CombatResolver.firearm_intersect(space, from, dest, exclude)
+		if hit.is_empty():
+			_spawn_tracer(origin, dest, ShootingFeel.tracer_color_for_shot(w, travel), any_hit)
+			return
+		any_hit = true
+		last_pos = hit.position
+		var collider = hit.collider
+		var zone := CombatResolver.zone_from_hit(collider, hit.position)
+		var dist: float = origin.distance_to(hit.position)
+		var zombie := CombatResolver.zombie_from_collider(collider)
+		if zombie and zombie.has_method("take_hit"):
+			zombie.take_hit(w, zone, peer_id, dir, dist)
+			last_pierce_hits += 1
+			_exclude_zombie(exclude, zombie)
+		if pierce_left <= 0:
+			_spawn_tracer(origin, last_pos, ShootingFeel.tracer_color_for_shot(w, dist), true)
+			return
+		pierce_left -= 1
+		from = last_pos + dir.normalized() * 6.0
+		if from.distance_to(dest) < 4.0:
+			_spawn_tracer(origin, last_pos, ShootingFeel.tracer_color_for_shot(w, dist), true)
+			return
+
+
+func _exclude_zombie(exclude: Array, zombie: Node) -> void:
+	if zombie == null:
 		return
-	var collider = hit.collider
-	var zone := CombatResolver.zone_from_hit(collider, hit.position)
-	var dist: float = origin.distance_to(hit.position)
-	_spawn_tracer(origin, hit.position, ShootingFeel.tracer_color_for_shot(w, dist), true)
-	var zombie := CombatResolver.zombie_from_collider(collider)
-	if zombie and zombie.has_method("take_hit"):
-		zombie.take_hit(w, zone, peer_id, dir, dist)
+	exclude.append(zombie)
+	for child in zombie.get_children():
+		if child is CollisionObject2D:
+			exclude.append(child)
+
+
+func _try_bayonet(w: WeaponData) -> bool:
+	if w == null or not w.has_bayonet():
+		return false
+	if not is_inside_tree():
+		return false
+	var target: Node = null
+	var origin := melee_origin_global()
+	var dir := Vector2.from_angle(aim_angle)
+	var best := INF
+	for n in get_tree().get_nodes_in_group("zombies"):
+		if n == null or not is_instance_valid(n):
+			continue
+		if "alive" in n and not bool(n.alive):
+			continue
+		if "dying" in n and bool(n.dying):
+			continue
+		var pt: Vector2 = _target_aim_point(n)
+		if not CombatResolver.in_melee_arc(origin, dir, pt, w.bayonet_range, 70.0):
+			if n is Node2D and (n as Node2D).global_position.distance_to(global_position) > w.bayonet_range + 12.0:
+				continue
+			if not (n is Node2D):
+				continue
+		var d: float = pt.distance_squared_to(origin)
+		if d < best:
+			best = d
+			target = n
+	if target == null:
+		return false
+	fire_cooldown = minf(ShootingFeel.fire_interval(w), 0.55)
+	bolt_cycle_left = 0.0
+	muzzle_flash = 0.0
+	recoil_kick = 0.0
+	shots_fired += 1
+	idle_reload_timer = 0.0
+	AudioDirector.play("bat_swing")
+	if anim_sm:
+		anim_sm.notify_attack()
+	_orient_weapon()
+	var zone := CombatResolver.BODY_ZONE
+	if target.has_method("hit_zone_at"):
+		zone = str(target.hit_zone_at(_target_aim_point(target)))
+	var bay: WeaponData = w.duplicate() as WeaponData
+	if bay:
+		bay.is_melee = true
+		bay.damage = w.bayonet_damage
+		bay.melee_range = w.bayonet_range
+		if target.has_method("take_hit"):
+			target.take_hit(bay, zone, peer_id, dir)
+	last_melee_hits = 1
+	return true
 
 
 func _melee(origin: Vector2, dir: Vector2, w: WeaponData) -> void:
@@ -982,7 +1079,7 @@ func _spawn_tracer(from: Vector2, to: Vector2, color: Color, _hit: bool) -> Line
 func _rpc_shot_fx(origin: Vector2, angle: float, weapon_id: String) -> void:
 	if not is_inside_tree() or _is_local_authority():
 		return
-	var w: WeaponData = Catalog.get_weapon(weapon_id)
+	var w: WeaponData = GameState.weapon_data(weapon_id)
 	var color := ShootingFeel.tracer_color_for_shot(w)
 	aim_angle = angle
 	if w and w.is_melee:
@@ -1009,6 +1106,8 @@ func _rpc_shot_fx(origin: Vector2, angle: float, weapon_id: String) -> void:
 			set_holding_attack(true)
 		else:
 			AudioDirector.play_weapon(w.id)
+			if w.is_bolt_action() and AudioDirector.has_method("play_bolt"):
+				AudioDirector.play_bolt(w.id)
 	if anim_sm:
 		anim_sm.set_weapon_category(SurvivorAnimationLibrary.category_for_weapon(w))
 		if w and w.is_continuous_melee():
@@ -1121,8 +1220,10 @@ func _sync_weapon_category() -> void:
 	if anim_sm == null:
 		return
 	var rt: Dictionary = GameState.player_runtime.get(peer_id, {})
-	var w: WeaponData = Catalog.get_weapon(str(rt.get("weapon", "pistol")))
+	var w: WeaponData = GameState.weapon_data(str(rt.get("weapon", "pistol")))
 	anim_sm.set_weapon_category(SurvivorAnimationLibrary.category_for_weapon(w))
+	if anim_sm.has_method("set_weapon_id"):
+		anim_sm.set_weapon_id(str(rt.get("weapon", "pistol")))
 
 
 func _apply_muzzle() -> void:
