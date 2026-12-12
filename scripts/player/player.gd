@@ -22,8 +22,14 @@ var auto_fire_target: Node2D = null
 var shots_fired: int = 0
 ## When finite, aim uses this world point instead of the OS mouse (unit tests).
 var test_aim_point: Vector2 = Vector2.INF
+var anim_sm: SurvivorAnimStateMachine
+var last_hp: float = 100.0
+var remote_moving: bool = false
+var remote_running: bool = false
+var remote_anim: String = ""
+var remote_category: String = ""
 
-@onready var sprite: Sprite2D = $Sprite
+@onready var sprite: AnimatedSprite2D = $Sprite
 @onready var muzzle: Marker2D = $Muzzle
 @onready var flash: Sprite2D = $Muzzle/Flash
 @onready var name_label: Label = $NameLabel
@@ -42,7 +48,7 @@ func _ready() -> void:
 	if Net.players.has(peer_id):
 		character_id = str(Net.players[peer_id].get("character", character_id))
 	GameState.ensure_player(peer_id, character_id)
-	_refresh_sprite()
+	_setup_animation()
 	name_label.text = Catalog.get_character(character_id).display_name if Catalog.get_character(character_id) else character_id
 	collision_layer = 2
 	collision_mask = 1
@@ -111,9 +117,7 @@ func _process(delta: float) -> void:
 	if _is_local_authority():
 		_aim_from_mouse()
 		recoil_kick = ShootingFeel.recover_kick(recoil_kick, delta)
-		if muzzle:
-			muzzle.rotation = aim_angle
-			muzzle.position = Vector2(facing * (18.0 - recoil_kick), -38.0)
+		_apply_muzzle()
 		if muzzle_flash > 0.0:
 			muzzle_flash = maxf(0.0, muzzle_flash - delta)
 			if flash:
@@ -124,7 +128,7 @@ func _process(delta: float) -> void:
 			global_position = global_position.lerp(remote_target, t)
 			if muzzle:
 				muzzle.rotation = lerp_angle(muzzle.rotation, aim_angle, 1.0 - exp(-28.0 * delta))
-		_refresh_sprite()
+		_update_anim(delta)
 		_update_hp_bar()
 
 
@@ -138,6 +142,8 @@ func _physics_process(delta: float) -> void:
 		velocity = MovementFeel.apply_planar(velocity, Vector2.ZERO, false, delta)
 		move_and_slide()
 		_update_hp_bar()
+		_update_anim(delta)
+		_maybe_sync_pose()
 		return
 	var loc: LocationData = Catalog.get_location(GameState.location_id)
 	var min_x: float = loc.player_min_x if loc else BarricadeSystem.DEFENSE_MIN_X
@@ -167,15 +173,12 @@ func _physics_process(delta: float) -> void:
 	exhausted = bool(stam.exhausted)
 	sprinting = bool(stam.sprinting)
 	velocity = MovementFeel.apply_planar(velocity, wish, sprinting, delta)
-	if wish.x != 0.0:
-		facing = signf(wish.x)
 	walk_frame += MovementFeel.walk_frame_delta(velocity.length(), delta)
-	_refresh_sprite()
+	_update_anim(delta)
 	move_and_slide()
 	global_position.x = clampf(global_position.x, min_x, max_x)
 	global_position.y = clampf(global_position.y, min_y, max_y)
-	if muzzle:
-		muzzle.rotation = aim_angle
+	_apply_muzzle()
 	fire_cooldown = maxf(0.0, fire_cooldown - delta)
 	if reload_left > 0.0:
 		reload_left -= delta
@@ -211,11 +214,7 @@ func _physics_process(delta: float) -> void:
 			var ids := ["pistol", "revolver", "hunting_rifle", "shotgun", "assault_rifle", "baseball_bat"]
 			GameState.equip_weapon(peer_id, ids[i])
 	_update_hp_bar()
-	last_sync += delta
-	if last_sync >= 0.033:
-		last_sync = 0.0
-		if Net.has_peer(self):
-			rpc("_sync_pose", global_position, facing, aim_angle, walk_frame)
+	_maybe_sync_pose()
 
 
 func _cursor_world_pos() -> Vector2:
@@ -237,7 +236,7 @@ func _try_shoot() -> bool:
 		return false
 	if muzzle:
 		aim_angle = ShootingFeel.mouse_aim(muzzle.global_position, _cursor_world_pos())
-		muzzle.rotation = aim_angle
+		_apply_muzzle()
 	var res: Dictionary = GameState.try_fire(peer_id)
 	if not res.get("ok", false):
 		_maybe_auto_reload()
@@ -254,6 +253,8 @@ func _try_shoot() -> bool:
 		flash.visible = true
 		flash.modulate = w.tracer_color
 	AudioDirector.play_weapon(w.id)
+	if anim_sm:
+		anim_sm.notify_attack()
 	var origin := muzzle.global_position if muzzle else global_position
 	if Net.is_server(self):
 		GameState._sync_players()
@@ -297,6 +298,8 @@ func _start_reload() -> bool:
 		return false
 	reload_left = w.reload_seconds
 	AudioDirector.play("reload")
+	if anim_sm:
+		anim_sm.notify_reload()
 	return true
 
 
@@ -453,10 +456,22 @@ func _rpc_shot_fx(origin: Vector2, angle: float, weapon_id: String) -> void:
 		_spawn_tracer(origin, origin + Vector2.from_angle(angle) * 360.0, color, false)
 	if w:
 		AudioDirector.play_weapon(w.id)
+	if anim_sm:
+		anim_sm.set_weapon_category(SurvivorAnimationLibrary.category_for_weapon(w))
+		anim_sm.notify_attack()
 
 
 @rpc("unreliable", "any_peer", "call_remote")
-func _sync_pose(pos: Vector2, face: float, aim: float, frame: float) -> void:
+func _sync_pose(
+	pos: Vector2,
+	face: float,
+	aim: float,
+	frame: float,
+	anim: String = "",
+	moving: bool = false,
+	running: bool = false,
+	category: String = ""
+) -> void:
 	if not is_inside_tree():
 		return
 	if Net.has_peer(self) and is_multiplayer_authority():
@@ -466,15 +481,107 @@ func _sync_pose(pos: Vector2, face: float, aim: float, frame: float) -> void:
 	facing = face
 	aim_angle = aim
 	walk_frame = frame
-	_refresh_sprite()
+	remote_anim = anim
+	remote_moving = moving
+	remote_running = running
+	remote_category = category
+	if anim_sm:
+		anim_sm.set_facing_x(face)
+		if category != "":
+			anim_sm.set_weapon_category(category)
+		if anim != "":
+			anim_sm.apply_remote(anim, moving, running, category)
+	_apply_muzzle()
 	if global_position.distance_to(pos) > 80.0:
 		global_position = pos
 
 
-func _refresh_sprite() -> void:
+func _setup_animation() -> void:
+	var profile_id := SurvivorRoster.resolve_id(character_id)
 	if sprite:
-		sprite.texture = SpriteFactory.character_texture(character_id, int(walk_frame) % 4)
-		sprite.flip_h = facing < 0.0
+		sprite.sprite_frames = SpriteFactory.survivor_sprite_frames(profile_id)
+		sprite.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+		sprite.centered = true
+		var sc := SurvivorAnimationLibrary.world_scale_for(profile_id)
+		sprite.scale = Vector2(sc, sc)
+		var profile := SurvivorAnimationLibrary.profile_for(profile_id)
+		var tint: Variant = profile.get("tint", Color.WHITE)
+		if typeof(tint) == TYPE_COLOR:
+			sprite.modulate = tint
+	anim_sm = SurvivorAnimStateMachine.new()
+	anim_sm.bind(sprite, profile_id)
+	var rt: Dictionary = GameState.ensure_player(peer_id, character_id)
+	last_hp = float(rt.get("hp", 100.0))
+	_sync_weapon_category()
+	_update_anim(0.0)
+
+
+func _update_anim(delta: float) -> void:
+	if anim_sm == null:
+		return
+	_sync_weapon_category()
+	var rt: Dictionary = GameState.player_runtime.get(peer_id, {})
+	var downed := bool(rt.get("downed", false))
+	var hp := float(rt.get("hp", last_hp))
+	if downed:
+		if not anim_sm.locked:
+			anim_sm.notify_death()
+		anim_sm.tick(delta)
+		_apply_muzzle()
+		last_hp = hp
+		return
+	if hp < last_hp - 0.05:
+		anim_sm.notify_hit()
+	last_hp = hp
+	if not _is_local_authority():
+		if remote_anim != "":
+			anim_sm.apply_remote(remote_anim, remote_moving, remote_running, remote_category)
+		anim_sm.set_facing_x(facing)
+		anim_sm.tick(delta)
+		_apply_muzzle()
+		return
+	anim_sm.set_aim_angle(aim_angle)
+	anim_sm.set_moving(velocity.length() > SurvivorAnimStateMachine.IDLE_SPEED)
+	anim_sm.set_running(sprinting)
+	anim_sm.set_reloading(reload_left > 0.0)
+	anim_sm.tick(delta)
+	facing = -1.0 if anim_sm.facing_left else 1.0
+	_apply_muzzle()
+
+
+func _sync_weapon_category() -> void:
+	if anim_sm == null:
+		return
+	var rt: Dictionary = GameState.player_runtime.get(peer_id, {})
+	var w: WeaponData = Catalog.get_weapon(str(rt.get("weapon", "pistol")))
+	anim_sm.set_weapon_category(SurvivorAnimationLibrary.category_for_weapon(w))
+
+
+func _apply_muzzle() -> void:
+	if muzzle == null:
+		return
+	var base := Vector2(facing * 18.0, -38.0)
+	if anim_sm:
+		base = anim_sm.muzzle_local()
+	muzzle.position = Vector2(base.x - facing * recoil_kick, base.y)
+	muzzle.rotation = aim_angle
+
+
+func _maybe_sync_pose() -> void:
+	last_sync += get_physics_process_delta_time() if Engine.is_in_physics_frame() else 0.033
+	if last_sync < 0.033:
+		return
+	last_sync = 0.0
+	if not Net.has_peer(self):
+		return
+	var anim := anim_sm.current_animation() if anim_sm else "idle"
+	var moving := velocity.length() > SurvivorAnimStateMachine.IDLE_SPEED
+	var cat := anim_sm.weapon_category if anim_sm else ""
+	rpc("_sync_pose", global_position, facing, aim_angle, walk_frame, anim, moving, sprinting, cat)
+
+
+func _refresh_sprite() -> void:
+	_update_anim(0.0)
 
 
 func _update_hp_bar() -> void:
@@ -482,4 +589,7 @@ func _update_hp_bar() -> void:
 	var hp: float = float(p.get("hp", 100.0))
 	hp_bar.size.x = 32.0 * hp / 100.0
 	hp_bar.color = Color(0.55, 0.12, 0.1) if hp < 35.0 else Color(0.28, 0.55, 0.22)
-	modulate = Color(0.5, 0.5, 0.55, 0.7) if p.get("downed", false) else Color.WHITE
+	if p.get("downed", false) and (anim_sm == null or not anim_sm.locked):
+		modulate = Color(0.5, 0.5, 0.55, 0.7)
+	else:
+		modulate = Color.WHITE

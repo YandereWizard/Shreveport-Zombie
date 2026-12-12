@@ -27,6 +27,7 @@ func run(args: PackedStringArray) -> void:
 	_test_nights_and_locations()
 	_test_pause_does_not_freeze()
 	await _test_skinny_zombie_anims()
+	await _test_survivor_anims()
 	await _test_zombie_walk_run_pacing()
 	await _test_zombie_barricade_attack_and_death()
 	await _test_live_night_defense_melee_breaks_section()
@@ -593,6 +594,24 @@ func _test_night_scene_smoke() -> void:
 		var y_before: float = local_p.global_position.y
 		local_p.global_position.y = clampf(y_before + 70.0, BarricadeSystem.PLAYABLE_TOP + 20.0, BarricadeSystem.PLAYABLE_BOTTOM - 20.0)
 		_ok("live_player_vertical_move", absf(local_p.global_position.y - y_before) > 20.0, "y=%s" % local_p.global_position.y)
+		var live_spr: Node = local_p.get_node_or_null("Sprite")
+		_ok("live_player_sprite_animated", live_spr is AnimatedSprite2D)
+		if live_spr is AnimatedSprite2D and (live_spr as AnimatedSprite2D).sprite_frames:
+			var lsf: SpriteFrames = (live_spr as AnimatedSprite2D).sprite_frames
+			_ok("live_player_idle_frames", lsf.has_animation("idle") and lsf.get_frame_count("idle") == 4)
+			_ok("live_player_small_idle", lsf.has_animation("small_idle") and lsf.get_frame_count("small_idle") == 4)
+			_ok("live_player_melee_attack_frames", lsf.has_animation("melee_attack") and lsf.get_frame_count("melee_attack") == 5)
+		_ok("live_player_has_anim_sm", local_p.get("anim_sm") != null)
+		if local_p.get("anim_sm") != null:
+			local_p.velocity = Vector2(180.0, 0.0)
+			local_p.sprinting = false
+			local_p._update_anim(0.016)
+			_ok("live_player_walks", str(local_p.anim_sm.current_state()) == "walk", str(local_p.anim_sm.current_state()))
+			local_p.sprinting = true
+			local_p._update_anim(0.016)
+			_ok("live_player_runs", str(local_p.anim_sm.current_state()) == "run", str(local_p.anim_sm.current_state()))
+			local_p.sprinting = false
+			local_p.velocity = Vector2.ZERO
 	night.queue_free()
 	await get_tree().process_frame
 	GameState.location_id = "commercial"
@@ -1044,6 +1063,238 @@ func _test_skinny_zombie_anims() -> void:
 			_ok("zombie_hit_plays_body", str(z.anim_sm.current_animation()).begins_with("hit_body"))
 	z.queue_free()
 	await get_tree().process_frame
+
+
+func _test_survivor_anims() -> void:
+	var tex: Texture2D = load("res://assets/sprites/survivors/survivor_base_sheet.png")
+	_ok("survivor_sheet_loads", tex != null)
+	var img: Image = tex.get_image() if tex else null
+	_ok("survivor_sheet_12_rows", img != null and img.get_width() == 960 and img.get_height() == 1920, "size=%sx%s" % [img.get_width() if img else 0, img.get_height() if img else 0])
+	_ok("survivor_sheet_rgba", img != null and (img.get_format() == Image.FORMAT_RGBA8 or img.detect_alpha() != Image.ALPHA_NONE))
+	_ok("survivor_sheet_transparent_corner", img != null and img.get_pixel(0, 0).a < 0.08)
+	var found_opaque := false
+	var y: int = 0
+	while img and y < img.get_height() and not found_opaque:
+		var x: int = 0
+		while x < img.get_width():
+			if img.get_pixel(x, y).a > 0.5:
+				found_opaque = true
+				break
+			x += 13
+		y += 13
+	_ok("survivor_sheet_has_opaque", found_opaque)
+
+	_ok("roster_default_survivor_1", SurvivorRoster.DEFAULT_ID == "survivor_1")
+	_ok("roster_has_caleb", SurvivorRoster.has_profile("survivor_1"))
+	_ok("roster_convict_maps_survivor_1", SurvivorRoster.resolve_id("convict") == "survivor_1")
+	_ok("roster_caleb_alias", SurvivorRoster.resolve_id("caleb") == "survivor_1")
+	_ok("future_slots_reserved", "survivor_2" in SurvivorRoster.FUTURE_SLOTS and "survivor_3" in SurvivorRoster.FUTURE_SLOTS and "survivor_4" in SurvivorRoster.FUTURE_SLOTS)
+
+	_ok("lib_three_categories", SurvivorAnimationLibrary.weapon_categories().size() == 3)
+	_ok("lib_cat_pistol_small", SurvivorAnimationLibrary.category_for_weapon_id("pistol") == SurvivorAnimationLibrary.SMALL_WEAPON)
+	_ok("lib_cat_revolver_small", SurvivorAnimationLibrary.category_for_weapon_id("revolver") == SurvivorAnimationLibrary.SMALL_WEAPON)
+	_ok("lib_cat_rifle_large", SurvivorAnimationLibrary.category_for_weapon_id("hunting_rifle") == SurvivorAnimationLibrary.LARGE_WEAPON)
+	_ok("lib_cat_shotgun_large", SurvivorAnimationLibrary.category_for_weapon_id("shotgun") == SurvivorAnimationLibrary.LARGE_WEAPON)
+	_ok("lib_cat_ar_large", SurvivorAnimationLibrary.category_for_weapon_id("assault_rifle") == SurvivorAnimationLibrary.LARGE_WEAPON)
+	_ok("lib_cat_bat_melee", SurvivorAnimationLibrary.category_for_weapon_id("baseball_bat", true) == SurvivorAnimationLibrary.MELEE_WEAPON)
+	_ok("lib_fire_aliases_attack", SurvivorAnimationLibrary.canonicalize("fire") == "attack")
+	_ok("lib_hurt_aliases_hit", SurvivorAnimationLibrary.canonicalize("hurt") == "hit")
+	_ok("lib_melee_no_reload", not SurvivorAnimationLibrary.category_has_reload(SurvivorAnimationLibrary.MELEE_WEAPON))
+	_ok("lib_small_has_reload", SurvivorAnimationLibrary.category_has_reload(SurvivorAnimationLibrary.SMALL_WEAPON))
+
+	var expected_clips := {
+		"idle": {"frames": 4, "fps": 6.0, "loop": true},
+		"walk": {"frames": 6, "fps": 10.0, "loop": true},
+		"run": {"frames": 6, "fps": 14.0, "loop": true},
+		"fire": {"frames": 4, "fps": 14.0, "loop": false},
+		"reload": {"frames": 4, "fps": 8.0, "loop": false},
+		"hurt": {"frames": 3, "fps": 10.0, "loop": false},
+		"death": {"frames": 5, "fps": 8.0, "loop": false},
+		"small_idle": {"frames": 4, "fps": 6.0, "loop": true},
+		"small_fire": {"frames": 4, "fps": 14.0, "loop": false},
+		"small_reload": {"frames": 4, "fps": 8.0, "loop": false},
+		"melee_idle": {"frames": 4, "fps": 6.0, "loop": true},
+		"melee_attack": {"frames": 5, "fps": 14.0, "loop": false},
+	}
+	var names := SurvivorAnimationLibrary.animation_names()
+	for n in expected_clips.keys():
+		_ok("lib_defines:" + str(n), str(n) in names)
+
+	var sf: SpriteFrames = SurvivorAnimationLibrary.sprite_frames_for("survivor_1")
+	_ok("lib_frames_built", sf != null)
+	if sf:
+		for n in expected_clips.keys():
+			var spec: Dictionary = expected_clips[n]
+			_ok("sf_has:" + str(n), sf.has_animation(n))
+			_ok("sf_count:" + str(n), sf.get_frame_count(n) == int(spec.frames), "got=%s" % sf.get_frame_count(n))
+			_ok("sf_fps:" + str(n), is_equal_approx(sf.get_animation_speed(n), float(spec.fps)), "got=%s" % sf.get_animation_speed(n))
+			_ok("sf_loop:" + str(n), sf.get_animation_loop(n) == bool(spec.loop), "got=%s" % sf.get_animation_loop(n))
+
+	var built := SurvivorAnimationLibrary.build_sprite_frames(tex, {"id": "survivor_1"})
+	_ok("build_sprite_frames_reusable", built != null and built.has_animation("idle") and built.get_frame_count("idle") == 4)
+	_ok("build_has_all_categories", built != null and built.has_animation("small_idle") and built.has_animation("melee_attack"))
+
+	SurvivorAnimationLibrary.register_profile("survivor_2", {
+		"display_name": "Test Two",
+		"sheet": SurvivorRoster.SHEET,
+		"meta": SurvivorRoster.META,
+		"inherits": "survivor_1",
+	})
+	_ok("plug_s2_has", SurvivorAnimationLibrary.has_profile("survivor_2"))
+	var s2: SpriteFrames = SurvivorAnimationLibrary.sprite_frames_for("survivor_2")
+	_ok("plug_s2_idle", s2 != null and s2.has_animation("idle") and s2.get_frame_count("idle") == 4)
+	_ok("plug_s2_small_fire", s2 != null and s2.has_animation("small_fire") and s2.get_frame_count("small_fire") == 4)
+	_ok("plug_s2_melee_attack", s2 != null and s2.has_animation("melee_attack") and s2.get_frame_count("melee_attack") == 5)
+	_ok("plug_s2_walk_shared", s2 != null and s2.get_frame_count("walk") == 6)
+	SurvivorAnimationLibrary.unregister_profile("survivor_2")
+	_ok("unplug_s2", not SurvivorAnimationLibrary.has_profile("survivor_2"))
+
+	var standing := SurvivorAnimationLibrary.standing_height_px("survivor_1")
+	_ok("standing_height_band", standing >= 68.0 and standing <= 82.0, "h=%s" % standing)
+	var m_left := SurvivorAnimationLibrary.muzzle_offset("survivor_1", true)
+	var m_right := SurvivorAnimationLibrary.muzzle_offset("survivor_1", false)
+	_ok("muzzle_mirrors_x", is_equal_approx(m_left.x, -m_right.x) and is_equal_approx(m_left.y, m_right.y), "L=%s R=%s" % [m_left, m_right])
+	_ok("ground_offset_plants_feet", SurvivorAnimationLibrary.ground_offset("survivor_1", true).y < 0.0)
+
+	var logicals: Array = ["idle", "walk", "run", "attack", "hit", "death"]
+	for cat in SurvivorAnimationLibrary.weapon_categories():
+		for logical in logicals:
+			var clip := SurvivorAnimationLibrary.resolve_clip(cat, logical, sf)
+			_ok("resolve_%s_%s" % [cat, logical], clip != "" and sf != null and sf.has_animation(clip) and sf.get_frame_count(clip) > 0, "clip=%s" % clip)
+		if SurvivorAnimationLibrary.category_has_reload(cat):
+			var rclip := SurvivorAnimationLibrary.resolve_clip(cat, "reload", sf)
+			_ok("resolve_%s_reload" % cat, sf.has_animation(rclip) and sf.get_frame_count(rclip) > 0, "clip=%s" % rclip)
+
+	var sm := SurvivorAnimStateMachine.new()
+	sm.set_weapon_category(SurvivorAnimationLibrary.LARGE_WEAPON)
+	sm.set_moving(true)
+	sm.tick(0.016)
+	_ok("sm_walk", sm.current_state() == "walk")
+	sm.set_running(true)
+	sm.tick(0.016)
+	_ok("sm_run", sm.current_state() == "run")
+	sm.set_running(false)
+	sm.set_moving(false)
+	sm.tick(0.016)
+	_ok("sm_idle", sm.current_state() == "idle")
+	sm.notify_fire()
+	_ok("sm_fire_is_attack", sm.current_state() == "attack")
+	sm.tick(2.0)
+	_ok("sm_after_fire_idle", sm.current_state() == "idle")
+	sm.notify_reload()
+	_ok("sm_reload", sm.current_state() == "reload")
+	sm.set_reloading(false)
+	sm.tick(0.016)
+	_ok("sm_after_reload", sm.current_state() == "idle")
+	sm.notify_hurt()
+	_ok("sm_hurt_is_hit", sm.current_state() == "hit")
+	sm.tick(2.0)
+	sm.notify_death()
+	_ok("sm_death", sm.current_state() == "death")
+	sm.notify_attack()
+	_ok("sm_death_locked", sm.current_state() == "death")
+	sm.tick(3.0)
+	_ok("sm_death_finished", sm.death_done)
+	sm.set_facing_x(1.0)
+	_ok("sm_face_right", sm.facing_left == false)
+	sm.set_facing_x(-1.0)
+	_ok("sm_face_left", sm.facing_left == true)
+
+	for cat in SurvivorAnimationLibrary.weapon_categories():
+		var csm := SurvivorAnimStateMachine.new()
+		csm.set_weapon_category(cat)
+		csm.tick(0.016)
+		_ok("sm_%s_idle" % cat, csm.current_state() == "idle", str(csm.current_state()))
+		csm.set_moving(true)
+		csm.tick(0.016)
+		_ok("sm_%s_walk" % cat, csm.current_state() == "walk")
+		csm.set_running(true)
+		csm.tick(0.016)
+		_ok("sm_%s_run" % cat, csm.current_state() == "run")
+		csm.set_running(false)
+		csm.set_moving(false)
+		csm.notify_attack()
+		_ok("sm_%s_attack" % cat, csm.current_state() == "attack")
+		csm.tick(2.0)
+		csm.notify_hit()
+		_ok("sm_%s_hit" % cat, csm.current_state() == "hit")
+		csm.tick(2.0)
+		csm.notify_death()
+		_ok("sm_%s_death" % cat, csm.current_state() == "death")
+		_ok("sm_%s_clip" % cat, csm.current_animation() != "")
+
+	var scn: PackedScene = load("res://scenes/entities/player.tscn")
+	_ok("player_scene_loads", scn != null)
+	if scn == null:
+		return
+	GameState.reset_run_economy()
+	GameState.ensure_player(1, "convict")
+	var p: Node = scn.instantiate()
+	p.name = "1"
+	add_child(p)
+	await get_tree().process_frame
+	var spr: Node = p.get_node_or_null("Sprite")
+	_ok("player_sprite_is_animated", spr is AnimatedSprite2D)
+	_ok("player_uses_library_sm", p.get("anim_sm") != null)
+	if spr is AnimatedSprite2D:
+		var as2: AnimatedSprite2D = spr
+		_ok("player_frames_assigned", as2.sprite_frames != null)
+		if as2.sprite_frames:
+			for n in expected_clips.keys():
+				_ok("player_has:" + str(n), as2.sprite_frames.has_animation(n))
+				_ok("player_count:" + str(n), as2.sprite_frames.get_frame_count(n) == int(expected_clips[n].frames), "got=%s" % as2.sprite_frames.get_frame_count(n))
+		var tall: float = SurvivorAnimationLibrary.standing_height_px("convict")
+		_ok("player_on_screen_height", tall >= 68.0 and tall <= 82.0, "h=%s" % tall)
+	if p.get("anim_sm") != null:
+		p.velocity = Vector2(200.0, 0.0)
+		p.sprinting = false
+		p._update_anim(0.016)
+		_ok("player_walks", str(p.anim_sm.current_state()) == "walk", str(p.anim_sm.current_state()))
+		p.sprinting = true
+		p._update_anim(0.016)
+		_ok("player_runs", str(p.anim_sm.current_state()) == "run", str(p.anim_sm.current_state()))
+		p.sprinting = false
+		p.velocity = Vector2.ZERO
+		p._update_anim(0.016)
+		_ok("player_idles", str(p.anim_sm.current_state()) == "idle", str(p.anim_sm.current_state()))
+		p.anim_sm.notify_attack()
+		_ok("player_fires", str(p.anim_sm.current_state()) == "attack")
+		GameState.unlock_weapon("shotgun")
+		GameState.unlock_weapon("baseball_bat")
+		GameState.unlock_weapon("hunting_rifle")
+		GameState.equip_weapon(int(p.peer_id), "pistol")
+		p._sync_weapon_category()
+		_ok("player_pistol_small", str(p.anim_sm.weapon_category) == SurvivorAnimationLibrary.SMALL_WEAPON, str(p.anim_sm.weapon_category))
+		GameState.equip_weapon(int(p.peer_id), "shotgun")
+		p._sync_weapon_category()
+		_ok("player_shotgun_large", str(p.anim_sm.weapon_category) == SurvivorAnimationLibrary.LARGE_WEAPON, str(p.anim_sm.weapon_category))
+		GameState.equip_weapon(int(p.peer_id), "hunting_rifle")
+		p._sync_weapon_category()
+		_ok("player_rifle_large", str(p.anim_sm.weapon_category) == SurvivorAnimationLibrary.LARGE_WEAPON)
+		GameState.equip_weapon(int(p.peer_id), "baseball_bat")
+		p._sync_weapon_category()
+		_ok("player_bat_melee", str(p.anim_sm.weapon_category) == SurvivorAnimationLibrary.MELEE_WEAPON, str(p.anim_sm.weapon_category))
+		p.anim_sm.notify_attack()
+		_ok("player_melee_attack", str(p.anim_sm.current_state()) == "attack")
+		GameState.equip_weapon(int(p.peer_id), "pistol")
+		p._sync_weapon_category()
+		p.reload_left = 0.5
+		p.anim_sm.notify_reload()
+		_ok("player_reload", str(p.anim_sm.current_state()) == "reload")
+		var hp_now: float = float(GameState.ensure_player(int(p.peer_id)).hp)
+		GameState.ensure_player(int(p.peer_id)).hp = hp_now - 10.0
+		p._update_anim(0.016)
+		_ok("player_hurt", str(p.anim_sm.current_state()) == "hit", str(p.anim_sm.current_state()))
+		GameState.ensure_player(int(p.peer_id)).hp = 0.0
+		GameState.ensure_player(int(p.peer_id)).downed = true
+		p._update_anim(0.016)
+		_ok("player_death", str(p.anim_sm.current_state()) == "death", str(p.anim_sm.current_state()))
+		_ok("player_still_in_tree", p.is_inside_tree())
+	p.queue_free()
+	await get_tree().process_frame
+	GameState.reset_run_economy()
+	GameState.ensure_player(1, "convict")
+	GameState.phase = GameState.Phase.MENU
 
 
 func _test_zombie_walk_run_pacing() -> void:
