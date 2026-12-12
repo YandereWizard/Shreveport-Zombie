@@ -751,7 +751,6 @@ func _orient_weapon() -> void:
 	var pose := current_weapon_pose()
 	var pose_angle := WeaponGrip.weapon_angle(pose, aim_angle, left, progress, _reload_frame_index())
 	_apply_aim_arms()
-	_suppress_baked_reload_body()
 	if muzzle:
 		muzzle.rotation = pose_angle
 		## Seat the overlay *grip pixel* on the palm in every pose (aim, fire,
@@ -766,8 +765,11 @@ func _orient_weapon() -> void:
 			buzz_phase += 0.55
 			weapon_sprite.position = Vector2(sin(buzz_phase * 9.0) * 0.6, cos(buzz_phase * 13.0) * 0.4)
 		weapon_sprite.z_index = 5 if melee else 4
-		if anim_sm and anim_sm.locked:
+		## Hurt / death hide the overlay sleeve — the gun must go with it.
+		if anim_sm and (anim_sm.locked or not anim_sm.uses_aim_arms()):
 			weapon_sprite.visible = false
+		else:
+			weapon_sprite.visible = true
 	if flash:
 		flash.position = tip - grip
 		flash.centered = true
@@ -1004,7 +1006,7 @@ func _setup_animation() -> void:
 	var profile_id := SurvivorRoster.resolve_id(character_id)
 	if sprite:
 		sprite.sprite_frames = SpriteFactory.survivor_sprite_frames(profile_id)
-		sprite.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+		sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 		sprite.centered = true
 		var sc := world_scale()
 		sprite.scale = Vector2(sc, sc)
@@ -1088,7 +1090,7 @@ func _ensure_arm_nodes() -> void:
 		arm_sprite = Sprite2D.new()
 		arm_sprite.name = "Arm"
 		arm_sprite.centered = true
-		arm_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+		arm_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 		shoulder_pivot.add_child(arm_sprite)
 
 
@@ -1223,25 +1225,6 @@ func _refresh_ankle_visual() -> void:
 		ankle_glow.scale = Vector2(1.6, 1.6) if blink_on else Vector2(1.0, 1.0)
 
 
-func _suppress_baked_reload_body() -> void:
-	## Overlay sleeve + gun own the reload pose. The sheet reload clip still
-	## paints a baked rifle and muzzle flash on a locked-out horizontal arm,
-	## which reads as a detached gun. Keep the body on idle/walk instead.
-	if sprite == null or anim_sm == null or sprite.sprite_frames == null:
-		return
-	if not anim_sm.uses_aim_arms():
-		return
-	if current_weapon_pose() != WeaponGrip.POSE_RELOAD and not anim_sm.reloading:
-		return
-	var idle := SurvivorAnimationLibrary.resolve_clip(
-		anim_sm.weapon_category, SurvivorAnimationLibrary.IDLE, sprite.sprite_frames
-	)
-	if idle == "" or not sprite.sprite_frames.has_animation(idle):
-		return
-	if str(sprite.animation) != idle:
-		sprite.play(idle)
-
-
 func _apply_aim_arms() -> void:
 	_ensure_arm_nodes()
 	if shoulder_pivot == null or arm_sprite == null:
@@ -1255,7 +1238,7 @@ func _apply_aim_arms() -> void:
 	if tex:
 		arm_sprite.texture = tex
 	arm_sprite.offset = SurvivorAnimationLibrary.arm_sprite_offset()
-	arm_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	arm_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	var s := _arm_scale()
 	shoulder_pivot.position = _shoulder_local()
 	var pose := current_weapon_pose()
