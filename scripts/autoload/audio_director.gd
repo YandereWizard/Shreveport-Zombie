@@ -128,7 +128,7 @@ func stop_loop(id: String = "") -> void:
 func _load_streams() -> void:
 	var names := [
 		"gun_pistol", "gun_revolver", "gun_rifle", "gun_shotgun", "gun_mp5", "gun_ar", "bat_swing",
-		"chainsaw_buzz", "reload", "groan", "scream", "bang", "pager", "radio_static", "hit_body", "hit_head",
+		"chainsaw_buzz", "reload", "groan", "groan_fat", "scream", "bang", "pager", "radio_static", "hit_body", "hit_head",
 		"headshot", "helmet_break", "vest_ricochet", "breach", "night_ambience", "reel_spin",
 	]
 	for n in names:
@@ -168,6 +168,9 @@ func _tone_fallback(id: String) -> AudioStreamWAV:
 		"groan":
 			hz = 70.0
 			ms = 400
+		"groan_fat":
+			hz = 46.0
+			ms = 520
 		"scream":
 			hz = 320.0
 			ms = 280

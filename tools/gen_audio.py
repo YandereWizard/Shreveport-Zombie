@@ -62,18 +62,23 @@ def gun(seed: int, ms: int, rumble: float, crack: float) -> list[float]:
     return [v / peak * 0.85 for v in out]
 
 
-def groan(seed: int, ms: int = 700) -> list[float]:
+def groan(seed: int, ms: int = 700, base_hz: float = 70.0) -> list[float]:
     rng = random.Random(seed)
     n = int(SR * ms / 1000)
     s = lowpass(noise(n, 1.0, rng), 0.08)
     out = []
     for i, v in enumerate(s):
         t = i / SR
-        wobble = 70 + 18 * math.sin(2 * math.pi * 2.2 * t)
+        wobble = base_hz + 18 * math.sin(2 * math.pi * 2.2 * t)
         tone = math.sin(2 * math.pi * wobble * t) * 0.5
         e = env(i, n, 0.12)
         out.append((v * 0.55 + tone) * e * 0.7)
     return out
+
+
+def groan_fat(seed: int = 12) -> list[float]:
+    """Lower, slower rumble for the fat / heavyset walker."""
+    return groan(seed, ms=920, base_hz=46.0)
 
 
 def scream(seed: int) -> list[float]:
@@ -250,6 +255,7 @@ def main() -> None:
         "bat_swing": bat(),
         "reload": reload(),
         "groan": groan(6),
+        "groan_fat": groan_fat(),
         "scream": scream(7),
         "bang": bang(),
         "pager": pager(),

@@ -233,6 +233,21 @@ func _run_host() -> void:
 			var hp0: float = z.hp
 			z.take_hit(Catalog.get_weapon("pistol"), "body", 1)
 			_mark("zombie_damage", z.hp < hp0)
+		var fat_z: Node = night.spawn_test_zombie("fat", 0)
+		await _wait(0.2)
+		_mark("host_fat_spawn", fat_z != null)
+		if fat_z:
+			_mark("host_fat_type", str(fat_z.type_id) == "fat")
+			_mark(
+				"host_fat_hp_tanky",
+				float(fat_z.hp) >= 160.0 and float(fat_z.hp) <= 200.0,
+				"hp=%s" % fat_z.hp
+			)
+			_mark("host_fat_sprite_set", str(fat_z.sprite_set_id) == "fat", "set=%s" % fat_z.sprite_set_id)
+			var fhp0: float = float(fat_z.hp)
+			fat_z.take_hit(Catalog.get_weapon("pistol"), "body", 1)
+			_mark("host_fat_body_damage", float(fat_z.hp) < fhp0 and fat_z.alive)
+			fat_z.global_position = Vector2(170.0, BarricadeSystem.section_center_y(0))
 		var heavy_z: Node = night.spawn_test_zombie("heavy", 1)
 		await _wait(0.2)
 		_mark("host_heavy_spawn", heavy_z != null)
@@ -596,6 +611,8 @@ func _run_join() -> void:
 	var saw_wire_rec := false
 	var saw_heavy := false
 	var saw_heavy_tank := false
+	var saw_fat := false
+	var saw_fat_tank := false
 	while Time.get_ticks_msec() - t0 < 2500:
 		if str(GameState.player_runtime.get(1, {}).get("weapon", "")) == "baseball_bat":
 			saw_host_bat = true
@@ -626,6 +643,10 @@ func _run_join() -> void:
 				saw_heavy = true
 				if float(zn.get("hp")) >= 200.0 or (zn.get("data") != null and float(zn.data.max_hp) >= 225.0):
 					saw_heavy_tank = true
+			if str(zn.get("type_id")) == "fat" or str(zn.get("sprite_set_id")) == "fat":
+				saw_fat = true
+				if float(zn.get("hp")) >= 150.0 or (zn.get("data") != null and float(zn.data.max_hp) >= 160.0):
+					saw_fat_tank = true
 		if saw_host_bat and saw_host_melee and saw_traps and (saw_snag or saw_bear_rec):
 			break
 		await get_tree().process_frame
@@ -681,6 +702,10 @@ func _run_join() -> void:
 				saw_heavy = true
 				if float(n.get("hp")) >= 200.0 or (n.get("data") != null and float(n.data.max_hp) >= 225.0):
 					saw_heavy_tank = true
+			if str(n.get("type_id")) == "fat":
+				saw_fat = true
+				if float(n.get("hp")) >= 150.0 or (n.get("data") != null and float(n.data.max_hp) >= 160.0):
+					saw_fat_tank = true
 		if saw_splat and saw_headshot_death and saw_partial_death:
 			break
 		await get_tree().process_frame
@@ -697,8 +722,16 @@ func _run_join() -> void:
 				saw_heavy = true
 				if float(n.data.max_hp) >= 225.0:
 					saw_heavy_tank = true
+			if tid == "fat" or str(n.get("sprite_set_id")) == "fat":
+				saw_fat = true
+			if n.get("data") != null and str(n.data.id) == "fat":
+				saw_fat = true
+				if float(n.data.max_hp) >= 160.0:
+					saw_fat_tank = true
 	_mark("client_sees_heavy_zombie", saw_heavy)
 	_mark("client_heavy_hp_or_data", saw_heavy_tank or saw_heavy)
+	_mark("client_sees_fat_zombie", saw_fat)
+	_mark("client_fat_hp_or_data", saw_fat_tank or saw_fat)
 	var saw_crawler := false
 	var saw_crawl_death := false
 	var crawl_t0 := Time.get_ticks_msec()

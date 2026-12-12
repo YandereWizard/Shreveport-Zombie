@@ -307,6 +307,7 @@ func run(args: PackedStringArray) -> void:
 	await _shot_ankle_monitor()
 	await _shot_zombie_height_match()
 	await _shot_heavy_vs_skinny()
+	await _shot_fat_zombie_ingame()
 	await _shot_riot_police_ingame()
 	await _shot_survivor_setup()
 	await _shot_scene("res://scenes/ui/scavenge_map.tscn", "04_scavenge_map.png", "hardware")
@@ -912,6 +913,42 @@ func _shot_heavy_vs_skinny() -> void:
 		cam.make_current()
 	await get_tree().process_frame
 	await _save_shot("heavy_zombie_ingame.png")
+	night.queue_free()
+	await get_tree().process_frame
+
+
+func _shot_fat_zombie_ingame() -> void:
+	GameState.reset_run_economy()
+	GameState.test_mode = true
+	GameState.location_id = "residential"
+	GameState.night_index = 1
+	GameState.ensure_player(1, "convict")
+	var night: Node = load("res://scenes/world/night_defense.tscn").instantiate()
+	add_child(night)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var std: Node = night.spawn_test_zombie("standard", 1) if night.has_method("spawn_test_zombie") else null
+	var fat: Node = night.spawn_test_zombie("fat", 1) if night.has_method("spawn_test_zombie") else null
+	var y := BarricadeSystem.section_center_y(1)
+	if std:
+		std.global_position = Vector2(BarricadeSystem.BARRICADE_X - 150.0, y)
+		std.velocity = Vector2.ZERO
+		if std.has_method("_update_anim"):
+			std._update_anim(0.016)
+	if fat:
+		fat.global_position = Vector2(BarricadeSystem.BARRICADE_X - 70.0, y)
+		fat.velocity = Vector2.ZERO
+		if fat.has_method("_update_anim"):
+			fat._update_anim(0.016)
+	var cam: Camera2D = night.get_node_or_null("Camera2D")
+	if cam:
+		var mid: Vector2 = Vector2(BarricadeSystem.BARRICADE_X - 110.0, y - 40.0)
+		cam.position = mid
+		cam.zoom = Vector2(2.6, 2.6)
+		cam.enabled = true
+		cam.make_current()
+	await get_tree().process_frame
+	await _save_shot("fat_zombie_ingame.png")
 	night.queue_free()
 	await get_tree().process_frame
 
@@ -1932,6 +1969,7 @@ func _shot_map_still(location_id: String) -> Image:
 			player._orient_weapon()
 	var std: Node = night.spawn_test_zombie("standard", 1) if night.has_method("spawn_test_zombie") else null
 	var heavy: Node = night.spawn_test_zombie("heavy", 2) if night.has_method("spawn_test_zombie") else null
+	var fat: Node = night.spawn_test_zombie("fat", 0) if night.has_method("spawn_test_zombie") else null
 	var riot: Node = night.spawn_test_zombie("riot_police", 3) if night.has_method("spawn_test_zombie") else null
 	if std:
 		std.global_position = Vector2(BarricadeSystem.BARRICADE_X - 160.0, BarricadeSystem.section_center_y(1))
@@ -1939,6 +1977,11 @@ func _shot_map_still(location_id: String) -> Image:
 	if heavy:
 		heavy.global_position = Vector2(BarricadeSystem.BARRICADE_X - 120.0, BarricadeSystem.section_center_y(2))
 		heavy.velocity = Vector2.ZERO
+	if fat:
+		fat.global_position = Vector2(BarricadeSystem.BARRICADE_X - 200.0, BarricadeSystem.section_center_y(0))
+		fat.velocity = Vector2.ZERO
+		if fat.has_method("_update_anim"):
+			fat._update_anim(0.016)
 	if riot:
 		riot.global_position = Vector2(BarricadeSystem.BARRICADE_X - 140.0, BarricadeSystem.section_center_y(3))
 		riot.velocity = Vector2.ZERO
@@ -1994,6 +2037,7 @@ func _shot_integrated_combat(filename: String) -> void:
 	var x0 := BarricadeSystem.BARRICADE_X - 220.0
 	var std: Node = night.spawn_test_zombie("standard", 1)
 	var heavy: Node = night.spawn_test_zombie("heavy", 1)
+	var fat: Node = night.spawn_test_zombie("fat", 1)
 	var riot_on: Node = night.spawn_test_zombie("riot_police", 1)
 	var riot_off: Node = night.spawn_test_zombie("riot_police", 2)
 	var riot_hi: Node = night.spawn_test_zombie("riot_police", 3)
@@ -2004,6 +2048,11 @@ func _shot_integrated_combat(filename: String) -> void:
 	if heavy:
 		heavy.global_position = Vector2(x0 + 90.0, y0 - 70.0)
 		heavy.velocity = Vector2.ZERO
+	if fat:
+		fat.global_position = Vector2(x0 - 80.0, y0 - 70.0)
+		fat.velocity = Vector2.ZERO
+		if fat.has_method("_update_anim"):
+			fat._update_anim(0.016)
 	if riot_on:
 		riot_on.global_position = Vector2(x0 + 180.0, y0 - 70.0)
 		riot_on.velocity = Vector2.ZERO
@@ -2019,7 +2068,7 @@ func _shot_integrated_combat(filename: String) -> void:
 		riot_lo.take_hit(Catalog.get_weapon("pistol"), "head", 1, Vector2(-1.0, 0.0))
 		riot_lo.hp = 40.0
 		riot_lo.take_hit(Catalog.get_weapon("pistol"), "head", 1, Vector2(-1.0, 0.0))
-	_preview_caption(night, "STANDARD  |  HEAVY  |  RIOT HELMET ON   /   HELMET OFF + TUMBLING PROP  |  HEADSHOT >=16  |  HEADSHOT <16")
+	_preview_caption(night, "FAT  |  STANDARD  |  HEAVY  |  RIOT HELMET ON   /   HELMET OFF + TUMBLING PROP  |  HEADSHOT >=16  |  HEADSHOT <16")
 	var player: Node = null
 	for n in night.get_tree().get_nodes_in_group("players"):
 		player = n

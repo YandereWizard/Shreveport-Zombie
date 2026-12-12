@@ -116,7 +116,7 @@ func _active_sprite_set() -> String:
 
 ## Re-bind catalog data / sprites after MultiplayerSpawner instantiates the
 ## default zombie.tscn (type_id = "standard") on a join peer. Spawn RPC and
-## _sync_z both call this so heavy / riot_police / armored identities survive.
+## _sync_z both call this so heavy / fat / riot_police / armored identities survive.
 func apply_replicated_type(p_type_id: String, reset_vitals: bool = false) -> void:
 	if p_type_id == "":
 		return
@@ -255,7 +255,8 @@ func _physics_process(delta: float) -> void:
 	groan_cd -= delta
 	if groan_cd <= 0.0:
 		groan_cd = randf_range(data.groan_interval_min, data.groan_interval_max)
-		AudioDirector.play("groan" if randf() > 0.25 else "scream")
+		var groan_id := "groan_fat" if type_id == "fat" else "groan"
+		AudioDirector.play(groan_id if randf() > 0.25 else "scream")
 	if Net.has_peer(self) and not Net.is_server(self):
 		_update_anim(delta)
 		return
@@ -850,6 +851,8 @@ func _refresh_ground_shadow() -> void:
 	ground_shadow.visible = true
 	ground_shadow.position = Vector2(0.0, 2.0)
 	var extra := 1.4 if dying else (1.15 if crawl else 1.0)
+	if type_id == "heavy" or type_id == "fat":
+		extra *= 1.18
 	ground_shadow.scale = ModelScale.shadow_scale(
 		world_standing_height() * PerspectiveScale.map_character_scale(), extra
 	)
@@ -990,7 +993,7 @@ func _update_hp_bar() -> void:
 	var pct := clampf(hp / maxf(mx, 1.0), 0.0, 1.0)
 	var map_s := PerspectiveScale.map_character_scale()
 	var vis_h := display_standing_height()
-	var width := (28.0 if type_id != "heavy" else 40.0) * map_s
+	var width := (40.0 if type_id == "heavy" or type_id == "fat" else 28.0) * map_s
 	var bar_h := 4.0 * clampf(map_s, 1.0, 2.4)
 	## Sit the bar a few pixels above the crown, not at hip height when the
 	## map multiplies actors (Airline Dr. character_scale = 2.28).
@@ -1003,7 +1006,7 @@ func _update_hp_bar() -> void:
 	hp_bar.size = Vector2(width * pct, bar_h)
 	hp_bar.z_index = 21
 	if pct > 0.55:
-		hp_bar.color = Color(0.62, 0.18, 0.14, 1.0) if type_id == "heavy" else Color(0.42, 0.16, 0.12, 1.0)
+		hp_bar.color = Color(0.62, 0.18, 0.14, 1.0) if type_id == "heavy" or type_id == "fat" else Color(0.42, 0.16, 0.12, 1.0)
 	elif pct > 0.28:
 		hp_bar.color = Color(0.72, 0.42, 0.12, 1.0)
 	else:
@@ -1219,7 +1222,7 @@ func _apply_posture_hitboxes() -> void:
 	var facing := -1.0 if (anim_sm and anim_sm.facing_left) else 1.0
 	var s := world_scale()
 	var hs := head_hitbox_scale()
-	var tank := type_id == "heavy"
+	var tank := type_id == "heavy" or type_id == "fat"
 	var phys := get_node_or_null("CollisionShape2D") as CollisionShape2D
 	if is_crawling() or is_falling():
 		_set_rect(head, Vector2(18.0 * facing, -12.0) * s, Vector2(16, 14) * hs)
