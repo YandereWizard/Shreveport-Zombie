@@ -7,6 +7,10 @@ extends RefCounted
 ## sync does not send scale — both peers derive it from Y.
 const FAR := 0.76
 const NEAR := 1.24
+## Map-scoped actor scale. Residential House needs ~2.2× so survivors
+## read at 75–85% of the porch door; other maps stay near 1.0–1.22.
+const MAP_SCALE_MIN := 0.7
+const MAP_SCALE_MAX := 2.8
 
 
 static func t_at_y(y: float) -> float:
@@ -39,4 +43,4 @@ static func map_character_scale(location_id: String = "") -> float:
 	var loc: LocationData = Catalog.get_location(loc_id)
 	if loc == null:
 		return 1.0
-	return clampf(float(loc.character_scale), 0.7, 1.6)
+	return clampf(float(loc.character_scale), MAP_SCALE_MIN, MAP_SCALE_MAX)

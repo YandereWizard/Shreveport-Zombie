@@ -9,10 +9,10 @@ const COLS := 4
 const CELL_COUNT := 20
 const CELL_WIDTH := 148.0
 ## Fit five rows into the Airline Dr. grass band below the chain-link.
-const CELL_HEIGHT := 68.0
+const CELL_HEIGHT := 52.0
 ## Just east of ZOMBIE_SPAWN_X (56) and well west of the porch wall (1008).
-## Y sits on the open yard (walkable_min_y ≈ 340), not the sky/fence.
-const ORIGIN := Vector2(96.0, 340.0)
+## Y sits on the open yard (walkable_min_y ≈ 388), not the sky/fence.
+const ORIGIN := Vector2(96.0, 388.0)
 
 const BEAR_TRAP := "bear_trap"
 const BARBED_WIRE := "barbed_wire"
@@ -140,7 +140,7 @@ static func visual_size(_type_id: String = "") -> Vector2:
 
 static func visual_fits_cell(type_id: String = "") -> bool:
 	var sz := visual_size(type_id)
-	return sz.x <= CELL_WIDTH * 0.55 and sz.y <= CELL_HEIGHT * 0.55
+	return sz.x <= CELL_WIDTH * 0.55 and sz.y <= CELL_HEIGHT * 0.85
 
 
 static func trigger_radius(type_id: String) -> float:

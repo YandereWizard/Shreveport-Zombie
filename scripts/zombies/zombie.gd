@@ -219,10 +219,10 @@ var _last_persp: float = -1.0
 
 
 func _sync_perspective() -> void:
-	var p := PerspectiveScale.at_y(global_position.y)
-	if absf(p - _last_persp) < 0.006:
+	var sc := world_scale()
+	if absf(sc - _last_persp) < 0.006:
 		return
-	_last_persp = p
+	_last_persp = sc
 	_apply_archetype_visual()
 
 
@@ -843,6 +843,7 @@ func _refresh_ground_shadow() -> void:
 	var s := 1.15 if crawl else 0.95
 	if dying:
 		s = 1.4
+	s *= PerspectiveScale.map_character_scale()
 	ground_shadow.scale = Vector2(s, 0.5 * s)
 	ground_shadow.modulate = Color(0.05, 0.04, 0.03, 0.4 if not dying else 0.22)
 

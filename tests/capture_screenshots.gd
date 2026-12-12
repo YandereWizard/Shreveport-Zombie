@@ -268,7 +268,9 @@ func run(args: PackedStringArray) -> void:
 	GameState.reset_run_economy()
 	GameState.location_id = "residential"
 	GameState.night_index = 1
-	await _shot_airline_dr_verify("airline_dr_residential.png")
+	await _shot_airline_dr_verify("airline_dr_residential.png", false)
+	await _shot_airline_dr_verify("airline_dr_scale_fence.png", false)
+	await _shot_airline_dr_verify("airline_dr_scale_fence_hud.png", true)
 	await _shot_default_map_preview("default_map_last_stand_preview.png")
 	await _shot_map_preview("farm", "farm_map_preview.png")
 	await _shot_casino_map_preview("casino_map_preview.png")
@@ -1320,7 +1322,7 @@ func _shot_map_preview(location_id: String, filename: String) -> void:
 	GameState.location_id = saved
 
 
-func _shot_airline_dr_verify(filename: String) -> void:
+func _shot_airline_dr_verify(filename: String, show_hud: bool = false) -> void:
 	## Single 1280×720 verification still of the rebuilt Residential House.
 	GameState.reset_run_economy()
 	GameState.test_mode = true
@@ -1333,16 +1335,18 @@ func _shot_airline_dr_verify(filename: String) -> void:
 	await get_tree().process_frame
 	var hud: Node = night.get_node_or_null("HUD")
 	if hud:
-		hud.visible = false
+		hud.visible = show_hud
+		if show_hud and hud.has_method("bind"):
+			hud.bind()
 	var pause: Node = night.get_node_or_null("PauseMenu")
 	if pause:
 		pause.visible = false
 	var grid: Node = night.get_node_or_null("TrapGrid")
 	if grid:
-		grid.visible = false
+		grid.visible = show_hud
 		var trap_hud: Node = grid.get_node_or_null("TrapHud")
 		if trap_hud:
-			trap_hud.visible = false
+			trap_hud.visible = show_hud
 	for n in night.get_tree().get_nodes_in_group("map_built"):
 		if n is Label:
 			n.visible = false

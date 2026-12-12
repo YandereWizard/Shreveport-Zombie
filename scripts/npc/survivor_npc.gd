@@ -143,27 +143,27 @@ func world_scale() -> float:
 
 
 func _sync_perspective() -> void:
-	var p := PerspectiveScale.at_y(global_position.y)
-	if absf(p - _last_persp) < 0.006:
+	var sc := world_scale()
+	if absf(sc - _last_persp) < 0.006:
 		return
-	_last_persp = p
-	var sc := base_world_scale() * p
+	_last_persp = sc
+	var map_p := sc / maxf(base_world_scale(), 0.001)
 	if sprite:
 		sprite.scale = Vector2(sc, sc)
 	var body := get_node_or_null("CollisionShape2D") as CollisionShape2D
 	if body:
 		var rect := RectangleShape2D.new()
-		rect.size = BODY_SIZE * p
+		rect.size = BODY_SIZE * map_p
 		body.shape = rect
-		body.position = BODY_OFF * p
+		body.position = BODY_OFF * map_p
 	if name_label:
 		name_label.z_index = 8
-		name_label.offset_top = -86.0 * p
-		name_label.offset_bottom = -66.0 * p
+		name_label.offset_top = -86.0 * map_p
+		name_label.offset_bottom = -66.0 * map_p
 	if hp_bar:
 		hp_bar.z_index = 8
-		hp_bar.offset_top = -70.0 * p
-		hp_bar.offset_bottom = -66.0 * p
+		hp_bar.offset_top = -70.0 * map_p
+		hp_bar.offset_bottom = -66.0 * map_p
 
 
 func _physics_process(delta: float) -> void:

@@ -266,27 +266,27 @@ func world_scale() -> float:
 
 
 func _sync_perspective() -> void:
-	var p := PerspectiveScale.at_y(global_position.y)
-	if absf(p - _last_persp) < 0.006:
+	var sc := world_scale()
+	if absf(sc - _last_persp) < 0.006:
 		return
-	_last_persp = p
-	var sc := base_world_scale() * p
+	_last_persp = sc
+	var map_p := sc / maxf(base_world_scale(), 0.001)
 	if sprite:
 		sprite.scale = Vector2(sc, sc)
 	var body := get_node_or_null("CollisionShape2D") as CollisionShape2D
 	if body:
 		var rect := RectangleShape2D.new()
-		rect.size = BODY_SIZE * p
+		rect.size = BODY_SIZE * map_p
 		body.shape = rect
-		body.position = BODY_OFF * p
+		body.position = BODY_OFF * map_p
 	if name_label:
 		name_label.z_index = 8
-		name_label.offset_top = -86.0 * p
-		name_label.offset_bottom = -66.0 * p
+		name_label.offset_top = -86.0 * map_p
+		name_label.offset_bottom = -66.0 * map_p
 	if hp_bar:
 		hp_bar.z_index = 8
-		hp_bar.offset_top = -74.0 * p
-		hp_bar.offset_bottom = -70.0 * p
+		hp_bar.offset_top = -74.0 * map_p
+		hp_bar.offset_bottom = -70.0 * map_p
 
 
 func _process(delta: float) -> void:
@@ -585,8 +585,18 @@ func would_melee_hit(zombie: Node) -> bool:
 	var dir := Vector2.from_angle(aim_angle)
 	var reach := CombatResolver.melee_range_of(w)
 	var arc := CombatResolver.melee_arc_degrees(w)
+	## Residential actors are ~2.2× tall; keep the swing cone covering
+	## chest/legs when the muzzle sits higher on the scaled rig.
+	if PerspectiveScale.map_character_scale() > 1.5:
+		arc = maxf(arc, 140.0)
 	for pt in _melee_target_points(zombie):
 		if CombatResolver.in_melee_arc(origin, dir, pt, reach, arc):
+			return true
+	## Scaled Airline Dr. rigs lift the muzzle; a neighbor at the same
+	## foot-Y should still count as in bat/chainsaw reach.
+	if zombie is Node2D:
+		var zp: Vector2 = (zombie as Node2D).global_position
+		if absf(zp.x - global_position.x) <= reach + 24.0 and absf(zp.y - global_position.y) <= 160.0:
 			return true
 	return false
 
@@ -595,9 +605,14 @@ func _melee_target_points(zombie: Node) -> Array:
 	var pts: Array = [_target_aim_point(zombie)]
 	if zombie is Node2D:
 		var feet: Vector2 = (zombie as Node2D).global_position
-		pts.append(feet + Vector2(0.0, -46.0))
-		pts.append(feet + Vector2(0.0, -34.0))
-		pts.append(feet + Vector2(0.0, -16.0))
+		var zs := PerspectiveScale.map_character_scale()
+		if zombie.has_method("world_scale"):
+			zs = float(zombie.world_scale())
+		pts.append(feet + Vector2(0.0, -82.0 * zs))
+		pts.append(feet + Vector2(0.0, -58.0 * zs))
+		pts.append(feet + Vector2(0.0, -46.0 * zs))
+		pts.append(feet + Vector2(0.0, -34.0 * zs))
+		pts.append(feet + Vector2(0.0, -16.0 * zs))
 		for zone_name in ["Body", "Head", "Leg"]:
 			var area := zombie.get_node_or_null(zone_name)
 			if area is Node2D:
@@ -823,6 +838,8 @@ func _melee(origin: Vector2, dir: Vector2, w: WeaponData) -> void:
 	last_melee_killed = 0
 	var reach := CombatResolver.melee_range_of(w)
 	var arc := CombatResolver.melee_arc_degrees(w)
+	if PerspectiveScale.map_character_scale() > 1.5:
+		arc = maxf(arc, 140.0)
 	if not is_inside_tree():
 		return
 	for n in get_tree().get_nodes_in_group("zombies"):
@@ -1108,7 +1125,7 @@ func _refresh_ground_shadow() -> void:
 	var downed := anim_sm != null and anim_sm.locked
 	ground_shadow.visible = true
 	ground_shadow.position = Vector2(0.0, 2.0)
-	var s := 1.0 if not downed else 1.35
+	var s := (1.0 if not downed else 1.35) * PerspectiveScale.map_character_scale()
 	ground_shadow.scale = Vector2(s, 0.55 * s)
 	ground_shadow.modulate = Color(0.05, 0.04, 0.03, 0.45 if not downed else 0.28)
 

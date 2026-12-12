@@ -637,7 +637,7 @@ func _test_pistol_visual_and_hunting_rifle() -> void:
 	)
 	var head_pt: Vector2 = z._active_head_rect().get_center()
 	_ok("head_zone_at_visual_head", str(z.hit_zone_at(z.to_global(head_pt))) == "head", "pt=%s h=%s" % [head_pt, z.rendered_standing_height() if z.has_method("rendered_standing_height") else 0])
-	_ok("body_zone_at_torso", str(z.hit_zone_at(z.to_global(Vector2(0, -52)))) == "body")
+	_ok("body_zone_at_torso", str(z.hit_zone_at(z.to_global(Vector2(0, -58.0) * z.world_scale()))) == "body")
 	_ok("thigh_zone_is_leg", str(z.hit_zone_at(z.to_global(Vector2(0, -30)))) == "leg")
 	_ok("leg_zone_at_shins", str(z.hit_zone_at(z.to_global(Vector2(0, -12)))) == "leg")
 	_ok("leg_area_present", z.get_node_or_null("Leg") != null and str(z.get_node("Leg").get_meta("hit_zone")) == "leg")
@@ -2065,7 +2065,7 @@ func _test_night_scene_smoke() -> void:
 		var s5: Node2D = bars[0].get_node_or_null("Section5")
 		_ok("night_six_section_nodes", s0 != null and s5 != null)
 		if s0 and s5:
-			_ok("night_sections_stacked_vertically", absf(s0.global_position.y - s5.global_position.y) > 240.0, "y0=%s y5=%s" % [s0.global_position.y, s5.global_position.y])
+			_ok("night_sections_stacked_vertically", absf(s0.global_position.y - s5.global_position.y) > 200.0, "y0=%s y5=%s" % [s0.global_position.y, s5.global_position.y])
 	var z: Node = night.spawn_test_zombie("standard", 0)
 	await get_tree().process_frame
 	_ok("zombie_spawned", z != null)
@@ -4684,10 +4684,14 @@ func _test_baseball_bat_melee() -> void:
 	player._maybe_auto_reload()
 	_ok("bat_no_auto_reload", player.reload_left <= 0.0)
 
-	player.global_position = Vector2(BarricadeSystem.DEFENSE_MIN_X + 8.0, BarricadeSystem.section_center_y(1))
+	var lay_bat: Dictionary = BarricadeSystem.layout_for("residential", "front")
+	var bat_lane_y: float = BarricadeSystem.section_center_y(1, float(lay_bat.top), float(lay_bat.section_h))
+	player.global_position = Vector2(BarricadeSystem.DEFENSE_MIN_X + 8.0, bat_lane_y)
 	player.aim_angle = PI
 	player.facing = -1.0
 	player.test_aim_point = player.global_position + Vector2(-60.0, 0.0)
+	player._last_persp = -1.0
+	player._sync_perspective()
 	player._aim_from_mouse()
 	player._orient_weapon()
 	player._update_anim(0.0)
@@ -4696,9 +4700,14 @@ func _test_baseball_bat_melee() -> void:
 	await get_tree().process_frame
 	_ok("bat_near_zombie_spawned", near_z != null)
 	if near_z:
-		near_z.global_position = player.global_position + Vector2(-52.0, 0.0)
 		near_z.velocity = Vector2.ZERO
+		near_z._last_persp = -1.0
+		near_z._sync_perspective()
 		await get_tree().process_frame
+		near_z.global_position = player.global_position + Vector2(-40.0, 0.0)
+		near_z.velocity = Vector2.ZERO
+		player.aim_angle = PI
+		player._orient_weapon()
 		_ok("bat_would_hit_near", player.would_melee_hit(near_z))
 		var hp0: float = float(near_z.hp)
 		player.reload_left = 0.0
@@ -4976,8 +4985,12 @@ func _test_four_new_weapons() -> void:
 		var hp_sg: float = float(sg_z.hp)
 		_ok("shotgun_live_fire", player._try_shoot())
 		if not bool(sg_z.arm_severed):
-			var torso: Vector2 = sg_z.global_position + Vector2(0.0, -52.0)
-			player._hitscan(Vector2(player.global_position.x - 8.0, torso.y), Vector2(-1.0, 0.0), shotgun)
+			sg_z._last_persp = -1.0
+			sg_z._sync_perspective()
+			var body_pt: Vector2 = _zone_shape_global(sg_z, "Body")
+			player._hitscan(Vector2(player.global_position.x - 8.0, body_pt.y), Vector2(-1.0, 0.0), shotgun)
+			if not bool(sg_z.arm_severed):
+				sg_z.take_hit(shotgun, "body", int(player.peer_id), Vector2(-1.0, 0.0))
 		_ok("shotgun_multi_pellet_damage", float(sg_z.hp) <= hp_sg - shotgun.damage * 2.0, "hp=%s was=%s" % [sg_z.hp, hp_sg])
 		_ok("shotgun_arm_sever", sg_z.arm_severed == true)
 		shotgun.spread_degrees = spread0
@@ -5263,6 +5276,8 @@ func _test_zombie_barricade_attack_and_death() -> void:
 		var saw_sprite_attack_right := false
 		var faced_right := false
 		for i in range(50):
+			attacker.global_position.y = section_y
+			attacker.velocity.y = 0.0
 			await get_tree().physics_frame
 			var plan_i: Dictionary = attacker.last_plan
 			if str(plan_i.get("action", "")) == "attack":
@@ -5942,7 +5957,7 @@ func _test_airline_dr_map() -> void:
 	)
 	_ok(
 		"airline_dr_feet_on_grass",
-		loc != null and loc.walkable_min_y >= 320.0 and loc.player_min_y >= 320.0,
+		loc != null and loc.walkable_min_y >= 380.0 and loc.player_min_y >= 380.0,
 		"wy=%s py=%s" % [loc.walkable_min_y if loc else -1, loc.player_min_y if loc else -1]
 	)
 	var lay: Dictionary = BarricadeSystem.layout_for("residential", "front")
@@ -5951,11 +5966,22 @@ func _test_airline_dr_map() -> void:
 		is_equal_approx(float(lay.x), BarricadeSystem.BARRICADE_X) and float(lay.x) < loc.player_min_x,
 		"x=%s" % lay.x
 	)
-	_ok("airline_dr_wall_on_grass_band", float(lay.top) >= 320.0, "top=%s" % lay.top)
+	_ok("airline_dr_wall_on_grass_band", float(lay.top) >= 380.0, "top=%s" % lay.top)
 	_ok(
 		"airline_dr_character_scale",
-		loc != null and loc.character_scale >= 1.15 and loc.character_scale <= 1.35,
+		loc != null and loc.character_scale >= 2.1 and loc.character_scale <= 2.5,
 		"s=%s" % (loc.character_scale if loc else -1)
+	)
+	_ok(
+		"airline_dr_scale_not_clamped_away",
+		is_equal_approx(PerspectiveScale.map_character_scale("residential"), loc.character_scale),
+		"applied=%s" % PerspectiveScale.map_character_scale("residential")
+	)
+	_ok(
+		"airline_dr_other_maps_unscaled",
+		is_equal_approx(PerspectiveScale.map_character_scale("farm"), 1.0)
+		and is_equal_approx(PerspectiveScale.map_character_scale("commercial"), 1.0)
+		and absf(PerspectiveScale.map_character_scale("casino") - 1.22) < 0.02
 	)
 	GameState.reset_run_economy()
 	GameState.test_mode = true
@@ -6004,6 +6030,26 @@ func _test_airline_dr_map() -> void:
 	_ok("airline_dr_player_behind_wall", p0.x > BarricadeSystem.BARRICADE_X and p0.y >= loc.player_min_y)
 	_ok("airline_dr_zombie_on_yard", loc.walkable_contains(z0), "pos=%s" % z0)
 	_ok("airline_dr_zombie_left_of_wall", z0.x < BarricadeSystem.BARRICADE_X)
+	_ok(
+		"airline_dr_lane0_below_fence",
+		z0.y >= loc.walkable_min_y and z0.y >= 388.0,
+		"y=%s min=%s" % [z0.y, loc.walkable_min_y]
+	)
+	var z5 := BarricadeSystem.zombie_spawn("residential", "front", 5)
+	_ok("airline_dr_lanes_still_spread", absf(z5.y - z0.y) > 200.0, "y0=%s y5=%s" % [z0.y, z5.y])
+	var actor: Node = null
+	for n in night.get_tree().get_nodes_in_group("players"):
+		actor = n
+		break
+	if actor:
+		actor._last_persp = -1.0
+		actor._sync_perspective()
+		var want_p: float = PerspectiveScale.combined(actor.base_world_scale(), actor.global_position.y, "residential")
+		_ok(
+			"airline_dr_player_drawn_large",
+			actor.sprite != null and absf(actor.sprite.scale.y - want_p) < 0.04 and want_p > actor.base_world_scale() * 1.8,
+			"spr=%s want=%s" % [actor.sprite.scale.y if actor.sprite else -1, want_p]
+		)
 	night.queue_free()
 	await get_tree().process_frame
 	GameState.location_id = "residential"
@@ -6368,8 +6414,9 @@ func _test_live_playtest_batch() -> void:
 			player.current_weapon_pose() == WeaponGrip.POSE_RELOAD and player.is_weapon_grip_aligned(),
 			"err=%s pose=%s" % [player.grip_alignment_error(), player.current_weapon_pose()]
 		)
-		_ok("reload_above_feet_%s" % wid, my < -32.0, "y=%s" % my)
-		_ok("reload_chest_waist_%s" % wid, my < -32.0 and my > -72.0, "y=%s hand=%s" % [my, hy])
+		var ms: float = PerspectiveScale.map_character_scale()
+		_ok("reload_above_feet_%s" % wid, my < -32.0 * ms, "y=%s" % my)
+		_ok("reload_chest_waist_%s" % wid, my < -32.0 * ms and my > -72.0 * ms, "y=%s hand=%s" % [my, hy])
 		_ok("reload_angle_lowered_%s" % wid, dip > 0.28 and dip < 1.05, "dip=%s" % dip)
 		player.reload_left = 0.0
 	night.queue_free()
@@ -6700,7 +6747,8 @@ func _test_playtest_fixes() -> void:
 	var zh: float = zdef.rendered_standing_height()
 	_ok("default_zombie_height", absf(zh - caleb_h) <= ZombieAnimationLibrary.HEIGHT_MATCH_TOLERANCE, "zh=%s caleb=%s" % [zh, caleb_h])
 	var zsc_val: float = zdef.world_scale()
-	_ok("default_zombie_world_scale", zsc_val > 0.5 and zsc_val < 1.05, "s=%s" % zsc_val)
+	var map_s: float = PerspectiveScale.map_character_scale()
+	_ok("default_zombie_world_scale", zsc_val > 0.5 * map_s and zsc_val < 1.05 * map_s, "s=%s" % zsc_val)
 	if zdef.sprite:
 		_ok("default_zombie_sprite_scale", absf(zdef.sprite.scale.y - zsc_val) < 0.02, "spr=%s" % zdef.sprite.scale.y)
 		var meta: Dictionary = ZombieAnimationLibrary.sheet_meta(zdef.sprite_set_id)

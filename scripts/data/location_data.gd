@@ -33,6 +33,7 @@ extends Resource
 @export var walkable_max_y: float = 640.0
 @export var zombie_spawn_x: float = 56.0
 ## Extra character draw scale for this map. 1.0 keeps the shared rig.
+## Residential House uses ~2.28 so actors read at 75–85% of the porch door.
 @export var character_scale: float = 1.0
 ## Optional Last Stand layer plates (native 1280×720). Empty = derive from scene.
 @export var far_bg_path: String = ""

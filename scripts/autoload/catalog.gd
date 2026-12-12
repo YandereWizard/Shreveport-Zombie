@@ -30,7 +30,9 @@ func _ensure_map_depth(loc: LocationData) -> void:
 	var missing_walk := loc.walkable_max_x <= loc.walkable_min_x or loc.walkable_max_y <= loc.walkable_min_y
 	var casino_unbounded := loc.id == "casino" and loc.walkable_min_y < 160.0
 	var residential_stale := loc.id == "residential" and (
-		loc.walkable_min_y < 300.0 or not str(loc.far_bg_path).contains("residential_")
+		loc.walkable_min_y < 380.0
+		or loc.character_scale < 2.0
+		or not str(loc.far_bg_path).contains("residential_")
 	)
 	if missing_paths or missing_walk or casino_unbounded or residential_stale:
 		_apply_map_depth_defaults(loc)
@@ -194,7 +196,7 @@ func _build_defaults() -> void:
 	characters["convict"] = _chr("convict", "The Convict", "Recently released", "Did his time. The pager still thinks someone is coming to pick him up. They aren't.", Color(0.42, 0.28, 0.18), Color(0.72, 0.42, 0.16), 26, 62)
 	characters["big_mike"] = _chr("big_mike", "Big Mike", "Neighborhood tough", "Loud enough that the dead might actually listen. This is his street.", Color(0.28, 0.22, 0.2), Color(0.55, 0.18, 0.14), 34, 70)
 
-	locations["residential"] = _loc("residential", "Residential House", "Airline Dr. Highland porch. Zombies cross the open grassy yard below the chain-link; hold the generous right-side porch behind the illustrated wall.", PackedStringArray(["front"]), 6, 656, 1036, 1240, 1256, 340, 648, 40, 8.5, "residential", "res://assets/sprites/world/residential_scene.png", "AIRLINE DR. — SHREVEPORT  •  hold the porch wall")
+	locations["residential"] = _loc("residential", "Residential House", "Airline Dr. Highland porch. Zombies cross the open grassy yard below the chain-link; hold the generous right-side porch behind the illustrated wall.", PackedStringArray(["front"]), 6, 656, 1036, 1240, 1256, 388, 648, 40, 8.5, "residential", "res://assets/sprites/world/residential_scene.png", "AIRLINE DR. — SHREVEPORT  •  hold the porch wall")
 	locations["commercial"] = _loc("commercial", "Small Commercial Property", "A boarded storefront on Line Ave. Front lot (upper) and alley (lower) — two vertical 6-segment walls.", PackedStringArray(["front", "alley"]), 6, 656, 1044, 1256, 1256, 88, 640, 40, 8.8, "residential")
 	locations["farm"] = _loc("farm", "Rural Farm", "Caddo Parish pasture at dusk. One hay-and-tire wall, six breakable bays, porch defense behind the farmhouse.", PackedStringArray(["front"]), 6, 656, 1044, 1188, 1256, 88, 640, 40, 6.0, "farm", "res://assets/sprites/world/farm_scene.png", "CADDO PARISH FARM  •  hold the hay-and-tire wall")
 	locations["casino"] = _loc("casino", "Riverfront Casino", "Shreveport riverfront terrace. Bright neon and brass, Red River behind the lamps, six breakable barricade bays.", PackedStringArray(["front"]), 6, 656, 888, 1036.8, 1256, 88, 640, 40, 6.2, "casino", "res://assets/sprites/world/casino_scene.png", "RIVERFRONT CASINO — SHREVEPORT  •  hold the terrace wall")
@@ -471,13 +473,14 @@ func _apply_map_depth_defaults(l: LocationData) -> void:
 		"residential":
 			## Open grassy yard below the chain-link. Defenders get the full
 			## porch plus the grass immediately behind the wall — not a strip.
+			## walkable_min_y stays strictly below the fence rail (~368).
 			l.walkable_min_x = 48.0
 			l.walkable_max_x = 980.0
-			l.walkable_min_y = 340.0
+			l.walkable_min_y = 388.0
 			l.walkable_max_y = 656.0
 			l.zombie_spawn_x = 56.0
-			l.character_scale = 1.22
-			l.player_min_y = 340.0
+			l.character_scale = 2.28
+			l.player_min_y = 388.0
 			l.player_max_y = 648.0
 			l.far_bg_path = "res://assets/sprites/world/residential_far.png"
 			l.ground_path = "res://assets/sprites/world/residential_ground.png"
