@@ -300,8 +300,20 @@ def _open_stage(path: Path, fallback: Path) -> Image.Image:
     return Image.open(p)
 
 
-def finish_wall(im: Image.Image, x_boost: float) -> Image.Image:
-    im = dusk_modulate(im)
+def _kit_path(kit: dict | None, key: str, default: Path) -> Path:
+    if not kit:
+        return default
+    raw = str(kit.get(key, "")).strip()
+    if not raw:
+        return default
+    raw = raw.replace("res://", "")
+    p = Path(raw)
+    return p if p.is_absolute() else ROOT / p
+
+
+def finish_wall(im: Image.Image, x_boost: float, dusk: bool = True) -> Image.Image:
+    if dusk:
+        im = dusk_modulate(im)
     if x_boost != 1.0:
         nw = max(8, int(im.width * x_boost))
         im = im.resize((nw, im.height), Image.LANCZOS)
@@ -310,14 +322,22 @@ def finish_wall(im: Image.Image, x_boost: float) -> Image.Image:
 
 
 def bake_kit(kit: dict | None = None) -> dict:
-    LINE_DIR.mkdir(parents=True, exist_ok=True)
-    SLICE_DIR.mkdir(parents=True, exist_ok=True)
+    kit = kit or {}
+    line_dir = _kit_path(kit, "line_dir", LINE_DIR)
+    slice_dir = _kit_path(kit, "sprite_dir", SLICE_DIR)
+    line_dir.mkdir(parents=True, exist_ok=True)
+    slice_dir.mkdir(parents=True, exist_ok=True)
 
-    src_intact = SRC_INTACT if SRC_INTACT.exists() else SRC_ALIAS
+    src_intact = _kit_path(kit, "source", SRC_INTACT if SRC_INTACT.exists() else SRC_ALIAS)
+    src_damaged = _kit_path(kit, "source_damaged", SRC_DAMAGED)
+    src_collapsing = _kit_path(kit, "source_collapsing", SRC_COLLAPSING)
+    src_rubble = _kit_path(kit, "source_rubble", SRC_RUBBLE)
+    if not src_intact.exists():
+        src_intact = SRC_ALIAS
     intact_raw = chroma_key_despill(_open_stage(src_intact, SRC_ALIAS), crop=False)
-    damaged_raw = chroma_key_despill(_open_stage(SRC_DAMAGED, src_intact), crop=False)
-    collapsing_raw = chroma_key_despill(_open_stage(SRC_COLLAPSING, src_intact), crop=False)
-    rubble_raw = chroma_key_despill(_open_stage(SRC_RUBBLE, src_intact), crop=True)
+    damaged_raw = chroma_key_despill(_open_stage(src_damaged, src_intact), crop=False)
+    collapsing_raw = chroma_key_despill(_open_stage(src_collapsing, src_intact), crop=False)
+    rubble_raw = chroma_key_despill(_open_stage(src_rubble, src_intact), crop=True)
 
     boxes = []
     for im in (intact_raw, damaged_raw, collapsing_raw):
@@ -334,26 +354,36 @@ def bake_kit(kit: dict | None = None) -> dict:
     med = median_row_width(intact)
     natural_thick = med * (PLAYABLE_H / max(1, intact.height))
     x_boost = 1.0
-    if natural_thick < 75.0:
+    target_w = float(kit.get("visual_width", 0.0) or 0.0)
+    fit_w = bool(kit.get("fit_visual_width", kit.get("id") == "casino"))
+    if fit_w and target_w > 0.0:
+        x_boost = float(np.clip(target_w / max(1.0, natural_thick), 0.45, 1.45))
+    elif natural_thick < 75.0:
         x_boost = min(1.45, 82.0 / max(1.0, natural_thick))
 
-    intact = finish_wall(intact, x_boost)
-    damaged = finish_wall(damaged, x_boost)
-    collapsing = finish_wall(collapsing, x_boost)
-    rubble = _force_no_green(dusk_modulate(rubble_raw))
+    dusk = bool(kit.get("dusk_modulate", True))
+    intact = finish_wall(intact, x_boost, dusk=dusk)
+    damaged = finish_wall(damaged, x_boost, dusk=dusk)
+    collapsing = finish_wall(collapsing, x_boost, dusk=dusk)
+    rubble = _force_no_green(dusk_modulate(rubble_raw) if dusk else rubble_raw)
 
+    intact_out = _kit_path(kit, "intact", line_dir / "default_barricade_intact.png")
+    damaged_out = _kit_path(kit, "damaged", line_dir / "default_barricade_damaged.png")
+    collapsing_out = _kit_path(kit, "collapsing", line_dir / "default_barricade_collapsing.png")
+    rubble_out = _kit_path(kit, "rubble", line_dir / "default_barricade_rubble.png")
     names = {
-        1: ("intact", intact),
-        2: ("damaged", damaged),
-        3: ("collapsing", collapsing),
-        0: ("rubble", rubble),
+        1: (intact_out, intact),
+        2: (damaged_out, damaged),
+        3: (collapsing_out, collapsing),
+        0: (rubble_out, rubble),
     }
-    for _stage, (label, img) in names.items():
-        path = LINE_DIR / f"default_barricade_{label}.png"
+    for _stage, (path, img) in names.items():
+        path.parent.mkdir(parents=True, exist_ok=True)
         img.save(path)
         print("wrote", path, img.size)
 
-    overlap_src = int(round(OVERLAP_GAME * intact.height / PLAYABLE_H))
+    overlap_game = float(kit.get("visual_overlap", OVERLAP_GAME))
+    overlap_src = int(round(overlap_game * intact.height / PLAYABLE_H))
     seams = compute_seams(intact.width, intact.height, overlap_src, kit)
     intact_slices = slice_sections(intact, overlap_src, kit, seams)
     damaged_slices = slice_sections(damaged, overlap_src, kit, seams)
@@ -377,9 +407,9 @@ def bake_kit(kit: dict | None = None) -> dict:
         )
         for stage, sl in pairs:
             dest = (
-                SLICE_DIR / f"section_{i}_rubble.png"
+                slice_dir / f"section_{i}_rubble.png"
                 if stage <= 0
-                else SLICE_DIR / f"section_{i}_stage_{stage}.png"
+                else slice_dir / f"section_{i}_stage_{stage}.png"
             )
             sl.save(dest)
             print("wrote", dest, sl.size)

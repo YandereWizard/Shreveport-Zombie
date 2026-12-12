@@ -193,6 +193,23 @@ def breach() -> list[float]:
     return [s[i] * math.exp(-i / SR * 5) * 0.85 for i in range(n)]
 
 
+def reel_spin() -> list[float]:
+    """Subtle mechanical slot-reel click — no coin cascade."""
+    rng = random.Random(17)
+    n = int(SR * 0.32)
+    out = []
+    for i in range(n):
+        t = i / SR
+        e = math.exp(-t * 9.0)
+        tick = math.sin(2 * math.pi * (18 + 4 * math.sin(2 * math.pi * 12 * t)) * t)
+        click = math.sin(2 * math.pi * 920 * t) * math.exp(-t * 40)
+        rumble = math.sin(2 * math.pi * 140 * t) * 0.22
+        nse = (rng.random() * 2 - 1) * 0.12 * e
+        out.append((tick * 0.28 + click * 0.22 + rumble + nse) * e * 0.55)
+    peak = max(1e-6, max(abs(v) for v in out))
+    return [v / peak * 0.7 for v in out]
+
+
 def ambience() -> list[float]:
     rng = random.Random(21)
     n = int(SR * 2.4)
@@ -227,6 +244,7 @@ def main() -> None:
         "helmet_break": helmet(),
         "breach": breach(),
         "night_ambience": ambience(),
+        "reel_spin": reel_spin(),
     }
     for name, samples in pairs.items():
         path = os.path.join(OUT, f"{name}.wav")

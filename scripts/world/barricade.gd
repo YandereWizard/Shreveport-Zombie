@@ -137,6 +137,10 @@ func _apply_sections() -> void:
 		DepthSort.apply(holder, -1)
 		_apply_section_sprite(spr, i, stage)
 		_apply_kit_hooks(holder, i, stage)
+		var prev_hp := float(holder.get_meta("section_hp", hp))
+		if hp < prev_hp - 0.01 and stage > 0:
+			BarricadeHooks.trigger_hit(holder, stage)
+		holder.set_meta("section_hp", hp)
 		if box:
 			box.color = BOX_COLORS.get(vis, BOX_COLORS["intact"])
 			box.visible = spr == null or spr.texture == null
@@ -192,10 +196,28 @@ func _apply_kit_hooks(holder: Node2D, index: int, stage: int) -> void:
 	var kit := _kit()
 	if kit == null or holder == null:
 		return
+	var hooked := false
 	for p in kit.placements_for_section(index):
 		if typeof(p) != TYPE_DICTIONARY:
 			continue
-		var hook := str(p.get("hook", ""))
+		var hook := str(p.get("hook", kit.hook))
 		if hook == "":
 			continue
-		BarricadeHooks.attach(holder, hook, p, stage)
+		BarricadeHooks.attach(holder, hook, _reel_placement(kit, index, p), stage)
+		hooked = true
+	if not hooked and str(kit.hook) != "":
+		BarricadeHooks.attach(holder, str(kit.hook), _reel_placement(kit, index, {}), stage)
+
+
+func _reel_placement(kit: BarricadeKit, index: int, base: Dictionary) -> Dictionary:
+	var p: Dictionary = base.duplicate()
+	var frac := BarricadeSystem.segment_frac(index, kit)
+	if not p.has("reel_u0"):
+		p["reel_u0"] = 0.30
+	if not p.has("reel_u1"):
+		p["reel_u1"] = 0.64
+	if not p.has("reel_v0"):
+		p["reel_v0"] = lerpf(frac.x, frac.y, 0.20)
+	if not p.has("reel_v1"):
+		p["reel_v1"] = lerpf(frac.x, frac.y, 0.42)
+	return p

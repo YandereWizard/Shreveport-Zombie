@@ -53,9 +53,11 @@ Segment sprites are **full-canvas masks** of the same illustrated plate. Intact 
 4. Set `LocationData.barricade_kit_id` on the new location `.tres`.
 5. Run `python3 tools/gen_night_art.py` then the usual test suite.
 
-Optional `hook` ids are attached by `BarricadeHooks` (no-ops until a map implements them). Example: casino slot machines use `"hook": "spinning_reel"`.
+Optional `hook` ids are attached by `BarricadeHooks`. The riverfront casino kit uses `"hook": "spinning_reel"`: a zombie hit on a **standing** bay spins that machine's reel window and plays a mechanical click. Coins never burst or spill (`BarricadeHooks.COIN_BURST_ENABLED` is false).
 
-Future maps (scavenging, fairground, riverfront casino, airport, farmhouse, diner) only swap this sprite set and `segments[]`. They keep the same `Barricade` node, HP, melee Y-band, and ENet sync.
+The casino map (`LocationData.id = "casino"`, kit `casino`) is the second illustrated kit: six slot-machine bays, bright neon/brass (no dusk tint), 6.2 body-width defender lane, and an animated Red River overlay.
+
+Future maps (scavenging, fairground, airport, farmhouse, diner) only swap this sprite set and `segments[]`. They keep the same `Barricade` node, HP, melee Y-band, and ENet sync.
 
 ## Shared rules (all kits)
 

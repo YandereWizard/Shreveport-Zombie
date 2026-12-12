@@ -718,6 +718,12 @@ def main() -> None:
         raise SystemExit("no barricade kits in data/barricade_kits")
     for kit in kits:
         emit_kit_sprites(kit)
+    try:
+        from gen_casino_art import emit_casino_world
+
+        emit_casino_world()
+    except Exception as e:
+        print("casino world art skipped:", e)
     set_kit(next(k for k in kits if k.get("id") == "residential") if any(k.get("id") == "residential" for k in kits) else kits[0])
     scene = load_playfield_scene()
     save(_extend_edges(scene, PAD_X, PAD_Y), WORLD_DIR / "neighborhood_scene.png")

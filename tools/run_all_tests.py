@@ -173,6 +173,10 @@ def capture_screenshots() -> None:
         run([sys.executable, str(ROOT / "tools" / "render_rescued_survivor_shots.py")], cwd=ROOT, timeout=30)
     except Exception as e:
         print("rescued survivor stills error", e)
+    try:
+        run([sys.executable, str(ROOT / "tools" / "render_casino_preview.py")], cwd=ROOT, timeout=20)
+    except Exception as e:
+        print("casino preview error", e)
     # Always write atmospheric fallback/key art so PR has images
     try:
         from PIL import Image

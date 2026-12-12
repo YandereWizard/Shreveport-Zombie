@@ -27,6 +27,9 @@ extends Resource
 @export var props: Dictionary = {}
 @export var sections: Array = []
 @export var hooks: Dictionary = {}
+@export var hook: String = ""
+@export var dusk_modulate: bool = true
+@export var bright_palette: bool = false
 @export var intact_path: String = "res://assets/barricades/default_barricade_intact.png"
 @export var damaged_path: String = "res://assets/barricades/default_barricade_damaged.png"
 @export var collapsing_path: String = "res://assets/barricades/default_barricade_collapsing.png"
@@ -74,6 +77,9 @@ static func from_dict(d: Dictionary) -> BarricadeKit:
 	k.segments = d.get("segments", [])
 	k.segment_count = int(d.get("segment_count", k.segments.size() if k.segments.size() > 0 else BarricadeSystem.SECTION_COUNT))
 	k.hooks = d.get("hooks", {})
+	k.hook = str(d.get("hook", ""))
+	k.dusk_modulate = bool(d.get("dusk_modulate", true))
+	k.bright_palette = bool(d.get("bright_palette", false))
 	k.intact_path = _res_path(d.get("intact", k.line_dir + "/default_barricade_intact.png"))
 	k.damaged_path = _res_path(d.get("damaged", k.line_dir + "/default_barricade_damaged.png"))
 	k.collapsing_path = _res_path(d.get("collapsing", k.line_dir + "/default_barricade_collapsing.png"))
@@ -183,6 +189,8 @@ func shoot_over_heights() -> Array:
 
 func hook_ids_in_layout() -> PackedStringArray:
 	var ids := PackedStringArray()
+	if hook != "":
+		ids.append(hook)
 	for row in sections:
 		if typeof(row) != TYPE_ARRAY:
 			continue
@@ -192,4 +200,10 @@ func hook_ids_in_layout() -> PackedStringArray:
 			var h := str(p.get("hook", ""))
 			if h != "" and not ids.has(h):
 				ids.append(h)
+	for s in segments:
+		if typeof(s) != TYPE_DICTIONARY:
+			continue
+		var hs := str(s.get("hook", ""))
+		if hs != "" and not ids.has(hs):
+			ids.append(hs)
 	return ids
