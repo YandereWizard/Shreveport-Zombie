@@ -90,7 +90,7 @@ func _setup_animation() -> void:
 	anim_sm.set_running(is_running)
 	if not anim_sm.death_finished.is_connected(_on_death_anim_finished):
 		anim_sm.death_finished.connect(_on_death_anim_finished)
-	_refresh_sprite()
+	_apply_archetype_visual()
 
 
 func _physics_process(delta: float) -> void:
@@ -366,7 +366,7 @@ func _apply_weapon_hit(weapon: WeaponData, zone: String) -> void:
 			rpc("_net_headshot_fx", last_hit_dir.x, last_hit_dir.y)
 	if res.get("helmet_broke", false):
 		AudioDirector.play("helmet_break")
-		_refresh_sprite()
+		_apply_archetype_visual()
 	if hp <= 0.0:
 		_die()
 	else:
@@ -438,15 +438,19 @@ func log_event_death() -> void:
 
 
 func _refresh_sprite() -> void:
+	_apply_archetype_visual()
+
+
+func _apply_archetype_visual() -> void:
 	if sprite == null:
 		return
-	if type_id == "armored":
-		var visual := "standard" if helmet_hp <= 0.0 else "armored"
-		sprite.sprite_frames = ZombieAnimationLibrary.procedural_frames(visual)
-		if anim_sm:
-			anim_sm.bind(sprite)
-			anim_sm.set_facing_x(1.0 if absf(velocity.x) <= 0.12 else velocity.x)
-			anim_sm.set_running(is_running)
+	var vis: Dictionary = ZombieAnimationLibrary.visual_for_type(type_id)
+	var sc := float(vis.get("scale", 1.0))
+	sprite.scale = Vector2(sc, sc)
+	var tint: Color = vis.get("tint", Color.WHITE)
+	if type_id == "armored" and helmet_hp <= 0.0:
+		tint = tint.lightened(0.12)
+	sprite.modulate = tint
 
 
 @rpc("unreliable", "authority", "call_remote")
@@ -467,8 +471,7 @@ func _sync_z(pos: Vector2, p_hp: float, p_helm: float, p_alive: bool, vx: float 
 		anim_sm.set_facing_x(vx if absf(vx) > 0.12 else 1.0)
 		anim_sm.set_moving(absf(vx) > 3.0)
 		anim_sm.set_running(is_running)
-	if type_id == "armored":
-		_refresh_sprite()
+	_apply_archetype_visual()
 
 
 @rpc("authority", "call_remote", "reliable")

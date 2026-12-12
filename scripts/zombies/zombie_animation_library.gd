@@ -11,6 +11,35 @@ const DEFAULT_SET := "skinny"
 const SKINNY_SHEET := "res://assets/sprites/zombies/skinny_zombie_sheet.png"
 const SKINNY_META := "res://assets/sprites/zombies/skinny_zombie_sheet.json"
 
+## Combat archetypes without their own sheet reuse the updated skinny set.
+## Never fall back to the old procedural placeholder for these ids.
+const TYPE_ALIASES := {
+	"standard": DEFAULT_SET,
+	"skinny": DEFAULT_SET,
+	"walker": DEFAULT_SET,
+	"armored": DEFAULT_SET,
+	"armed": DEFAULT_SET,
+	"runner": DEFAULT_SET,
+	"sprinter": DEFAULT_SET,
+	"brute": DEFAULT_SET,
+	"spitter": DEFAULT_SET,
+	"fat": DEFAULT_SET,
+}
+
+## Subtle scale/tint so Wave 2+ archetypes read as variants of the same rig.
+const TYPE_VISUAL := {
+	"standard": {"scale": 1.0, "tint": Color(1, 1, 1, 1)},
+	"skinny": {"scale": 1.0, "tint": Color(1, 1, 1, 1)},
+	"walker": {"scale": 1.0, "tint": Color(1, 1, 1, 1)},
+	"armored": {"scale": 1.08, "tint": Color(0.72, 0.76, 0.84, 1)},
+	"armed": {"scale": 1.0, "tint": Color(0.92, 0.82, 0.70, 1)},
+	"runner": {"scale": 0.92, "tint": Color(0.84, 0.90, 0.76, 1)},
+	"sprinter": {"scale": 0.92, "tint": Color(0.84, 0.90, 0.76, 1)},
+	"brute": {"scale": 1.18, "tint": Color(0.78, 0.70, 0.62, 1)},
+	"spitter": {"scale": 0.96, "tint": Color(0.70, 0.88, 0.62, 1)},
+	"fat": {"scale": 1.14, "tint": Color(0.82, 0.74, 0.64, 1)},
+}
+
 ## Playback scale applied by ZombieAnimStateMachine on top of clip fps.
 const WALK_SPEED_SCALE := 0.8
 const RUN_SPEED_SCALE := 1.15
@@ -72,11 +101,47 @@ static func has_sheet(set_id: String) -> bool:
 
 static func set_for_type(type_id: String) -> String:
 	_ensure()
+	var id := type_id.to_lower()
+	if _sets.has(id):
+		return id
 	if _sets.has(type_id):
 		return type_id
-	if type_id == "standard" or type_id == "skinny":
-		return DEFAULT_SET
-	return type_id
+	var mapped := str(TYPE_ALIASES.get(id, DEFAULT_SET))
+	if _sets.has(mapped):
+		return mapped
+	return DEFAULT_SET
+
+
+static func visual_for_type(type_id: String) -> Dictionary:
+	var id := type_id.to_lower()
+	if TYPE_VISUAL.has(id):
+		return TYPE_VISUAL[id]
+	return {"scale": 1.0, "tint": Color.WHITE}
+
+
+static func sheet_path_for_type(type_id: String) -> String:
+	_ensure()
+	var set_id := set_for_type(type_id)
+	if _sets.has(set_id):
+		return str(_sets[set_id].get("sheet", SKINNY_SHEET))
+	return SKINNY_SHEET
+
+
+static func frames_use_updated_sheet(frames: SpriteFrames, anim: String = "walk_right") -> bool:
+	if frames == null or not frames.has_animation(anim):
+		return false
+	if frames.get_frame_count(anim) <= 0:
+		return false
+	var tex: Texture2D = frames.get_frame_texture(anim, 0)
+	if not (tex is AtlasTexture):
+		return false
+	var atlas: Texture2D = (tex as AtlasTexture).atlas
+	if atlas == null:
+		return false
+	var path := str(atlas.resource_path)
+	if path.contains("art/zombies/"):
+		return false
+	return path.contains("skinny_zombie_sheet") or path.contains("assets/sprites/zombies") or path == ""
 
 
 static func animation_names() -> PackedStringArray:
@@ -143,16 +208,15 @@ static func sheet_meta(set_id: String) -> Dictionary:
 
 static func sprite_frames_for(set_id: String) -> SpriteFrames:
 	_ensure()
-	var resolved := set_id
-	if set_id == "standard":
+	var resolved := set_for_type(set_id)
+	if not _sets.has(resolved):
 		resolved = DEFAULT_SET
 	if _cache.has(resolved):
 		return _cache[resolved]
-	var frames: SpriteFrames
-	if _sets.has(resolved):
-		frames = _from_sheet(resolved)
-	else:
-		frames = procedural_frames(resolved)
+	var frames: SpriteFrames = _from_sheet(resolved)
+	if frames == null or not frames.has_animation("walk_right") or frames.get_frame_count("walk_right") <= 0:
+		## Missing sheet: still the updated skinny set, never the old placeholder.
+		frames = _from_sheet(DEFAULT_SET)
 	_cache[resolved] = frames
 	return frames
 

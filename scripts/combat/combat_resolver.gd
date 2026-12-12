@@ -4,6 +4,19 @@ extends RefCounted
 const HEAD_ZONE := "head"
 const BODY_ZONE := "body"
 
+## project.godot 2D physics layers (bit values).
+const PHYSICS_LAYER_WORLD := 1
+const PHYSICS_LAYER_PLAYER := 2
+const PHYSICS_LAYER_ZOMBIE := 4
+const PHYSICS_LAYER_BARRICADE := 8
+const PHYSICS_LAYER_HEAD := 16
+const PHYSICS_LAYER_BODY := 32
+
+## Player firearms (hitscan, pellets, tracers) hit zombie bodies/heads only.
+## Barricade layer 8 stays for movement so intact sections still block walking.
+const FIREARM_RAY_MASK := PHYSICS_LAYER_ZOMBIE + PHYSICS_LAYER_HEAD + PHYSICS_LAYER_BODY
+const MELEE_RAY_MASK := PHYSICS_LAYER_ZOMBIE + PHYSICS_LAYER_HEAD + PHYSICS_LAYER_BODY
+
 
 static func is_instant_headshot_weapon(weapon: WeaponData) -> bool:
 	if weapon == null:
