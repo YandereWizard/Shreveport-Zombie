@@ -339,6 +339,21 @@ func _run_host() -> void:
 			sg_z.take_hit(Catalog.get_weapon("shotgun"), "body", 1)
 			_mark("host_shotgun_severs_arm", sg_z.arm_severed == true)
 			_mark("host_shotgun_stomach_gore", sg_z.has_stomach_gore())
+		var riot: Node = night.spawn_test_zombie("riot_police", 0)
+		await _wait(0.12)
+		_mark("host_riot_spawned", riot != null)
+		if riot:
+			_mark("host_riot_type_id", str(riot.type_id) == "riot_police", str(riot.type_id))
+			_mark("host_riot_has_helmet", bool(riot.has_helmet) and float(riot.helmet_hp) > 0.0)
+			var rhp: float = float(riot.hp)
+			riot.take_hit(Catalog.get_weapon("pistol"), "body", 1)
+			_mark("host_riot_vest_blocks", is_equal_approx(float(riot.hp), rhp) and bool(riot.last_vest_blocked), "hp=%s was=%s" % [riot.hp, rhp])
+			riot.take_hit(Catalog.get_weapon("pistol"), "head", 1, Vector2(-1.0, 0.0))
+			_mark("host_riot_helmet_off", not bool(riot.has_helmet) and bool(riot.alive), "helm=%s hp=%s" % [riot.has_helmet, riot.hp])
+			_mark("host_riot_helmet_prop", riot.get_tree().get_nodes_in_group("riot_helmet_props").size() >= 1)
+			_mark("host_riot_sprite_bare", str(riot.sprite_set_id) == "riot_police_bare", str(riot.sprite_set_id))
+			riot.take_hit(Catalog.get_weapon("hunting_rifle"), "head", 1, Vector2(-1.0, 0.0))
+			_mark("host_riot_second_headshot_kills", not bool(riot.alive) or bool(riot.dying) or float(riot.hp) <= 0.0)
 		await _wait(0.4)
 	GameState.set_barricade_hp_pct("front", 0)
 	_mark("barricade_breach", GameState.barricades["front"].breached == true)
@@ -648,6 +663,27 @@ func _run_join() -> void:
 	_mark("client_sees_stomach_gore", saw_gore)
 	_mark("client_sees_one_armed", saw_one_arm)
 	_mark("client_sees_arm_gib_or_stump", saw_gib or saw_one_arm)
+	var saw_riot := false
+	var saw_riot_type := false
+	var saw_riot_helmet_off := false
+	var saw_riot_prop := false
+	var riot_t0 := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - riot_t0 < 5000:
+		for n in get_tree().get_nodes_in_group("zombies"):
+			if str(n.get("type_id")) == "riot_police":
+				saw_riot = true
+				saw_riot_type = true
+				if not bool(n.get("has_helmet")):
+					saw_riot_helmet_off = true
+		if get_tree().get_nodes_in_group("riot_helmet_props").size() >= 1:
+			saw_riot_prop = true
+		if (saw_riot_type and saw_riot_helmet_off) or saw_riot_prop:
+			break
+		await get_tree().process_frame
+	_mark("join_sees_riot_police", saw_riot or saw_riot_type)
+	_mark("join_riot_type_id", saw_riot_type)
+	_mark("join_riot_helmet_sync", saw_riot_helmet_off or saw_riot_prop)
+	_mark("join_riot_helmet_prop", saw_riot_prop or saw_riot_helmet_off)
 	if GameState.barricades.has("front"):
 		_mark("client_four_sections", GameState.barricades["front"].get("sections", []).size() == 4)
 		var gap_i := GameState.barricade_gap_index("front")

@@ -38,7 +38,7 @@ Each barricade line is **four independent box sections**. The first section whos
 
 ## Loop
 
-1. **Night** — hold the barricade(s). Standard, armored (helmet), and armed zombies (Night 2+).
+1. **Night** — hold the barricade(s). Standard, armored (helmet), armed (Night 2+), and **Armored Riot Police** (Night 3+: vest blocks torso, first headshot knocks the helmet off).
 2. **Prep** — repair with materials, heal, equip scavenged guns, assign survivor NPCs.
 3. **Daylight map** — shared search budget, pick a building (grocery, houses, garage, tax office). Loot and occasional recruits sync for both players.
 4. After **Night 3**, pick the next hole: **Residential House** (one lane) or **Small Commercial Property** (front + alley).

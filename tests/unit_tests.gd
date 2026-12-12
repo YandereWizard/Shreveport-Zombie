@@ -35,6 +35,7 @@ func run(args: PackedStringArray) -> void:
 	await _test_skinny_zombie_anims()
 	await _test_zombie_gore_and_dismember()
 	await _test_leg_shot_knockdown_and_crawl()
+	await _test_riot_police_enemy()
 	await _test_headshot_death_sequence()
 	await _test_night_survived_sunrise_gate()
 	await _test_survivor_anims()
@@ -332,6 +333,38 @@ func _test_weapons_and_combat() -> void:
 	_ok("leg_no_knockdown_crawling", not CombatResolver.should_leg_knockdown("leg", "crawling"))
 	_ok("leg_no_knockdown_falling", not CombatResolver.should_leg_knockdown("leg", "falling"))
 	_ok("body_no_knockdown", not CombatResolver.should_leg_knockdown("body", "standing"))
+	var riot := {
+		"hp": 120.0,
+		"helmet_hp": 1.0,
+		"helmet_absorb": 1.0,
+		"has_helmet": true,
+		"body_armor": true,
+	}
+	var vest := CombatResolver.apply_hit(riot.duplicate(), pistol, "body")
+	_ok("riot_vest_blocks_body", bool(vest.get("vest_blocked", false)) and float(vest.damage) == 0.0 and float(vest.hp) == 120.0, str(vest))
+	var vest_rifle := CombatResolver.apply_hit(riot.duplicate(), rifle, "body")
+	_ok("riot_vest_blocks_rifle_body", bool(vest_rifle.get("vest_blocked", false)) and float(vest_rifle.hp) == 120.0 and not bool(vest_rifle.get("killed", false)), str(vest_rifle))
+	var helm_hit := CombatResolver.apply_hit(riot, pistol, "head")
+	_ok("riot_first_headshot_helmet_off", bool(helm_hit.get("helmet_broke", false)) and not bool(riot.get("has_helmet", true)) and float(riot.helmet_hp) <= 0.0, str(helm_hit))
+	_ok("riot_first_headshot_not_lethal", float(riot.hp) == 120.0 and not bool(helm_hit.get("killed", false)) and not bool(helm_hit.get("headshot", false)), str(helm_hit))
+	var riot_low := {"hp": 40.0, "helmet_hp": 0.0, "helmet_absorb": 1.0, "has_helmet": false, "body_armor": true}
+	var second_low := CombatResolver.apply_hit(riot_low, pistol, "head")
+	_ok(
+		"riot_second_headshot_partial_overkill",
+		bool(second_low.get("killed", false)) and bool(second_low.get("headshot", false)) and not bool(second_low.get("high_overkill", false)),
+		str(second_low)
+	)
+	var riot_hi := {"hp": 120.0, "helmet_hp": 0.0, "helmet_absorb": 1.0, "has_helmet": false, "body_armor": true}
+	var second_hi := CombatResolver.apply_hit(riot_hi, rifle, "head")
+	_ok(
+		"riot_second_headshot_high_overkill",
+		bool(second_hi.get("killed", false)) and bool(second_hi.get("high_overkill", false)) and bool(second_hi.get("instant_kill", false)),
+		str(second_hi)
+	)
+	var riot_leg := {"hp": 120.0, "helmet_hp": 1.0, "has_helmet": true, "body_armor": true, "helmet_absorb": 1.0}
+	var leg_riot := CombatResolver.apply_hit(riot_leg, pistol, "leg")
+	_ok("riot_leg_deals_damage", absf(float(leg_riot.damage) - pistol.damage) < 0.05 and float(riot_leg.hp) < 120.0, str(leg_riot))
+	_ok("riot_leg_not_vest", not bool(leg_riot.get("vest_blocked", false)))
 
 
 func _test_movement_feel() -> void:
@@ -1550,7 +1583,16 @@ func _test_nights_and_locations() -> void:
 	_ok("night2_armored", "armored" in types)
 	_ok("night2_armed", "armed" in types)
 	var n3: NightData = Catalog.get_night(3)
+	var n3_types: Array = []
+	for w in n3.waves:
+		for s in w.get("spawns", []):
+			n3_types.append(s.get("type"))
+	_ok("night3_riot_police", "riot_police" in n3_types, str(n3_types))
 	_ok("night3_heavier", n3.pressure > Catalog.get_night(1).pressure)
+	var riot_data: ZombieData = Catalog.get_zombie("riot_police")
+	_ok("catalog_riot_police", riot_data != null and riot_data.id == "riot_police")
+	_ok("catalog_riot_has_helmet", riot_data != null and riot_data.has_helmet)
+	_ok("catalog_riot_body_armor", riot_data != null and riot_data.body_armor)
 	_ok("loc_residential", Catalog.get_location("residential").lane_count == 4)
 	_ok("loc_commercial", Catalog.get_location("commercial").lane_count >= 2)
 	_ok("commercial_two_barriers", Catalog.get_location("commercial").barricade_ids.size() >= 2)
@@ -2382,7 +2424,7 @@ func _test_leg_shot_knockdown_and_crawl() -> void:
 	await get_tree().process_frame
 	await get_tree().process_frame
 
-	for type_id in ["standard", "armored", "armed"]:
+	for type_id in ["standard", "armored", "armed", "riot_police"]:
 		var probe: Node = night.spawn_test_zombie(str(type_id), 0)
 		await get_tree().process_frame
 		_ok("leg_zone_on_%s" % type_id, probe != null and probe.get_node_or_null("Leg") != null)
@@ -2638,6 +2680,134 @@ func _headshot_clip_has_real_motion(anim: String) -> bool:
 		if x < min_aligned:
 			min_aligned = x
 	return min_aligned >= 40
+
+
+func _test_riot_police_enemy() -> void:
+	var data: ZombieData = Catalog.get_zombie("riot_police")
+	_ok("riot_data_registered", data != null and str(data.id) == "riot_police")
+	_ok("riot_data_helmet", data != null and data.has_helmet and data.helmet_hp > 0.0)
+	_ok("riot_data_vest", data != null and data.body_armor)
+	_ok(
+		"riot_set_helmet_on",
+		ZombieAnimationLibrary.set_for_helmet_state("riot_police", true) == ZombieAnimationLibrary.RIOT_SET
+	)
+	_ok(
+		"riot_set_helmet_off",
+		ZombieAnimationLibrary.set_for_helmet_state("riot_police", false) == ZombieAnimationLibrary.RIOT_BARE_SET
+	)
+	var riot_frames: SpriteFrames = ZombieAnimationLibrary.sprite_frames_for("riot_police")
+	_ok("riot_sheet_walk", riot_frames != null and riot_frames.has_animation("walk_right") and riot_frames.get_frame_count("walk_right") == 6)
+	_ok("riot_sheet_leg_stun", riot_frames != null and riot_frames.has_animation("leg_stun") and riot_frames.get_frame_count("leg_stun") >= 4)
+	_ok("riot_sheet_fall_down", riot_frames != null and riot_frames.has_animation("fall_down") and riot_frames.get_frame_count("fall_down") == 6)
+	_ok("riot_sheet_crawl", riot_frames != null and ZombieAnimationLibrary.has_crawl_clips(riot_frames))
+	_ok("riot_sheet_death", riot_frames != null and riot_frames.has_animation("death") and riot_frames.get_frame_count("death") == 6)
+	_ok("riot_sheet_headshot", riot_frames != null and riot_frames.has_animation("headshot_death") and riot_frames.get_frame_count("headshot_death") == 6)
+	_ok("riot_sheet_partial", riot_frames != null and riot_frames.has_animation("headshot_death_partial") and riot_frames.get_frame_count("headshot_death_partial") == 6)
+	_ok(
+		"riot_uses_updated_sheet",
+		ZombieAnimationLibrary.frames_use_updated_sheet(riot_frames),
+		ZombieAnimationLibrary.sheet_path_for_type("riot_police")
+	)
+	var n3: NightData = Catalog.get_night(3)
+	var n3_has := false
+	var n1_has := false
+	for w in Catalog.get_night(1).waves:
+		for s in w.get("spawns", []):
+			if str(s.get("type")) == "riot_police":
+				n1_has = true
+	for w in n3.waves:
+		for s in w.get("spawns", []):
+			if str(s.get("type")) == "riot_police":
+				n3_has = true
+	_ok("riot_spawns_night3", n3_has)
+	_ok("riot_not_on_night1", not n1_has)
+
+	GameState.reset_run_economy()
+	GameState.test_mode = true
+	GameState.location_id = "residential"
+	GameState.night_index = 3
+	GameState._init_barricades_for_location()
+	var night: Node = load("res://scenes/world/night_defense.tscn").instantiate()
+	add_child(night)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var z: Node = night.spawn_test_zombie("riot_police", 1)
+	await get_tree().process_frame
+	_ok("riot_spawned", z != null)
+	if z == null:
+		night.queue_free()
+		await get_tree().process_frame
+		return
+	_ok("riot_type_id", str(z.type_id) == "riot_police")
+	_ok("riot_spawns_with_helmet", bool(z.has_helmet) and float(z.helmet_hp) > 0.0)
+	_ok("riot_sprite_set_on", str(z.sprite_set_id) == "riot_police", "set=%s" % z.sprite_set_id)
+	_ok("riot_anim_sm", z.anim_sm != null)
+	var hp0: float = float(z.hp)
+	z.take_hit(Catalog.get_weapon("pistol"), "body", 1)
+	await get_tree().process_frame
+	_ok("riot_vest_live_zero_damage", is_equal_approx(float(z.hp), hp0) and bool(z.last_vest_blocked), "hp=%s was=%s" % [z.hp, hp0])
+	_ok("riot_vest_no_gore", int(z.stomach_gore_level) == 0 and not bool(z.arm_severed))
+	_ok("riot_vest_spark", z.get_node_or_null("VestSpark") != null)
+	_ok("riot_vest_sfx", AudioDirector.last_played_id == "vest_ricochet" or AudioDirector.last_played_id != "hit_body")
+	_ok("riot_still_alive_after_vest", bool(z.alive) and not bool(z.dying))
+
+	z.take_hit(Catalog.get_weapon("pistol"), "head", 1, Vector2(-1.0, 0.0))
+	await get_tree().process_frame
+	_ok("riot_helmet_knocked", not bool(z.has_helmet) and float(z.helmet_hp) <= 0.0 and bool(z.last_helmet_broke))
+	_ok("riot_helmet_not_lethal", bool(z.alive) and not bool(z.dying) and is_equal_approx(float(z.hp), hp0), "hp=%s" % z.hp)
+	_ok("riot_sprite_set_off", str(z.sprite_set_id) == "riot_police_bare", "set=%s" % z.sprite_set_id)
+	var props: Array = z.get_tree().get_nodes_in_group("riot_helmet_props")
+	_ok("riot_helmet_prop_spawned", props.size() >= 1, "n=%s" % props.size())
+	_ok("riot_helmet_sfx", AudioDirector.last_played_id == "helmet_break" or bool(z.last_helmet_broke))
+
+	z.hp = 40.0
+	z.take_hit(Catalog.get_weapon("pistol"), "head", 1, Vector2(-1.0, 0.0))
+	await get_tree().process_frame
+	_ok("riot_second_headshot_kills", not bool(z.alive) or bool(z.dying) or float(z.hp) <= 0.0)
+	_ok("riot_partial_overkill_clip", z.anim_sm != null and str(z.anim_sm.current_animation()) == "headshot_death_partial", "anim=%s" % (z.anim_sm.current_animation() if z.anim_sm else ""))
+	_ok("riot_partial_not_obliterate", bool(z.last_headshot_kill) and not bool(z.last_headshot_obliterate))
+	z.queue_free()
+	await get_tree().process_frame
+
+	var hi: Node = night.spawn_test_zombie("riot_police", 2)
+	await get_tree().process_frame
+	_ok("riot_high_spawned", hi != null)
+	if hi:
+		hi.take_hit(Catalog.get_weapon("pistol"), "head", 1, Vector2(-1.0, 0.0))
+		_ok("riot_high_helmet_off", not bool(hi.has_helmet) and bool(hi.alive))
+		hi.take_hit(Catalog.get_weapon("hunting_rifle"), "head", 1, Vector2(-1.0, 0.0))
+		await get_tree().process_frame
+		_ok("riot_high_overkill_kill", bool(hi.last_headshot_kill) and bool(hi.last_headshot_obliterate))
+		_ok(
+			"riot_high_overkill_clip",
+			hi.anim_sm != null and str(hi.anim_sm.current_animation()) == "headshot_death",
+			"anim=%s" % (hi.anim_sm.current_animation() if hi.anim_sm else "")
+		)
+		hi.queue_free()
+	await get_tree().process_frame
+
+	var lg: Node = night.spawn_test_zombie("riot_police", 0)
+	await get_tree().process_frame
+	_ok("riot_leg_spawned", lg != null)
+	if lg:
+		var lhp: float = float(lg.hp)
+		lg.take_hit(Catalog.get_weapon("pistol"), "leg", 1)
+		await get_tree().process_frame
+		_ok("riot_leg_damages", float(lg.hp) < lhp, "hp=%s was=%s" % [lg.hp, lhp])
+		_ok("riot_leg_knockdown", lg.is_falling() or str(lg.posture) == "falling" or (lg.anim_sm != null and lg.anim_sm.falling), "posture=%s" % lg.posture)
+		lg.set_physics_process(true)
+		for i in range(90):
+			await get_tree().physics_frame
+			if lg.is_crawling():
+				break
+		_ok("riot_leg_crawls", lg.is_crawling() or str(lg.posture) == "crawling", "posture=%s" % lg.posture)
+		lg.hp = 1.0
+		lg.take_hit(Catalog.get_weapon("pistol"), "leg", 1)
+		await get_tree().process_frame
+		_ok("riot_leg_can_kill", not bool(lg.alive) or bool(lg.dying) or float(lg.hp) <= 0.0)
+		lg.queue_free()
+	night.queue_free()
+	await get_tree().process_frame
 
 
 func _test_headshot_death_sequence() -> void:
@@ -4777,7 +4947,7 @@ func _test_live_playtest_batch() -> void:
 		z.queue_free()
 		await get_tree().process_frame
 
-	for type_id in ["standard", "armored", "armed"]:
+	for type_id in ["standard", "armored", "armed", "riot_police"]:
 		var vz: Node = night.spawn_test_zombie(str(type_id), 0)
 		await get_tree().process_frame
 		await get_tree().physics_frame

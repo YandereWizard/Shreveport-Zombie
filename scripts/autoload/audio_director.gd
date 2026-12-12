@@ -129,7 +129,7 @@ func _load_streams() -> void:
 	var names := [
 		"gun_pistol", "gun_revolver", "gun_rifle", "gun_shotgun", "gun_mp5", "gun_ar", "bat_swing",
 		"chainsaw_buzz", "reload", "groan", "scream", "bang", "pager", "radio_static", "hit_body", "hit_head",
-		"headshot", "helmet_break", "breach", "night_ambience",
+		"headshot", "helmet_break", "vest_ricochet", "breach", "night_ambience",
 	]
 	for n in names:
 		var path := "res://audio/sfx/%s.wav" % n
@@ -180,6 +180,9 @@ func _tone_fallback(id: String) -> AudioStreamWAV:
 		"helmet_break":
 			hz = 600.0
 			ms = 120
+		"vest_ricochet":
+			hz = 1480.0
+			ms = 90
 		"breach":
 			hz = 45.0
 			ms = 500

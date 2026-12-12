@@ -51,8 +51,8 @@ static func zombie_texture(kind: String, frame: int = 0) -> Texture2D:
 	var img := Image.create(w, h, false, Image.FORMAT_RGBA8)
 	img.fill(Color(0, 0, 0, 0))
 	var body := Color(0.2, 0.24, 0.16)
-	if kind == "armored":
-		body = Color(0.18, 0.2, 0.22)
+	if kind == "armored" or kind == "riot_police" or kind == "riot_police_bare":
+		body = Color(0.16, 0.18, 0.22)
 	elif kind == "armed":
 		body = Color(0.24, 0.2, 0.14)
 	var skin := Color(0.32, 0.38, 0.28)
@@ -64,9 +64,10 @@ static func zombie_texture(kind: String, frame: int = 0) -> Texture2D:
 	_rect(img, cx - 7, 54, 6, 24, body.darkened(0.2))
 	_rect(img, cx + 2, 56, 6, 22, body.darkened(0.3))
 	_rect(img, cx - 6, 12, 13, 16, skin)
-	if kind == "armored":
+	if kind == "armored" or kind == "riot_police":
 		_rect(img, cx - 8, 10, 16, 10, Color(0.12, 0.13, 0.14))
 		_rect(img, cx - 7, 14, 14, 4, Color(0.08, 0.08, 0.09))
+		_rect(img, cx - 9, 26, 18, 12, Color(0.10, 0.11, 0.13))
 	_rect(img, cx - 3, 18, 2, 2, Color(0.7, 0.12, 0.08))
 	_rect(img, cx + 2, 18, 2, 2, Color(0.65, 0.1, 0.07))
 	if kind == "armed":
@@ -190,6 +191,39 @@ static func weapon_texture(id: String, buzzing: bool = false) -> Texture2D:
 			_draw_pistol(img)
 	var tex := ImageTexture.create_from_image(img)
 	_weapon_cache[key] = tex
+	return tex
+
+
+static func riot_helmet_texture() -> Texture2D:
+	if _fx_cache.has("riot_helmet"):
+		return _fx_cache["riot_helmet"]
+	var path := "res://assets/sprites/zombies/riot_helmet_prop.png"
+	var tex: Texture2D = null
+	if ResourceLoader.exists(path):
+		tex = load(path)
+	if tex == null:
+		var img := Image.create(28, 22, false, Image.FORMAT_RGBA8)
+		img.fill(Color(0, 0, 0, 0))
+		_rect(img, 4, 2, 20, 12, Color(0.16, 0.18, 0.20, 1.0))
+		_rect(img, 6, 10, 16, 8, Color(0.55, 0.62, 0.66, 0.7))
+		_rect(img, 8, 12, 12, 2, Color(0.75, 0.78, 0.80, 0.85))
+		tex = ImageTexture.create_from_image(img)
+	_fx_cache["riot_helmet"] = tex
+	return tex
+
+
+static func vest_spark_texture() -> Texture2D:
+	if _fx_cache.has("vest_spark"):
+		return _fx_cache["vest_spark"]
+	var img := Image.create(22, 14, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0, 0, 0, 0))
+	_rect(img, 0, 5, 8, 4, Color(1.0, 0.95, 0.55, 0.95))
+	_rect(img, 6, 3, 8, 8, Color(1.0, 0.82, 0.28, 0.9))
+	_rect(img, 12, 5, 8, 4, Color(1.0, 0.95, 0.7, 0.75))
+	_rect(img, 8, 0, 3, 3, Color(1.0, 0.98, 0.8, 0.7))
+	_rect(img, 8, 11, 3, 3, Color(1.0, 0.9, 0.4, 0.65))
+	var tex := ImageTexture.create_from_image(img)
+	_fx_cache["vest_spark"] = tex
 	return tex
 
 

@@ -38,6 +38,7 @@ func run(args: PackedStringArray) -> void:
 	await _shot_weapon_grip_proof()
 	await _shot_ankle_monitor()
 	await _shot_zombie_height_match()
+	await _shot_riot_police_ingame()
 	await _shot_survivor_setup()
 	await _shot_scene("res://scenes/ui/scavenge_map.tscn", "04_scavenge_map.png", "hardware")
 	GameState.reset_run_economy()
@@ -604,6 +605,45 @@ func _shot_zombie_height_match() -> void:
 		if cam2:
 			cam2.position = skinny.global_position + Vector2(20.0, -30.0)
 		await _save_shot("zombie_leg_gib_skinny.png")
+	night.queue_free()
+	await get_tree().process_frame
+
+
+func _shot_riot_police_ingame() -> void:
+	GameState.reset_run_economy()
+	GameState.test_mode = true
+	GameState.location_id = "residential"
+	GameState.night_index = 3
+	GameState.ensure_player(1, "convict")
+	var night: Node = load("res://scenes/world/night_defense.tscn").instantiate()
+	add_child(night)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var player: Node = null
+	for n in night.get_tree().get_nodes_in_group("players"):
+		player = n
+		break
+	var riot: Node = night.spawn_test_zombie("riot_police", 1) if night.has_method("spawn_test_zombie") else null
+	var walker: Node = night.spawn_test_zombie("standard", 2) if night.has_method("spawn_test_zombie") else null
+	if player:
+		player.global_position = Vector2(BarricadeSystem.DEFENSE_SPAWN_X, BarricadeSystem.section_center_y(1))
+	if riot:
+		riot.global_position = Vector2(BarricadeSystem.BARRICADE_X - 180.0, BarricadeSystem.section_center_y(1))
+		riot.velocity = Vector2(riot.current_move_speed(), 0.0)
+		if riot.has_method("_update_anim"):
+			riot._update_anim(0.016)
+	if walker:
+		walker.global_position = Vector2(BarricadeSystem.BARRICADE_X - 250.0, BarricadeSystem.section_center_y(2))
+	var cam: Camera2D = night.get_node_or_null("Camera2D")
+	if cam:
+		var focus: Vector2 = riot.global_position if riot else Vector2(BarricadeSystem.BARRICADE_X - 160.0, BarricadeSystem.section_center_y(1))
+		cam.position = focus + Vector2(80.0, -36.0)
+		cam.zoom = Vector2(1.7, 1.7)
+		cam.enabled = true
+		cam.make_current()
+	for i in range(8):
+		await get_tree().physics_frame
+	await _save_shot("riot_zombie_ingame.png")
 	night.queue_free()
 	await get_tree().process_frame
 
