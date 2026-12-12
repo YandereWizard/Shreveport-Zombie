@@ -581,15 +581,14 @@ func _test_daytime_map_and_daylight_loop() -> void:
 	add_child(map)
 	await get_tree().process_frame
 	await get_tree().process_frame
-	var building_btns := 0
 	var seen_btn_ids: Dictionary = {}
-	for n in map.get_children():
-		var nm := str(n.name)
-		if nm.begins_with("Building_"):
-			building_btns += 1
-			seen_btn_ids[nm] = true
-	_ok("ui_20_building_buttons", building_btns == 20, "count=%s" % building_btns)
+	_collect_building_markers(map, seen_btn_ids)
+	_ok("ui_20_building_buttons", seen_btn_ids.size() == 20, "count=%s" % seen_btn_ids.size())
 	_ok("ui_building_buttons_distinct", seen_btn_ids.size() == 20)
+	_ok("ui_topdown_map_world", map.get_node_or_null("MapClip") != null and map.find_child("MapWorld", true, false) != null)
+	_ok("ui_safe_house_marker", map.find_child("SafeHouseMarker", true, false) != null)
+	_ok("ui_street_line_ave", map.find_child("Street_LineAve", true, false) != null)
+	_ok("ui_street_highland", map.find_child("Street_HighlandAve", true, false) != null)
 	var dl: Label = map.get_node_or_null("DaylightLabel")
 	_ok("ui_daylight_label", dl != null and str(dl.text).contains("12h / 12h"), str(dl.text if dl else "missing"))
 	var dayl: Label = map.get_node_or_null("DayNumberLabel")
@@ -609,6 +608,47 @@ func _test_daytime_map_and_daylight_loop() -> void:
 	var results: Node = map.get_node_or_null("SearchResultsPanel")
 	_ok("ui_search_results_panel", results != null)
 	_ok("ui_continue_button", results != null and results.get_node_or_null("ContinueButton") != null)
+	_ok("zoom_default_1x", map.has_method("get_map_zoom") and is_equal_approx(map.get_map_zoom(), 1.0), "z=%s" % map.get_map_zoom())
+	var zin: float = map.zoom_in()
+	_ok("zoom_in", zin > 1.0 and zin <= 2.2, "z=%s" % zin)
+	var after_in: float = map.get_map_zoom()
+	var zout: float = map.zoom_out()
+	_ok("zoom_out", zout < after_in, "z=%s was=%s" % [zout, after_in])
+	for i in range(20):
+		map.zoom_out()
+	_ok("zoom_min_bound", is_equal_approx(map.get_map_zoom(), 0.85), "z=%s" % map.get_map_zoom())
+	for i in range(30):
+		map.zoom_in()
+	_ok("zoom_max_bound", is_equal_approx(map.get_map_zoom(), 2.2), "z=%s" % map.get_map_zoom())
+	var zreset: float = map.reset_zoom()
+	_ok("reset_zoom", is_equal_approx(zreset, 1.0) and is_equal_approx(map.get_map_zoom(), 1.0), "z=%s" % zreset)
+	var zin_btn: Button = map.find_child("ZoomInButton", true, false)
+	var zout_btn: Button = map.find_child("ZoomOutButton", true, false)
+	var zreset_btn: Button = map.find_child("ZoomResetButton", true, false)
+	_ok("zoom_hud_buttons", zin_btn != null and zout_btn != null and zreset_btn != null)
+	if zin_btn:
+		zin_btn.pressed.emit()
+		_ok("zoom_in_button_works", map.get_map_zoom() > 1.0, "z=%s" % map.get_map_zoom())
+	if zreset_btn:
+		zreset_btn.pressed.emit()
+		_ok("zoom_reset_button_works", is_equal_approx(map.get_map_zoom(), 1.0))
+	var pick: String = one_h
+	_ok("select_building_api", map.select_building(pick) and str(map.get_selected_building_id()) == pick)
+	var bdata: BuildingData = Catalog.get_building(pick)
+	var sel_name: Label = map.find_child("SelectionNameLabel", true, false)
+	_ok(
+		"selection_shows_building_name",
+		sel_name != null and bdata != null and str(sel_name.text).contains(bdata.display_name),
+		str(sel_name.text if sel_name else "missing")
+	)
+	var search_btn: Button = map.find_child("SearchBuildingButton", true, false)
+	_ok("search_building_button", search_btn != null)
+	var marker: Node = map.find_child("Building_%s" % pick, true, false)
+	_ok("named_building_marker", marker != null, pick)
+	if marker is BaseButton:
+		map.select_building("")
+		(marker as BaseButton).pressed.emit()
+		_ok("click_selects_named_building", str(map.get_selected_building_id()) == pick, "sel=%s" % map.get_selected_building_id())
 	if map.has_method("_search") and one_h != "":
 		GameState.reset_run_economy()
 		GameState._init_barricades_for_location()
@@ -626,6 +666,13 @@ func _test_daytime_map_and_daylight_loop() -> void:
 	await get_tree().process_frame
 	GameState.reset_run_economy()
 	GameState.phase = GameState.Phase.MENU
+
+
+func _collect_building_markers(n: Node, seen: Dictionary) -> void:
+	if str(n.name).begins_with("Building_"):
+		seen[str(n.name)] = true
+	for c in n.get_children():
+		_collect_building_markers(c, seen)
 
 
 func _first_building_with_cost(hours: int) -> String:
