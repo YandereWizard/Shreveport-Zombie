@@ -758,7 +758,11 @@ func refresh_weapon_visual() -> void:
 		set_holding_attack(false)
 	if weapon_sprite:
 		weapon_sprite.texture = SpriteFactory.weapon_texture(wid, holding_attack and wid == "chainsaw")
-		weapon_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		weapon_sprite.texture_filter = (
+			CanvasItem.TEXTURE_FILTER_LINEAR
+			if SpriteFactory.weapon_uses_linear(wid)
+			else CanvasItem.TEXTURE_FILTER_NEAREST
+		)
 	if flash and flash.texture == null:
 		flash.texture = SpriteFactory.muzzle_flash_texture()
 	_sync_weapon_category()
@@ -799,6 +803,11 @@ func _orient_weapon() -> void:
 		_weapon_visual_id = wid
 		if weapon_sprite:
 			weapon_sprite.texture = SpriteFactory.weapon_texture(wid)
+			weapon_sprite.texture_filter = (
+				CanvasItem.TEXTURE_FILTER_LINEAR
+				if SpriteFactory.weapon_uses_linear(wid)
+				else CanvasItem.TEXTURE_FILTER_NEAREST
+			)
 	var spec := SpriteFactory.weapon_spec(wid)
 	var grip: Vector2 = spec["grip"]
 	var tip: Vector2 = spec["barrel_tip"]
@@ -819,6 +828,11 @@ func _orient_weapon() -> void:
 		var buzzing := holding_attack and is_continuous_melee_equipped()
 		if wid == "chainsaw" or wid == "chainsaw_buzz":
 			weapon_sprite.texture = SpriteFactory.weapon_texture("chainsaw", buzzing)
+		weapon_sprite.texture_filter = (
+			CanvasItem.TEXTURE_FILTER_LINEAR
+			if SpriteFactory.weapon_uses_linear(wid)
+			else CanvasItem.TEXTURE_FILTER_NEAREST
+		)
 		WeaponGrip.seat_overlay(weapon_sprite, wid, left, melee_swing_rotation() if melee else 0.0)
 		if buzzing:
 			buzz_phase += 0.55

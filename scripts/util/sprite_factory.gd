@@ -117,8 +117,8 @@ const SHOTGUN_ON_SCREEN_MIN := 38.0
 const SHOTGUN_ON_SCREEN_MAX := 42.0
 const MP5_ON_SCREEN_MIN := 32.0
 const MP5_ON_SCREEN_MAX := 36.0
-const UZI_ON_SCREEN_MIN := 22.0
-const UZI_ON_SCREEN_MAX := 26.0
+const UZI_ON_SCREEN_MIN := 32.0
+const UZI_ON_SCREEN_MAX := 36.0
 const REVOLVER_ON_SCREEN_MIN := 20.0
 const REVOLVER_ON_SCREEN_MAX := 22.0
 const CHAINSAW_ON_SCREEN_MIN := 36.0
@@ -132,7 +132,10 @@ const WEAPON_SPEC := {
 	"revolver": {"size": Vector2i(58, 30), "grip": Vector2(10, 21), "barrel_tip": Vector2(54, 11), "on_screen_length": 21.0},
 	"shotgun": {"size": Vector2i(108, 32), "grip": Vector2(24, 22), "barrel_tip": Vector2(104, 12), "on_screen_length": 40.0},
 	"mp5": {"size": Vector2i(84, 28), "grip": Vector2(22, 22), "barrel_tip": Vector2(80, 10), "on_screen_length": 34.0},
-	"uzi": {"size": Vector2i(64, 30), "grip": Vector2(18, 22), "barrel_tip": Vector2(60, 11), "on_screen_length": 24.0},
+	## High-res chroma-keyed plate (tools/extract_uzi_sprite.py). Grip sits on
+	## the pistol-grip panel; mag hangs below the palm. On-screen length matches
+	## the MP5 so it reads as a real compact SMG, not a toy.
+	"uzi": {"size": Vector2i(717, 559), "grip": Vector2(197, 270), "barrel_tip": Vector2(710, 109), "on_screen_length": 34.0},
 	"assault_rifle": {"size": Vector2i(96, 30), "grip": Vector2(22, 22), "barrel_tip": Vector2(92, 11), "on_screen_length": 38.0},
 	"baseball_bat": {"size": Vector2i(84, 24), "grip": Vector2(16, 12), "barrel_tip": Vector2(80, 12), "on_screen_length": 35.0},
 	"chainsaw": {"size": Vector2i(92, 34), "grip": Vector2(10, 22), "barrel_tip": Vector2(88, 14), "on_screen_length": 38.0},
@@ -174,12 +177,28 @@ static func weapon_drawn_size(id: String) -> Vector2:
 	return Vector2(float(sz.x) * s, float(sz.y) * s)
 
 
+static func illustrated_weapon_path(id: String) -> String:
+	if id == "uzi":
+		return "res://art/weapons/uzi.png"
+	return ""
+
+
+static func weapon_uses_linear(id: String) -> bool:
+	return illustrated_weapon_path(id) != ""
+
+
 static func weapon_texture(id: String, buzzing: bool = false) -> Texture2D:
 	var key := id
 	if buzzing and (id == "chainsaw" or id == "chainsaw_buzz"):
 		key = "chainsaw_buzz"
 	if _weapon_cache.has(key):
 		return _weapon_cache[key]
+	var illustrated := illustrated_weapon_path(key)
+	if illustrated != "" and ResourceLoader.exists(illustrated):
+		var loaded: Texture2D = load(illustrated)
+		if loaded:
+			_weapon_cache[key] = loaded
+			return loaded
 	var spec := weapon_spec(key)
 	var sz: Vector2i = spec["size"]
 	var img := Image.create(sz.x, sz.y, false, Image.FORMAT_RGBA8)
@@ -822,7 +841,8 @@ static func _draw_shotgun(img: Image) -> void:
 
 
 static func _draw_uzi(img: Image) -> void:
-	## Compact one-handed Micro-Uzi: boxy receiver, mag-as-grip, no stock.
+	## Fallback stub if the chroma-keyed plate is missing. Production overlay
+	## is art/weapons/uzi.png from tools/extract_uzi_sprite.py.
 	var outline := Color(0.06, 0.06, 0.07, 1)
 	var steel := Color(0.28, 0.30, 0.32, 1)
 	var steel_h := Color(0.62, 0.64, 0.66, 1)

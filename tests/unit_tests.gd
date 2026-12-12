@@ -1445,8 +1445,11 @@ func _weapon_tex_stats(tex: Texture2D) -> Dictionary:
 	var sx := 0.0
 	var sy := 0.0
 	var n := 0
-	for y in range(0, img.get_height(), 1):
-		for x in range(0, img.get_width(), 1):
+	var step := 1
+	if img.get_width() * img.get_height() > 80000:
+		step = maxi(2, int(img.get_width() / 180.0))
+	for y in range(0, img.get_height(), step):
+		for x in range(0, img.get_width(), step):
 			var c: Color = img.get_pixel(x, y)
 			if c.a < 0.4:
 				continue
@@ -1467,6 +1470,24 @@ func _weapon_tex_stats(tex: Texture2D) -> Dictionary:
 		out["cx"] = sx / float(n)
 		out["cy"] = sy / float(n)
 	return out
+
+
+func _count_green_fringe(tex: Texture2D) -> int:
+	if tex == null:
+		return 999
+	var img: Image = tex.get_image()
+	if img == null:
+		return 999
+	var n := 0
+	var step := maxi(1, int(img.get_width() / 240.0))
+	for y in range(0, img.get_height(), step):
+		for x in range(0, img.get_width(), step):
+			var c: Color = img.get_pixel(x, y)
+			if c.a < 0.4:
+				continue
+			if c.g > 0.63 and c.g > c.r + 0.08 and c.g > c.b + 0.08 and c.r < 0.35 and c.b < 0.35:
+				n += 1
+	return n
 
 
 func _test_barricade_states() -> void:
@@ -9091,12 +9112,38 @@ func _test_one_handed_uzi() -> void:
 	_ok("uzi_in_grip", "uzi" in WeaponGrip.all_weapon_ids() and "uzi" in WeaponGrip.firearm_ids())
 	_ok("uzi_starter", GameState.has_weapon("uzi") or ("uzi" in GameState.STARTER_WEAPONS))
 	var tex: Texture2D = SpriteFactory.weapon_texture("uzi")
-	_ok("uzi_model_crisp", tex != null and tex.get_width() >= 50 and bool(_weapon_tex_stats(tex).get("metal")))
+	_ok("uzi_chroma_path", ResourceLoader.exists("res://art/weapons/uzi.png"))
+	_ok("uzi_illustrated_hires", tex != null and tex.get_width() >= 400 and tex.get_height() >= 300, "size=%sx%s" % [tex.get_width() if tex else 0, tex.get_height() if tex else 0])
+	var ustats: Dictionary = _weapon_tex_stats(tex)
+	_ok("uzi_model_crisp", tex != null and tex.get_width() >= 50 and bool(ustats.get("metal")))
+	_ok(
+		"uzi_plate_not_stub",
+		float(ustats.get("cx", 0.0)) > 80.0 and float(ustats.get("cy", 0.0)) > 80.0 and int(ustats.get("colors", 0)) >= 12,
+		str(ustats)
+	)
+	_ok("uzi_no_green_fringe", _count_green_fringe(tex) == 0)
+	_ok("uzi_uses_linear", SpriteFactory.weapon_uses_linear("uzi") and not SpriteFactory.weapon_uses_linear("mp5"))
+	var uspec: Dictionary = SpriteFactory.weapon_spec("uzi")
+	_ok(
+		"uzi_grip_on_pistol_handle",
+		float(uspec["grip"].x) >= 160.0 and float(uspec["grip"].x) <= 240.0
+		and float(uspec["grip"].y) >= 220.0 and float(uspec["grip"].y) <= 310.0,
+		str(uspec.get("grip"))
+	)
+	_ok(
+		"uzi_muzzle_at_barrel",
+		float(uspec["barrel_tip"].x) > float(uspec["grip"].x) + 200.0,
+		str(uspec.get("barrel_tip"))
+	)
 	_ok(
 		"uzi_on_screen_band",
 		SpriteFactory.weapon_on_screen_length("uzi") >= SpriteFactory.UZI_ON_SCREEN_MIN
 		and SpriteFactory.weapon_on_screen_length("uzi") <= SpriteFactory.UZI_ON_SCREEN_MAX,
 		"px=%s" % SpriteFactory.weapon_on_screen_length("uzi")
+	)
+	_ok(
+		"uzi_held_not_toy",
+		SpriteFactory.weapon_on_screen_length("uzi") >= SpriteFactory.MP5_ON_SCREEN_MIN - 2.0
 	)
 	_ok(
 		"uzi_spread_climbs_in_burst",
@@ -9214,7 +9261,17 @@ func _test_one_handed_uzi() -> void:
 		player._sync_weapon_category()
 		_ok("uzi_equipped_small", player.anim_sm != null and str(player.anim_sm.weapon_category) == SurvivorAnimationLibrary.SMALL_WEAPON)
 		_ok("uzi_visual", player.weapon_sprite != null and player.weapon_sprite.texture == SpriteFactory.weapon_texture("uzi"))
+		_ok(
+			"uzi_linear_filter",
+			player.weapon_sprite != null and player.weapon_sprite.texture_filter == CanvasItem.TEXTURE_FILTER_LINEAR
+		)
 		_ok("uzi_grip_aligned", player.is_weapon_grip_aligned(), "err=%s" % player.grip_alignment_error())
+		_ok(
+			"uzi_held_length",
+			player.weapon_on_screen_length() >= SpriteFactory.UZI_ON_SCREEN_MIN
+			and player.weapon_on_screen_length() <= SpriteFactory.UZI_ON_SCREEN_MAX,
+			"px=%s" % player.weapon_on_screen_length()
+		)
 		player.burst_heat = 0.0
 		player.fire_cooldown = 0.0
 		player.reload_left = 0.0

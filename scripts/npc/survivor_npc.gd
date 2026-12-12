@@ -476,6 +476,11 @@ func _orient_weapon() -> void:
 		_weapon_visual_id = wid
 		if weapon_sprite:
 			weapon_sprite.texture = SpriteFactory.weapon_texture(wid)
+			weapon_sprite.texture_filter = (
+				CanvasItem.TEXTURE_FILTER_LINEAR
+				if SpriteFactory.weapon_uses_linear(wid)
+				else CanvasItem.TEXTURE_FILTER_NEAREST
+			)
 	var left := facing < 0.0
 	var aim := PI if left else 0.0
 	var s := sprite.scale.y if sprite else world_scale()
@@ -498,6 +503,11 @@ func _orient_weapon() -> void:
 		muzzle.position = WeaponGrip.fallback_hand(left, s)
 	if weapon_sprite:
 		WeaponGrip.seat_overlay(weapon_sprite, wid, left)
+		weapon_sprite.texture_filter = (
+			CanvasItem.TEXTURE_FILTER_LINEAR
+			if SpriteFactory.weapon_uses_linear(wid)
+			else CanvasItem.TEXTURE_FILTER_NEAREST
+		)
 		weapon_sprite.z_index = 1
 		if dying:
 			weapon_sprite.visible = false
