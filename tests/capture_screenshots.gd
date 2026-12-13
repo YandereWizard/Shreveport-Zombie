@@ -1364,25 +1364,35 @@ func _shot_pistol_reload_frame(progress: float, filename: String) -> void:
 		player.reload_left = pistol.reload_seconds * (1.0 - progress) if pistol else 0.4
 		if player.anim_sm:
 			player.anim_sm.notify_reload()
-		player.set_process(false)
-		player.set_physics_process(false)
 		player._update_anim(0.016)
 		player._orient_weapon()
 		var cam: Camera2D = night.get_node_or_null("Camera2D")
 		if cam:
 			cam.set_process(false)
-			## Reload dips the arm and drops the mag; keep both in frame.
-			cam.position = player.global_position + Vector2(-22.0, 6.0)
-			cam.zoom = Vector2(3.4, 3.4)
+			cam.zoom = Vector2(3.6, 3.6)
 			cam.enabled = true
 			cam.make_current()
 	await get_tree().process_frame
+	await get_tree().create_timer(0.10).timeout
 	if player:
 		player.aim_angle = PI
 		player.facing = -1.0
 		var pistol_w: WeaponData = Catalog.get_weapon("pistol")
 		player.reload_left = pistol_w.reload_seconds * (1.0 - progress) if pistol_w else 0.4
+		player._update_anim(0.0)
 		player._orient_weapon()
+		player.set_process(false)
+		player.set_physics_process(false)
+		var cam2: Camera2D = night.get_node_or_null("Camera2D")
+		if cam2:
+			cam2.set_process(false)
+			## Origin sits at the feet; pull the camera up to the gun/torso
+			## and leave room under the fist for the falling mag.
+			cam2.position = player.global_position + Vector2(-32.0, -96.0)
+			cam2.zoom = Vector2(3.5, 3.5)
+			cam2.enabled = true
+			cam2.make_current()
+	await get_tree().process_frame
 	await _save_shot(filename)
 	night.queue_free()
 	await get_tree().process_frame
