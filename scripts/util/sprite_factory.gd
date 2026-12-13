@@ -195,14 +195,14 @@ static func weapon_texture_filter(id: String) -> CanvasItem.TextureFilter:
 
 
 static func _load_png(path: String) -> Texture2D:
-	if FileAccess.file_exists(path):
-		var img := Image.load_from_file(path)
-		if img != null and img.get_width() > 0:
-			return ImageTexture.create_from_image(img)
 	if ResourceLoader.exists(path):
 		var tex: Texture2D = load(path)
 		if tex:
 			return tex
+	if FileAccess.file_exists(path):
+		var img := Image.load_from_file(path)
+		if img != null and img.get_width() > 0:
+			return ImageTexture.create_from_image(img)
 	return null
 
 
