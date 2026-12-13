@@ -51,6 +51,7 @@ const LINEUP := [
 	{"kind": "npc", "id": "dee", "label": "DEE"},
 	{"kind": "npc", "id": "roland", "label": "ROLAND"},
 	{"kind": "zombie", "id": "standard", "label": "STD"},
+	{"kind": "zombie", "id": "hoodie_skinny", "label": "HOODIE"},
 	{"kind": "zombie", "id": "heavy", "label": "HEAVY"},
 	{"kind": "zombie", "id": "riot_police", "label": "RIOT"},
 	{"kind": "zombie", "id": "armored", "label": "ARMR"},
@@ -83,7 +84,7 @@ func run(args: PackedStringArray) -> void:
 	ident["player_standing_px"] = SurvivorAnimationLibrary.standing_height_px("convict")
 	ident["zombie_target_px"] = ZombieAnimationLibrary.TARGET_STANDING_PX
 	ident["human_target_px"] = SurvivorRoster.TARGET_STANDING_PX
-	for zid in ["standard", "heavy", "riot_police", "armored", "armed", "skinny"]:
+	for zid in ["standard", "hoodie_skinny", "heavy", "riot_police", "armored", "armed", "skinny"]:
 		ident["zombie_%s_px" % zid] = ZombieAnimationLibrary.standing_height_px(zid)
 		ident["zombie_%s_world_scale" % zid] = ZombieAnimationLibrary.world_scale_for(zid)
 	for hid in ["convict", "survivor_1", "rescued_dee", "rescued_roland"]:

@@ -2,7 +2,7 @@ class_name ZombieAnimationLibrary
 extends RefCounted
 
 ## Master animation table shared by every zombie type.
-## Sprite sets (skinny, heavy, fat, riot) plug in a sheet + JSON that
+## Sprite sets (skinny, heavy, fat, riot, zombie_dog) plug in a sheet + JSON that
 ## uses these exact state names and frame counts. State-machine logic lives
 ## in ZombieAnimStateMachine and is not duplicated per type.
 
@@ -18,8 +18,14 @@ const RIOT_SHEET := "res://assets/sprites/zombies/riot_police_sheet.png"
 const RIOT_META := "res://assets/sprites/zombies/riot_police_sheet.json"
 const RIOT_BARE_SHEET := "res://assets/sprites/zombies/riot_police_bare_sheet.png"
 const RIOT_BARE_META := "res://assets/sprites/zombies/riot_police_bare_sheet.json"
+const HOODIE_SKINNY_SHEET := "res://assets/sprites/zombies/hoodie_skinny_zombie_sheet.png"
+const HOODIE_SKINNY_META := "res://assets/sprites/zombies/hoodie_skinny_zombie_sheet.json"
 const RIOT_SET := "riot_police"
 const RIOT_BARE_SET := "riot_police_bare"
+const DOG_SHEET := "res://assets/sprites/zombies/zombie_dog_sheet.png"
+const DOG_META := "res://assets/sprites/zombies/zombie_dog_sheet.json"
+const DOG_SET := "zombie_dog"
+const HOODIE_SKINNY_SET := "hoodie_skinny"
 
 ## On-screen standing height. Matches Caleb / rescued survivors.
 const TARGET_STANDING_PX := ModelScale.HUMAN_STANDING_PX
@@ -45,6 +51,13 @@ const TYPE_ALIASES := {
 	"tank": "heavy",
 	"tanky": "heavy",
 	"riot_police": RIOT_SET,
+	"zombie_dog": DOG_SET,
+	"dog": DOG_SET,
+	"hound": DOG_SET,
+	"hellhound": DOG_SET,
+	"hoodie": HOODIE_SKINNY_SET,
+	"hoodie_skinny": HOODIE_SKINNY_SET,
+	"skinny_hoodie": HOODIE_SKINNY_SET,
 }
 
 ## Subtle scale/tint so Wave 2+ archetypes read as variants of the same rig.
@@ -66,6 +79,13 @@ const TYPE_VISUAL := {
 	"tanky": {"scale": ModelScale.HEAVY_RELATIVE, "tint": Color(1, 1, 1, 1)},
 	"riot_police": {"scale": ModelScale.RIOT_RELATIVE, "tint": Color(1, 1, 1, 1)},
 	"riot_police_bare": {"scale": ModelScale.RIOT_RELATIVE, "tint": Color(1, 1, 1, 1)},
+	"zombie_dog": {"scale": ModelScale.DOG_RELATIVE, "tint": Color(1, 1, 1, 1)},
+	"dog": {"scale": ModelScale.DOG_RELATIVE, "tint": Color(1, 1, 1, 1)},
+	"hound": {"scale": ModelScale.DOG_RELATIVE, "tint": Color(1, 1, 1, 1)},
+	"hellhound": {"scale": ModelScale.DOG_RELATIVE, "tint": Color(1, 1, 1, 1)},
+	"hoodie": {"scale": 1.0, "tint": Color(1, 1, 1, 1)},
+	"hoodie_skinny": {"scale": 1.0, "tint": Color(1, 1, 1, 1)},
+	"skinny_hoodie": {"scale": 1.0, "tint": Color(1, 1, 1, 1)},
 }
 
 ## Playback scale applied by ZombieAnimStateMachine on top of clip fps.
@@ -100,6 +120,7 @@ const SPEC := {
 	"crawl": {"frames": 6, "fps": 6.0, "loop": true, "directional": true},
 	"crawl_attack": {"frames": 4, "fps": 8.0, "loop": false, "directional": true, "one_shot": true},
 	"crawl_death": {"frames": 6, "fps": 8.0, "loop": false, "one_shot": true, "flip": true},
+	"bark": {"frames": 4, "fps": 10.0, "loop": false, "directional": true, "one_shot": true},
 }
 
 static var _sets: Dictionary = {}
@@ -117,6 +138,8 @@ static func _ensure() -> void:
 	register_set("fat", FAT_SHEET, FAT_META)
 	register_set(RIOT_SET, RIOT_SHEET, RIOT_META)
 	register_set(RIOT_BARE_SET, RIOT_BARE_SHEET, RIOT_BARE_META)
+	register_set(DOG_SET, DOG_SHEET, DOG_META)
+	register_set(HOODIE_SKINNY_SET, HOODIE_SKINNY_SHEET, HOODIE_SKINNY_META)
 
 
 static func register_set(set_id: String, sheet_path: String, meta_path: String) -> void:
@@ -240,12 +263,18 @@ static func frames_use_updated_sheet(frames: SpriteFrames, anim: String = "walk_
 		return false
 	return (
 		path.contains("skinny_zombie_sheet")
+		or path.contains("hoodie_skinny_zombie_sheet")
 		or path.contains("heavy_zombie_sheet")
 		or path.contains("fat_zombie_sheet")
 		or path.contains("riot_police")
+		or path.contains("zombie_dog_sheet")
 		or path.contains("assets/sprites/zombies")
 		or path == ""
 	)
+
+
+static func is_quadruped(type_id: String) -> bool:
+	return set_for_type(type_id) == DOG_SET
 
 
 static func animation_names() -> PackedStringArray:

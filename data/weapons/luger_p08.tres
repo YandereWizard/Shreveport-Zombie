@@ -1,0 +1,26 @@
+[gd_resource type="Resource" script_class="WeaponData" format=3]
+
+[ext_resource type="Script" path="res://scripts/data/weapon_data.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+id = "luger_p08"
+display_name = "Luger P08"
+description = "WWII German toggle-lock. Eight in the mag, a snappier 9mm than the porch pistol."
+damage = 22.0
+headshot_multiplier = 2.6
+rounds_per_minute = 240.0
+mag_size = 8
+reload_seconds = 1.35
+spread_degrees = 1.1
+pellet_count = 1
+is_melee = false
+max_range = 920.0
+ammo_key = "ammo_pistol"
+recoil_degrees = 2.0
+projectile_speed = 1150.0
+falloff_start = 420.0
+min_damage_factor = 0.62
+muzzle_size = 0.95
+automatic = false
+tracer_color = Color(0.92, 0.88, 0.62, 0.95)

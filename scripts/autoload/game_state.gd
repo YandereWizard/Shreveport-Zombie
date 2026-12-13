@@ -14,8 +14,10 @@ signal daylight_changed(hours: int)
 signal survivor_recruited(id: String)
 signal location_changed(id: String)
 signal weapon_unlocked(id: String)
+signal weapon_upgraded(weapon_id: String, path: String, tier: int)
 signal snapshot_applied
 signal progression_changed
+signal weapon_upgrades_changed(weapon_id: String)
 signal relocation_unlocked
 signal day_plan_changed
 signal day_recap_ready(recap: Dictionary)
@@ -34,8 +36,10 @@ var test_mode: bool = false
 var rng := RandomNumberGenerator.new()
 
 var shared_inventory: Dictionary = {}
-const STARTER_WEAPONS: Array = ["pistol", "hunting_rifle", "baseball_bat", "revolver", "shotgun", "mp5", "chainsaw"]
-var unlocked_weapons: Array = ["pistol", "hunting_rifle", "baseball_bat", "revolver", "shotgun", "mp5", "chainsaw"]
+const STARTER_WEAPONS: Array = ["pistol", "hunting_rifle", "baseball_bat", "revolver", "shotgun", "mp5", "uzi", "chainsaw", "crossbow", "luger_p08", "mosin_nagant", "double_barrel", "grenade"]
+var unlocked_weapons: Array = STARTER_WEAPONS.duplicate()
+## Career purchases for ID-list trees (crossbow): weapon_id -> Array of upgrade ids.
+var weapon_upgrades: Dictionary = {}
 var barricades: Dictionary = {}
 var survivors: Array = []
 var player_runtime: Dictionary = {}
@@ -53,7 +57,7 @@ const LOOT_META_KEYS := [
 	"weapons", "survivor", "building", "duration", "ok", "reason", "hours_spent",
 	"gun", "gun_name", "survivor_name", "building_name", "daylight_remaining",
 	"loot_hint", "building_type", "searched", "supplies_found", "supplies", "hour_cost",
-	"traps", "trap_found", "trap_name", "trap_count",
+	"traps", "trap_found", "trap_name", "trap_count", "grenade_kit",
 ]
 
 var search_budget: float = 12.0
@@ -96,6 +100,13 @@ var current_level_key: String = ""
 var last_awarded_xp: int = 0
 var survival_by_level: Dictionary = {}
 var _survival_awarded: bool = false
+## Career weapon-tree ranks keyed by weapon id (control/spray, artillery/snail, …).
+var weapon_tree_ranks: Dictionary = {}
+var purchased_upgrades: Dictionary = {}
+var grenade_upgrades: Dictionary = {"payload": 0, "fuse": 0, "throw": 0}
+const GRENADE_STARTER_RESERVE := 3
+const GRENADE_UPGRADE_MAX := 2
+const GRENADE_BRANCHES: Array = ["payload", "fuse", "throw"]
 
 ## Magazines are finite; reserve ammo is unlimited for now.
 const INFINITE_RESERVE := true
@@ -135,8 +146,12 @@ func reset_run_economy() -> void:
 		"ammo_rifle": 0,
 		"ammo_shotgun": 0,
 		"ammo_assault": 0,
+		"ammo_bolt": 8,
+		"ammo_grenade": GRENADE_STARTER_RESERVE,
 	}
+	grenade_upgrades = {"payload": 0, "fuse": 0, "throw": 0}
 	unlocked_weapons = STARTER_WEAPONS.duplicate()
+	weapon_upgrades.clear()
 	survivors.clear()
 	last_loot.clear()
 	last_search_result.clear()
@@ -441,16 +456,107 @@ func has_weapon(id: String) -> bool:
 	return id in unlocked_weapons
 
 
+func _refill_mag_after_upgrade(weapon_id: String) -> void:
+	var live: WeaponData = resolved_weapon(weapon_id)
+	if live == null or live.is_melee:
+		return
+	for pid in player_runtime.keys():
+		var p: Dictionary = player_runtime[pid]
+		if str(p.get("weapon", "")) != weapon_id:
+			continue
+		p.mag = live.mag_size
+		player_runtime[pid] = p
+	_sync_players()
+
+
 func equip_weapon(peer_id: int, weapon_id: String) -> bool:
 	if not has_weapon(weapon_id):
 		return false
 	var p := ensure_player(peer_id)
 	p.weapon = weapon_id
-	var w: WeaponData = Catalog.get_weapon(weapon_id)
+	var w: WeaponData = effective_weapon(weapon_id)
 	p.mag = w.mag_size if w and not w.is_melee else 1
 	player_runtime[peer_id] = p
 	_sync_players()
 	return true
+
+
+func weapon_ranks(weapon_id: String) -> Dictionary:
+	return WeaponUpgrades.normalize_ranks(weapon_tree_ranks.get(weapon_id, {}), weapon_id)
+
+
+func effective_weapon(weapon_id: String) -> WeaponData:
+	if WeaponProgression.has_tree(weapon_id):
+		return WeaponProgression.apply(weapon_id, purchased_upgrades)
+	return Catalog.get_weapon(weapon_id)
+
+
+func buy_weapon_upgrade(weapon_id: String, path_or_id: String) -> Dictionary:
+	if not has_weapon(weapon_id):
+		return {"ok": false, "reason": "locked"}
+	if WeaponUpgrades.has_tree(weapon_id):
+		var gate := WeaponUpgrades.can_buy(weapon_id, path_or_id, weapon_ranks(weapon_id), xp_total)
+		if not gate.get("ok", false):
+			if str(gate.get("reason", "")) == "not_enough_xp":
+				gate["reason"] = "xp"
+			return gate
+		var cost := int(gate.get("cost", 0))
+		xp_total = maxi(0, xp_total - cost)
+		weapon_tree_ranks[weapon_id] = WeaponUpgrades.apply_purchase(weapon_ranks(weapon_id), path_or_id, weapon_id)
+		weapon_upgraded.emit(weapon_id, path_or_id, int(weapon_ranks(weapon_id).get(path_or_id, 0)))
+		for pid in player_runtime.keys():
+			var p: Dictionary = player_runtime[pid]
+			if str(p.get("weapon", "")) != weapon_id:
+				continue
+			var w: WeaponData = effective_weapon(weapon_id)
+			if w and not w.is_melee and int(p.get("mag", 0)) > w.mag_size:
+				p.mag = w.mag_size
+				player_runtime[pid] = p
+		weapon_upgrades_changed.emit(weapon_id)
+		progression_changed.emit()
+		if not test_mode:
+			save_progression()
+		_sync_full()
+		var new_rank := int(weapon_ranks(weapon_id).get(path_or_id, 0))
+		return {
+			"ok": true,
+			"reason": "bought",
+			"weapon": weapon_id,
+			"path": path_or_id,
+			"cost": cost,
+			"ranks": weapon_ranks(weapon_id),
+			"tier": new_rank,
+			"xp_total": xp_total,
+		}
+	var owned := purchased_upgrades_for(weapon_id)
+	var listed := WeaponUpgrades.can_purchase(weapon_id, path_or_id, owned, xp_total)
+	if not bool(listed.get("ok", false)):
+		return listed
+	var listed_cost := int(listed.get("cost", 0))
+	xp_total = maxi(0, xp_total - listed_cost)
+	owned.append(path_or_id)
+	weapon_upgrades[weapon_id] = owned
+	weapon_upgrades_changed.emit(weapon_id)
+	progression_changed.emit()
+	inventory_changed.emit()
+	log_event("weapon_upgrade", {"weapon": weapon_id, "id": path_or_id, "cost": listed_cost})
+	if not test_mode:
+		save_progression()
+	_sync_full()
+	return {"ok": true, "reason": "bought", "cost": listed_cost, "xp_total": xp_total}
+
+
+func request_buy_weapon_upgrade(weapon_id: String, path: String) -> Dictionary:
+	if Net.has_peer(self) and not Net.is_server(self):
+		rpc_id(1, "_rpc_request_buy_weapon_upgrade", weapon_id, path)
+		return {"ok": true, "reason": "requested"}
+	return buy_weapon_upgrade(weapon_id, path)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _rpc_request_buy_weapon_upgrade(weapon_id: String, path: String) -> void:
+	if Net.is_server(self):
+		buy_weapon_upgrade(weapon_id, path)
 
 
 func ammo_for(weapon_id: String) -> int:
@@ -464,25 +570,89 @@ func try_fire(peer_id: int) -> Dictionary:
 	var p := ensure_player(peer_id)
 	if p.downed:
 		return {"ok": false, "reason": "downed"}
-	var w: WeaponData = Catalog.get_weapon(p.weapon)
+	var w: WeaponData = effective_weapon(p.weapon)
 	if w == null:
 		return {"ok": false, "reason": "no_weapon"}
 	if w.is_melee:
-		return {"ok": true, "reason": "melee", "weapon": w.id, "pellets": 1}
-	var res := CombatResolver.consume_shot(int(p.mag), ammo_for(w.id), w.mag_size)
+		return {"ok": true, "reason": "melee", "weapon": w.id, "pellets": 1, "spent": 1}
+	var shells := 1
+	if "shells_per_shot" in w:
+		shells = maxi(int(w.shells_per_shot), 1)
+	var res := CombatResolver.consume_shot(int(p.mag), ammo_for(w.id), w.mag_size, shells)
 	if not res.ok:
-		return {"ok": false, "reason": res.reason, "weapon": w.id}
+		return {"ok": false, "reason": res.reason, "weapon": w.id, "spent": 0}
 	p.mag = res.mag
 	player_runtime[peer_id] = p
-	return {"ok": true, "reason": "fired", "weapon": w.id, "pellets": w.pellet_count, "mag": p.mag}
+	var spent: int = int(res.get("spent", 1))
+	var pellets: int = WeaponProgression.pellets_for_shot(w, spent)
+	return {
+		"ok": true,
+		"reason": "fired",
+		"weapon": w.id,
+		"pellets": pellets,
+		"spent": spent,
+		"mag": p.mag,
+	}
+
+
+func resolved_weapon(weapon_or_peer = "") -> WeaponData:
+	if weapon_or_peer is int:
+		var pid := int(weapon_or_peer)
+		var weapon_id := "pistol"
+		if pid >= 0:
+			weapon_id = str(ensure_player(pid).get("weapon", "pistol"))
+		return effective_weapon(weapon_id)
+	if str(weapon_or_peer) != "":
+		return effective_weapon(str(weapon_or_peer))
+	return effective_weapon("pistol")
+
+
+func weapon_data(weapon_id: String) -> WeaponData:
+	return effective_weapon(weapon_id)
+
+
+func resolved_weapon_data(weapon_id: String) -> WeaponData:
+	return WeaponProgression.apply(weapon_id, purchased_upgrades)
+
+
+func owned_upgrades(weapon_id: String) -> PackedStringArray:
+	return WeaponProgression.owned_for(weapon_id, purchased_upgrades)
+
+
+func has_upgrade(weapon_id: String, node_id: String) -> bool:
+	return node_id in owned_upgrades(weapon_id)
+
+
+func purchase_upgrade(weapon_id: String, node_id: String) -> Dictionary:
+	var check := WeaponProgression.can_buy(weapon_id, node_id, purchased_upgrades, xp_total)
+	if not bool(check.get("ok", false)):
+		return check
+	var cost := int(check.get("cost", 0))
+	xp_total = maxi(0, xp_total - cost)
+	var raw = purchased_upgrades.get(weapon_id, null)
+	var owned: Array = []
+	if raw is PackedStringArray:
+		for v in raw:
+			owned.append(str(v))
+	elif raw is Array:
+		for v in raw:
+			owned.append(str(v))
+	if node_id not in owned:
+		owned.append(node_id)
+	purchased_upgrades[weapon_id] = owned
+	log_event("weapon_upgrade", {"weapon": weapon_id, "id": node_id, "xp": xp_total})
+	progression_changed.emit()
+	weapon_upgrades_changed.emit("")
+	_sync_full()
+	return {"ok": true, "id": node_id, "xp": xp_total, "cost": cost}
 
 
 func try_reload(peer_id: int) -> Dictionary:
 	var p := ensure_player(peer_id)
-	var w: WeaponData = Catalog.get_weapon(p.weapon)
+	var w: WeaponData = effective_weapon(p.weapon)
 	if w == null or w.is_melee:
 		return {"ok": false, "reason": "melee"}
-	if INFINITE_RESERVE:
+	if INFINITE_RESERVE and not w.uses_finite_reserve():
 		if int(p.mag) >= w.mag_size:
 			return {"ok": false, "mag": int(p.mag), "reserve": -1, "reason": "full"}
 		p.mag = w.mag_size
@@ -648,12 +818,16 @@ func reset_progression() -> void:
 	current_level_key = ""
 	last_awarded_xp = 0
 	survival_by_level.clear()
+	weapon_tree_ranks.clear()
+	weapon_upgrades.clear()
 	_survival_awarded = false
+	purchased_upgrades.clear()
 	progression_changed.emit()
+	weapon_upgrades_changed.emit("")
 
 
 func save_progression(path: String = Progression.SAVE_PATH) -> Error:
-	return Progression.save(path, xp_total, total_survival_seconds, survival_by_level)
+	return Progression.save(path, xp_total, total_survival_seconds, survival_by_level, weapon_tree_ranks, weapon_upgrades)
 
 
 func load_progression(path: String = Progression.SAVE_PATH) -> void:
@@ -661,7 +835,38 @@ func load_progression(path: String = Progression.SAVE_PATH) -> void:
 	xp_total = int(data.get("xp_total", 0))
 	total_survival_seconds = float(data.get("total_seconds", 0.0))
 	survival_by_level = data.get("levels", {})
+	weapon_tree_ranks = data.get("upgrades", {})
+	if weapon_tree_ranks == null:
+		weapon_tree_ranks = {}
+	weapon_upgrades = data.get("listed_upgrades", data.get("weapon_upgrades", {}))
+	if weapon_upgrades == null:
+		weapon_upgrades = {}
 	progression_changed.emit()
+	weapon_upgrades_changed.emit("")
+
+
+func purchased_upgrades_for(weapon_id: String) -> Array:
+	var raw = weapon_upgrades.get(weapon_id, [])
+	if raw is PackedStringArray:
+		var out: Array = []
+		for s in raw:
+			out.append(str(s))
+		return out
+	if raw is Array:
+		return raw.duplicate()
+	return []
+
+
+func weapon_upgrade_ranks(weapon_id: String) -> Dictionary:
+	return weapon_ranks(weapon_id)
+
+
+func purchase_weapon_upgrade(weapon_id: String, path: String) -> Dictionary:
+	return buy_weapon_upgrade(weapon_id, path)
+
+
+func can_purchase_weapon_upgrade(weapon_id: String, path: String) -> Dictionary:
+	return WeaponUpgrades.can_purchase(weapon_id, path, weapon_ranks(weapon_id), xp_total, has_weapon(weapon_id))
 
 
 func select_location(id: String) -> void:
@@ -1108,6 +1313,7 @@ func roll_loot(building_id: String, duration: float) -> Dictionary:
 	var loot := {
 		"food": 0, "meds": 0, "materials": 0, "misc": 0,
 		"ammo_pistol": 0, "ammo_revolver": 0, "ammo_rifle": 0, "ammo_shotgun": 0, "ammo_assault": 0,
+		"ammo_grenade": 3, "grenade_kit": 0,
 		"weapons": [], "survivor": "", "building": building_id, "duration": duration,
 		"supplies": 0, "gun": "", "ok": true,
 	}
@@ -1150,6 +1356,7 @@ func roll_daytime_loot(building_id: String, force: Dictionary = {}) -> Dictionar
 		"supplies_found": 0,
 		"food": 0, "meds": 0, "materials": 0, "misc": 0,
 		"ammo_pistol": 0, "ammo_revolver": 0, "ammo_rifle": 0, "ammo_shotgun": 0, "ammo_assault": 0,
+		"ammo_grenade": 0, "grenade_kit": 0,
 		"weapons": [],
 		"survivor": "",
 		"survivor_name": "",
@@ -1201,6 +1408,7 @@ func roll_daytime_loot(building_id: String, force: Dictionary = {}) -> Dictionar
 			if wid not in loot.weapons:
 				loot.weapons.append(wid)
 	_roll_trap_into_loot(loot, b, force)
+	_roll_grenades_into_loot(loot, b, force)
 	return loot
 
 
@@ -1221,6 +1429,9 @@ func apply_loot(loot: Dictionary) -> void:
 		unlock_weapon(gun_id)
 	for tid in TrapSystem.type_ids():
 		add_traps(str(tid), int(loot.get(tid, 0)))
+	var kits := int(loot.get("grenade_kit", 0))
+	for _i in range(maxi(kits, 0)):
+		apply_grenade_upgrade("")
 	var sid: String = str(loot.get("survivor", ""))
 	if sid != "":
 		recruit_survivor(sid)
@@ -1575,17 +1786,19 @@ func _emit_all_barricades() -> void:
 
 func _sync_economy() -> void:
 	if Net.is_server(self):
-		rpc("_rpc_economy", shared_inventory, unlocked_weapons, search_budget, daylight_hours, supplies, searched_buildings)
+		rpc("_rpc_economy", shared_inventory, unlocked_weapons, search_budget, daylight_hours, supplies, searched_buildings, grenade_upgrades)
 
 
 @rpc("authority", "call_remote", "reliable")
-func _rpc_economy(inv: Dictionary, weapons: Array, budget: float, hours: int, p_supplies: int, searched: Dictionary) -> void:
+func _rpc_economy(inv: Dictionary, weapons: Array, budget: float, hours: int, p_supplies: int, searched: Dictionary, p_grenade_upgrades: Dictionary = {}) -> void:
 	shared_inventory = inv
 	unlocked_weapons = weapons
 	search_budget = budget
 	daylight_hours = hours
 	supplies = p_supplies
 	searched_buildings = searched
+	if p_grenade_upgrades != null and not p_grenade_upgrades.is_empty():
+		grenade_upgrades = p_grenade_upgrades
 	inventory_changed.emit()
 	daylight_changed.emit(daylight_hours)
 	snapshot_applied.emit()
@@ -1642,10 +1855,24 @@ func _snapshot() -> Dictionary:
 		"current_level_key": current_level_key,
 		"survival_by_level": survival_by_level,
 		"last_awarded_xp": last_awarded_xp,
+		"weapon_upgrade_ranks": weapon_tree_ranks,
+		"weapon_upgrades": _merged_upgrade_snapshot(),
+		"listed_upgrades": weapon_upgrades,
+		"purchased_upgrades": purchased_upgrades,
+		"grenade_upgrades": grenade_upgrades,
 		"trap_inventory": trap_inventory,
 		"placed_traps": placed_traps,
 		"next_trap_uid": next_trap_uid,
 	}
+
+func _merged_upgrade_snapshot() -> Dictionary:
+	var out: Dictionary = weapon_upgrades.duplicate(true)
+	for k in weapon_tree_ranks.keys():
+		out[k] = weapon_tree_ranks[k]
+	for k in purchased_upgrades.keys():
+		if not out.has(k):
+			out[k] = purchased_upgrades[k]
+	return out
 
 
 @rpc("authority", "call_remote", "reliable")
@@ -1660,6 +1887,9 @@ func _apply_snapshot(data: Dictionary) -> void:
 	location_id = str(data.get("location_id", location_id))
 	shared_inventory = data.get("shared_inventory", shared_inventory)
 	unlocked_weapons = data.get("unlocked_weapons", unlocked_weapons)
+	weapon_upgrades = data.get("weapon_upgrades", weapon_upgrades)
+	if weapon_upgrades == null:
+		weapon_upgrades = {}
 	barricades = data.get("barricades", barricades)
 	for bid in barricades.keys():
 		var line: Dictionary = barricades[bid]
@@ -1701,6 +1931,18 @@ func _apply_snapshot(data: Dictionary) -> void:
 	current_level_key = str(data.get("current_level_key", current_level_key))
 	survival_by_level = data.get("survival_by_level", survival_by_level)
 	last_awarded_xp = int(data.get("last_awarded_xp", last_awarded_xp))
+	purchased_upgrades = data.get("purchased_upgrades", purchased_upgrades)
+	if purchased_upgrades == null:
+		purchased_upgrades = {}
+	var gu = data.get("grenade_upgrades", grenade_upgrades)
+	if gu is Dictionary:
+		grenade_upgrades = gu
+	weapon_tree_ranks = data.get("weapon_upgrade_ranks", weapon_tree_ranks)
+	if weapon_tree_ranks == null:
+		weapon_tree_ranks = {}
+	weapon_upgrades = data.get("weapon_upgrades", weapon_upgrades)
+	if weapon_upgrades == null:
+		weapon_upgrades = {}
 	trap_inventory = data.get("trap_inventory", trap_inventory)
 	if trap_inventory == null or trap_inventory.is_empty():
 		trap_inventory = TrapSystem.starter_inventory()
@@ -1708,7 +1950,11 @@ func _apply_snapshot(data: Dictionary) -> void:
 	if placed_traps == null:
 		placed_traps = {}
 	next_trap_uid = int(data.get("next_trap_uid", next_trap_uid))
+	weapon_upgrades = data.get("weapon_upgrades", weapon_upgrades)
+	if weapon_upgrades == null:
+		weapon_upgrades = {}
 	inventory_changed.emit()
+	weapon_upgrades_changed.emit("")
 	trap_inventory_changed.emit()
 	traps_changed.emit()
 	progression_changed.emit()
@@ -1856,9 +2102,7 @@ func trigger_trap_on_zombie(cell: int, zombie: Node) -> Dictionary:
 		TrapSystem.LANDMINE:
 			if state != TrapSystem.STATE_ARMED:
 				return {"ok": false, "reason": "spent"}
-			if zombie.has_method("apply_trap_damage"):
-				zombie.apply_trap_damage(TrapSystem.MINE_DAMAGE)
-			_apply_mine_splash(cell, zombie)
+			_detonate_mine(cell, zombie)
 			placed_traps.erase(str(cell))
 			trap_triggered.emit(cell, type_id, str(zombie.name))
 			log_event("trap_triggered", {"type": type_id, "cell": cell, "exploded": true})
@@ -1868,18 +2112,93 @@ func trigger_trap_on_zombie(cell: int, zombie: Node) -> Dictionary:
 	return {"ok": false, "reason": "unknown_type"}
 
 
-func _apply_mine_splash(cell: int, source: Node) -> void:
+func grenade_upgrade_level(branch: String) -> int:
+	return clampi(int(grenade_upgrades.get(branch, 0)), 0, GRENADE_UPGRADE_MAX)
+
+
+func apply_grenade_upgrade(branch: String = "") -> bool:
+	var pick := branch
+	if pick == "" or not GRENADE_BRANCHES.has(pick):
+		pick = ""
+		for b in GRENADE_BRANCHES:
+			if grenade_upgrade_level(str(b)) < GRENADE_UPGRADE_MAX:
+				pick = str(b)
+				break
+	if pick == "" or grenade_upgrade_level(pick) >= GRENADE_UPGRADE_MAX:
+		return false
+	grenade_upgrades[pick] = grenade_upgrade_level(pick) + 1
+	inventory_changed.emit()
+	_sync_economy()
+	return true
+
+
+func _roll_grenades_into_loot(loot: Dictionary, b: BuildingData, force: Dictionary) -> void:
+	if not loot.has("ammo_grenade"):
+		loot["ammo_grenade"] = 0
+	if not loot.has("grenade_kit"):
+		loot["grenade_kit"] = 0
+	if b == null:
+		return
+	var weights: Dictionary = b.loot_weights
+	var ammo_w := float(weights.get("ammo_grenade", 0.0))
+	var kit_w := float(weights.get("grenade_kit", 0.0))
+	var ammo_roll := float(force.get("grenade_ammo_roll", rng.randf()))
+	var kit_roll := float(force.get("grenade_kit_roll", rng.randf()))
+	if ammo_w > 0.0 and ammo_roll < clampf(ammo_w * 0.28, 0.18, 0.55):
+		loot["ammo_grenade"] = int(loot.get("ammo_grenade", 0)) + rng.randi_range(1, 3)
+	if kit_w > 0.0 and kit_roll < clampf(kit_w, 0.12, 0.4):
+		loot["grenade_kit"] = int(loot.get("grenade_kit", 0)) + 1
+
+
+func _detonate_mine(cell: int, _source: Node) -> void:
 	if not is_inside_tree() or get_tree() == null:
 		return
 	var origin := TrapSystem.cell_center(cell)
-	for z in get_tree().get_nodes_in_group("zombies"):
-		if z == source or z == null or not is_instance_valid(z):
-			continue
-		if not bool(z.get("alive")):
-			continue
-		if z.global_position.distance_to(origin) <= TrapSystem.MINE_RADIUS:
-			if z.has_method("apply_trap_damage"):
-				z.apply_trap_damage(TrapSystem.MINE_SPLASH)
+	BlastSystem.apply_explosion(
+		get_tree(),
+		origin,
+		TrapSystem.MINE_DAMAGE,
+		TrapSystem.MINE_RADIUS,
+		260.0,
+		true,
+		true
+	)
+	if Net.is_server(self):
+		rpc("_rpc_grenade_boom", origin, TrapSystem.MINE_DAMAGE, TrapSystem.MINE_RADIUS, 260.0)
+
+
+func host_spawn_grenade(origin: Vector2, target: Vector2, weapon_id: String, owner_peer: int, host: Node) -> GrenadeProjectile:
+	var w: WeaponData = Catalog.get_weapon(weapon_id)
+	if w == null or host == null:
+		return null
+	var g := GrenadeProjectile.spawn(host, origin, target, w, owner_peer, true)
+	if g and Net.is_server(self):
+		rpc("_rpc_spawn_grenade", g.grenade_id, origin, target, weapon_id, owner_peer)
+	return g
+
+
+func broadcast_grenade_boom(origin: Vector2, dmg: float, rad: float, knock: float) -> void:
+	if Net.is_server(self):
+		rpc("_rpc_grenade_boom", origin, dmg, rad, knock)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _rpc_spawn_grenade(gid: int, origin: Vector2, target: Vector2, weapon_id: String, owner_peer: int) -> void:
+	if not is_inside_tree() or get_tree() == null:
+		return
+	var host: Node = BlastSystem.combat_host(get_tree())
+	if host == null:
+		host = get_tree().current_scene
+	if host == null:
+		return
+	GrenadeProjectile.spawn(host, origin, target, Catalog.get_weapon(weapon_id), owner_peer, false, gid)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _rpc_grenade_boom(origin: Vector2, _dmg: float, rad: float, _knock: float) -> void:
+	if not is_inside_tree() or get_tree() == null:
+		return
+	BlastSystem.spawn_feedback(get_tree(), origin, rad, true)
 
 
 func _sync_traps() -> void:

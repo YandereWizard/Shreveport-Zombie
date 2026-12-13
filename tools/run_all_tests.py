@@ -187,9 +187,24 @@ def capture_screenshots() -> None:
     except Exception as e:
         print("animation audit stills error", e)
     try:
+        run([sys.executable, str(ROOT / "tools" / "render_convict_hole_verify.py")], cwd=ROOT, timeout=20)
+    except Exception as e:
+        print("convict hole stills error", e)
+    try:
+        run([sys.executable, str(ROOT / "tools" / "render_aim_recoil_verify.py")], cwd=ROOT, timeout=20)
+    except Exception as e:
+        print("aim recoil stills error", e)
+    try:
         run([sys.executable, str(ROOT / "tools" / "render_integrated_smoke.py")], cwd=ROOT, timeout=30)
     except Exception as e:
         print("integrated smoke stills error", e)
+    try:
+        run([sys.executable, str(ROOT / "tools" / "render_crossbow_preview.py")], cwd=ROOT, timeout=20)
+    except Exception as e:
+        print("crossbow preview error", e)
+        run([sys.executable, str(ROOT / "tools" / "render_luger_p08.py")], cwd=ROOT, timeout=20)
+    except Exception as e:
+        print("luger p08 still error", e)
     try:
         from PIL import Image
 
@@ -249,6 +264,10 @@ def summarize(unit: dict, mp: dict) -> int:
 def main() -> int:
     os.chdir(ROOT)
     run([sys.executable, str(ROOT / "tools" / "gen_audio.py")], check=False)
+    run([sys.executable, str(ROOT / "tools" / "gen_uzi_audio.py")], check=False)
+    run([sys.executable, str(ROOT / "tools" / "extract_uzi_sprite.py")], check=False)
+    run([sys.executable, str(ROOT / "tools" / "render_uzi_preview.py")], check=False)
+    run([sys.executable, str(ROOT / "tools" / "extract_luger_p08.py")], check=False)
     run([sys.executable, str(ROOT / "tools" / "gen_art.py")], check=False)
     run([sys.executable, str(ROOT / "tools" / "gen_night_art.py")], check=False)
     run([sys.executable, str(ROOT / "tools" / "gen_residential_art.py")], check=False)
@@ -258,12 +277,21 @@ def main() -> int:
     run([sys.executable, str(ROOT / "tools" / "render_heavy_zombie_preview.py")], check=False)
     run([sys.executable, str(ROOT / "tools" / "build_fat_zombie_sheet.py")], check=False)
     run([sys.executable, str(ROOT / "tools" / "render_fat_zombie_preview.py")], check=False)
+    run([sys.executable, str(ROOT / "tools" / "build_zombie_dog_sheet.py")], check=False)
+    run([sys.executable, str(ROOT / "tools" / "render_zombie_dog_preview.py")], check=False)
+    run([sys.executable, str(ROOT / "tools" / "build_hoodie_skinny_zombie_sheet.py")], check=False)
+    run([sys.executable, str(ROOT / "tools" / "render_hoodie_skinny_preview.py")], check=False)
     run([sys.executable, str(ROOT / "tools" / "build_riot_police_sheet.py")], check=False)
-    run([sys.executable, str(ROOT / "tools" / "build_rescued_survivor_sheets.py")], check=False)
+    run([sys.executable, str(ROOT / "tools" / "rebuild_aim_arms.py")], check=False)
+    run([sys.executable, str(ROOT / "tools" / "fix_survivor_interior_holes.py")], check=False)
+    run([sys.executable, str(ROOT / "tools" / "fix_survivor_pass2_cleanup.py")], check=False)
     run([sys.executable, str(ROOT / "tools" / "render_crawl_proof.py")], check=False)
     run([sys.executable, str(ROOT / "tools" / "render_rescued_survivor_shots.py")], check=False)
-    run([sys.executable, str(ROOT / "tools" / "rebuild_aim_arms.py")], check=False)
+    run([sys.executable, str(ROOT / "tools" / "render_convict_hole_verify.py")], check=False)
+    run([sys.executable, str(ROOT / "tools" / "render_aim_recoil_verify.py")], check=False)
     run([sys.executable, str(ROOT / "tools" / "render_animation_audit.py")], check=False)
+    run([sys.executable, str(ROOT / "tools" / "render_survivor_variant_audit.py")], check=False)
+    run([sys.executable, str(ROOT / "tools" / "extract_illustrated_crossbow.py")], check=False)
     import_project()
     unit = unit_tests()
     mp = mp_tests()

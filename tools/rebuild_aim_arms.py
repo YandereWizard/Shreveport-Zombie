@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import subprocess
+import sys
 from pathlib import Path
 
 from PIL import Image
@@ -111,7 +112,30 @@ def main() -> int:
         img.save(dest)
         opaque = sum(img.getchannel("A").histogram()[21:])
         print("wrote", dest, "opaque", opaque)
+    _recolor_variant_arms()
     return 0
+
+
+def _recolor_variant_arms() -> None:
+    try:
+        from survivor_sheet_ops import recolor_arm, write_import_if_missing
+    except ImportError:
+        sys.path.insert(0, str(ROOT / "tools"))
+        from survivor_sheet_ops import recolor_arm, write_import_if_missing
+    jackets = {
+        "dee": (0.52, 0.48, 0.38),
+        "roland": (0.22, 0.46, 0.36),
+        "mike": (0.02, 0.42, 0.26),
+    }
+    for prefix, hsv in jackets.items():
+        for kind in ("small", "large", "melee"):
+            src_path = ARM_DIR / f"caleb_arm_{kind}.png"
+            if not src_path.exists():
+                continue
+            dest = ARM_DIR / f"{prefix}_arm_{kind}.png"
+            recolor_arm(Image.open(src_path).convert("RGBA"), hsv).save(dest)
+            write_import_if_missing(dest, f"uid://{prefix}arm{kind}xx")
+            print("wrote", dest)
 
 
 if __name__ == "__main__":

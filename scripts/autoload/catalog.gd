@@ -39,6 +39,19 @@ func _ensure_map_depth(loc: LocationData) -> void:
 
 
 func get_weapon(id: String) -> WeaponData:
+	var base: WeaponData = weapons.get(id)
+	if base == null:
+		return null
+	if Engine.get_main_loop() == null or GameState == null:
+		return base
+	if WeaponUpgrades.has_tree(id):
+		return WeaponUpgrades.apply(base, GameState.weapon_ranks(id))
+	if WeaponUpgrades.has_listed_tree(id):
+		return WeaponUpgrades.apply(base, GameState.purchased_upgrades_for(id))
+	return base
+
+
+func base_weapon(id: String) -> WeaponData:
 	return weapons.get(id)
 
 
@@ -84,8 +97,12 @@ func get_character(id: String) -> CharacterData:
 
 func hotkey_weapon_ids() -> PackedStringArray:
 	return PackedStringArray([
-		"pistol", "hunting_rifle", "revolver", "shotgun", "mp5", "baseball_bat", "chainsaw",
+		"pistol", "hunting_rifle", "revolver", "shotgun", "mp5", "uzi", "baseball_bat", "chainsaw", "crossbow", "luger_p08", "mosin_nagant", "m14", "double_barrel", "grenade",
 	])
+
+
+func live_weapon(id: String) -> WeaponData:
+	return get_weapon(id)
 
 
 func all_weapon_ids() -> PackedStringArray:
@@ -149,13 +166,19 @@ func _merge_dir(path: String, into: Dictionary) -> void:
 
 func _build_defaults() -> void:
 	weapons["pistol"] = _wpn("pistol", "Pistol", "Reliable 9mm. Won't win the war, but it won't jam on you either.", 18, 2.4, 180, 12, 1.15, 3.0, 1, false, 0, 780, "ammo_pistol", Color(1.0, 0.82, 0.4), 1.0)
+	weapons["luger_p08"] = _wpn("luger_p08", "Luger P08", "WWII German toggle-lock. Eight in the mag, a snappier 9mm than the porch pistol.", 22, 2.6, 240, 8, 1.35, 1.1, 1, false, 0, 920, "ammo_pistol", Color(0.92, 0.88, 0.62), 0.95)
 	weapons["revolver"] = _wpn("revolver", "Revolver", "Heavy cylinder, heavier punch. Six shots, then you're praying.", 50, 2.15, 80, 6, 2.4, 1.8, 1, false, 0, 820, "ammo_revolver", Color(1.0, 0.68, 0.24), 1.25)
 	weapons["hunting_rifle"] = _wpn("hunting_rifle", "Hunting Rifle", "Borrowed from a deer lease. One clean headshot drops them.", 68, 3.6, 60, 5, 2.4, 0.22, 1, false, 0, 1600, "ammo_rifle", Color(0.95, 0.9, 0.55), 1.7)
+	weapons["mosin_nagant"] = _wpn("mosin_nagant", "Mosin-Nagant", "Iron-sight 7.62×54R. No glass, no mercy. Work the bolt, thumb the clip.", 86, 3.35, 42, 5, 3.45, 0.32, 1, false, 0, 1480, "ammo_rifle", Color(1.0, 0.72, 0.28), 1.85)
 	weapons["shotgun"] = _wpn("shotgun", "Shotgun", "Pump-action porch-clearer. Six pellets of 00-buck, then you rack another.", 14, 1.65, 62, 6, 2.85, 8.5, 6, false, 0, 380, "ammo_shotgun", Color(1.0, 0.72, 0.28), 1.7)
+	weapons["double_barrel"] = _wpn("double_barrel", "Double-Barrel Shotgun", "Break-action 12-gauge. Two shells of 00-buck that ruin anything on the porch, then you crack it open and start over.", 20, 1.55, 110, 2, 3.55, 10.5, 8, false, 0, 300, "ammo_shotgun", Color(1.0, 0.58, 0.18, 0.96), 1.95)
 	weapons["mp5"] = _wpn("mp5", "MP5", "Tight 9mm burst. Thirty in the mag, none of them polite.", 12, 1.9, 800, 30, 1.55, 1.8, 1, false, 0, 720, "ammo_pistol", Color(1.0, 0.86, 0.42), 0.9)
+	weapons["uzi"] = _wpn("uzi", "One-Handed Uzi", "Open-bolt 9mm, one hand, no manners. Empties the stick before the muzzle comes back down.", 10, 1.85, 1250, 25, 0.55, 8.0, 1, false, 0, 540, "ammo_pistol", Color(1.0, 0.92, 0.55), 0.75)
 	weapons["assault_rifle"] = _wpn("assault_rifle", "Assault Rifle", "Full auto. Sounds like hope until the mag runs dry.", 16, 1.85, 620, 30, 1.85, 4.2, 1, false, 0, 900, "ammo_assault", Color(1.0, 0.78, 0.32), 1.1)
+	weapons["m14"] = _wpn("m14", "M14", "Wood-and-steel 7.62 battle rifle. Semi-auto, twenty in the box, none of them polite.", 28, 2.35, 360, 20, 2.05, 0.85, 1, false, 0, 1100, "ammo_rifle", Color(1.0, 0.78, 0.38, 0.95), 1.35)
 	weapons["baseball_bat"] = _wpn("baseball_bat", "Baseball Bat", "Emergency swing. When the cylinder clicks empty.", 38, 1.15, 0, 1, 0.0, 0.0, 1, true, 92, 92, "", Color(0.85, 0.8, 0.7), 0.2)
 	weapons["chainsaw"] = _wpn("chainsaw", "Chainsaw", "Hold the trigger. The bar does the talking.", 11, 1.05, 0, 1, 0.0, 0.0, 1, true, 78, 78, "", Color(0.95, 0.55, 0.18), 0.15)
+	weapons["crossbow"] = _wpn("crossbow", "Crossbow", "Crank the string, loose a bolt. It does not stop for meat or ligament — line two up and both drop.", 46, 2.6, 72, 1, 3.4, 0.35, 1, false, 0, 1100, "ammo_bolt", Color(0.78, 0.48, 0.22, 0.98), 0.55)
 	weapons["baseball_bat"].swing_seconds = 0.55
 	weapons["baseball_bat"].melee_arc_degrees = 80.0
 	weapons["baseball_bat"].knockback = 110.0
@@ -167,6 +190,10 @@ func _build_defaults() -> void:
 	weapons["pistol"].projectile_speed = 900.0
 	weapons["pistol"].falloff_start = 280.0
 	weapons["pistol"].min_damage_factor = 0.48
+	weapons["luger_p08"].recoil_degrees = 2.0
+	weapons["luger_p08"].projectile_speed = 1150.0
+	weapons["luger_p08"].falloff_start = 420.0
+	weapons["luger_p08"].min_damage_factor = 0.62
 	weapons["revolver"].recoil_degrees = 6.4
 	weapons["revolver"].projectile_speed = 820.0
 	weapons["revolver"].falloff_start = 480.0
@@ -176,28 +203,72 @@ func _build_defaults() -> void:
 	weapons["hunting_rifle"].projectile_speed = 2400.0
 	weapons["hunting_rifle"].falloff_start = 1100.0
 	weapons["hunting_rifle"].min_damage_factor = 0.92
+	weapons["mosin_nagant"].recoil_degrees = 7.6
+	weapons["mosin_nagant"].instant_headshot = true
+	weapons["mosin_nagant"].projectile_speed = 2150.0
+	weapons["mosin_nagant"].falloff_start = 980.0
+	weapons["mosin_nagant"].min_damage_factor = 0.88
+	weapons["mosin_nagant"].bolt_action = true
+	weapons["mosin_nagant"].bolt_cycle_seconds = 1.15
 	weapons["shotgun"].recoil_degrees = 7.4
 	weapons["shotgun"].projectile_speed = 620.0
 	weapons["shotgun"].falloff_start = 220.0
 	weapons["shotgun"].min_damage_factor = 0.32
+	weapons["double_barrel"].recoil_degrees = 8.8
+	weapons["double_barrel"].projectile_speed = 540.0
+	weapons["double_barrel"].falloff_start = 95.0
+	weapons["double_barrel"].min_damage_factor = 0.16
+	weapons["double_barrel"].shells_per_shot = 1
+	weapons["double_barrel"].knockback = 0.0
 	weapons["mp5"].recoil_degrees = 1.15
 	weapons["mp5"].automatic = true
 	weapons["mp5"].projectile_speed = 1050.0
 	weapons["mp5"].falloff_start = 240.0
 	weapons["mp5"].min_damage_factor = 0.42
+	weapons["uzi"].recoil_degrees = 5.2
+	weapons["uzi"].recoil_climb = 1.65
+	weapons["uzi"].automatic = true
+	weapons["uzi"].projectile_speed = 980.0
+	weapons["uzi"].falloff_start = 170.0
+	weapons["uzi"].min_damage_factor = 0.30
 	weapons["assault_rifle"].recoil_degrees = 1.55
 	weapons["assault_rifle"].automatic = true
 	weapons["assault_rifle"].projectile_speed = 1100.0
 	weapons["assault_rifle"].falloff_start = 520.0
 	weapons["assault_rifle"].min_damage_factor = 0.80
+	weapons["m14"].recoil_degrees = 3.4
+	weapons["m14"].automatic = false
+	weapons["m14"].projectile_speed = 1600.0
+	weapons["m14"].falloff_start = 680.0
+	weapons["m14"].min_damage_factor = 0.78
 	weapons["baseball_bat"].recoil_degrees = 0.0
 	weapons["baseball_bat"].projectile_speed = 0.0
 	weapons["baseball_bat"].min_damage_factor = 1.0
 	weapons["chainsaw"].recoil_degrees = 0.0
 	weapons["chainsaw"].projectile_speed = 0.0
 	weapons["chainsaw"].min_damage_factor = 1.0
+	weapons["crossbow"].recoil_degrees = 3.4
+	weapons["crossbow"].projectile_speed = 720.0
+	weapons["crossbow"].pierce_count = 2
+	weapons["crossbow"].falloff_start = 720.0
+	weapons["crossbow"].min_damage_factor = 0.84
+	weapons["grenade"] = _wpn("grenade", "Grenade", "Pineapple from the firehouse locker. Cook it, bounce it down Airline Dr., don't be standing on it.", 120, 1.0, 52, 1, 0.8, 0.0, 1, false, 0, 520, "ammo_grenade", Color(1.0, 0.48, 0.16), 0.4)
+	weapons["grenade"].is_throwable = true
+	weapons["grenade"].fuse_seconds = 1.35
+	weapons["grenade"].blast_radius = 168.0
+	weapons["grenade"].blast_damage = 120.0
+	weapons["grenade"].throw_speed = 440.0
+	weapons["grenade"].bounce_restitution = 0.46
+	weapons["grenade"].min_air_seconds = 0.16
+	weapons["grenade"].knockback = 380.0
+	weapons["grenade"].recoil_degrees = 0.0
+	weapons["grenade"].projectile_speed = 440.0
+	weapons["grenade"].falloff_start = 0.0
+	weapons["grenade"].min_damage_factor = 0.28
 
 	zombies["standard"] = _zom("standard", "Standard Zombie", 40.0, 90.0, false, 0.0, false, 8.0, 1.2, 12.0, 20.0, Color(0.2, 0.24, 0.16), Color(0.7, 0.12, 0.08))
+	## Same combat stats / hitboxes as the tank-top skinny walker; hoodie is a skin set.
+	zombies["hoodie_skinny"] = _zom("hoodie_skinny", "Hoodie Skinny Zombie", 40.0, 90.0, false, 0.0, false, 8.0, 1.2, 12.0, 20.0, Color(0.16, 0.18, 0.20), Color(0.7, 0.12, 0.08))
 	zombies["armored"] = _zom("armored", "Armored Zombie", 34.0, 130.0, true, 46.0, false, 10.0, 1.3, 14.0, 24.0, Color(0.18, 0.2, 0.22), Color(0.55, 0.1, 0.08))
 	zombies["armed"] = _zom("armed", "Armed Zombie", 38.0, 100.0, false, 0.0, true, 9.0, 1.1, 16.0, 34.0, Color(0.24, 0.2, 0.14), Color(0.75, 0.18, 0.08))
 	## ~2.78× standard body HP. Head hitbox / headshot multiplier / overkill stay identical.
@@ -211,6 +282,11 @@ func _build_defaults() -> void:
 	riot.body_armor = true
 	riot.helmet_absorb = 1.0
 	zombies["riot_police"] = riot
+	## Fastest roster threat: always-sprinting quadruped, low HP, bite/lunge.
+	var dog: ZombieData = _zom("zombie_dog", "Zombie Dog", 82.0, 48.0, false, 0.0, false, 9.0, 0.72, 16.0, 26.0, Color(0.22, 0.20, 0.16), Color(0.72, 0.14, 0.08))
+	dog.groan_interval_min = 1.5
+	dog.groan_interval_max = 2.8
+	zombies["zombie_dog"] = dog
 
 	characters["convict"] = _chr("convict", "The Convict", "Recently released", "Did his time. The pager still thinks someone is coming to pick him up. They aren't.", Color(0.42, 0.28, 0.18), Color(0.72, 0.42, 0.16), 26, 62)
 	characters["big_mike"] = _chr("big_mike", "Big Mike", "Neighborhood tough", "Loud enough that the dead might actually listen. This is his street.", Color(0.28, 0.22, 0.2), Color(0.55, 0.18, 0.14), 34, 70)
@@ -228,20 +304,20 @@ func _build_defaults() -> void:
 	})
 	buildings["pawn"] = _bldg("pawn", "Barksdale Pawn", "Guns behind cracked glass. The clerk is long gone.", 3, 0.14, {
 		"food": 0.4, "ammo_pistol": 2.0, "ammo_revolver": 1.8, "materials": 1.0, "misc": 2.2, "weapon": 0.9
-	}, PackedStringArray(["revolver", "shotgun", "mp5", "baseball_bat"]), Vector2(224, 118), {
+	}, PackedStringArray(["revolver", "shotgun", "mp5", "uzi", "baseball_bat", "crossbow", "luger_p08"]), Vector2(224, 118), {
 		"hour_cost": 2, "building_type": "Pawn", "loot_hint": "Handguns, tools, jewelry trays",
 		"gun_chance": 0.22, "supplies_min": 8, "supplies_max": 16,
 	})
 	buildings["hardware"] = _bldg("hardware", "Shreveport Hardware", "Lumber, nails, a wall of hammers. The porch could use all of it.", 2, 0.12, {
-		"food": 0.5, "materials": 4.0, "misc": 1.4, "ammo_pistol": 0.4, "weapon": 0.35
-	}, PackedStringArray(["baseball_bat", "chainsaw"]), Vector2(412, 118), {
-		"hour_cost": 2, "building_type": "Hardware", "loot_hint": "Boards, nails, hand tools, traps",
+		"food": 0.5, "materials": 4.0, "misc": 1.4, "ammo_pistol": 0.4, "ammo_grenade": 1.2, "weapon": 0.35, "grenade_kit": 0.28
+	}, PackedStringArray(["baseball_bat", "chainsaw", "grenade"]), Vector2(412, 118), {
+		"hour_cost": 2, "building_type": "Hardware", "loot_hint": "Boards, nails, hand tools, traps, grenades",
 		"gun_chance": 0.14, "supplies_min": 8, "supplies_max": 16,
 		"trap_chance": 0.55,
 	})
 	buildings["garage"] = _bldg("garage", "Auto Repair", "Mike's cousin kept tools and a locked cabinet. Something in there still rattles.", 3, 0.12, {
 		"food": 0.6, "ammo_shotgun": 1.8, "ammo_rifle": 1.4, "ammo_assault": 0.9, "materials": 3.2, "misc": 1.0, "weapon": 0.7
-	}, PackedStringArray(["shotgun", "assault_rifle", "hunting_rifle", "chainsaw"]), Vector2(600, 118), {
+	}, PackedStringArray(["shotgun", "assault_rifle", "hunting_rifle", "chainsaw", "crossbow"]), Vector2(600, 118), {
 		"hour_cost": 2, "building_type": "Garage", "loot_hint": "Tools, batteries, long guns, wire",
 		"gun_chance": 0.20, "supplies_min": 8, "supplies_max": 16,
 		"trap_chance": 0.42,
@@ -266,20 +342,20 @@ func _build_defaults() -> void:
 	})
 	buildings["firehouse"] = _bldg("firehouse", "Firehouse Annex", "The engines rolled and never came back. Lockers, axes, a radio.", 3, 0.17, {
 		"food": 1.2, "meds": 2.0, "materials": 2.2, "ammo_pistol": 1.0, "weapon": 0.4
-	}, PackedStringArray(["shotgun", "baseball_bat", "chainsaw"]), Vector2(412, 210), {
+	}, PackedStringArray(["shotgun", "baseball_bat", "chainsaw", "m14"]), Vector2(412, 210), {
 		"hour_cost": 2, "building_type": "Civic", "loot_hint": "Axes, med kits, turnout gear, mines",
 		"gun_chance": 0.18, "supplies_min": 8, "supplies_max": 16,
 		"trap_chance": 0.40,
 	})
 	buildings["houses"] = _bldg("houses", "Highland Duplexes", "Neighbors who didn't make it. Kitchens, closets, a kid's bat in the hall.", 1, 0.22, {
 		"food": 2.2, "ammo_pistol": 1.1, "meds": 1.6, "materials": 2.4, "misc": 1.8, "weapon": 0.45
-	}, PackedStringArray(["baseball_bat", "hunting_rifle"]), Vector2(600, 210), {
+	}, PackedStringArray(["baseball_bat", "hunting_rifle", "crossbow"]), Vector2(600, 210), {
 		"hour_cost": 2, "building_type": "Residences", "loot_hint": "Pantries, closets, a hallway bat",
 		"gun_chance": 0.18, "supplies_min": 8, "supplies_max": 16,
 	})
 	buildings["storage"] = _bldg("storage", "Mini-Storage", "Unit 14B is still padlocked. The rest are already gutted.", 2, 0.15, {
 		"food": 1.0, "materials": 2.8, "misc": 2.6, "ammo_rifle": 0.8, "weapon": 0.5
-	}, PackedStringArray(["hunting_rifle", "baseball_bat"]), Vector2(788, 210), {
+	}, PackedStringArray(["hunting_rifle", "mosin_nagant", "baseball_bat"]), Vector2(788, 210), {
 		"hour_cost": 2, "building_type": "Storage", "loot_hint": "Crates, camping gear, hidden caches",
 		"gun_chance": 0.18, "supplies_min": 8, "supplies_max": 16,
 	})
@@ -291,7 +367,7 @@ func _build_defaults() -> void:
 	})
 	buildings["sporting"] = _bldg("sporting", "Sporting Goods", "Deer season never ended. The rifle case is the whole argument.", 3, 0.13, {
 		"food": 0.7, "ammo_rifle": 2.6, "ammo_shotgun": 2.0, "materials": 1.0, "weapon": 0.85
-	}, PackedStringArray(["hunting_rifle", "shotgun", "mp5"]), Vector2(224, 302), {
+	}, PackedStringArray(["hunting_rifle", "shotgun", "mp5", "uzi", "crossbow", "luger_p08"]), Vector2(224, 302), {
 		"hour_cost": 2, "building_type": "Sporting", "loot_hint": "Rifles, shells, camping stoves",
 		"gun_chance": 0.22, "supplies_min": 8, "supplies_max": 16,
 	})
@@ -315,13 +391,13 @@ func _build_defaults() -> void:
 	})
 	buildings["motel"] = _bldg("motel", "Roadside Motel", "Doors kicked. Ice machine humming on nothing. Nightstand drawers.", 2, 0.21, {
 		"food": 1.4, "meds": 1.0, "misc": 2.2, "ammo_pistol": 1.1, "weapon": 0.4
-	}, PackedStringArray(["revolver", "pistol"]), Vector2(36, 394), {
-		"hour_cost": 2, "building_type": "Lodging", "loot_hint": "Mini-fridges, luggage, a night clerk's pistol",
+	}, PackedStringArray(["revolver", "pistol", "luger_p08"]), Vector2(36, 394), {
+		"hour_cost": 2, "building_type": "Lodging", "loot_hint": "Mini-fridges, luggage, a night clerk's pistol, a war souvenir",
 		"gun_chance": 0.18, "supplies_min": 8, "supplies_max": 16,
 	})
 	buildings["liquor"] = _bldg("liquor", "Package Store", "The front window is a mosaic. Back room still has cases.", 2, 0.15, {
 		"food": 1.8, "misc": 2.8, "ammo_pistol": 0.8, "materials": 0.5, "weapon": 0.3
-	}, PackedStringArray(["revolver", "baseball_bat"]), Vector2(224, 394), {
+	}, PackedStringArray(["revolver", "baseball_bat", "double_barrel"]), Vector2(224, 394), {
 		"hour_cost": 1, "building_type": "Liquor", "loot_hint": "Bottles, cash drawer, a sawed display",
 		"gun_chance": 0.16, "supplies_min": 4, "supplies_max": 8,
 	})
@@ -333,13 +409,13 @@ func _build_defaults() -> void:
 	})
 	buildings["warehouse"] = _bldg("warehouse", "Freight Warehouse", "Pallets and a night watchman's locker. Echoes like a church.", 4, 0.14, {
 		"food": 1.6, "materials": 3.4, "ammo_assault": 1.4, "ammo_shotgun": 1.2, "misc": 1.2, "weapon": 0.7
-	}, PackedStringArray(["assault_rifle", "shotgun", "mp5"]), Vector2(600, 394), {
+	}, PackedStringArray(["assault_rifle", "shotgun", "mp5", "uzi"]), Vector2(600, 394), {
 		"hour_cost": 3, "building_type": "Warehouse", "loot_hint": "Pallets, a watchman's rifle, diesel cans",
 		"gun_chance": 0.20, "supplies_min": 12, "supplies_max": 24,
 	})
 	buildings["business"] = _bldg("business", "Closed Tax Office", "Line Avenue. Armed once, maybe still. Bad idea. Good shelves.", 4, 0.18, {
 		"food": 0.8, "ammo_pistol": 1.5, "ammo_revolver": 1.2, "ammo_assault": 1.6, "meds": 2.0, "materials": 1.1, "misc": 0.9, "weapon": 0.85
-	}, PackedStringArray(["assault_rifle", "revolver", "hunting_rifle"]), Vector2(788, 394), {
+	}, PackedStringArray(["assault_rifle", "revolver", "hunting_rifle", "mosin_nagant"]), Vector2(788, 394), {
 		"hour_cost": 3, "building_type": "Office", "loot_hint": "Locked drawers, a security pistol, paper for kindling",
 		"gun_chance": 0.22, "supplies_min": 12, "supplies_max": 24,
 	})
@@ -352,21 +428,21 @@ func _build_defaults() -> void:
 	survivors["june"] = _surv("june", "June", "Creswell teacher. Quieter than the rifle she found.", 44, 0.85, 15, "hunting_rifle", "rescued_dee")
 
 	nights[1] = _night(1, "Night 1 — First Watch", "They found the street. Not many. Enough.", 3.2, 1.0, [
-		{"delay": 1.5, "spawns": [{"type": "standard", "count": 2, "interval": 1.3, "lane": 0}, {"type": "standard", "count": 2, "interval": 1.4, "lane": 2}]},
-		{"delay": 9.0, "spawns": [{"type": "standard", "count": 3, "interval": 1.1, "lane": 1}, {"type": "standard", "count": 2, "interval": 1.15, "lane": 3}, {"type": "fat", "count": 1, "interval": 1.6, "lane": 2}]},
-		{"delay": 18.0, "spawns": [{"type": "standard", "count": 2, "interval": 0.9, "lane": 0}, {"type": "standard", "count": 3, "interval": 0.95, "lane": 2}, {"type": "fat", "count": 1, "interval": 1.4, "lane": 1}]},
+		{"delay": 1.5, "spawns": [{"type": "standard", "count": 2, "interval": 1.3, "lane": 0}, {"type": "hoodie_skinny", "count": 1, "interval": 1.35, "lane": 1}, {"type": "standard", "count": 2, "interval": 1.4, "lane": 2}]},
+		{"delay": 9.0, "spawns": [{"type": "standard", "count": 3, "interval": 1.1, "lane": 1}, {"type": "standard", "count": 2, "interval": 1.15, "lane": 3}, {"type": "fat", "count": 1, "interval": 1.6, "lane": 2}, {"type": "hoodie_skinny", "count": 1, "interval": 1.2, "lane": 0}]},
+		{"delay": 18.0, "spawns": [{"type": "standard", "count": 2, "interval": 0.9, "lane": 0}, {"type": "standard", "count": 3, "interval": 0.95, "lane": 2}, {"type": "fat", "count": 1, "interval": 1.4, "lane": 1}, {"type": "zombie_dog", "count": 1, "interval": 0.4, "lane": 3}]},
 	])
 	nights[2] = _night(2, "Night 2 — Helmets & Hardware", "Someone in a riot lid. Someone still holding a gun like it matters. Something heavier is coming up the yard.", 2.6, 1.35, [
-		{"delay": 1.0, "spawns": [{"type": "standard", "count": 3, "interval": 1.0, "lane": 0}, {"type": "standard", "count": 2, "interval": 1.05, "lane": 2}]},
-		{"delay": 8.0, "spawns": [{"type": "armored", "count": 1, "interval": 1.6, "lane": 1}, {"type": "armored", "count": 1, "interval": 1.7, "lane": 3}, {"type": "heavy", "count": 1, "interval": 1.8, "lane": 2}, {"type": "fat", "count": 1, "interval": 1.7, "lane": 0}, {"type": "standard", "count": 2, "interval": 0.9, "lane": 0}, {"type": "standard", "count": 2, "interval": 0.95, "lane": 2}]},
-		{"delay": 16.0, "spawns": [{"type": "armed", "count": 1, "interval": 0.2, "lane": 1}, {"type": "standard", "count": 3, "interval": 0.8, "lane": 0}, {"type": "standard", "count": 3, "interval": 0.85, "lane": 3}]},
-		{"delay": 26.0, "spawns": [{"type": "armored", "count": 1, "interval": 1.2, "lane": 0}, {"type": "armored", "count": 1, "interval": 1.3, "lane": 2}, {"type": "heavy", "count": 1, "interval": 1.4, "lane": 1}, {"type": "fat", "count": 1, "interval": 1.35, "lane": 3}, {"type": "standard", "count": 3, "interval": 0.75, "lane": 1}, {"type": "standard", "count": 2, "interval": 0.8, "lane": 3}]},
+		{"delay": 1.0, "spawns": [{"type": "standard", "count": 3, "interval": 1.0, "lane": 0}, {"type": "hoodie_skinny", "count": 1, "interval": 1.02, "lane": 1}, {"type": "standard", "count": 2, "interval": 1.05, "lane": 2}]},
+		{"delay": 8.0, "spawns": [{"type": "armored", "count": 1, "interval": 1.6, "lane": 1}, {"type": "armored", "count": 1, "interval": 1.7, "lane": 3}, {"type": "heavy", "count": 1, "interval": 1.8, "lane": 2}, {"type": "fat", "count": 1, "interval": 1.7, "lane": 0}, {"type": "zombie_dog", "count": 1, "interval": 0.35, "lane": 1}, {"type": "standard", "count": 2, "interval": 0.9, "lane": 0}, {"type": "hoodie_skinny", "count": 1, "interval": 0.92, "lane": 1}, {"type": "standard", "count": 2, "interval": 0.95, "lane": 2}]},
+		{"delay": 16.0, "spawns": [{"type": "armed", "count": 1, "interval": 0.2, "lane": 1}, {"type": "standard", "count": 3, "interval": 0.8, "lane": 0}, {"type": "hoodie_skinny", "count": 1, "interval": 0.82, "lane": 2}, {"type": "standard", "count": 3, "interval": 0.85, "lane": 3}]},
+		{"delay": 26.0, "spawns": [{"type": "armored", "count": 1, "interval": 1.2, "lane": 0}, {"type": "armored", "count": 1, "interval": 1.3, "lane": 2}, {"type": "heavy", "count": 1, "interval": 1.4, "lane": 1}, {"type": "fat", "count": 1, "interval": 1.35, "lane": 3}, {"type": "zombie_dog", "count": 2, "interval": 0.45, "lane": 2}, {"type": "standard", "count": 3, "interval": 0.75, "lane": 1}, {"type": "hoodie_skinny", "count": 1, "interval": 0.78, "lane": 2}, {"type": "standard", "count": 2, "interval": 0.8, "lane": 3}]},
 	])
 	nights[3] = _night(3, "Night 3 — The Porch Goes", "If the furniture holds, you get a morning. If it doesn't, you get a yard full of teeth. Riot lids on the street.", 2.0, 1.8, [
-		{"delay": 0.8, "spawns": [{"type": "standard", "count": 3, "interval": 0.7, "lane": 0}, {"type": "standard", "count": 3, "interval": 0.72, "lane": 2}]},
-		{"delay": 7.0, "spawns": [{"type": "armored", "count": 2, "interval": 1.0, "lane": 1}, {"type": "armored", "count": 1, "interval": 1.05, "lane": 3}, {"type": "armed", "count": 1, "interval": 0.2, "lane": 0}, {"type": "heavy", "count": 1, "interval": 1.25, "lane": 2}, {"type": "fat", "count": 1, "interval": 1.3, "lane": 0}, {"type": "riot_police", "count": 1, "interval": 1.4, "lane": 2}]},
-		{"delay": 14.0, "spawns": [{"type": "standard", "count": 4, "interval": 0.55, "lane": 0}, {"type": "standard", "count": 4, "interval": 0.58, "lane": 2}, {"type": "armored", "count": 1, "interval": 1.1, "lane": 1}, {"type": "armored", "count": 1, "interval": 1.15, "lane": 3}, {"type": "riot_police", "count": 1, "interval": 1.25, "lane": 0}]},
-		{"delay": 22.0, "spawns": [{"type": "armed", "count": 1, "interval": 1.4, "lane": 0}, {"type": "armed", "count": 1, "interval": 1.5, "lane": 2}, {"type": "standard", "count": 4, "interval": 0.5, "lane": 1}, {"type": "standard", "count": 3, "interval": 0.52, "lane": 3}, {"type": "armored", "count": 2, "interval": 0.9, "lane": 0}, {"type": "armored", "count": 1, "interval": 0.95, "lane": 2}, {"type": "heavy", "count": 2, "interval": 1.1, "lane": 3}, {"type": "fat", "count": 1, "interval": 1.15, "lane": 2}, {"type": "riot_police", "count": 2, "interval": 1.1, "lane": 1}]},
+		{"delay": 0.8, "spawns": [{"type": "standard", "count": 3, "interval": 0.7, "lane": 0}, {"type": "hoodie_skinny", "count": 1, "interval": 0.71, "lane": 1}, {"type": "standard", "count": 3, "interval": 0.72, "lane": 2}]},
+		{"delay": 7.0, "spawns": [{"type": "armored", "count": 2, "interval": 1.0, "lane": 1}, {"type": "armored", "count": 1, "interval": 1.05, "lane": 3}, {"type": "armed", "count": 1, "interval": 0.2, "lane": 0}, {"type": "heavy", "count": 1, "interval": 1.25, "lane": 2}, {"type": "fat", "count": 1, "interval": 1.3, "lane": 0}, {"type": "zombie_dog", "count": 2, "interval": 0.3, "lane": 3}, {"type": "hoodie_skinny", "count": 1, "interval": 1.32, "lane": 3}, {"type": "riot_police", "count": 1, "interval": 1.4, "lane": 2}]},
+		{"delay": 14.0, "spawns": [{"type": "standard", "count": 4, "interval": 0.55, "lane": 0}, {"type": "standard", "count": 4, "interval": 0.58, "lane": 2}, {"type": "hoodie_skinny", "count": 1, "interval": 0.6, "lane": 3}, {"type": "armored", "count": 1, "interval": 1.1, "lane": 1}, {"type": "armored", "count": 1, "interval": 1.15, "lane": 3}, {"type": "riot_police", "count": 1, "interval": 1.25, "lane": 0}]},
+		{"delay": 22.0, "spawns": [{"type": "armed", "count": 1, "interval": 1.4, "lane": 0}, {"type": "armed", "count": 1, "interval": 1.5, "lane": 2}, {"type": "standard", "count": 4, "interval": 0.5, "lane": 1}, {"type": "hoodie_skinny", "count": 2, "interval": 0.51, "lane": 0}, {"type": "standard", "count": 3, "interval": 0.52, "lane": 3}, {"type": "armored", "count": 2, "interval": 0.9, "lane": 0}, {"type": "armored", "count": 1, "interval": 0.95, "lane": 2}, {"type": "heavy", "count": 2, "interval": 1.1, "lane": 3}, {"type": "fat", "count": 1, "interval": 1.15, "lane": 2}, {"type": "zombie_dog", "count": 2, "interval": 0.28, "lane": 0}, {"type": "riot_police", "count": 2, "interval": 1.1, "lane": 1}]},
 	])
 
 	radio_lines = [

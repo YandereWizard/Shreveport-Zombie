@@ -17,6 +17,7 @@ const TRACER_MIN_LENGTH := 14.0
 const TRACER_MIN_ALPHA := 0.94
 const KICK_RECOVER := 28.0
 const AUTO_RPM := 400.0
+const BURST_HEAT_DECAY := 7.5
 
 
 static func is_automatic(weapon: WeaponData) -> bool:
@@ -53,6 +54,42 @@ static func recoil_degrees(weapon: WeaponData) -> float:
 
 static func kick_pixels(weapon: WeaponData) -> float:
 	return recoil_degrees(weapon) * 2.2
+
+
+static func kick_pixels_to_degrees(kick: float) -> float:
+	return kick / 2.2
+
+
+## Extra muzzle/arm rotation from the decaying visual kick. Shared by the
+## player and rescued survivors so the overlay sleeve and the gun climb
+## together; never translate the weapon sprite for recoil.
+static func visual_aim(aim: float, kick_pixels: float, facing: float) -> float:
+	if kick_pixels <= 0.001:
+		return aim
+	return apply_recoil(aim, kick_pixels_to_degrees(kick_pixels), facing)
+
+
+static func recoil_climb(weapon: WeaponData) -> float:
+	if weapon == null:
+		return 0.0
+	if "recoil_climb" in weapon:
+		return maxf(0.0, float(weapon.recoil_climb))
+	return 0.0
+
+
+static func effective_spread(weapon: WeaponData, burst_heat: float = 0.0) -> float:
+	if weapon == null:
+		return 0.0
+	return float(weapon.spread_degrees) + recoil_climb(weapon) * maxf(0.0, burst_heat)
+
+
+static func effective_recoil(weapon: WeaponData, burst_heat: float = 0.0) -> float:
+	var heat := maxf(0.0, burst_heat)
+	return recoil_degrees(weapon) + recoil_climb(weapon) * 0.55 * heat
+
+
+static func decay_burst_heat(heat: float, delta: float) -> float:
+	return maxf(0.0, heat - BURST_HEAT_DECAY * delta)
 
 
 static func aiming_left(angle: float) -> bool:
@@ -129,6 +166,10 @@ static func tracer_color_for_shot(weapon: WeaponData, _distance: float = 0.0) ->
 	return visible_tracer_color(raw)
 
 
+static func is_bolt_weapon(weapon: WeaponData) -> bool:
+	return CombatResolver.is_bolt_weapon(weapon)
+
+
 static func tracer_endpoints(from: Vector2, to: Vector2) -> PackedVector2Array:
 	var delta := to - from
 	if delta.length() < TRACER_MIN_LENGTH:
@@ -137,9 +178,9 @@ static func tracer_endpoints(from: Vector2, to: Vector2) -> PackedVector2Array:
 	return PackedVector2Array([from, to])
 
 
-static func pellet_shot_angles(weapon: WeaponData, angle: float) -> PackedFloat32Array:
+static func pellet_shot_angles(weapon: WeaponData, angle: float, burst_heat: float = 0.0) -> PackedFloat32Array:
 	var n := 1 if weapon == null else maxi(int(weapon.pellet_count), 1)
-	var spread := 0.0 if weapon == null else deg_to_rad(float(weapon.spread_degrees))
+	var spread := 0.0 if weapon == null else deg_to_rad(effective_spread(weapon, burst_heat))
 	var out := PackedFloat32Array()
 	for i in n:
 		var off := 0.0
@@ -183,6 +224,44 @@ static func make_tracer_line(from: Vector2, to: Vector2, color: Color, hit: bool
 
 static func spawn_tracer(host: Node, from: Vector2, to: Vector2, color: Color, hit: bool) -> Line2D:
 	var line := make_tracer_line(from, to, color, hit)
+	return _attach_tracer(host, line)
+
+
+static func make_bolt_tracer(from: Vector2, to: Vector2, color: Color, hit: bool) -> Line2D:
+	var line := make_tracer_line(from, to, color, hit)
+	line.name = "BoltTracer"
+	line.width = 3.6 if hit else 3.2
+	line.begin_cap_mode = Line2D.LINE_CAP_BOX
+	line.end_cap_mode = Line2D.LINE_CAP_BOX
+	var bolt := Sprite2D.new()
+	bolt.name = "BoltSprite"
+	bolt.texture = SpriteFactory.bolt_projectile_texture()
+	bolt.centered = true
+	bolt.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	if bolt.texture and bolt.texture.get_width() > 40:
+		var s := 28.0 / float(bolt.texture.get_width())
+		bolt.scale = Vector2(s, s)
+	var pts := tracer_endpoints(from, to)
+	var delta: Vector2 = pts[1] - pts[0]
+	bolt.rotation = delta.angle()
+	bolt.position = pts[1]
+	bolt.z_index = 1
+	line.add_child(bolt)
+	return line
+
+
+static func spawn_bolt_tracer(host: Node, from: Vector2, to: Vector2, color: Color, hit: bool) -> Line2D:
+	var line := make_bolt_tracer(from, to, color, hit)
+	return _attach_tracer(host, line)
+
+
+static func spawn_shot_tracer(host: Node, from: Vector2, to: Vector2, color: Color, hit: bool, weapon: WeaponData = null) -> Line2D:
+	if is_bolt_weapon(weapon):
+		return spawn_bolt_tracer(host, from, to, color, hit)
+	return spawn_tracer(host, from, to, color, hit)
+
+
+static func _attach_tracer(host: Node, line: Line2D) -> Line2D:
 	if host == null or not host.is_inside_tree():
 		return line
 	var tree := host.get_tree()
@@ -194,21 +273,27 @@ static func spawn_tracer(host: Node, from: Vector2, to: Vector2, color: Color, h
 			parent = tree.root
 	parent.add_child(line)
 	var life := TRACER_LIFE_TEST if GameState.test_mode else TRACER_LIFE
+	if is_bolt_weapon_line(line):
+		life *= 1.35
 	if tree:
 		var t := tree.create_timer(life)
 		t.timeout.connect(line.queue_free)
 	return line
 
 
-static func spawn_predicted_tracers(host: Node, origin: Vector2, angle: float, weapon: WeaponData) -> Array:
+static func is_bolt_weapon_line(line: Line2D) -> bool:
+	return line != null and (line.name == "BoltTracer" or line.get_node_or_null("BoltSprite") != null)
+
+
+static func spawn_predicted_tracers(host: Node, origin: Vector2, angle: float, weapon: WeaponData, burst_heat: float = 0.0) -> Array:
 	var spawned: Array = []
 	if weapon == null or weapon.is_melee:
 		return spawned
 	var color := tracer_color_for_shot(weapon)
 	var travel := tracer_travel(weapon)
-	for pellet_angle in pellet_shot_angles(weapon, angle):
+	for pellet_angle in pellet_shot_angles(weapon, angle, burst_heat):
 		var dir := Vector2.from_angle(pellet_angle)
-		var line := spawn_tracer(host, origin, origin + dir * travel, color, false)
+		var line := spawn_shot_tracer(host, origin, origin + dir * travel, color, false, weapon)
 		if line:
 			spawned.append(line)
 	return spawned

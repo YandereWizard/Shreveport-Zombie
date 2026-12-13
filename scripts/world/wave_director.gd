@@ -100,7 +100,11 @@ func _spawn(type_id: String, lane: int, force_sprinter: bool = false) -> void:
 	var z: Node2D = scene.instantiate()
 	z.type_id = type_id
 	z.lane = lane
-	var sprinter := force_sprinter or ZombiePacing.should_spawn_sprinter(elapsed, duration_for(night), randf())
+	var sprinter := (
+		force_sprinter
+		or type_id == "zombie_dog"
+		or ZombiePacing.should_spawn_sprinter(elapsed, duration_for(night), randf())
+	)
 	z.is_sprinter = sprinter
 	z.starts_running = sprinter
 	var loc_id: String = str(map_info.get("location_id", GameState.location_id))

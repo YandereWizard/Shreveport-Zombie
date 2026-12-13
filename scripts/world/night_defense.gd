@@ -66,8 +66,9 @@ func _setup_inputs() -> void:
 	_ensure_key("weapon_prev", [KEY_Q, KEY_COMMA])
 	_ensure_key("pause", [KEY_ESCAPE])
 	_ensure_key("radio_toggle", [KEY_T])
-	for i in range(8):
-		_ensure_key("weapon_%d" % (i + 1), [KEY_1 + i])
+	var weapon_keys := [KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_7, KEY_8, KEY_9, KEY_0, KEY_MINUS, KEY_EQUAL, KEY_BRACKETLEFT, KEY_G]
+	for i in range(weapon_keys.size()):
+		_ensure_key("weapon_%d" % (i + 1), [weapon_keys[i]])
 	_ensure_key("trap_bear", [KEY_B])
 	_ensure_key("trap_wire", [KEY_V])
 	_ensure_key("trap_mine", [KEY_M])
@@ -145,6 +146,7 @@ func _spawn_players() -> void:
 		if Net.has_peer(p):
 			p.set_multiplayer_authority(int(pid))
 		i += 1
+	_spread_defender_crowd()
 
 
 func spawn_rescued_survivors() -> void:
@@ -176,20 +178,45 @@ func _spawn_survivors() -> void:
 		n.name = "Survivor_%s" % sid
 		n.set("survivor_id", sid)
 		n.set("post_id", post)
-		n.set("follow_index", follow_i)
 		var slot := SurvivorPosts.slot_by_id(post)
 		if not slot.is_empty():
+			n.set("follow_index", 0)
 			n.position = slot.pos
 			n.set("facing", float(slot.get("facing", -1.0)))
 			n.set("home_pos", slot.pos)
 		else:
+			n.set("follow_index", follow_i)
 			var face := -1.0
 			n.position = SurvivorPosts.follow_target(leader_pos, follow_i, face)
 			n.set("facing", face)
+			follow_i += 1
 		survivors_root.add_child(n, true)
 		if Net.has_peer(n):
 			n.set_multiplayer_authority(1)
-		follow_i += 1
+	_spread_defender_crowd()
+
+
+func _spread_defender_crowd() -> void:
+	var nodes: Array = []
+	if players_root:
+		for p in players_root.get_children():
+			if p is Node2D:
+				nodes.append(p)
+	if survivors_root:
+		for child in survivors_root.get_children():
+			if child is Node2D:
+				nodes.append(child)
+	if nodes.size() < 2:
+		return
+	var pts: Array = []
+	for n in nodes:
+		pts.append((n as Node2D).global_position)
+	var spread: Array = SurvivorPosts.separate_crowd(pts, str(GameState.location_id))
+	for i in range(mini(nodes.size(), spread.size())):
+		var n: Node2D = nodes[i]
+		n.global_position = spread[i]
+		if str(n.get("post_id")) != "":
+			n.set("home_pos", spread[i])
 
 
 func _unhandled_input(event: InputEvent) -> void:

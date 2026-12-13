@@ -11,6 +11,7 @@ OUT = Path("/opt/cursor/artifacts")
 CALEB = ROOT / "assets/sprites/survivors/survivor_base_sheet.png"
 DEE = ROOT / "assets/sprites/survivors/survivor_dee_sheet.png"
 ROLAND = ROOT / "assets/sprites/survivors/survivor_roland_sheet.png"
+MIKE = ROOT / "assets/sprites/survivors/survivor_mike_sheet.png"
 ZOMBIE = ROOT / "assets/sprites/zombies/skinny_zombie_sheet.png"
 CELL = 160
 
@@ -62,10 +63,11 @@ def write_comparison() -> Path:
     label = _font(18)
     draw.text((36, 18), "Rescued survivors vs Caleb vs zombie", font=title, fill=(210, 168, 92, 255))
     cols = [
-        (idle_cell(CALEB), "Caleb (PC #1)", (20, 70, 320, 470)),
-        (idle_cell(DEE), "Dee — teal nurse", (330, 70, 630, 470)),
-        (idle_cell(ROLAND), "Roland — olive millwright", (640, 70, 940, 470)),
-        (z_idle(ZOMBIE), "Skinny zombie", (950, 70, 1250, 470)),
+        (idle_cell(CALEB), "Caleb (PC #1)", (16, 70, 268, 470)),
+        (idle_cell(MIKE) if MIKE.exists() else idle_cell(CALEB), "Big Mike (PC #2)", (276, 70, 528, 470)),
+        (idle_cell(DEE), "Dee — teal nurse", (536, 70, 788, 470)),
+        (idle_cell(ROLAND), "Roland — millwright", (796, 70, 1048, 470)),
+        (z_idle(ZOMBIE), "Skinny zombie", (1056, 70, 1264, 470)),
     ]
     for im, name, box in cols:
         x0, y0, x1, y1 = box
@@ -194,6 +196,12 @@ def main() -> None:
     OUT.mkdir(parents=True, exist_ok=True)
     write_comparison()
     write_follow_lineup()
+    try:
+        import render_survivor_variant_audit
+
+        render_survivor_variant_audit.main()
+    except Exception as e:
+        print("variant audit stills error", e)
     # Always emit labeled stills; Godot capture overwrites these later if it
     # produced a larger real screenshot.
     maybe_write_if_missing("pre_night_survivor_setup.png", write_setup_screen)

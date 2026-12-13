@@ -787,11 +787,16 @@ def main() -> int:
         if (mi[:, :, 3] > 40).sum() < (processed[(0, col)][:, :, 3] > 40).sum() * 0.72:
             processed[(10, col)] = processed[(0, col)].copy()
 
+    sys.path.insert(0, str(ROOT / "tools"))
+    from chroma_key_flood import fill_interior_rgba  # noqa: E402
+
     for (row, col), img in processed.items():
         # Final grounded-foot snap: do not let dips drag boots.
         if row in (0, 1, 2, 3, 4, 5, 7, 8, 9, 10, 11) and lowest_opaque_y(img) not in range(140, 152):
             pass
-        put(out, row, col, img)
+        # Global magenta key left enclosed weak-alpha holes in skin/plaid.
+        # Snap those interior pixels; keep the gunless arm socket (open to the border).
+        put(out, row, col, fill_interior_rgba(img))
 
     Image.fromarray(out, "RGBA").save(SHEET_PATH)
     print("wrote", SHEET_PATH, out.shape)
@@ -802,11 +807,11 @@ def main() -> int:
         "caleb_arm_large.png": paint_arm("large"),
         "caleb_arm_melee.png": paint_arm("melee"),
     }
-    arrs = {k: np.array(v) for k, v in arms.items()}
-    for name, im in arms.items():
+    arrs = {k: fill_interior_rgba(np.array(v)) for k, v in arms.items()}
+    for name, arr in arrs.items():
         dest = ARM_DIR / name
-        im.save(dest)
-        print("wrote", dest, "opaque", int((arrs[name][:, :, 3] > 20).sum()))
+        Image.fromarray(arr, "RGBA").save(dest)
+        print("wrote", dest, "opaque", int((arr[:, :, 3] > 20).sum()))
     d_sl = np.abs(arrs["caleb_arm_small.png"].astype(int) - arrs["caleb_arm_large.png"].astype(int)).mean()
     d_sm = np.abs(arrs["caleb_arm_small.png"].astype(int) - arrs["caleb_arm_melee.png"].astype(int)).mean()
     print("arm pairwise mean-abs small/large", round(float(d_sl), 3), "small/melee", round(float(d_sm), 3))

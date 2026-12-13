@@ -22,6 +22,10 @@ var _death_started: bool = false
 var _corpse_linger: float = -1.0
 const CORPSE_LINGER := 0.45
 const HEADSHOT_CORPSE_LINGER := 2.0
+const BLAST_CORPSE_LINGER := 2.35
+const BLAST_GRAVITY := 1180.0
+const BLAST_BOUNCE := 0.42
+const BLAST_SKID := 380.0
 @export var starts_running: bool = false
 @export var is_sprinter: bool = false
 var is_running: bool = false
@@ -64,7 +68,23 @@ var snagged: bool = false
 var snag_timer: float = 0.0
 var trap_slow_mult: float = 1.0
 var trap_slow_timer: float = 0.0
+var stagger_timer: float = 0.0
 var ground_shadow: Sprite2D
+var _spawn_barked: bool = false
+var last_blast_kill: bool = false
+var blast_ragdolling: bool = false
+var blast_staggering: bool = false
+var blast_settled: bool = false
+var blast_height: float = 0.0
+var blast_height_vel: float = 0.0
+var blast_spin: float = 0.0
+var blast_vel: Vector2 = Vector2.ZERO
+var blast_bounces: int = 0
+var blast_origin: Vector2 = Vector2.ZERO
+var burn_left: float = 0.0
+var burn_dps: float = 0.0
+var _blast_blood_cool: float = 0.0
+var _sprite_rest_y: float = 0.0
 
 
 func _ready() -> void:
@@ -95,6 +115,7 @@ func _ready() -> void:
 		legs.collision_layer = CombatResolver.PHYSICS_LAYER_LEG
 		legs.collision_mask = 0
 	_apply_posture_hitboxes()
+	_force_quadruped_sprint()
 	if starts_running or is_sprinter:
 		is_sprinter = true
 		starts_running = true
@@ -116,7 +137,7 @@ func _active_sprite_set() -> String:
 
 ## Re-bind catalog data / sprites after MultiplayerSpawner instantiates the
 ## default zombie.tscn (type_id = "standard") on a join peer. Spawn RPC and
-## _sync_z both call this so heavy / fat / riot_police / armored identities survive.
+## _sync_z both call this so heavy / fat / riot_police / zombie_dog / hoodie_skinny / armored identities survive.
 func apply_replicated_type(p_type_id: String, reset_vitals: bool = false) -> void:
 	if p_type_id == "":
 		return
@@ -138,6 +159,7 @@ func apply_replicated_type(p_type_id: String, reset_vitals: bool = false) -> voi
 		helmet_hp = data.helmet_hp if data.has_helmet else 0.0
 	if not is_inside_tree():
 		return
+	_force_quadruped_sprint()
 	_setup_animation()
 	_ensure_hp_bar()
 
@@ -158,6 +180,7 @@ func apply_network_spawn(
 	starts_running = p_sprinter
 	if p_sprinter:
 		is_running = true
+	_force_quadruped_sprint()
 	target_barricade = p_bid
 	target_section = p_section
 	global_position = p_pos
@@ -213,6 +236,7 @@ func _setup_animation() -> void:
 	_ensure_gore_nodes()
 	_ensure_ground_shadow()
 	_apply_archetype_visual()
+	_maybe_spawn_bark()
 
 
 var _last_persp: float = -1.0
@@ -231,6 +255,10 @@ func _physics_process(delta: float) -> void:
 		return
 	DepthSort.apply(self)
 	_sync_perspective()
+	if blast_ragdolling and not dying:
+		_tick_blast_ragdoll(delta)
+		if blast_ragdolling:
+			return
 	if dying or not alive:
 		_tick_death(delta)
 		return
@@ -244,7 +272,7 @@ func _physics_process(delta: float) -> void:
 			_broadcast_sync()
 		return
 	_tick_trap_status(delta)
-	if is_snagged():
+	if is_snagged() or is_staggered():
 		velocity = Vector2.ZERO
 		move_and_slide()
 		_update_anim(delta)
@@ -255,8 +283,11 @@ func _physics_process(delta: float) -> void:
 	groan_cd -= delta
 	if groan_cd <= 0.0:
 		groan_cd = randf_range(data.groan_interval_min, data.groan_interval_max)
-		var groan_id := "groan_fat" if type_id == "fat" else "groan"
-		AudioDirector.play(groan_id if randf() > 0.25 else "scream")
+		if is_quadruped():
+			_play_bark()
+		else:
+			var groan_id := "groan_fat" if type_id == "fat" else "groan"
+			AudioDirector.play(groan_id if randf() > 0.25 else "scream")
 	if Net.has_peer(self) and not Net.is_server(self):
 		_update_anim(delta)
 		return
@@ -372,13 +403,26 @@ func current_move_speed() -> float:
 		return 0.0
 	if is_crawling():
 		return ZombiePacing.crawl_speed(base) * trap_slow_mult
-	if is_snagged():
+	if is_snagged() or is_staggered():
 		return 0.0
 	return ZombiePacing.move_speed(base, is_running) * ZombieGore.movement_multiplier(stomach_gore_level, arm_severed) * trap_slow_mult
 
 
 func is_snagged() -> bool:
 	return snagged and snag_timer > 0.0
+
+
+func is_staggered() -> bool:
+	return stagger_timer > 0.0
+
+
+func apply_stagger(seconds: float) -> void:
+	if seconds <= 0.0 or not alive or dying:
+		return
+	stagger_timer = maxf(stagger_timer, seconds)
+	velocity = Vector2.ZERO
+	if Net.is_server(self):
+		_broadcast_sync()
 
 
 func apply_snag(duration: float, damage: float) -> void:
@@ -412,6 +456,63 @@ func apply_trap_damage(amount: float) -> void:
 		_broadcast_sync()
 
 
+func apply_blast(origin: Vector2, amount: float, impulse: Vector2, height_vel: float, spin: float) -> bool:
+	if dying or (not alive and not blast_ragdolling):
+		return false
+	if Net.has_peer(self) and not Net.is_server(self) and not GameState.test_mode:
+		return false
+	blast_origin = origin
+	last_hit_dir = (global_position - origin)
+	if last_hit_dir.length_squared() < 0.0001:
+		last_hit_dir = Vector2(-1.0, 0.0)
+	else:
+		last_hit_dir = last_hit_dir.normalized()
+	hp = maxf(0.0, hp - amount)
+	_update_hp_bar()
+	var lethal := hp <= 0.0
+	var heavy := data != null and amount >= data.max_hp * BlastSystem.HEAVY_STAGGER_HP_FRAC
+	if lethal:
+		last_blast_kill = true
+		last_headshot_kill = false
+		_die()
+		_begin_blast_ragdoll(impulse, height_vel, spin, true)
+	elif heavy:
+		_begin_blast_ragdoll(impulse * 0.55, height_vel * 0.42, spin * 0.45, false)
+	else:
+		apply_knockback(impulse.normalized() if impulse.length_squared() > 0.001 else last_hit_dir, impulse.length() * 0.18)
+		if anim_sm:
+			anim_sm.notify_hit("body")
+	if Net.is_server(self):
+		rpc("_net_blast_ragdoll", impulse.x, impulse.y, height_vel, spin, lethal, impulse.length() >= 260.0)
+		_broadcast_sync()
+	return lethal
+
+
+func preview_blast(origin: Vector2, amount: float, impulse: Vector2, height_vel: float, spin: float) -> void:
+	## Client-only visual; host already applied HP.
+	if Net.is_server(self) and not GameState.test_mode:
+		return
+	blast_origin = origin
+	last_hit_dir = (global_position - origin).normalized() if (global_position - origin).length_squared() > 0.0001 else Vector2(-1, 0)
+	var lethal := amount >= hp or not alive or dying
+	if lethal or dying or not alive:
+		last_blast_kill = true
+		if not _death_started:
+			alive = false
+			_begin_death()
+		_begin_blast_ragdoll(impulse, height_vel, spin, true)
+	elif amount >= (data.max_hp if data else 90.0) * BlastSystem.HEAVY_STAGGER_HP_FRAC:
+		_begin_blast_ragdoll(impulse * 0.55, height_vel * 0.42, spin * 0.45, false)
+
+
+func is_blast_ragdolling() -> bool:
+	return blast_ragdolling
+
+
+func is_blast_settled() -> bool:
+	return blast_settled
+
+
 func _tick_trap_status(delta: float) -> void:
 	if snag_timer > 0.0:
 		snag_timer = maxf(0.0, snag_timer - delta)
@@ -421,6 +522,65 @@ func _tick_trap_status(delta: float) -> void:
 		trap_slow_timer = maxf(0.0, trap_slow_timer - delta)
 		if trap_slow_timer <= 0.0:
 			trap_slow_mult = 1.0
+	if stagger_timer > 0.0:
+		stagger_timer = maxf(0.0, stagger_timer - delta)
+
+
+func is_quadruped() -> bool:
+	return ZombieAnimationLibrary.is_quadruped(type_id)
+
+
+func _force_quadruped_sprint() -> void:
+	if not is_quadruped():
+		return
+	is_sprinter = true
+	starts_running = true
+	is_running = true
+
+
+func _play_bark(play_anim: bool = true) -> void:
+	AudioDirector.play("dog_bark")
+	if play_anim and anim_sm:
+		anim_sm.notify_bark()
+
+
+func _maybe_spawn_bark() -> void:
+	if not is_quadruped() or _spawn_barked:
+		return
+	_spawn_barked = true
+	_play_bark()
+
+
+func _play_attack_sfx() -> void:
+	if is_quadruped():
+		_play_bark(false)
+	else:
+		AudioDirector.play("bang")
+
+
+func ignite(seconds: float, dps: float) -> void:
+	if seconds <= 0.0 or dps <= 0.0 or not alive or dying:
+		return
+	burn_left = maxf(burn_left, seconds)
+	burn_dps = maxf(burn_dps, dps)
+
+
+func _tick_burn(delta: float) -> void:
+	if burn_left <= 0.0 or not alive or dying:
+		return
+	if Net.has_peer(self) and not Net.is_server(self):
+		return
+	var step := minf(delta, burn_left)
+	burn_left = maxf(0.0, burn_left - step)
+	hp = maxf(0.0, hp - burn_dps * step)
+	_update_hp_bar()
+	if burn_left <= 0.0:
+		burn_dps = 0.0
+	if hp <= 0.0:
+		_die()
+		return
+	if Net.is_server(self):
+		_broadcast_sync()
 
 
 func is_crawling() -> bool:
@@ -474,7 +634,7 @@ func _attack_barricade() -> void:
 	if attack_cd > 0.0:
 		return
 	attack_cd = data.attack_interval
-	AudioDirector.play("bang")
+	_play_attack_sfx()
 	var idx := int(last_plan.get("section", target_section))
 	var line: Dictionary = GameState.barricades.get(target_barricade, {})
 	if not line.is_empty():
@@ -524,6 +684,7 @@ func _attack_player(p: Node2D) -> void:
 	if attack_cd > 0.0:
 		return
 	attack_cd = data.attack_interval
+	_play_attack_sfx()
 	var pid: int = int(p.get("peer_id")) if "peer_id" in p else int(str(p.name))
 	GameState.apply_player_damage(pid, data.player_attack_damage)
 	if anim_sm:
@@ -558,6 +719,7 @@ func _strike_nearest_survivor(amount: float, cooldown: float, max_range: float =
 	var sid := str(npc.get("survivor_id"))
 	GameState.damage_survivor(sid, amount)
 	attack_cd = cooldown
+	_play_attack_sfx()
 	if anim_sm:
 		anim_sm.notify_attack()
 	if Net.is_server(self):
@@ -654,6 +816,12 @@ func display_standing_height() -> float:
 	return world_standing_height() * PerspectiveScale.map_character_scale()
 
 
+func _quad_h() -> float:
+	## Quadruped hitboxes track painted withers in on-screen pixels so a high-res
+	## sheet (world_scale << 1) does not collapse the boxes to a few pixels.
+	return maxf(display_standing_height(), 8.0)
+
+
 func _scaled_rect(r: Rect2) -> Rect2:
 	var s := world_scale()
 	return Rect2(r.position * s, r.size * s)
@@ -665,9 +833,20 @@ func _active_head_rect() -> Rect2:
 	var size := Vector2(20, 24) * hs
 	if is_crawling() or is_falling():
 		var facing := -1.0 if (anim_sm and anim_sm.facing_left) else 1.0
+		if is_quadruped():
+			var h := _quad_h()
+			var snout := Vector2(0.55 * h * facing, -0.22 * h)
+			size = Vector2(0.40 * h, 0.28 * h)
+			return Rect2(snout - size * 0.5, size)
 		var center_down := Vector2((8.0 * facing - 10.0 + 11.0) * s, (-20.0 + 9.0) * s)
 		size = Vector2(22, 18) * hs
 		return Rect2(center_down - size * 0.5, size)
+	if is_quadruped():
+		var facing := -1.0 if (anim_sm and anim_sm.facing_left) else 1.0
+		var h := _quad_h()
+		var snout := Vector2(0.78 * h * facing, -0.86 * h)
+		size = Vector2(0.44 * h, 0.38 * h)
+		return Rect2(snout - size * 0.5, size)
 	var center := Vector2(0.0, -82.0) * s
 	return Rect2(center - size * 0.5, size)
 
@@ -675,7 +854,18 @@ func _active_head_rect() -> Rect2:
 func _active_leg_rect() -> Rect2:
 	if is_crawling() or is_falling():
 		var facing := -1.0 if (anim_sm and anim_sm.facing_left) else 1.0
+		if is_quadruped():
+			var h := _quad_h()
+			var size := Vector2(0.50 * h, 0.22 * h)
+			var center := Vector2(-0.40 * h * facing, -0.12 * h)
+			return Rect2(center - size * 0.5, size)
 		return _scaled_rect(Rect2(Vector2(-22.0 * facing - 10.0, -14.0), Vector2(22, 16)))
+	if is_quadruped():
+		var facing := -1.0 if (anim_sm and anim_sm.facing_left) else 1.0
+		var h := _quad_h()
+		var size := Vector2(1.05 * h, 0.36 * h)
+		var center := Vector2(-0.08 * h * facing, -0.22 * h)
+		return Rect2(center - size * 0.5, size)
 	return _scaled_rect(LEG_LOCAL_RECT)
 
 
@@ -688,6 +878,164 @@ func apply_knockback(dir: Vector2, force: float) -> void:
 		return
 	var d := dir.normalized() if dir.length_squared() > 0.0001 else Vector2(-1.0, 0.0)
 	global_position += d * clampf(force * 0.14, 6.0, 22.0)
+
+
+func _begin_blast_ragdoll(impulse: Vector2, height_vel: float, spin: float, lethal: bool) -> void:
+	blast_ragdolling = true
+	blast_staggering = not lethal
+	blast_settled = false
+	blast_vel = impulse
+	blast_height = maxf(blast_height, 8.0)
+	blast_height_vel = maxf(height_vel, 140.0)
+	blast_spin = spin
+	blast_bounces = 0
+	_blast_blood_cool = 0.0
+	_corpse_linger = -1.0
+	if sprite:
+		_sprite_rest_y = sprite.position.y
+		sprite.pause()
+	if lethal:
+		last_blast_kill = true
+		collision_layer = 0
+		collision_mask = 0
+		_spawn_blast_gibs(impulse)
+	_spawn_blast_impact(true)
+
+
+func _tick_blast_ragdoll(delta: float) -> void:
+	if blast_settled:
+		_apply_blast_sprite_pose()
+		return
+	_blast_blood_cool = maxf(0.0, _blast_blood_cool - delta)
+	blast_height_vel -= BLAST_GRAVITY * delta
+	blast_height += blast_height_vel * delta
+	global_position += blast_vel * delta
+	_clamp_blast_to_walkable()
+	if blast_height <= 0.0:
+		blast_height = 0.0
+		if absf(blast_height_vel) > 90.0 and blast_bounces < 3:
+			blast_height_vel = -blast_height_vel * BLAST_BOUNCE
+			blast_vel *= 0.62
+			blast_spin *= 0.55
+			blast_bounces += 1
+			_spawn_blast_impact(false)
+		else:
+			blast_height_vel = 0.0
+			blast_vel.x = move_toward(blast_vel.x, 0.0, BLAST_SKID * delta)
+			blast_vel.y = move_toward(blast_vel.y, 0.0, BLAST_SKID * delta)
+			blast_spin = move_toward(blast_spin, 0.0, 10.0 * delta)
+			if blast_vel.length() < 18.0 and absf(blast_spin) < 0.4:
+				_settle_blast_ragdoll()
+	_apply_blast_sprite_pose(delta)
+	if ground_shadow:
+		ground_shadow.position = Vector2(0.0, 2.0)
+		ground_shadow.modulate.a = clampf(0.38 - blast_height / 280.0, 0.12, 0.4)
+
+
+func _apply_blast_sprite_pose(delta: float = 0.016) -> void:
+	if sprite == null:
+		return
+	sprite.position.y = _sprite_rest_y - blast_height
+	if not blast_settled:
+		sprite.rotation += blast_spin * delta
+		return
+	var side := 1.0 if last_hit_dir.x >= 0.0 else -1.0
+	sprite.rotation = move_toward(sprite.rotation, side * PI * 0.52, 10.0 * delta)
+	sprite.position.y = move_toward(sprite.position.y, 10.0 * world_scale(), 90.0 * delta)
+
+
+func _settle_blast_ragdoll() -> void:
+	blast_vel = Vector2.ZERO
+	blast_height = 0.0
+	blast_height_vel = 0.0
+	if blast_staggering and alive and not dying:
+		blast_ragdolling = false
+		blast_staggering = false
+		blast_settled = false
+		if sprite:
+			sprite.rotation = 0.0
+			sprite.position.y = _sprite_rest_y
+			if anim_sm:
+				anim_sm.locked = false
+				anim_sm.notify_hit("body")
+		return
+	blast_settled = true
+	blast_spin = 0.0
+	if anim_sm:
+		anim_sm.death_done = true
+	_spawn_blast_impact(false)
+
+
+func _clamp_blast_to_walkable() -> void:
+	var loc: LocationData = Catalog.get_location(GameState.location_id)
+	if loc == null:
+		return
+	global_position.x = clampf(global_position.x, loc.walkable_min_x, loc.walkable_max_x)
+	global_position.y = clampf(global_position.y, loc.walkable_min_y, loc.walkable_max_y)
+
+
+func _spawn_blast_gibs(impulse: Vector2) -> void:
+	if GameState.test_mode and impulse.length() < 200.0:
+		return
+	var gy := global_position.y + 2.0
+	var sc := world_scale()
+	if impulse.length() >= 240.0:
+		ZombieArmGib.spawn(self, global_position + Vector2(0.0, -52.0 * sc), impulse.rotated(0.4) * 0.55 + Vector2(0, -80), blast_spin * 1.4, gy, type_id)
+		ZombieLegGib.spawn(self, global_position + Vector2(0.0, -18.0 * sc), impulse.rotated(-0.35) * 0.48 + Vector2(0, -40), blast_spin * 0.6, gy, type_id)
+	for i in range(3 if GameState.test_mode else 5):
+		ZombieGoreChunk.spawn(self, global_position + Vector2(0.0, -40.0 * sc), impulse.rotated(randf_range(-0.7, 0.7)) * randf_range(0.3, 0.7) + Vector2(0, -60), 8.0, "body", gy)
+
+
+func _spawn_blast_impact(airborne: bool) -> void:
+	if not is_inside_tree():
+		return
+	if _blast_blood_cool > 0.0 and not airborne:
+		return
+	_blast_blood_cool = 0.12
+	var parent: Node = get_parent()
+	if parent == null:
+		return
+	var dust := Sprite2D.new()
+	dust.texture = SpriteFactory.blast_dust_texture()
+	dust.centered = true
+	dust.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	dust.global_position = global_position + Vector2(0.0, 2.0)
+	dust.z_index = 22
+	dust.modulate = Color(0.52, 0.44, 0.30, 0.8)
+	parent.add_child(dust)
+	var tw := dust.create_tween()
+	tw.tween_property(dust, "modulate:a", 0.0, 0.32)
+	tw.parallel().tween_property(dust, "scale", Vector2(2.0, 1.15), 0.32)
+	tw.finished.connect(dust.queue_free)
+	for i in range(4 if last_blast_kill else 2):
+		var b := Sprite2D.new()
+		b.texture = SpriteFactory.blast_blood_spray_texture()
+		b.centered = true
+		b.global_position = global_position + Vector2(randf_range(-10.0, 10.0), randf_range(-18.0, -4.0))
+		b.rotation = randf_range(-0.8, 0.8)
+		b.z_index = 56
+		parent.add_child(b)
+		var btw := b.create_tween()
+		btw.tween_property(b, "modulate:a", 0.0, 0.4)
+		btw.parallel().tween_property(b, "position", b.position + Vector2(randf_range(-16, 16), randf_range(6, 18)), 0.4)
+		btw.finished.connect(b.queue_free)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _net_blast_ragdoll(ix: float, iy: float, height_vel: float, spin: float, lethal: bool, dismember: bool) -> void:
+	if not is_inside_tree():
+		return
+	var impulse := Vector2(ix, iy)
+	if lethal:
+		last_blast_kill = true
+		if not _death_started:
+			alive = false
+			_begin_death()
+		_begin_blast_ragdoll(impulse, height_vel, spin, true)
+		if not dismember:
+			return
+	elif not dying:
+		_begin_blast_ragdoll(impulse * 0.55, height_vel * 0.42, spin * 0.45, false)
 
 
 func take_hit(weapon: WeaponData, zone: String, _from_peer: int = 1, hit_dir: Vector2 = Vector2.ZERO, distance: float = 0.0) -> void:
@@ -707,7 +1055,7 @@ func server_hit(weapon_id: String, zone: String, dir_x: float = 0.0, dir_y: floa
 		return
 	if absf(dir_x) + absf(dir_y) > 0.001:
 		last_hit_dir = Vector2(dir_x, dir_y).normalized()
-	_apply_weapon_hit(Catalog.get_weapon(weapon_id), zone, distance)
+	_apply_weapon_hit(GameState.resolved_weapon(weapon_id), zone, distance)
 
 
 func _apply_weapon_hit(weapon: WeaponData, zone: String, distance: float = 0.0) -> void:
@@ -725,6 +1073,9 @@ func _apply_weapon_hit(weapon: WeaponData, zone: String, distance: float = 0.0) 
 	_update_hp_bar()
 	if weapon and weapon.is_melee:
 		apply_knockback(last_hit_dir, CombatResolver.melee_knockback(weapon))
+	var stagger_s := float(res.get("stagger_seconds", 0.0))
+	if stagger_s > 0.0 and not bool(res.get("killed", false)):
+		apply_stagger(stagger_s)
 	last_hit_zone = zone
 	last_vest_blocked = bool(res.get("vest_blocked", false))
 	last_helmet_broke = bool(res.get("helmet_broke", false))
@@ -793,6 +1144,10 @@ func _die() -> void:
 	log_event_death()
 	_begin_death()
 	if Net.is_server(self):
+		if last_blast_kill:
+			## Blast deaths ride `_net_blast_ragdoll` so the join peer never
+			## starts a normal death clip from an earlier `_sync_z`.
+			return
 		rpc("_net_death", last_headshot_kill, last_headshot_obliterate)
 		_broadcast_sync()
 
@@ -834,7 +1189,10 @@ func _begin_death() -> void:
 	set_physics_process(true)
 	_refresh_wounded_sprite()
 	if anim_sm:
-		anim_sm.notify_death(last_headshot_kill, last_headshot_obliterate)
+		if last_blast_kill:
+			anim_sm.notify_blast_death()
+		else:
+			anim_sm.notify_death(last_headshot_kill, last_headshot_obliterate)
 	else:
 		_corpse_linger = HEADSHOT_CORPSE_LINGER if last_headshot_kill else CORPSE_LINGER
 
@@ -863,6 +1221,8 @@ func _refresh_ground_shadow() -> void:
 	var extra := 1.4 if dying else (1.15 if crawl else 1.0)
 	if type_id == "heavy" or type_id == "fat":
 		extra *= 1.18
+	elif is_quadruped():
+		extra *= 1.32
 	ground_shadow.scale = ModelScale.shadow_scale(
 		world_standing_height() * PerspectiveScale.map_character_scale(), extra
 	)
@@ -870,6 +1230,16 @@ func _refresh_ground_shadow() -> void:
 
 
 func _tick_death(delta: float) -> void:
+	if blast_ragdolling:
+		_tick_blast_ragdoll(delta)
+		_refresh_ground_shadow()
+		if blast_settled:
+			if _corpse_linger < 0.0:
+				_corpse_linger = BLAST_CORPSE_LINGER if last_blast_kill else CORPSE_LINGER
+			_corpse_linger -= delta
+			if _corpse_linger <= 0.0:
+				queue_free()
+		return
 	if anim_sm:
 		anim_sm.tick(delta)
 	_refresh_ground_shadow()
@@ -1003,11 +1373,12 @@ func _update_hp_bar() -> void:
 	var pct := clampf(hp / maxf(mx, 1.0), 0.0, 1.0)
 	var map_s := PerspectiveScale.map_character_scale()
 	var vis_h := display_standing_height()
-	var width := (40.0 if type_id == "heavy" or type_id == "fat" else 28.0) * map_s
+	var width := (40.0 if type_id == "heavy" or type_id == "fat" else (32.0 if is_quadruped() else 28.0)) * map_s
 	var bar_h := 4.0 * clampf(map_s, 1.0, 2.4)
 	## Sit the bar a few pixels above the crown, not at hip height when the
-	## map multiplies actors (Airline Dr. character_scale = 2.28).
-	var y := -vis_h - 8.0 * map_s
+	## map multiplies actors (Airline Dr. character_scale = 2.28). Quadrupeds
+	## sit lower; keep the bar just above head/withers.
+	var y := -vis_h - (10.0 if is_quadruped() else 8.0) * map_s
 	hp_bar_bg.position = Vector2(-width * 0.5, y)
 	hp_bar_bg.size = Vector2(width, bar_h)
 	hp_bar_bg.color = Color(0.08, 0.06, 0.06, 0.85)
@@ -1233,13 +1604,29 @@ func _apply_posture_hitboxes() -> void:
 	var s := world_scale()
 	var hs := head_hitbox_scale()
 	var tank := type_id == "heavy" or type_id == "fat"
+	var dog := is_quadruped()
 	var phys := get_node_or_null("CollisionShape2D") as CollisionShape2D
 	if is_crawling() or is_falling():
-		_set_rect(head, Vector2(18.0 * facing, -12.0) * s, Vector2(16, 14) * hs)
-		_set_rect(body, Vector2(2.0 * facing, -8.0) * s, Vector2(32 if tank else 28, 14) * s)
-		_set_rect(arm, Vector2(10.0 * facing, -10.0) * s, Vector2(14, 12) * s)
-		_set_rect(legs, Vector2(-16.0 * facing, -6.0) * s, Vector2(20, 12) * s)
-		_set_rect_node(phys, Vector2(0.0, -8.0) * s, Vector2(44 if tank else 40, 16) * s)
+		if dog:
+			var h := _quad_h()
+			_set_rect(head, Vector2(0.55 * h * facing, -0.22 * h), Vector2(0.40 * h, 0.28 * h))
+			_set_rect(body, Vector2(0.04 * h * facing, -0.16 * h), Vector2(1.20 * h, 0.28 * h))
+			_set_rect(arm, Vector2(0.30 * h * facing, -0.20 * h), Vector2(0.32 * h, 0.22 * h))
+			_set_rect(legs, Vector2(-0.40 * h * facing, -0.12 * h), Vector2(0.50 * h, 0.22 * h))
+			_set_rect_node(phys, Vector2(0.0, -0.14 * h), Vector2(1.30 * h, 0.28 * h))
+		else:
+			_set_rect(head, Vector2(18.0 * facing, -12.0) * s, Vector2(16, 14) * hs)
+			_set_rect(body, Vector2(2.0 * facing, -8.0) * s, Vector2(32 if tank else 28, 14) * s)
+			_set_rect(arm, Vector2(10.0 * facing, -10.0) * s, Vector2(14, 12) * s)
+			_set_rect(legs, Vector2(-16.0 * facing, -6.0) * s, Vector2(20, 12) * s)
+			_set_rect_node(phys, Vector2(0.0, -8.0) * s, Vector2(44 if tank else 40, 16) * s)
+	elif dog:
+		var h := _quad_h()
+		_set_rect(head, Vector2(0.78 * h * facing, -0.86 * h), Vector2(0.44 * h, 0.38 * h))
+		_set_rect(body, Vector2(0.04 * h * facing, -0.50 * h), Vector2(1.18 * h, 0.48 * h))
+		_set_rect(arm, Vector2(0.38 * h * facing, -0.62 * h), Vector2(0.36 * h, 0.32 * h))
+		_set_rect(legs, Vector2(-0.08 * h * facing, -0.22 * h), Vector2(1.05 * h, 0.36 * h))
+		_set_rect_node(phys, Vector2(0.0, -0.40 * h), Vector2(1.28 * h, 0.64 * h))
 	else:
 		_set_rect(head, Vector2(0.0, -82.0) * s, Vector2(20, 24) * hs)
 		_set_rect(body, Vector2(0.0, -52.0 if tank else -58.0) * s, Vector2(32 if tank else 24, 34 if tank else 28) * s)
@@ -1294,7 +1681,7 @@ func _sync_z(
 		last_headshot_kill = true
 		last_hit_was_headshot = true
 		last_headshot_obliterate = p_high_overkill
-	if dying or _death_started:
+	if dying or _death_started or blast_ragdolling:
 		if p_headless and anim_sm:
 			_retarget_headshot_death(p_high_overkill)
 		return
@@ -1461,6 +1848,8 @@ func _hide_headshot_feedback() -> void:
 func _net_attack() -> void:
 	if not is_inside_tree():
 		return
+	if is_quadruped():
+		AudioDirector.play("dog_bark")
 	if anim_sm and alive and not dying:
 		anim_sm.notify_attack()
 

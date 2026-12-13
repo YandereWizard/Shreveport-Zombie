@@ -12,6 +12,7 @@ const IDLE_SPEED := 22.0
 var sprite: AnimatedSprite2D
 var profile_id: String = SurvivorRoster.DEFAULT_ID
 var weapon_category: String = SurvivorAnimationLibrary.LARGE_WEAPON
+var weapon_id: String = ""
 var facing_left: bool = true
 var moving: bool = false
 var running: bool = false
@@ -40,6 +41,10 @@ func bind(p_sprite: AnimatedSprite2D, p_profile_id: String = "") -> void:
 func set_profile(p_profile_id: String) -> void:
 	profile_id = p_profile_id
 	_apply_layout()
+
+
+func set_weapon_id(id: String) -> void:
+	weapon_id = id
 
 
 func set_weapon_category(category: String) -> void:
@@ -311,7 +316,14 @@ func _start_one_shot(logical: String) -> void:
 
 
 func _clip(logical: String) -> String:
-	return SurvivorAnimationLibrary.resolve_clip(weapon_category, logical, sprite.sprite_frames if sprite else null)
+	var frames: SpriteFrames = sprite.sprite_frames if sprite else null
+	if weapon_id != "":
+		var named := SurvivorAnimationLibrary.preferred_clip_for_weapon(weapon_id, weapon_category, logical)
+		if frames == null:
+			return named
+		if frames.has_animation(named) and frames.get_frame_count(named) > 0:
+			return named
+	return SurvivorAnimationLibrary.resolve_clip(weapon_category, logical, frames)
 
 
 func _play(logical: String) -> void:

@@ -127,6 +127,35 @@ func notify_attack() -> void:
 	_start_one_shot(_dir("attack"))
 
 
+func notify_blast_death() -> void:
+	locked = true
+	moving = false
+	running = false
+	falling = false
+	death_done = false
+	one_shot_left = 8.0
+	state = "blast_ragdoll"
+	_death_clip = "blast_ragdoll"
+	one_shot = ""
+	if sprite:
+		sprite.pause()
+
+
+func notify_bark() -> void:
+	if locked or falling:
+		return
+	if one_shot.begins_with("hit") or one_shot.begins_with("attack") or one_shot.begins_with("crawl"):
+		return
+	if one_shot == "leg_stun" or one_shot == "fall_down":
+		return
+	if crawling:
+		return
+	var clip := _dir("bark")
+	if not _clip_has_frames(clip):
+		return
+	_start_one_shot(clip)
+
+
 func notify_death(headshot: bool = false, high_overkill: bool = false) -> void:
 	var clip := "death"
 	if crawling or falling:

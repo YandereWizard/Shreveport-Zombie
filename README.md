@@ -24,7 +24,7 @@ Solo: Host Game, Ready, Start Night without a second player.
 | Aim | Mouse |
 | Fire | Left click or J |
 | Reload | Automatic (empty mag, or a short pause with a partial mag) |
-| Weapons | 1 pistol, 2 hunting rifle, 3 revolver, 4 shotgun, 5 MP5, 6 baseball bat, 7 chainsaw; Q/E cycle |
+| Weapons | 1 pistol, 2 hunting rifle, 3 revolver, 4 shotgun, 5 MP5, 6 Uzi, 7 bat, 8 chainsaw, 9 crossbow, 0 Luger P08; Q/E cycle |
 | Radio | T |
 | Pause (local UI only) | Esc |
 
@@ -40,14 +40,16 @@ Barricades are a **shared, data-driven illustrated wall**: maps plug in a chroma
 
 ## Loop
 
-1. **Night** — hold the barricade(s). Standard, armored (helmet), armed, **Heavy** (Night 2+: 250 HP tank), and **Armored Riot Police** (Night 3+: vest blocks torso, first headshot knocks the helmet off).
+1. **Night** — hold the barricade(s). Standard, armored (helmet), armed, **Heavy** (Night 2+: 250 HP tank), **Fat**, **Zombie Dog** (fastest roster threat — 82 speed / 48 HP, bark + bite, Night 1+), and **Armored Riot Police** (Night 3+: vest blocks torso, first headshot knocks the helmet off).
 2. **Prep** — repair with materials, heal, equip scavenged guns, assign survivor NPCs.
 3. **Daylight map** — shared search budget, pick a building (grocery, houses, garage, tax office). Loot and occasional recruits sync for both players.
 4. After **Night 3**, pick the next hole: **Residential House** (one lane), **Rural Farm** (hay-and-tire wall, 6.0 body-width porch), **Riverfront Casino** (slot-machine wall, 6.2 body-width terrace), or **Small Commercial Property** (front + alley).
 
-Starter loadout is the **Pistol**, **Hunting Rifle** (bolt-action, 1-tap headshots), **Revolver**, **Shotgun**, **MP5**, **Baseball Bat**, and **Chainsaw**. The assault rifle still comes off the neighborhood. Hold fire on the chainsaw for a continuous buzz-saw; the bat remains a single swing.
+Starter loadout is the **Pistol**, **Hunting Rifle** (bolt-action, 1-tap headshots), **Revolver**, **Shotgun**, **MP5**, **One-Handed Uzi** (crazy recoil, very fast, snappy reload), **Baseball Bat**, **Chainsaw**, **Crossbow** (piercing bolt, slow crank reload), and **Luger P08** (toggle-lock 9mm, 8-round mag). The assault rifle still comes off the neighborhood. Hold fire on the chainsaw for a continuous buzz-saw; the bat remains a single swing.
 
-Survival time is tracked per night/location (**10 XP per minute**). Main Menu → **Unlocks** is a placeholder; no rewards yet.
+The Uzi spends career XP on a Bloons-style two-path tree: **Recoil Control** vs **Spray**. The Crossbow spends XP on broadhead pierce, quick-crank / incendiary, and explosive branches. The Luger spends XP on Artillery barrel / Precision toggle vs Snail-drum mag / Rapid toggle fire.
+
+Survival time is tracked per night/location (**10 XP per minute**). Main Menu → **Unlocks** spends that XP on Bloons-style branching weapon paths.
 
 ## Project layout
 
@@ -71,7 +73,7 @@ python3 tools/gen_art.py
 python3 tools/run_all_tests.py
 ```
 
-Covers menu/settings/pause integrity, all eight weapons (including shotgun buckshot, MP5 auto, revolver cylinder, and chainsaw buzz-saw), headshot vs body, helmet break, barricade 100/75/50/25/0 + breach, scavenging + survivor assignment, 3-night progression + commercial map, and a **real two-process localhost Host+Join** ENet session.
+Covers menu/settings/pause integrity, all starter and new weapons (including shotgun buckshot, MP5 auto, one-handed Uzi spray, revolver cylinder, chainsaw buzz-saw, the piercing crossbow, and Luger P08 toggle-lock), headshot vs body, helmet break, barricade 100/75/50/25/0 + breach, scavenging + survivor assignment, 3-night progression + commercial map, and a **real two-process localhost Host+Join** ENet session.
 
 ## Known limits
 

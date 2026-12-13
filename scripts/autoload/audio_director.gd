@@ -15,46 +15,76 @@ const WEAPONS_BUS := "Weapons"
 
 const FIRE_STREAM := {
 	"pistol": "gun_pistol",
+	"luger_p08": "gun_luger",
 	"revolver": "gun_revolver",
 	"hunting_rifle": "gun_rifle",
+	"mosin_nagant": "gun_mosin",
 	"shotgun": "gun_shotgun",
+	"double_barrel": "gun_double_barrel",
 	"mp5": "gun_mp5",
+	"uzi": "gun_uzi",
 	"assault_rifle": "gun_ar",
+	"m14": "gun_m14",
 	"baseball_bat": "bat_swing",
 	"chainsaw": "chainsaw_buzz",
+	"crossbow": "gun_crossbow",
+	"grenade": "grenade_pin",
 }
 
 const RELOAD_STREAM := {
 	"pistol": "reload_pistol",
+	"luger_p08": "reload_luger",
 	"revolver": "reload_revolver",
 	"hunting_rifle": "reload_rifle",
+	"mosin_nagant": "reload_mosin",
 	"shotgun": "reload_shotgun",
+	"double_barrel": "reload_double_barrel",
 	"mp5": "reload_mp5",
+	"uzi": "reload_uzi",
 	"assault_rifle": "reload_ar",
+	"crossbow": "reload_crossbow",
+	"m14": "reload_m14",
+}
+
+const BOLT_STREAM := {
+	"mosin_nagant": "bolt_mosin",
+	"hunting_rifle": "reload_rifle",
 }
 
 ## Mix vs music (-6 dB bus) and zombie SFX (0 dB SFX bus). Auto weapons sit
 ## quieter so overlapping MP5/AR voices stay under the Weapons limiter.
 const STREAM_GAIN_DB := {
 	"gun_pistol": -1.5,
+	"gun_luger": -2.0,
 	"gun_revolver": 0.0,
 	"gun_shotgun": 0.5,
+	"gun_double_barrel": 1.2,
 	"gun_rifle": 1.0,
+	"gun_mosin": 1.4,
 	"gun_ar": -5.5,
 	"gun_mp5": -7.0,
+	"gun_uzi": -6.5,
 	"bat_swing": -3.0,
 	"chainsaw_buzz": -8.0,
 	"reload": -8.0,
 	"reload_pistol": -8.0,
+	"reload_luger": -7.8,
 	"reload_revolver": -7.5,
 	"reload_shotgun": -6.5,
+	"reload_double_barrel": -6.0,
 	"reload_rifle": -7.0,
+	"reload_mosin": -6.5,
+	"bolt_mosin": -5.5,
 	"reload_ar": -8.0,
 	"reload_mp5": -8.5,
+	"reload_uzi": -7.5,
+	"gun_crossbow": -2.5,
+	"reload_crossbow": -6.0,
 	"groan": -4.0,
 	"groan_fat": -5.0,
 	"scream": -3.0,
 	"bang": -6.0,
+	"dog_bark": -2.5,
 }
 
 
@@ -160,10 +190,17 @@ func play_weapon(weapon_id: String) -> void:
 	play(stream_id, _weapons_bus_name())
 
 
+func play_bolt(weapon_id: String) -> void:
+	var stream_id := bolt_stream_id(weapon_id)
+	if stream_id == "":
+		return
+	play(stream_id, _weapons_bus_name())
+
+
 func play_reload(weapon_id: String = "") -> void:
 	## Auto-reload (PR #46) calls this; per-weapon recordings (PR #44) live
 	## on the Weapons bus. Melee has no magazine, so skip the click.
-	if weapon_id == "baseball_bat" or weapon_id == "chainsaw":
+	if weapon_id == "baseball_bat" or weapon_id == "chainsaw" or weapon_id == "grenade":
 		return
 	var stream_id := reload_stream_id(weapon_id)
 	play(stream_id, _weapons_bus_name())
@@ -177,6 +214,10 @@ func reload_stream_id(weapon_id: String) -> String:
 	if RELOAD_STREAM.has(weapon_id):
 		return str(RELOAD_STREAM[weapon_id])
 	return "reload"
+
+
+func bolt_stream_id(weapon_id: String) -> String:
+	return str(BOLT_STREAM.get(weapon_id, ""))
 
 
 func weapon_voice_count() -> int:
@@ -204,9 +245,9 @@ func weapons_bus_has_limiter() -> bool:
 
 
 func _is_weapon_stream(id: String) -> bool:
-	if id.begins_with("gun_") or id.begins_with("reload"):
+	if id.begins_with("gun_") or id.begins_with("reload") or id.begins_with("bolt_"):
 		return true
-	return id in ["bat_swing", "chainsaw_buzz"]
+	return id in ["bat_swing", "chainsaw_buzz", "grenade_pin", "grenade_bounce", "grenade_explode"]
 
 
 func _play_weapon_voice(id: String, stream: AudioStream) -> void:
@@ -242,10 +283,11 @@ func stop_loop(id: String = "") -> void:
 
 func _load_streams() -> void:
 	var names := [
-		"gun_pistol", "gun_revolver", "gun_rifle", "gun_shotgun", "gun_mp5", "gun_ar", "bat_swing",
-		"chainsaw_buzz", "reload", "reload_pistol", "reload_revolver", "reload_shotgun", "reload_rifle",
-		"reload_ar", "reload_mp5", "groan", "groan_fat", "scream", "bang", "pager", "radio_static", "hit_body", "hit_head",
+		"gun_pistol", "gun_luger", "gun_revolver", "gun_rifle", "gun_mosin", "gun_shotgun", "gun_double_barrel", "gun_mp5", "gun_uzi", "gun_ar", "gun_m14", "gun_crossbow", "bat_swing",
+		"chainsaw_buzz", "reload", "reload_pistol", "reload_luger", "reload_revolver", "reload_shotgun", "reload_double_barrel", "reload_rifle",
+		"reload_mosin", "bolt_mosin", "reload_ar", "reload_m14", "reload_mp5", "reload_uzi", "reload_crossbow", "grenade_pin", "grenade_bounce", "grenade_explode", "groan", "groan_fat", "scream", "bang", "pager", "radio_static", "hit_body", "hit_head",
 		"headshot", "helmet_break", "vest_ricochet", "breach", "night_ambience", "reel_spin",
+		"dog_bark",
 	]
 	for n in names:
 		var path := "res://audio/sfx/%s.wav" % n
@@ -266,18 +308,39 @@ func _tone_fallback(id: String) -> AudioStreamWAV:
 		"gun_pistol", "gun_revolver":
 			hz = 90.0
 			ms = 70
+		"gun_luger":
+			hz = 125.0
+			ms = 62
 		"gun_rifle":
 			hz = 70.0
 			ms = 110
+		"gun_mosin":
+			hz = 52.0
+			ms = 160
+		"bolt_mosin":
+			hz = 380.0
+			ms = 220
 		"gun_shotgun":
 			hz = 50.0
 			ms = 140
-		"gun_ar":
+		"gun_double_barrel":
+			hz = 36.0
+			ms = 220
+		"gun_ar", "gun_m14":
 			hz = 110.0
 			ms = 40
+		"reload_m14":
+			hz = 240.0
+			ms = 180
 		"gun_mp5":
 			hz = 150.0
 			ms = 32
+		"gun_uzi":
+			hz = 175.0
+			ms = 28
+		"gun_crossbow":
+			hz = 210.0
+			ms = 90
 		"chainsaw_buzz":
 			hz = 95.0
 			ms = 320
@@ -317,15 +380,21 @@ func _tone_fallback(id: String) -> AudioStreamWAV:
 		"hit_body":
 			hz = 160.0
 			ms = 50
-		"reload", "reload_pistol", "reload_revolver", "reload_shotgun", "reload_rifle", "reload_ar", "reload_mp5":
+		"reload", "reload_pistol", "reload_luger", "reload_revolver", "reload_shotgun", "reload_rifle", "reload_ar", "reload_mp5", "reload_uzi":
 			hz = 480.0
 			ms = 150
+		"reload_crossbow":
+			hz = 220.0
+			ms = 420
 		"night_ambience":
 			hz = 55.0
 			ms = 800
 		"reel_spin":
 			hz = 420.0
 			ms = 280
+		"dog_bark":
+			hz = 240.0
+			ms = 220
 	return _make_tone(hz, ms)
 
 

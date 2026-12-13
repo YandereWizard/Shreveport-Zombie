@@ -4,8 +4,8 @@ extends RefCounted
 ## Master animation table shared by every playable survivor.
 ## Sprite sets (Caleb today, Characters #2–#4 later) plug in a 6×12
 ## sheet (7-row masters still fall back cleanly). Three weapon categories swap on the same rig:
-##   large_weapon  — shotgun, assault_rifle, hunting_rifle, mp5
-##   small_weapon  — pistol, revolver
+##   large_weapon  — shotgun, assault_rifle, hunting_rifle, mp5, crossbow
+##   small_weapon  — pistol, revolver, uzi (one-handed), luger_p08
 ##   melee_weapon  — baseball_bat, chainsaw
 ## Walk / run / hurt / death are ONE shared unarmed set (no baked guns).
 ## Overlay SpriteFactory guns are the only per-weapon visual.
@@ -62,6 +62,12 @@ const CLIP_SPEC := {
 	"large_fire": {"frames": 4, "fps": 14.0, "loop": false, "one_shot": true, "row": 3, "logical": ATTACK, "category": LARGE_WEAPON, "source": "large_attack"},
 	"large_reload": {"frames": 4, "fps": 8.0, "loop": false, "one_shot": true, "row": 4, "logical": RELOAD, "category": LARGE_WEAPON},
 	"reload": {"frames": 4, "fps": 8.0, "loop": false, "one_shot": true, "row": 4, "logical": RELOAD, "category": LARGE_WEAPON, "source": "large_reload"},
+	## Bolt-cycle reuses the large attack row at a slower fps so Mosin
+	## cycling is distinct from a semi-auto muzzle twitch.
+	"large_bolt": {"frames": 4, "fps": 5.0, "loop": false, "one_shot": true, "row": 3, "logical": ATTACK, "category": LARGE_WEAPON, "source": "large_attack"},
+	## Stripper-clip reload is the large reload row played slower.
+	## Name keeps "reload" so gunless-body tests still match the shared clip family.
+	"large_reload_clip": {"frames": 4, "fps": 3.5, "loop": false, "one_shot": true, "row": 4, "logical": RELOAD, "category": LARGE_WEAPON, "source": "large_reload"},
 	"hurt": {"frames": 3, "fps": 10.0, "loop": false, "one_shot": true, "row": 5, "logical": HIT, "shared": true},
 	"hit": {"frames": 3, "fps": 10.0, "loop": false, "one_shot": true, "row": 5, "logical": HIT, "shared": true, "source": "hurt"},
 	"large_hit": {"frames": 3, "fps": 10.0, "loop": false, "one_shot": true, "row": 5, "logical": HIT, "category": LARGE_WEAPON, "source": "hurt"},
@@ -85,8 +91,8 @@ const CLIP_SPEC := {
 	"rescued": {"frames": 4, "fps": 6.0, "loop": true, "row": 0, "logical": FOLLOWING, "shared": true, "source": "idle"},
 }
 
-const SMALL_WEAPON_IDS := ["pistol", "revolver", "handgun"]
-const LARGE_WEAPON_IDS := ["hunting_rifle", "shotgun", "assault_rifle", "rifle", "carbine", "mp5"]
+const SMALL_WEAPON_IDS := ["pistol", "revolver", "handgun", "uzi", "luger_p08", "luger", "grenade"]
+const LARGE_WEAPON_IDS := ["hunting_rifle", "shotgun", "assault_rifle", "rifle", "carbine", "mp5", "crossbow", "mosin_nagant", "mosin", "m14", "double_barrel"]
 const MELEE_WEAPON_IDS := ["baseball_bat", "bat", "crowbar", "machete", "melee", "chainsaw"]
 
 static var _cache: Dictionary = {}
@@ -128,9 +134,9 @@ static func resolve_category(category: String) -> String:
 	if category in CATEGORIES:
 		return category
 	match category:
-		"large", "rifle", "shotgun", "carbine", "mp5":
+		"large", "rifle", "shotgun", "carbine", "mp5", "m14":
 			return LARGE_WEAPON
-		"small", "pistol", "handgun":
+		"small", "pistol", "handgun", "uzi":
 			return SMALL_WEAPON
 		"melee", "bat", "crowbar", "machete", "chainsaw":
 			return MELEE_WEAPON
@@ -162,9 +168,9 @@ static func category_for_weapon_id(weapon_id: String, is_melee: bool = false) ->
 		return LARGE_WEAPON
 	if id.contains("bat") or id.contains("crow") or id.contains("machete") or id.contains("melee") or id.contains("chainsaw") or id.contains("saw"):
 		return MELEE_WEAPON
-	if id.contains("pistol") or id.contains("revolver") or id.contains("handgun"):
+	if id.contains("pistol") or id.contains("revolver") or id.contains("handgun") or id.contains("uzi") or id.contains("luger"):
 		return SMALL_WEAPON
-	if id.contains("rifle") or id.contains("shot") or id.contains("carbine") or id.contains("mp5") or id.contains("smg"):
+	if id.contains("rifle") or id.contains("shot") or id.contains("carbine") or id.contains("mp5") or id.contains("smg") or id.contains("crossbow") or id.contains("bow"):
 		return LARGE_WEAPON
 	return LARGE_WEAPON
 
@@ -193,6 +199,17 @@ static func one_shot_duration(anim: String) -> float:
 	var spec := spec_for(anim)
 	var fps := maxf(float(spec.get("fps", 10.0)), 0.01)
 	return float(spec.get("frames", 1)) / fps
+
+
+static func preferred_clip_for_weapon(weapon_id: String, category: String, logical: String) -> String:
+	var state := canonicalize(logical)
+	var id := weapon_id.to_lower()
+	if id == "mosin_nagant" or id.contains("mosin"):
+		if state == ATTACK and CLIP_SPEC.has("large_bolt"):
+			return "large_bolt"
+		if state == RELOAD and CLIP_SPEC.has("large_reload_clip"):
+			return "large_reload_clip"
+	return preferred_clip(category, logical)
 
 
 static func preferred_clip(category: String, logical: String) -> String:
@@ -339,13 +356,21 @@ const ARM_TEXTURES := {
 const ARM_PIVOT_PX := Vector2(72, 24)
 const ARM_TEX_SIZE := Vector2(96, 56)
 const ARM_PALM_PX := Vector2(34, 25)
+## Painted overlay sleeve is ~1.7× the torso arm in the 160px cell. Shrink
+## toward the shoulder pivot so the sleeve matches the body at 1× and at
+## Airline Dr. 2.28× (where the mismatch reads as a blocky coat).
+const ARM_OVERLAY_SCALE := 0.56
+
+
+static func overlay_arm_scale(body_scale: float) -> float:
+	return body_scale * ARM_OVERLAY_SCALE
 
 
 static func uses_aim_arms(logical: String) -> bool:
 	var state := canonicalize(logical)
 	## Overlay sleeve + equipped gun cover idle / walk / run / fire / reload /
-	## melee swing. Body rows are gunless; hurt / death hide the overlay.
-	return state == IDLE or state == WALK or state == RUN or state == ATTACK or state == RELOAD
+	## melee swing and NPC follow. Body rows are gunless; hurt / death hide it.
+	return state == IDLE or state == WALK or state == RUN or state == ATTACK or state == RELOAD or state == FOLLOWING
 
 
 static func shoulder_px(character_id: String, category: String = SMALL_WEAPON) -> Vector2:
@@ -380,12 +405,23 @@ static func arm_reach_px(character_id: String) -> float:
 	return float(meta.get("arm_reach_px", 46.0))
 
 
-static func arm_texture_path(category: String) -> String:
-	return str(ARM_TEXTURES.get(resolve_category(category), ARM_TEXTURES[SMALL_WEAPON]))
+static func arm_texture_path(category: String, character_id: String = "") -> String:
+	var cat := resolve_category(category)
+	if character_id != "":
+		var rec := profile_for(character_id)
+		var arms: Variant = rec.get("arm_textures", {})
+		if typeof(arms) == TYPE_DICTIONARY and (arms as Dictionary).has(cat):
+			return str((arms as Dictionary)[cat])
+		var prefix := str(rec.get("arm_prefix", ""))
+		if prefix != "" and prefix != "caleb":
+			var prefixed := "res://assets/sprites/survivors/%s_arm_%s.png" % [prefix, category_prefix(cat)]
+			if ResourceLoader.exists(prefixed):
+				return prefixed
+	return str(ARM_TEXTURES.get(cat, ARM_TEXTURES[SMALL_WEAPON]))
 
 
-static func arm_texture(category: String) -> Texture2D:
-	var path := arm_texture_path(category)
+static func arm_texture(category: String, character_id: String = "") -> Texture2D:
+	var path := arm_texture_path(category, character_id)
 	if ResourceLoader.exists(path):
 		return load(path) as Texture2D
 	return null

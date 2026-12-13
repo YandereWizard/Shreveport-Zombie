@@ -52,6 +52,7 @@ def label_weapons(path: Path) -> None:
         "mp5",
         "baseball_bat",
         "chainsaw",
+        "double_barrel",
     ]
     cols = [
         "AIM",
