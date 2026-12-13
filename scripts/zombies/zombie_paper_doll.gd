@@ -75,12 +75,12 @@ func _force_ground_contact() -> void:
 	match _clip:
 		"fall_down":
 			## One-leg topple: remaining far leg stays visible; near is already
-			## detached. End in the chest-up crawl lean, not a 90° slab.
-			## Plant every frame so the remaining sole stays on the lane.
+			## detached. Rotate over the planted sole — do not lerp hip Y up
+			## or the whole figure lifts off the lane.
 			_hip.rotation = lerpf(0.18, 1.05, u)
 			_hip.position.x = lerpf(0.0, 3.0, u)
 			_pose_fall_body(u)
-			_hip.position.y = lerpf(stand, 0.0, u)
+			_hip.position.y = stand
 			_plant_lowest_on_origin()
 		"crawl", "crawl_attack":
 			var lurch := 0.07 * sin(u * TAU)
@@ -90,15 +90,15 @@ func _force_ground_contact() -> void:
 			_pose_crawl_arms(u)
 			_plant_lowest_on_origin()
 		"crawl_death":
-			_hip.rotation = 1.12
+			_hip.rotation = lerpf(1.05, 1.32, u)
 			_set_crawl_legs_hidden(true)
 			_pose_crawl_arms(1.0)
 			_plant_lowest_on_origin()
 		"death":
-			_hip.position = Vector2(lerpf(0.0, -10.0, u), lerpf(stand, crawl, u))
+			_hip.position.x = lerpf(0.0, -10.0, u)
 			_hip.rotation = lerpf(0.0, -1.35, u)
-			if u > 0.30:
-				_plant_lowest_on_origin()
+			_hip.position.y = stand
+			_plant_lowest_on_origin()
 		"walk":
 			## ~10° forward lean (facing +X), small bob, feet stay planted.
 			_hip.position.y = stand + 1.2 * sin(u * TAU)
@@ -443,6 +443,14 @@ func _set_crawl_legs_hidden(hide: bool) -> void:
 				_set_holder_visible(node, false)
 			else:
 				_set_holder_visible(node, true)
+	if hide:
+		for path in [
+			"Hip/ThighNear/KneeNear/ShinNear",
+			"Hip/ThighFar/KneeFar/ShinFar",
+		]:
+			var shin := get_node_or_null(path)
+			if shin:
+				_set_holder_visible(shin, false)
 
 
 func _set_holder_visible(node: Node, vis: bool) -> void:

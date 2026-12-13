@@ -746,10 +746,15 @@ static func _authored_leg_gib_image(type_id: String) -> Image:
 		path = str(spec)
 	if path == "" or not ResourceLoader.exists(path):
 		return null
+	var img: Image = Image.new()
+	if img.load(path) == OK:
+		if img.get_format() != Image.FORMAT_RGBA8:
+			img.convert(Image.FORMAT_RGBA8)
+		return img
 	var tex: Texture2D = load(path)
 	if tex == null:
 		return null
-	var img: Image = tex.get_image()
+	img = tex.get_image()
 	if img == null:
 		return null
 	if img.is_compressed():

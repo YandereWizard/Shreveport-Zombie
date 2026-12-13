@@ -4653,7 +4653,6 @@ func _shot_paper_doll_leg_sequence() -> void:
 			g._rest_on_ground()
 	_pd_hide_bars(z)
 	_pd_gameplay_cam(night)
-	await get_tree().process_frame
 	if z.get("paper_doll"):
 		z.paper_doll._force_ground_contact()
 		z.paper_doll._apply_clip_visibility()
@@ -4673,10 +4672,8 @@ func _shot_paper_doll_leg_sequence() -> void:
 		_pd_gameplay_cam(night)
 		_pd_hide_bars(z)
 	if z.get("paper_doll"):
-		z.paper_doll.play_clip("crawl_death", true)
-		z.paper_doll.player.seek(0.75, true)
-		z.paper_doll._force_ground_contact()
-		z.paper_doll._apply_clip_visibility()
+		z.paper_doll.pose_at("crawl_death", 1.0)
+		_pd_freeze_zombie(z)
 	_pd_save_full("paperdoll_06_crawl_death.png")
 	night.queue_free()
 	await get_tree().process_frame
@@ -4751,8 +4748,6 @@ func _pd_freeze_zombie(z: Node) -> void:
 		return
 	z.set_process(false)
 	z.set_physics_process(false)
-	if z.get("anim_sm"):
-		z.anim_sm.set_process(false)
 	if z.get("paper_doll"):
 		z.paper_doll.lock_pose(true)
 

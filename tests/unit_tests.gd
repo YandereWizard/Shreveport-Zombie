@@ -4158,6 +4158,9 @@ func _test_zombie_gore_and_dismember() -> void:
 
 
 func _test_leg_shot_knockdown_and_crawl() -> void:
+	## Sheet/gib fallback (#65) must keep working with the paper-doll off.
+	var prev_pd: bool = GameState.use_paper_doll_skinny
+	GameState.use_paper_doll_skinny = false
 	_ok("crawl_speed_band", ZombiePacing.crawl_speed(40.0) >= 24.0 and ZombiePacing.crawl_speed(40.0) <= 32.0, "spd=%s" % ZombiePacing.crawl_speed(40.0))
 	_ok("crawl_slower_than_run", ZombiePacing.crawl_speed(40.0) < ZombiePacing.move_speed(40.0, true))
 	_ok("crawl_mult_band", ZombiePacing.CRAWL_SPEED_MULT > 0.0 and ZombiePacing.CRAWL_SPEED_MULT < ZombiePacing.RUN_SPEED_MULT)
@@ -4208,6 +4211,7 @@ func _test_leg_shot_knockdown_and_crawl() -> void:
 	await get_tree().process_frame
 	_ok("knockdown_zombie_spawned", z != null)
 	if z == null:
+		GameState.use_paper_doll_skinny = prev_pd
 		night.queue_free()
 		await get_tree().process_frame
 		return
@@ -4385,6 +4389,7 @@ func _test_leg_shot_knockdown_and_crawl() -> void:
 
 	night.queue_free()
 	await get_tree().process_frame
+	GameState.use_paper_doll_skinny = prev_pd
 
 
 func _test_paper_doll_dismember() -> void:
