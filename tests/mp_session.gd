@@ -239,6 +239,15 @@ func _run_host() -> void:
 			host_player.rpc("_rpc_shot_fx", host_player.melee_origin_global(), host_player.aim_angle, "chainsaw")
 		GameState._sync_players()
 		await _wait(0.35)
+		_mark("host_crossbow_equip", GameState.equip_weapon(1, "crossbow"))
+		host_player.refresh_weapon_visual()
+		_mark("host_crossbow_large", host_player.anim_sm != null and str(host_player.anim_sm.weapon_category) == SurvivorAnimationLibrary.LARGE_WEAPON)
+		_mark("host_crossbow_catalog", Catalog.get_weapon("crossbow") != null and CombatResolver.pierce_zombies(Catalog.get_weapon("crossbow")) >= 2)
+		host_player.fire_cooldown = 0.0
+		host_player.reload_left = 0.0
+		GameState.ensure_player(1).mag = 1
+		host_player._try_shoot()
+		_mark("host_crossbow_fire_sfx", AudioDirector.last_played_id == "gun_crossbow" or AudioDirector.fire_stream_id("crossbow") == "gun_crossbow")
 		GameState.equip_weapon(1, "pistol")
 		host_player.refresh_weapon_visual()
 		GameState._sync_players()
@@ -849,6 +858,7 @@ func _run_join() -> void:
 	_mark("join_sees_new_weapons", saw_new or GameState.has_weapon("shotgun") or GameState.has_weapon("mp5") or GameState.has_weapon("uzi") or GameState.has_weapon("chainsaw") or GameState.has_weapon("revolver"))
 	_mark("join_uzi_registered", Catalog.get_weapon("uzi") != null and AudioDirector.fire_stream_id("uzi") == "gun_uzi")
 	_mark("join_uzi_ranks_key", GameState._snapshot().has("weapon_upgrade_ranks"))
+	_mark("join_sees_crossbow", GameState.has_weapon("crossbow") or Catalog.get_weapon("crossbow") != null)
 	if me:
 		_mark("client_player_on_right", me.global_position.x > BarricadeSystem.BARRICADE_X, "x=%s" % me.global_position.x)
 		var x0: float = me.global_position.x

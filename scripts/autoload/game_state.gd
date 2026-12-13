@@ -35,8 +35,10 @@ var test_mode: bool = false
 var rng := RandomNumberGenerator.new()
 
 var shared_inventory: Dictionary = {}
-const STARTER_WEAPONS: Array = ["pistol", "hunting_rifle", "baseball_bat", "revolver", "shotgun", "mp5", "uzi", "chainsaw"]
-var unlocked_weapons: Array = ["pistol", "hunting_rifle", "baseball_bat", "revolver", "shotgun", "mp5", "uzi", "chainsaw"]
+const STARTER_WEAPONS: Array = ["pistol", "hunting_rifle", "baseball_bat", "revolver", "shotgun", "mp5", "uzi", "chainsaw", "crossbow"]
+var unlocked_weapons: Array = ["pistol", "hunting_rifle", "baseball_bat", "revolver", "shotgun", "mp5", "uzi", "chainsaw", "crossbow"]
+## Career purchases for ID-list trees (crossbow): weapon_id -> Array of upgrade ids.
+var weapon_upgrades: Dictionary = {}
 var barricades: Dictionary = {}
 var survivors: Array = []
 var player_runtime: Dictionary = {}
@@ -138,6 +140,7 @@ func reset_run_economy() -> void:
 		"ammo_rifle": 0,
 		"ammo_shotgun": 0,
 		"ammo_assault": 0,
+		"ammo_bolt": 8,
 	}
 	unlocked_weapons = STARTER_WEAPONS.duplicate()
 	survivors.clear()
@@ -464,40 +467,59 @@ func effective_weapon(weapon_id: String) -> WeaponData:
 	var base: WeaponData = Catalog.get_weapon(weapon_id)
 	if base == null:
 		return null
-	if not WeaponUpgrades.has_tree(weapon_id):
-		return base
-	return WeaponUpgrades.apply(base, weapon_ranks(weapon_id))
+	if WeaponUpgrades.has_tree(weapon_id):
+		return WeaponUpgrades.apply(base, weapon_ranks(weapon_id))
+	if WeaponUpgrades.has_listed_tree(weapon_id):
+		return WeaponUpgrades.apply(base, purchased_upgrades_for(weapon_id))
+	return base
 
 
-func buy_weapon_upgrade(weapon_id: String, path: String) -> Dictionary:
-	var gate := WeaponUpgrades.can_buy(weapon_id, path, weapon_ranks(weapon_id), xp_total)
-	if not gate.get("ok", false):
-		return gate
-	var cost := int(gate.get("cost", 0))
-	xp_total = maxi(0, xp_total - cost)
-	weapon_upgrade_ranks[weapon_id] = WeaponUpgrades.apply_purchase(weapon_ranks(weapon_id), path)
-	for pid in player_runtime.keys():
-		var p: Dictionary = player_runtime[pid]
-		if str(p.get("weapon", "")) != weapon_id:
-			continue
-		var w: WeaponData = effective_weapon(weapon_id)
-		if w and not w.is_melee and int(p.get("mag", 0)) > w.mag_size:
-			p.mag = w.mag_size
-			player_runtime[pid] = p
+func buy_weapon_upgrade(weapon_id: String, path_or_id: String) -> Dictionary:
+	if WeaponUpgrades.has_tree(weapon_id):
+		var gate := WeaponUpgrades.can_buy(weapon_id, path_or_id, weapon_ranks(weapon_id), xp_total)
+		if not gate.get("ok", false):
+			return gate
+		var cost := int(gate.get("cost", 0))
+		xp_total = maxi(0, xp_total - cost)
+		weapon_upgrade_ranks[weapon_id] = WeaponUpgrades.apply_purchase(weapon_ranks(weapon_id), path_or_id)
+		for pid in player_runtime.keys():
+			var p: Dictionary = player_runtime[pid]
+			if str(p.get("weapon", "")) != weapon_id:
+				continue
+			var w: WeaponData = effective_weapon(weapon_id)
+			if w and not w.is_melee and int(p.get("mag", 0)) > w.mag_size:
+				p.mag = w.mag_size
+				player_runtime[pid] = p
+		weapon_upgrades_changed.emit(weapon_id)
+		progression_changed.emit()
+		if not test_mode:
+			save_progression()
+		_sync_full()
+		return {
+			"ok": true,
+			"reason": "bought",
+			"weapon": weapon_id,
+			"path": path_or_id,
+			"cost": cost,
+			"ranks": weapon_ranks(weapon_id),
+			"xp_total": xp_total,
+		}
+	var owned := purchased_upgrades_for(weapon_id)
+	var listed := WeaponUpgrades.can_purchase(weapon_id, path_or_id, owned, xp_total)
+	if not bool(listed.get("ok", false)):
+		return listed
+	var listed_cost := int(listed.get("cost", 0))
+	xp_total = maxi(0, xp_total - listed_cost)
+	owned.append(path_or_id)
+	weapon_upgrades[weapon_id] = owned
 	weapon_upgrades_changed.emit(weapon_id)
 	progression_changed.emit()
+	inventory_changed.emit()
+	log_event("weapon_upgrade", {"weapon": weapon_id, "id": path_or_id, "cost": listed_cost})
 	if not test_mode:
 		save_progression()
 	_sync_full()
-	return {
-		"ok": true,
-		"reason": "bought",
-		"weapon": weapon_id,
-		"path": path,
-		"cost": cost,
-		"ranks": weapon_ranks(weapon_id),
-		"xp_total": xp_total,
-	}
+	return {"ok": true, "reason": "bought", "cost": listed_cost, "xp_total": xp_total}
 
 
 func request_buy_weapon_upgrade(weapon_id: String, path: String) -> Dictionary:
@@ -709,13 +731,14 @@ func reset_progression() -> void:
 	last_awarded_xp = 0
 	survival_by_level.clear()
 	weapon_upgrade_ranks.clear()
+	weapon_upgrades.clear()
 	_survival_awarded = false
 	progression_changed.emit()
 	weapon_upgrades_changed.emit("")
 
 
 func save_progression(path: String = Progression.SAVE_PATH) -> Error:
-	return Progression.save(path, xp_total, total_survival_seconds, survival_by_level, weapon_upgrade_ranks)
+	return Progression.save(path, xp_total, total_survival_seconds, survival_by_level, weapon_upgrade_ranks, weapon_upgrades)
 
 
 func load_progression(path: String = Progression.SAVE_PATH) -> void:
@@ -726,8 +749,27 @@ func load_progression(path: String = Progression.SAVE_PATH) -> void:
 	weapon_upgrade_ranks = data.get("upgrades", {})
 	if weapon_upgrade_ranks == null:
 		weapon_upgrade_ranks = {}
+	weapon_upgrades = data.get("listed_upgrades", data.get("weapon_upgrades", {}))
+	if weapon_upgrades == null:
+		weapon_upgrades = {}
 	progression_changed.emit()
 	weapon_upgrades_changed.emit("")
+
+
+func purchased_upgrades_for(weapon_id: String) -> Array:
+	var raw = weapon_upgrades.get(weapon_id, [])
+	if raw is PackedStringArray:
+		var out: Array = []
+		for s in raw:
+			out.append(str(s))
+		return out
+	if raw is Array:
+		return raw.duplicate()
+	return []
+
+
+func resolved_weapon(weapon_id: String) -> WeaponData:
+	return effective_weapon(weapon_id)
 
 
 func select_location(id: String) -> void:
@@ -1709,6 +1751,7 @@ func _snapshot() -> Dictionary:
 		"survival_by_level": survival_by_level,
 		"last_awarded_xp": last_awarded_xp,
 		"weapon_upgrade_ranks": weapon_upgrade_ranks,
+		"weapon_upgrades": weapon_upgrades,
 		"trap_inventory": trap_inventory,
 		"placed_traps": placed_traps,
 		"next_trap_uid": next_trap_uid,
@@ -1771,6 +1814,9 @@ func _apply_snapshot(data: Dictionary) -> void:
 	weapon_upgrade_ranks = data.get("weapon_upgrade_ranks", weapon_upgrade_ranks)
 	if weapon_upgrade_ranks == null:
 		weapon_upgrade_ranks = {}
+	weapon_upgrades = data.get("weapon_upgrades", weapon_upgrades)
+	if weapon_upgrades == null:
+		weapon_upgrades = {}
 	trap_inventory = data.get("trap_inventory", trap_inventory)
 	if trap_inventory == null or trap_inventory.is_empty():
 		trap_inventory = TrapSystem.starter_inventory()

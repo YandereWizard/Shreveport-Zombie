@@ -33,13 +33,13 @@ const WALK_BOB_PX := 7.0
 
 static func all_weapon_ids() -> PackedStringArray:
 	return PackedStringArray([
-		"pistol", "hunting_rifle", "assault_rifle", "revolver", "shotgun", "mp5", "uzi", "baseball_bat", "chainsaw",
+		"pistol", "hunting_rifle", "assault_rifle", "revolver", "shotgun", "mp5", "uzi", "baseball_bat", "chainsaw", "crossbow",
 	])
 
 
 static func firearm_ids() -> PackedStringArray:
 	return PackedStringArray([
-		"pistol", "hunting_rifle", "assault_rifle", "revolver", "shotgun", "mp5", "uzi",
+		"pistol", "hunting_rifle", "assault_rifle", "revolver", "shotgun", "mp5", "uzi", "crossbow",
 	])
 
 
@@ -165,6 +165,7 @@ static func seat_overlay(
 	weapon_sprite.offset = Vector2(float(sz.x) * 0.5, float(sz.y) * 0.5) - grip
 	weapon_sprite.position = Vector2.ZERO
 	weapon_sprite.scale = Vector2(vis, -vis if facing_left else vis)
+	weapon_sprite.texture_filter = SpriteFactory.weapon_texture_filter(weapon_id)
 	weapon_sprite.flip_h = false
 	weapon_sprite.flip_v = false
 	weapon_sprite.rotation = melee_spin

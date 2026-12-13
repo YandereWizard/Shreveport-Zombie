@@ -23,6 +23,7 @@ const FIRE_STREAM := {
 	"assault_rifle": "gun_ar",
 	"baseball_bat": "bat_swing",
 	"chainsaw": "chainsaw_buzz",
+	"crossbow": "gun_crossbow",
 }
 
 const RELOAD_STREAM := {
@@ -33,6 +34,7 @@ const RELOAD_STREAM := {
 	"mp5": "reload_mp5",
 	"uzi": "reload_uzi",
 	"assault_rifle": "reload_ar",
+	"crossbow": "reload_crossbow",
 }
 
 ## Mix vs music (-6 dB bus) and zombie SFX (0 dB SFX bus). Auto weapons sit
@@ -55,6 +57,8 @@ const STREAM_GAIN_DB := {
 	"reload_ar": -8.0,
 	"reload_mp5": -8.5,
 	"reload_uzi": -7.5,
+	"gun_crossbow": -2.5,
+	"reload_crossbow": -6.0,
 	"groan": -4.0,
 	"groan_fat": -5.0,
 	"scream": -3.0,
@@ -247,9 +251,9 @@ func stop_loop(id: String = "") -> void:
 
 func _load_streams() -> void:
 	var names := [
-		"gun_pistol", "gun_revolver", "gun_rifle", "gun_shotgun", "gun_mp5", "gun_uzi", "gun_ar", "bat_swing",
+		"gun_pistol", "gun_revolver", "gun_rifle", "gun_shotgun", "gun_mp5", "gun_uzi", "gun_ar", "gun_crossbow", "bat_swing",
 		"chainsaw_buzz", "reload", "reload_pistol", "reload_revolver", "reload_shotgun", "reload_rifle",
-		"reload_ar", "reload_mp5", "reload_uzi", "groan", "groan_fat", "scream", "bang", "pager", "radio_static", "hit_body", "hit_head",
+		"reload_ar", "reload_mp5", "reload_uzi", "reload_crossbow", "groan", "groan_fat", "scream", "bang", "pager", "radio_static", "hit_body", "hit_head",
 		"headshot", "helmet_break", "vest_ricochet", "breach", "night_ambience", "reel_spin",
 		"dog_bark",
 	]
@@ -287,6 +291,9 @@ func _tone_fallback(id: String) -> AudioStreamWAV:
 		"gun_uzi":
 			hz = 175.0
 			ms = 28
+		"gun_crossbow":
+			hz = 210.0
+			ms = 90
 		"chainsaw_buzz":
 			hz = 95.0
 			ms = 320
@@ -329,6 +336,9 @@ func _tone_fallback(id: String) -> AudioStreamWAV:
 		"reload", "reload_pistol", "reload_revolver", "reload_shotgun", "reload_rifle", "reload_ar", "reload_mp5", "reload_uzi":
 			hz = 480.0
 			ms = 150
+		"reload_crossbow":
+			hz = 220.0
+			ms = 420
 		"night_ambience":
 			hz = 55.0
 			ms = 800

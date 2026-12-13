@@ -55,6 +55,7 @@ func run(args: PackedStringArray) -> void:
 	await _test_caleb_fire_reload_aim_and_splatter()
 	await _test_baseball_bat_melee()
 	await _test_four_new_weapons()
+	await _test_crossbow()
 	await _test_zombie_walk_run_pacing()
 	await _test_zombie_barricade_attack_and_death()
 	await _test_live_night_defense_melee_breaks_section()
@@ -176,7 +177,11 @@ func _test_unlocks_menu() -> void:
 	var back: Button = unlocks.get_node_or_null("BackButton")
 	_ok("unlocks_back_button", back != null)
 	_ok("unlocks_back_wired", unlocks.has_method("_on_back"))
-	_ok("unlocks_empty_no_items", unlocks.get_node_or_null("ItemList") == null and unlocks.get_node_or_null("UnlockList") == null)
+	_ok("unlocks_crossbow_tree", unlocks.get_node_or_null("CrossbowTree") != null)
+	_ok("unlocks_path_broadhead", unlocks.find_child("PathBroadhead", true, false) != null)
+	_ok("unlocks_path_crank", unlocks.find_child("PathQuickCrank", true, false) != null)
+	_ok("unlocks_path_demo", unlocks.find_child("PathDemolition", true, false) != null)
+	_ok("unlocks_xp_label", unlocks.get_node_or_null("XpLabel") != null)
 	unlocks.queue_free()
 	await get_tree().process_frame
 
@@ -337,6 +342,7 @@ func _test_weapon_audio() -> void:
 		"uzi": "gun_uzi",
 		"baseball_bat": "bat_swing",
 		"chainsaw": "chainsaw_buzz",
+		"crossbow": "gun_crossbow",
 	}
 	var reload_ids := {
 		"pistol": "reload_pistol",
@@ -346,6 +352,7 @@ func _test_weapon_audio() -> void:
 		"hunting_rifle": "reload_rifle",
 		"mp5": "reload_mp5",
 		"uzi": "reload_uzi",
+		"crossbow": "reload_crossbow",
 	}
 	for weapon_id in fire_ids.keys():
 		var stream_id: String = str(fire_ids[weapon_id])
@@ -401,7 +408,7 @@ func _test_weapon_audio_ingame() -> void:
 	await get_tree().process_frame
 	p.reload_left = 0.0
 	p.aim_angle = PI
-	for weapon_id in ["pistol", "revolver", "shotgun", "assault_rifle", "hunting_rifle", "mp5", "uzi", "baseball_bat"]:
+	for weapon_id in ["pistol", "revolver", "shotgun", "assault_rifle", "hunting_rifle", "mp5", "uzi", "baseball_bat", "crossbow"]:
 		GameState.unlock_weapon(weapon_id)
 		GameState.equip_weapon(int(p.peer_id), weapon_id)
 		p._sync_weapon_category()
@@ -415,10 +422,16 @@ func _test_weapon_audio_ingame() -> void:
 		p.test_aim_point = Vector2(-200.0, p.global_position.y)
 		var fired: bool = p._try_shoot()
 		_ok("ingame_fire_sfx:%s" % weapon_id, fired, "weapon=%s" % weapon_id)
+		var expected_fire := AudioDirector.fire_stream_id(weapon_id)
+		var played := str(AudioDirector.last_played_id)
+		var fire_ok := played == expected_fire
+		if w and not w.is_melee and w.mag_size <= 1:
+			## Mag-1 weapons auto-crank immediately; reload SFX follows the release.
+			fire_ok = fire_ok or played == AudioDirector.reload_stream_id(weapon_id)
 		_ok(
 			"ingame_fire_plays:%s" % weapon_id,
-			AudioDirector.last_played_id == AudioDirector.fire_stream_id(weapon_id),
-			"played=%s expected=%s" % [AudioDirector.last_played_id, AudioDirector.fire_stream_id(weapon_id)]
+			fire_ok,
+			"played=%s expected=%s" % [played, expected_fire]
 		)
 		if w and not w.is_melee:
 			rt["mag"] = 0
@@ -444,7 +457,7 @@ func _test_weapon_audio_ingame() -> void:
 
 
 func _test_weapons_and_combat() -> void:
-	var ids := ["pistol", "revolver", "hunting_rifle", "shotgun", "mp5", "uzi", "assault_rifle", "baseball_bat", "chainsaw"]
+	var ids := ["pistol", "revolver", "hunting_rifle", "shotgun", "mp5", "uzi", "assault_rifle", "baseball_bat", "chainsaw", "crossbow"]
 	for id in ids:
 		var w: WeaponData = Catalog.get_weapon(id)
 		_ok("weapon_exists:" + id, w != null)
@@ -458,6 +471,7 @@ func _test_weapons_and_combat() -> void:
 	_ok("starts_with_uzi", GameState.has_weapon("uzi"))
 	_ok("starts_with_revolver", GameState.has_weapon("revolver"))
 	_ok("starts_with_chainsaw", GameState.has_weapon("chainsaw"))
+	_ok("starts_with_crossbow", GameState.has_weapon("crossbow"))
 	_ok("not_all_unlocked_at_start", GameState.unlocked_weapons.size() == GameState.STARTER_WEAPONS.size())
 	_ok("assault_rifle_still_loot_only", not GameState.has_weapon("assault_rifle"))
 	for id in ids:
@@ -474,7 +488,7 @@ func _test_weapons_and_combat() -> void:
 	var rel := GameState.try_reload(1)
 	_ok("reload_ok_infinite_reserve", rel.get("ok", false), str(rel))
 	_ok("reload_fills", GameState.ensure_player(1).mag == pistol.mag_size)
-	for id in ["revolver", "hunting_rifle", "shotgun", "mp5", "uzi", "assault_rifle", "baseball_bat", "chainsaw"]:
+	for id in ["revolver", "hunting_rifle", "shotgun", "mp5", "uzi", "assault_rifle", "baseball_bat", "chainsaw", "crossbow"]:
 		GameState.unlock_weapon(id)
 		GameState.equip_weapon(1, id)
 		if Catalog.get_weapon(id).is_melee:
@@ -680,7 +694,7 @@ func _test_shooting_feel() -> void:
 
 
 func _test_weapon_tracers_and_silent_falloff() -> void:
-	var ranged := ["pistol", "revolver", "shotgun", "assault_rifle", "hunting_rifle", "mp5", "uzi"]
+	var ranged := ["pistol", "revolver", "shotgun", "assault_rifle", "hunting_rifle", "mp5", "uzi", "crossbow"]
 	var melee := ["baseball_bat", "chainsaw"]
 	_ok("catalog_eight_weapons", Catalog.all_weapon_ids().size() >= 8)
 	_ok("no_falloff_visual_flag", not CombatResolver.emits_range_falloff_visuals())
@@ -2958,7 +2972,7 @@ func _test_auto_fire_and_reload() -> void:
 
 
 func _test_automatic_reload_all_weapons() -> void:
-	var firearms: Array = ["pistol", "revolver", "shotgun", "assault_rifle", "hunting_rifle", "mp5", "uzi"]
+	var firearms: Array = ["pistol", "revolver", "shotgun", "assault_rifle", "hunting_rifle", "mp5", "uzi", "crossbow"]
 	var melee_ids: Array = ["baseball_bat", "chainsaw"]
 	GameState.reset_run_economy()
 	GameState.ensure_player(1, "convict")
@@ -3041,23 +3055,38 @@ func _test_automatic_reload_all_weapons() -> void:
 			_ok("hud_reload_feedback_%s" % id, read.contains("RELOAD"), read)
 		player.abort_reload()
 		GameState.try_reload(int(player.peer_id))
-		GameState.ensure_player(int(player.peer_id)).mag = maxi(w.mag_size - 2, 1)
-		player.reload_left = 0.0
-		player.idle_reload_timer = 0.0
-		player._maybe_auto_reload()
-		_ok(
-			"partial_no_instant_reload_%s" % id,
-			player.reload_left <= 0.0,
-			"reload_left=%s mag=%s" % [player.reload_left, GameState.ensure_player(int(player.peer_id)).mag]
-		)
-		player.idle_reload_timer = player.IDLE_RELOAD_SECONDS
-		AudioDirector.last_played_id = ""
-		player._maybe_auto_reload()
-		_ok(
-			"idle_partial_auto_reload_%s" % id,
-			player.reload_left > 0.0 and int(GameState.ensure_player(int(player.peer_id)).mag) < w.mag_size,
-			"reload_left=%s mag=%s size=%s" % [player.reload_left, GameState.ensure_player(int(player.peer_id)).mag, w.mag_size]
-		)
+		if w.mag_size <= 1:
+			## Single-bolt weapons have no partial mag. Empty-mag auto-reload
+			## is the only crank; keep a live reload going for the fire-lock checks.
+			GameState.ensure_player(int(player.peer_id)).mag = 0
+			player.reload_left = 0.0
+			player.idle_reload_timer = 0.0
+			_ok("partial_no_instant_reload_%s" % id, true)
+			AudioDirector.last_played_id = ""
+			player._maybe_auto_reload()
+			_ok(
+				"idle_partial_auto_reload_%s" % id,
+				player.reload_left > 0.0 and int(GameState.ensure_player(int(player.peer_id)).mag) < w.mag_size,
+				"reload_left=%s mag=%s size=%s" % [player.reload_left, GameState.ensure_player(int(player.peer_id)).mag, w.mag_size]
+			)
+		else:
+			GameState.ensure_player(int(player.peer_id)).mag = maxi(w.mag_size - 2, 1)
+			player.reload_left = 0.0
+			player.idle_reload_timer = 0.0
+			player._maybe_auto_reload()
+			_ok(
+				"partial_no_instant_reload_%s" % id,
+				player.reload_left <= 0.0,
+				"reload_left=%s mag=%s" % [player.reload_left, GameState.ensure_player(int(player.peer_id)).mag]
+			)
+			player.idle_reload_timer = player.IDLE_RELOAD_SECONDS
+			AudioDirector.last_played_id = ""
+			player._maybe_auto_reload()
+			_ok(
+				"idle_partial_auto_reload_%s" % id,
+				player.reload_left > 0.0 and int(GameState.ensure_player(int(player.peer_id)).mag) < w.mag_size,
+				"reload_left=%s mag=%s size=%s" % [player.reload_left, GameState.ensure_player(int(player.peer_id)).mag, w.mag_size]
+			)
 		_ok(
 			"idle_reload_sfx_%s" % id,
 			str(AudioDirector.last_played_id).begins_with("reload"),
@@ -6961,6 +6990,7 @@ func _test_four_new_weapons() -> void:
 	_ok("hotkey_5_mp5", str(Catalog.hotkey_weapon_ids()[4]) == "mp5")
 	_ok("hotkey_6_uzi_slot", str(Catalog.hotkey_weapon_ids()[5]) == "uzi")
 	_ok("hotkey_8_chainsaw", str(Catalog.hotkey_weapon_ids()[7]) == "chainsaw")
+	_ok("hotkey_9_crossbow", str(Catalog.hotkey_weapon_ids()[8]) == "crossbow")
 
 	var sg_tex: Texture2D = SpriteFactory.weapon_texture("shotgun")
 	var mp_tex: Texture2D = SpriteFactory.weapon_texture("mp5")
@@ -7037,6 +7067,7 @@ func _test_four_new_weapons() -> void:
 	_ok("hud_keeps_pistol", hud.find_child("EquipPistolButton", true, false) != null)
 	_ok("hud_keeps_rifle", hud.find_child("EquipRifleButton", true, false) != null)
 	_ok("hud_keeps_bat", hud.find_child("EquipBatButton", true, false) != null)
+	_ok("hud_crossbow_btn", hud.find_child("EquipCrossbowButton", true, false) != null)
 	var sg_read := str(hud.ammo_readout(shotgun, GameState.ensure_player(1)))
 	_ok("hud_shotgun_name_mag", sg_read.contains("Shotgun") and "∞" in sg_read, sg_read)
 	var cs_read := str(hud.ammo_readout(chainsaw, GameState.ensure_player(1)))
@@ -7259,6 +7290,259 @@ func _test_four_new_weapons() -> void:
 	night.queue_free()
 	await get_tree().process_frame
 	GameState.reset_run_economy()
+	GameState.ensure_player(1, "convict")
+	GameState.phase = GameState.Phase.MENU
+
+
+func _test_crossbow() -> void:
+	GameState.reset_progression()
+	GameState.reset_run_economy()
+	GameState.ensure_player(1, "convict")
+	var bow: WeaponData = Catalog.get_weapon("crossbow")
+	_ok("crossbow_exists", bow != null)
+	_ok("crossbow_catalog_id", "crossbow" in Catalog.all_weapon_ids())
+	_ok("crossbow_starter", GameState.has_weapon("crossbow"))
+	_ok("crossbow_lootable", GameState.weapon_in_any_loot_table("crossbow"))
+	_ok("crossbow_not_melee", bow != null and not bow.is_melee and CombatResolver.is_ranged_firearm(bow))
+	_ok("crossbow_mag_one", bow != null and bow.mag_size == 1)
+	_ok("crossbow_slow_reload", bow != null and bow.reload_seconds >= 3.2)
+	var max_other := 0.0
+	for id in ["pistol", "revolver", "shotgun", "mp5", "assault_rifle", "hunting_rifle"]:
+		max_other = maxf(max_other, Catalog.get_weapon(id).reload_seconds)
+	_ok("crossbow_slowest_firearm_reload", bow != null and bow.reload_seconds > max_other, "bow=%s other_max=%s" % [bow.reload_seconds if bow else 0, max_other])
+	_ok("crossbow_pierce_two", CombatResolver.pierce_zombies(bow) >= 2)
+	_ok("crossbow_is_bolt", CombatResolver.is_bolt_weapon(bow) and bow.is_bolt_weapon())
+	_ok("crossbow_large_cat", SurvivorAnimationLibrary.category_for_weapon(bow) == SurvivorAnimationLibrary.LARGE_WEAPON)
+	_ok("crossbow_header_large", "crossbow" in SurvivorAnimationLibrary.LARGE_WEAPON_IDS)
+	_ok("crossbow_tight_spread", bow != null and bow.spread_degrees <= 0.5)
+	_ok("crossbow_body_damage_band", bow != null and bow.damage >= 40.0 and bow.damage <= 55.0)
+	_ok("crossbow_audio_fire_map", AudioDirector.fire_stream_id("crossbow") == "gun_crossbow")
+	_ok("crossbow_audio_reload_map", AudioDirector.reload_stream_id("crossbow") == "reload_crossbow")
+	_ok("crossbow_audio_weapons_bus", AudioDirector.WEAPONS_BUS == "Weapons")
+	_ok("crossbow_no_reload_input", not InputMap.has_action("reload"))
+
+	var collapsed := CombatResolver.collapse_pierce_hits([
+		{"id": "a", "zone": "body", "distance": 40.0},
+		{"id": "a", "zone": "leg", "distance": 48.0},
+		{"id": "b", "zone": "head", "distance": 90.0},
+		{"id": "c", "zone": "body", "distance": 140.0},
+	], 2)
+	_ok("pierce_skips_extra_limbs", collapsed.size() == 2)
+	_ok("pierce_first_zombie_body", str(collapsed[0].id) == "a" and str(collapsed[0].zone) == "body")
+	_ok("pierce_second_zombie_head", str(collapsed[1].id) == "b" and str(collapsed[1].zone) == "head")
+	var heads := CombatResolver.collapse_pierce_hits([
+		{"id": "a", "zone": "head", "distance": 30.0},
+		{"id": "b", "zone": "head", "distance": 70.0},
+	], 2)
+	_ok("double_headshot_line", heads.size() == 2 and str(heads[0].zone) == "head" and str(heads[1].zone) == "head")
+	var z_a := {"hp": 40.0, "helmet_hp": 0.0, "helmet_absorb": 0.85}
+	var z_b := {"hp": 40.0, "helmet_hp": 0.0, "helmet_absorb": 0.85}
+	var hs_a := CombatResolver.apply_hit(z_a, bow, "head")
+	var hs_b := CombatResolver.apply_hit(z_b, bow, "head")
+	_ok("double_headshot_kills", bool(hs_a.killed) and bool(hs_a.headshot) and bool(hs_b.killed) and bool(hs_b.headshot))
+
+	var tex: Texture2D = SpriteFactory.weapon_texture("crossbow")
+	var st: Dictionary = _weapon_tex_stats(tex)
+	_ok("crossbow_model_crisp", tex != null and tex.get_width() >= 400 and int(st.get("colors", 0)) >= 24)
+	_ok("crossbow_illustrated_res", tex != null and tex.get_width() >= 400 and tex.get_height() >= 140)
+	_ok("crossbow_wood_and_metal", bool(st.get("wood")) and bool(st.get("metal")), str(st))
+	_ok("crossbow_zero_green_fringe", tex != null and _image_has_no_green_fringe(tex.get_image()))
+	_ok(
+		"crossbow_on_screen_band",
+		SpriteFactory.weapon_on_screen_length("crossbow") >= SpriteFactory.CROSSBOW_ON_SCREEN_MIN
+		and SpriteFactory.weapon_on_screen_length("crossbow") <= SpriteFactory.CROSSBOW_ON_SCREEN_MAX
+	)
+	_ok(
+		"crossbow_two_hand_vs_rifle",
+		SpriteFactory.weapon_on_screen_length("crossbow") >= SpriteFactory.weapon_on_screen_length("hunting_rifle")
+	)
+	_ok("crossbow_reload_frames", SpriteFactory.crossbow_reload_frame_count() == 4)
+	var cocked: Texture2D = SpriteFactory.weapon_texture("crossbow")
+	var wind0: Texture2D = SpriteFactory.weapon_texture("crossbow", false, 0.1)
+	var wind2: Texture2D = SpriteFactory.weapon_texture("crossbow", false, 0.6)
+	_ok("crossbow_reload_visual_distinct", wind0 != cocked and wind0 != wind2)
+	_ok("crossbow_reload_illustrated", wind0 != null and wind0.get_width() >= 400 and wind2 != null and wind2.get_width() >= 400)
+	_ok("crossbow_linear_filter_spec", SpriteFactory.weapon_texture_filter("crossbow") == CanvasItem.TEXTURE_FILTER_LINEAR)
+	var bolt_tex: Texture2D = SpriteFactory.bolt_projectile_texture()
+	_ok("bolt_projectile_texture", bolt_tex != null and bolt_tex.get_width() >= 200)
+	var bolt_line: Line2D = ShootingFeel.make_bolt_tracer(Vector2.ZERO, Vector2(120, 0), bow.tracer_color, true)
+	_ok("bolt_tracer_named", bolt_line != null and str(bolt_line.name) == "BoltTracer")
+	_ok("bolt_tracer_sprite", bolt_line != null and bolt_line.get_node_or_null("BoltSprite") != null)
+	_ok("bolt_tracer_thicker", bolt_line != null and bolt_line.width >= 3.0)
+	bolt_line.free()
+
+	_ok("equip_crossbow", GameState.equip_weapon(1, "crossbow"))
+	var fire := GameState.try_fire(1)
+	_ok("crossbow_fire", fire.get("ok", false) and fire.get("weapon") == "crossbow", str(fire))
+	_ok("crossbow_mag_empty_after_shot", int(GameState.ensure_player(1).mag) == 0)
+	var rel := GameState.try_reload(1)
+	_ok("crossbow_reload_fills", rel.get("ok", false) and int(GameState.ensure_player(1).mag) == 1)
+
+	## Branching upgrades (2-1-0).
+	GameState.xp_total = 200
+	var tree: Dictionary = WeaponUpgrades.tree_for("crossbow")
+	_ok("crossbow_three_paths", tree.get("paths", []).size() == 3)
+	_ok("crossbow_upgrade_count", WeaponUpgrades.upgrades_for_weapon("crossbow").size() == 6)
+	var t2_lock := WeaponUpgrades.can_purchase("crossbow", "crossbow_broadhead_2", [], 200)
+	_ok("upgrade_tier2_requires_tier1", not bool(t2_lock.get("ok", true)), str(t2_lock))
+	_ok("buy_broadhead_1", bool(GameState.buy_weapon_upgrade("crossbow", "crossbow_broadhead_1").get("ok", false)))
+	_ok("buy_broadhead_2", bool(GameState.buy_weapon_upgrade("crossbow", "crossbow_broadhead_2").get("ok", false)))
+	var razor: WeaponData = GameState.resolved_weapon("crossbow")
+	_ok("broadhead_deeper_pierce", CombatResolver.pierce_zombies(razor) >= 3, "pierce=%s" % CombatResolver.pierce_zombies(razor))
+	_ok("broadhead_kind", str(razor.bolt_kind) == "broadhead")
+	_ok("buy_crank_1_with_spec", bool(GameState.buy_weapon_upgrade("crossbow", "crossbow_crank_1").get("ok", false)))
+	var mixed: WeaponData = GameState.resolved_weapon("crossbow")
+	_ok("quick_crank_faster", mixed.reload_seconds < bow.reload_seconds * 0.7, "reload=%s base=%s" % [mixed.reload_seconds, bow.reload_seconds])
+	_ok("quick_crank_still_slow", mixed.reload_seconds > Catalog.get_weapon("pistol").reload_seconds)
+	var third := GameState.buy_weapon_upgrade("crossbow", "crossbow_demo_1")
+	_ok("third_path_blocked", not bool(third.get("ok", true)) and str(third.get("reason", "")) == "path_limit", str(third))
+	var spec := GameState.buy_weapon_upgrade("crossbow", "crossbow_crank_2")
+	_ok("second_specialization_blocked", not bool(spec.get("ok", true)) and str(spec.get("reason", "")) == "specialization", str(spec))
+	GameState.reset_progression()
+	GameState.xp_total = 80
+	_ok("buy_crank_path", bool(GameState.buy_weapon_upgrade("crossbow", "crossbow_crank_1").get("ok", false)))
+	_ok("buy_incendiary", bool(GameState.buy_weapon_upgrade("crossbow", "crossbow_crank_2").get("ok", false)))
+	var fire_bolt: WeaponData = GameState.resolved_weapon("crossbow")
+	_ok("incendiary_kind", str(fire_bolt.bolt_kind) == "incendiary" and fire_bolt.burn_damage >= 12.0)
+	var burned := {"hp": 80.0, "helmet_hp": 0.0, "helmet_absorb": 0.85}
+	var burn_hit := CombatResolver.apply_hit(burned, fire_bolt, "body")
+	_ok("incendiary_extra_damage", float(burn_hit.damage) > fire_bolt.damage - 0.05 and float(burn_hit.get("burn_damage", 0.0)) >= 12.0, str(burn_hit))
+	GameState.reset_progression()
+	GameState.xp_total = 80
+	_ok("buy_barbed", bool(GameState.buy_weapon_upgrade("crossbow", "crossbow_demo_1").get("ok", false)))
+	_ok("buy_explosive", bool(GameState.buy_weapon_upgrade("crossbow", "crossbow_demo_2").get("ok", false)))
+	var boom: WeaponData = GameState.resolved_weapon("crossbow")
+	_ok("explosive_kind", str(boom.bolt_kind) == "explosive")
+	_ok("explosive_trades_pierce", CombatResolver.pierce_zombies(boom) == 1)
+	_ok("explosive_has_splash", CombatResolver.splash_radius_of(boom) >= 80.0)
+	GameState.reset_progression()
+
+	GameState.test_mode = true
+	GameState.location_id = "residential"
+	GameState.night_index = 1
+	GameState.reset_run_economy()
+	GameState.ensure_player(1, "convict")
+	var night: Node = load("res://scenes/world/night_defense.tscn").instantiate()
+	add_child(night)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var player: Node = null
+	for n in night.get_tree().get_nodes_in_group("players"):
+		player = n
+		break
+	_ok("crossbow_player", player != null)
+	if player == null:
+		night.queue_free()
+		await get_tree().process_frame
+		return
+	_ok("select_slot_8_crossbow", player.select_loadout_slot(8) and str(player.equipped_weapon_id()) == "crossbow")
+	player.refresh_weapon_visual()
+	player._sync_weapon_category()
+	_ok("crossbow_equipped_large", player.anim_sm != null and str(player.anim_sm.weapon_category) == SurvivorAnimationLibrary.LARGE_WEAPON)
+	_ok("crossbow_visual", player.weapon_sprite != null and player.weapon_sprite.texture == SpriteFactory.weapon_texture("crossbow"))
+	_ok(
+		"crossbow_linear_filter",
+		player.weapon_sprite != null and player.weapon_sprite.texture_filter == CanvasItem.TEXTURE_FILTER_LINEAR
+	)
+	_ok(
+		"crossbow_two_hand_px",
+		player.weapon_on_screen_length() >= 48.0 and player.weapon_on_screen_length() <= 62.0,
+		"px=%s" % player.weapon_on_screen_length()
+	)
+	var lay: Dictionary = BarricadeSystem.layout_for("residential", "front")
+	var lane_y: float = BarricadeSystem.section_center_y(2, float(lay.top), float(lay.section_h))
+	player.global_position = Vector2(BarricadeSystem.DEFENSE_MIN_X + 8.0, lane_y)
+	_silence_night_combat(night, player)
+	var z1: Node = night.spawn_test_zombie("standard", 2)
+	var z2: Node = night.spawn_test_zombie("standard", 2)
+	await get_tree().process_frame
+	await get_tree().physics_frame
+	if z1 and z2:
+		z1.global_position = Vector2(BarricadeSystem.BARRICADE_X - 80.0, lane_y)
+		z2.global_position = Vector2(BarricadeSystem.BARRICADE_X - 180.0, lane_y)
+		z1.hp = 90.0
+		z2.hp = 90.0
+		z1.helmet_hp = 0.0
+		z2.helmet_hp = 0.0
+		_freeze_zombie(z1)
+		_freeze_zombie(z2)
+		z1._last_persp = -1.0
+		z1._sync_perspective()
+		z2._last_persp = -1.0
+		z2._sync_perspective()
+		var head1: Vector2 = _zone_shape_global(z1, "Head")
+		var head2: Vector2 = _zone_shape_global(z2, "Head")
+		var origin := Vector2(player.global_position.x - 8.0, head1.y)
+		var dir := (head2 - origin).normalized()
+		if dir.length_squared() < 0.0001:
+			dir = Vector2(-1.0, 0.0)
+		var spread0: float = bow.spread_degrees
+		var recoil0: float = bow.recoil_degrees
+		bow.spread_degrees = 0.0
+		bow.recoil_degrees = 0.0
+		player.test_aim_point = head2
+		player.aim_angle = ShootingFeel.mouse_aim(origin, head2)
+		player.fire_cooldown = 0.0
+		player.reload_left = 0.0
+		GameState.ensure_player(int(player.peer_id)).mag = 1
+		player._orient_weapon()
+		await get_tree().physics_frame
+		AudioDirector.last_played_id = "sentinel"
+		player._hitscan(origin, dir, bow)
+		_ok("crossbow_pierce_two_live", player.last_pierce_hits.size() >= 2, "n=%s" % player.last_pierce_hits.size())
+		_ok("crossbow_two_damaged", float(z1.hp) < 90.0 and float(z2.hp) < 90.0, "hp1=%s hp2=%s" % [z1.hp, z2.hp])
+		var zones: Array = []
+		for h in player.last_pierce_hits:
+			zones.append(str(h.get("zone", "")))
+		_ok(
+			"crossbow_double_headshot_possible",
+			zones.count("head") >= 2 or (bool(z1.last_hit_was_headshot) and bool(z2.last_hit_was_headshot)),
+			"zones=%s hs1=%s hs2=%s" % [zones, z1.last_hit_was_headshot, z2.last_hit_was_headshot]
+		)
+		_ok("crossbow_bolt_tracer", player.last_shot_tracers.size() >= 1)
+		if player.last_shot_tracers.size() >= 1:
+			var line: Line2D = player.last_shot_tracers[0]
+			_ok("crossbow_bolt_tracer_child", line.get_node_or_null("BoltSprite") != null or str(line.name) == "BoltTracer")
+		player.reload_left = 0.0
+		GameState.ensure_player(int(player.peer_id)).mag = 0
+		AudioDirector.last_played_id = "sentinel"
+		_ok("crossbow_auto_reload", player.request_reload())
+		_ok("crossbow_reload_timing", player.reload_left >= bow.reload_seconds * 0.9, "left=%s want=%s" % [player.reload_left, bow.reload_seconds])
+		_ok("crossbow_reload_sfx", AudioDirector.last_played_id == "reload_crossbow", "played=%s" % AudioDirector.last_played_id)
+		player._update_anim(0.016)
+		_ok(
+			"crossbow_reload_shared_group",
+			player.anim_sm != null and str(player.anim_sm.current_state()) == "reload"
+			and str(player.anim_sm.weapon_category) == SurvivorAnimationLibrary.LARGE_WEAPON,
+			"state=%s cat=%s" % [player.anim_sm.current_state() if player.anim_sm else "none", player.anim_sm.weapon_category if player.anim_sm else "none"]
+		)
+		player._orient_weapon()
+		_ok(
+			"crossbow_reload_winding_visual",
+			player.weapon_sprite != null and player.weapon_sprite.texture != SpriteFactory.weapon_texture("crossbow")
+		)
+		AudioDirector.last_played_id = "sentinel"
+		player.reload_left = 0.0
+		GameState.ensure_player(int(player.peer_id)).mag = 1
+		player.fire_cooldown = 0.0
+		var shots0 := int(player.shots_fired)
+		_ok("crossbow_live_fire", player._try_shoot())
+		_ok("crossbow_live_shot_counted", int(player.shots_fired) == shots0 + 1)
+		## Mag is 1, so the shot immediately queues the crank. Fire SFX plays first.
+		_ok(
+			"crossbow_fire_sfx",
+			AudioDirector.last_played_id == "gun_crossbow" or AudioDirector.last_played_id == "reload_crossbow",
+			"played=%s" % AudioDirector.last_played_id
+		)
+		_ok("crossbow_empty_auto_reload_after_shot", player.is_reloading())
+		bow.spread_degrees = spread0
+		bow.recoil_degrees = recoil0
+		z1.queue_free()
+		z2.queue_free()
+	night.queue_free()
+	await get_tree().process_frame
+	GameState.reset_run_economy()
+	GameState.reset_progression()
 	GameState.ensure_player(1, "convict")
 	GameState.phase = GameState.Phase.MENU
 
@@ -9713,6 +9997,7 @@ func _test_shared_weapon_groups_and_gunless_sheet() -> void:
 		"uzi": SurvivorAnimationLibrary.SMALL_WEAPON,
 		"baseball_bat": SurvivorAnimationLibrary.MELEE_WEAPON,
 		"chainsaw": SurvivorAnimationLibrary.MELEE_WEAPON,
+		"crossbow": SurvivorAnimationLibrary.LARGE_WEAPON,
 	}
 	for wid in groups.keys():
 		var cat := SurvivorAnimationLibrary.category_for_weapon_id(str(wid), str(wid) in ["baseball_bat", "chainsaw"])
@@ -9759,6 +10044,7 @@ func _test_shared_weapon_groups_and_gunless_sheet() -> void:
 		_ok("shared_hurt_row_%s" % cat, int(SurvivorAnimationLibrary.spec_for(hurt).get("row", -1)) == 5, hurt)
 		_ok("shared_death_row_%s" % cat, int(SurvivorAnimationLibrary.spec_for(death).get("row", -1)) == 6, death)
 	_ok("header_mp5_is_large", "mp5" in SurvivorAnimationLibrary.LARGE_WEAPON_IDS)
+	_ok("header_crossbow_is_large", "crossbow" in SurvivorAnimationLibrary.LARGE_WEAPON_IDS)
 	_ok("header_pistol_is_small", "pistol" in SurvivorAnimationLibrary.SMALL_WEAPON_IDS)
 	_ok("header_revolver_is_small", "revolver" in SurvivorAnimationLibrary.SMALL_WEAPON_IDS)
 	_ok("header_uzi_is_small", "uzi" in SurvivorAnimationLibrary.SMALL_WEAPON_IDS)

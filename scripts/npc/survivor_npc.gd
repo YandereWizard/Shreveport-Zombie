@@ -372,6 +372,24 @@ func _hitscan(origin: Vector2, dir: Vector2, w: WeaponData) -> bool:
 		else:
 			_spawn_tracer(origin, dest, ShootingFeel.tracer_color_for_shot(w, travel), false)
 		return connected
+	var pierce := CombatResolver.pierce_zombies(w)
+	if CombatResolver.is_bolt_weapon(w) or pierce > 1:
+		var hits: Array = CombatResolver.firearm_pierce_hits(space, origin, dest, [self], pierce)
+		var end: Vector2 = dest
+		if hits.size() >= pierce:
+			end = hits[hits.size() - 1].position
+		_spawn_tracer(origin, end, ShootingFeel.tracer_color_for_shot(w), not hits.is_empty(), w)
+		var any := false
+		var hit_nodes: Array = []
+		for h in hits:
+			var z = h.get("zombie")
+			if z and z.has_method("take_hit"):
+				z.take_hit(w, str(h.get("zone", CombatResolver.BODY_ZONE)), 0, dir, float(h.get("distance", 0.0)))
+				hit_nodes.append(z)
+				any = true
+		if CombatResolver.splash_radius_of(w) > 0.01 and hits.size() > 0:
+			CombatResolver.apply_bolt_splash(get_tree(), hits[0].position, w, 0, dir, hit_nodes)
+		return any
 	var hit := CombatResolver.firearm_intersect(space, origin, dest, [self])
 	if hit.is_empty():
 		var connected := _apply_direct_hit(w, dir)
@@ -776,8 +794,8 @@ func _sync_pose(
 		global_position = pos
 
 
-func _spawn_tracer(from: Vector2, to: Vector2, color: Color, hit: bool) -> Line2D:
-	return ShootingFeel.spawn_tracer(self, from, to, color, hit)
+func _spawn_tracer(from: Vector2, to: Vector2, color: Color, hit: bool, weapon: WeaponData = null) -> Line2D:
+	return ShootingFeel.spawn_shot_tracer(self, from, to, color, hit, weapon)
 
 
 @rpc("unreliable", "any_peer", "call_remote")

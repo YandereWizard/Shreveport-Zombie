@@ -1,0 +1,26 @@
+[gd_resource type="Resource" script_class="WeaponData" format=3]
+
+[ext_resource type="Script" path="res://scripts/data/weapon_data.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+id = "crossbow"
+display_name = "Crossbow"
+description = "Crank the string, loose a bolt. It does not stop for meat or ligament — line two up and both drop."
+damage = 46.0
+headshot_multiplier = 2.6
+rounds_per_minute = 72.0
+mag_size = 1
+reload_seconds = 3.4
+spread_degrees = 0.35
+pellet_count = 1
+is_melee = false
+max_range = 1100.0
+ammo_key = "ammo_bolt"
+recoil_degrees = 3.4
+projectile_speed = 720.0
+muzzle_size = 0.55
+pierce_count = 2
+falloff_start = 720.0
+min_damage_factor = 0.84
+tracer_color = Color(0.78, 0.48, 0.22, 0.98)

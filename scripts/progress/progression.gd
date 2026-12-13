@@ -45,7 +45,7 @@ static func apply_run(levels: Dictionary, key: String, seconds: float) -> Dictio
 	}
 
 
-static func save(path: String, xp_total: int, total_seconds: float, levels: Dictionary, upgrades: Dictionary = {}) -> Error:
+static func save(path: String, xp_total: int, total_seconds: float, levels: Dictionary, upgrades: Dictionary = {}, listed_upgrades: Dictionary = {}) -> Error:
 	var cfg := ConfigFile.new()
 	cfg.set_value("career", "xp_total", xp_total)
 	cfg.set_value("career", "total_seconds", total_seconds)
@@ -57,22 +57,29 @@ static func save(path: String, xp_total: int, total_seconds: float, levels: Dict
 		cfg.set_value(section, "xp", int(rec.get("xp", 0)))
 		cfg.set_value(section, "runs", int(rec.get("runs", 0)))
 	for wid in upgrades.keys():
-		var ranks: Dictionary = upgrades[wid]
-		var section := "upgrade.%s" % wid
-		cfg.set_value(section, "control", int(ranks.get("control", 0)))
-		cfg.set_value(section, "spray", int(ranks.get("spray", 0)))
+		var ranks = upgrades[wid]
+		if ranks is Dictionary:
+			var section := "upgrade.%s" % wid
+			cfg.set_value(section, "control", int(ranks.get("control", 0)))
+			cfg.set_value(section, "spray", int(ranks.get("spray", 0)))
+	for weapon_id in listed_upgrades.keys():
+		var ids: Array = []
+		for u in listed_upgrades[weapon_id]:
+			ids.append(str(u))
+		cfg.set_value("upgrades", str(weapon_id), ",".join(ids))
 	return cfg.save(path)
 
 
 static func load_from(path: String) -> Dictionary:
 	var cfg := ConfigFile.new()
-	var out := {"xp_total": 0, "total_seconds": 0.0, "levels": {}, "upgrades": {}}
+	var out := {"xp_total": 0, "total_seconds": 0.0, "levels": {}, "upgrades": {}, "listed_upgrades": {}}
 	if cfg.load(path) != OK:
 		return out
 	out.xp_total = int(cfg.get_value("career", "xp_total", 0))
 	out.total_seconds = float(cfg.get_value("career", "total_seconds", 0.0))
 	var levels: Dictionary = {}
 	var upgrades: Dictionary = {}
+	var listed: Dictionary = {}
 	for section in cfg.get_sections():
 		if str(section).begins_with("level."):
 			var key := str(section).substr(6)
@@ -88,6 +95,15 @@ static func load_from(path: String) -> Dictionary:
 				"control": int(cfg.get_value(section, "control", 0)),
 				"spray": int(cfg.get_value(section, "spray", 0)),
 			}
+	if cfg.has_section("upgrades"):
+		for weapon_id in cfg.get_section_keys("upgrades"):
+			var raw := str(cfg.get_value("upgrades", weapon_id, ""))
+			var ids: Array = []
+			if raw != "":
+				for part in raw.split(",", false):
+					ids.append(str(part))
+			listed[str(weapon_id)] = ids
 	out.levels = levels
 	out.upgrades = upgrades
+	out.listed_upgrades = listed
 	return out

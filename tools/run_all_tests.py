@@ -199,6 +199,10 @@ def capture_screenshots() -> None:
     except Exception as e:
         print("integrated smoke stills error", e)
     try:
+        run([sys.executable, str(ROOT / "tools" / "render_crossbow_preview.py")], cwd=ROOT, timeout=20)
+    except Exception as e:
+        print("crossbow preview error", e)
+    try:
         from PIL import Image
 
         sys.path.insert(0, str(ROOT / "tools"))
@@ -283,6 +287,7 @@ def main() -> int:
     run([sys.executable, str(ROOT / "tools" / "render_aim_recoil_verify.py")], check=False)
     run([sys.executable, str(ROOT / "tools" / "render_animation_audit.py")], check=False)
     run([sys.executable, str(ROOT / "tools" / "render_survivor_variant_audit.py")], check=False)
+    run([sys.executable, str(ROOT / "tools" / "extract_illustrated_crossbow.py")], check=False)
     import_project()
     unit = unit_tests()
     mp = mp_tests()

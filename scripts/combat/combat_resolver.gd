@@ -45,7 +45,7 @@ const HEADSHOT_HIGH_OVERKILL_THRESHOLD := 16.0
 
 ## Silent damage-over-distance: never drive HUD badges, range rings, or dimmed tracers.
 const FALLOFF_VISUAL_CUES := false
-const RANGED_WEAPON_IDS := ["pistol", "revolver", "shotgun", "assault_rifle", "hunting_rifle", "mp5", "uzi"]
+const RANGED_WEAPON_IDS := ["pistol", "revolver", "shotgun", "assault_rifle", "hunting_rifle", "mp5", "uzi", "crossbow"]
 const MELEE_WEAPON_IDS := ["baseball_bat", "chainsaw"]
 
 ## Derived falloff when WeaponData leaves start/factor unset (tres defaults).
@@ -58,6 +58,7 @@ const _FALLOFF_START := {
 	"revolver": 480.0,
 	"assault_rifle": 520.0,
 	"hunting_rifle": 1100.0,
+	"crossbow": 720.0,
 }
 const _FALLOFF_MIN := {
 	"pistol": 0.48,
@@ -67,6 +68,7 @@ const _FALLOFF_MIN := {
 	"revolver": 0.82,
 	"assault_rifle": 0.80,
 	"hunting_rifle": 0.92,
+	"crossbow": 0.84,
 }
 
 
@@ -212,12 +214,16 @@ static func apply_hit(zombie: Dictionary, weapon: WeaponData, zone: String, dist
 		## Leg shots deal body damage (no headshot multiplier) and can knockdown.
 		pass
 	result["damage"] = base
-	var hp: float = max(0.0, remaining_hp - base)
+	if "burn_damage" in weapon and float(weapon.burn_damage) > 0.0:
+		var burn := float(weapon.burn_damage)
+		result["burn_damage"] = burn
+		result["damage"] = base + burn
+	var hp: float = max(0.0, remaining_hp - float(result["damage"]))
 	result["hp"] = hp
 	result["killed"] = hp <= 0.0
 	if bool(result["headshot"]) and bool(result["killed"]):
-		result["overkill"] = overkill_amount(base, remaining_hp)
-		result["high_overkill"] = is_high_overkill_headshot(base, remaining_hp)
+		result["overkill"] = overkill_amount(float(result["damage"]), remaining_hp)
+		result["high_overkill"] = is_high_overkill_headshot(float(result["damage"]), remaining_hp)
 	zombie["hp"] = hp
 	zombie["helmet_hp"] = result["helmet_hp"]
 	zombie["has_helmet"] = bool(result["has_helmet"]) and float(result["helmet_hp"]) > 0.0
@@ -329,6 +335,148 @@ static func zone_from_hit(collider: Object, hit_position: Vector2) -> String:
 		if classified == HEAD_ZONE or classified == LEG_ZONE or classified == BODY_ZONE:
 			return classified
 	return zone
+
+
+static func pierce_zombies(weapon: WeaponData) -> int:
+	if weapon == null or weapon.is_melee:
+		return 1
+	if "pierce_count" in weapon and int(weapon.pierce_count) > 0:
+		return int(weapon.pierce_count)
+	if weapon.id == "crossbow":
+		return 2
+	return 1
+
+
+static func is_bolt_weapon(weapon: WeaponData) -> bool:
+	if weapon == null:
+		return false
+	if weapon.has_method("is_bolt_weapon"):
+		return weapon.is_bolt_weapon()
+	if weapon.id == "crossbow":
+		return true
+	if "bolt_kind" in weapon and str(weapon.bolt_kind) != "":
+		return true
+	return false
+
+
+static func splash_radius_of(weapon: WeaponData) -> float:
+	if weapon == null or not ("splash_radius" in weapon):
+		return 0.0
+	return maxf(0.0, float(weapon.splash_radius))
+
+
+static func splash_factor_of(weapon: WeaponData) -> float:
+	if weapon == null or not ("splash_factor" in weapon):
+		return 0.55
+	return clampf(float(weapon.splash_factor), 0.05, 1.0)
+
+
+static func zombie_collision_excludes(zombie: Node) -> Array:
+	var out: Array = []
+	if zombie == null:
+		return out
+	if zombie is CollisionObject2D:
+		out.append(zombie)
+	for zone_name in ["Head", "Body", "Leg", "Arm"]:
+		var n: Node = zombie.get_node_or_null(zone_name)
+		if n is CollisionObject2D:
+			out.append(n)
+	return out
+
+
+## First contact per zombie, then the bolt ignores remaining limbs/ligaments
+## on that body and continues down the line up to `max_zombies`.
+static func firearm_pierce_hits(
+	space: PhysicsDirectSpaceState2D,
+	origin: Vector2,
+	dest: Vector2,
+	exclude: Array = [],
+	max_zombies: int = 2
+) -> Array:
+	var hits: Array = []
+	if space == null or max_zombies <= 0:
+		return hits
+	var skip: Array = exclude.duplicate()
+	var seen: Dictionary = {}
+	for _i in range(24):
+		var hit := firearm_intersect(space, origin, dest, skip)
+		if hit.is_empty():
+			break
+		var collider = hit.get("collider")
+		var zombie := zombie_from_collider(collider)
+		if zombie == null:
+			if collider != null:
+				skip.append(collider)
+			continue
+		var zid := zombie.get_instance_id()
+		if not seen.has(zid):
+			seen[zid] = true
+			hits.append({
+				"zombie": zombie,
+				"collider": collider,
+				"position": hit.position,
+				"zone": zone_from_hit(collider, hit.position),
+				"distance": origin.distance_to(hit.position),
+			})
+			if hits.size() >= max_zombies:
+				break
+		for e in zombie_collision_excludes(zombie):
+			if e not in skip:
+				skip.append(e)
+	return hits
+
+
+## Headless helper: keep the nearest hit per zombie, in line order.
+static func collapse_pierce_hits(raw: Array, max_zombies: int = 2) -> Array:
+	var ordered: Array = raw.duplicate()
+	ordered.sort_custom(func(a, b): return float(a.get("distance", 0.0)) < float(b.get("distance", 0.0)))
+	var seen: Dictionary = {}
+	var out: Array = []
+	for h in ordered:
+		var id := str(h.get("id", h.get("zombie", "")))
+		if id == "" or seen.has(id):
+			continue
+		seen[id] = true
+		out.append(h)
+		if out.size() >= maxi(max_zombies, 1):
+			break
+	return out
+
+
+static func apply_bolt_splash(
+	tree: SceneTree,
+	epicenter: Vector2,
+	weapon: WeaponData,
+	from_peer: int,
+	dir: Vector2,
+	already: Array = []
+) -> int:
+	var radius := splash_radius_of(weapon)
+	if radius <= 0.01 or tree == null or weapon == null:
+		return 0
+	var splash_w: WeaponData = weapon.duplicate()
+	splash_w.damage = weapon.damage * splash_factor_of(weapon)
+	splash_w.headshot_multiplier = 1.0
+	splash_w.instant_headshot = false
+	splash_w.burn_damage = 0.0
+	splash_w.pierce_count = 1
+	splash_w.splash_radius = 0.0
+	var n := 0
+	for z in tree.get_nodes_in_group("zombies"):
+		if z == null or not is_instance_valid(z):
+			continue
+		if z in already:
+			continue
+		if "alive" in z and not bool(z.alive):
+			continue
+		if not (z is Node2D):
+			continue
+		if (z as Node2D).global_position.distance_to(epicenter) > radius:
+			continue
+		if z.has_method("take_hit"):
+			z.take_hit(splash_w, BODY_ZONE, from_peer, dir, 0.0)
+			n += 1
+	return n
 
 
 static func firearm_intersect(space: PhysicsDirectSpaceState2D, origin: Vector2, dest: Vector2, exclude: Array = []) -> Dictionary:
