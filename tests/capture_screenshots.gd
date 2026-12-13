@@ -4285,6 +4285,13 @@ func capture_grass_field_shots(args: PackedStringArray) -> void:
 		out_dir = args[i + 1]
 	DirAccess.make_dir_recursive_absolute(out_dir)
 	GameState.test_mode = true
+	if "--only-wall" in args:
+		await _shot_grass_field_wide_wave()
+		await _shot_grass_field_barrier()
+		await _shot_grass_field_barrier_near()
+		print("GRASS FIELD WALL SHOTS written to ", out_dir)
+		get_tree().quit(0)
+		return
 	await _shot_grass_field_lineup()
 	await _shot_grass_field_wide_wave()
 	await _shot_grass_field_barrier()
@@ -4519,7 +4526,9 @@ func _shot_grass_field_wide_wave() -> void:
 	var wall_n: Node = _grass_field_wall(night)
 	var cover1: float = wall_n.side_cover_x(1) if wall_n and wall_n.has_method("side_cover_x") else loc.barricade_x
 	_grass_field_place_zombie(night, "hoodie_skinny", 1, Vector2(cover1, y1))
-	_grass_field_place_zombie(night, "zombie_dog", 2, Vector2(720.0, y2))
+	## West of this lane's face, in open grass, so the HP bar is not on a bag.
+	var face2: float = loc.barricade_x + loc.side_lane_offset(2) - BarricadeSystem.SECTION_WIDTH * 0.5
+	_grass_field_place_zombie(night, "zombie_dog", 2, Vector2(face2 - 150.0, y2))
 	_grass_field_place_zombie(night, "standard", 3, Vector2(560.0, y3), true, false)
 	_grass_field_place_zombie(night, "standard", 4, Vector2(340.0, y4), true, true)
 	_grass_field_place_zombie(night, "fat", 5, Vector2(500.0, y5))

@@ -264,9 +264,9 @@ func _survivor_standing(y: float) -> float:
 
 
 func _apply_continuous_wall() -> void:
-	## Hip-high sandbag wall on a diagonal. Each stack is only hip-tall above
-	## its own ground, and the far end sits west of the near end so the top
-	## edge stays visible. Crisp Polygon2D fills — no filtered texture.
+	## Hip-high sandbag wall on a diagonal. Two brick courses of pillow bags
+	## follow the ground line, overlapping so the top edge is one slope.
+	## Crisp Polygon2D fills — no filtered texture.
 	var old: Node = get_node_or_null("WallSprite")
 	if old:
 		old.visible = false
@@ -279,50 +279,58 @@ func _apply_continuous_wall() -> void:
 		add_child(root)
 	for c in root.get_children():
 		c.free()
-	var stage := _wall_stage()
-	var n := BarricadeSystem.SECTION_COUNT
-	for i in range(n):
-		var rows := _side_rows(i, stage)
-		if rows <= 0:
+	_draw_sandbag_courses(root, _wall_stage())
+
+
+func _draw_sandbag_courses(root: Node2D, stage: int) -> void:
+	var span := _wall_span()
+	var x0: float = span.x
+	var x1: float = span.y
+	var length := maxf(32.0, x1 - x0)
+	## Short pillows, three to four across each old slab, brick-staggered.
+	var bottom_n := 8
+	var overlap := 0.55
+	var bag_w := length / ((float(bottom_n) - 1.0) * overlap + 1.0)
+	var step := bag_w * overlap
+	var draw_top := stage > 0 and stage != 3
+	for i in range(bottom_n):
+		if stage <= 0 and i % 2 == 1:
 			continue
-		_draw_side_stack(root, i, rows, stage)
+		var x: float = x0 + float(i) * step
+		_draw_pillow(root, x, bag_w, 0.0, i, stage, "Sand%s" % i, 1.0)
+	if draw_top:
+		var top_n := 7
+		for i in range(top_n):
+			if stage == 2 and i % 3 == 1:
+				continue
+			var x: float = x0 + step * 0.5 + float(i) * step
+			_draw_pillow(root, x, bag_w, 0.36, 10 + i, stage, "SandT%s" % i, 1.0)
 	if stage == 3:
-		_draw_fallen_bag(root, n - 1)
+		_draw_pillow(root, x1 - bag_w * 0.15, bag_w * 0.85, 0.0, 20, 3, "SandFallen", 0.36)
 
 
-func _side_rows(index: int, stage: int) -> int:
-	if stage <= 0:
-		return 1 if index % 2 == 0 else 0
-	if stage == 3 and index >= 4:
-		return 1
-	if stage == 2 and index % 3 == 1:
-		return 1
-	return 2
+func _wall_span() -> Vector2:
+	## Local X from the far collision face to the near bags' right edge.
+	var n := BarricadeSystem.SECTION_COUNT
+	var reach := side_bag_width(n - 1) * 0.92
+	return Vector2(_side_face_local(0), _side_face_local(n - 1) + reach)
 
 
-func _draw_side_stack(root: Node2D, index: int, rows: int, stage: int) -> void:
-	var ground := side_stack_ground_y(index)
-	var hip := side_stack_height(index)
-	var bag_h := hip / 2.0
-	var bag_w := clampf(hip * SIDE_BAG_W_FRAC, 78.0, 150.0)
-	var face := _side_face_local(index)
-	var z := int(round(ground)) + 8
-	var pal := _side_palette(index, stage)
-	_add_poly(root, _shadow_poly(face, ground, bag_w), Color(0.11, 0.14, 0.06, 1.0), z - 1, "SideBagShadow%d" % index)
-	for row in range(rows):
-		var shift := -6.0 if row == 1 else 0.0
-		var top := ground - float(row + 1) * bag_h + float(row) * 2.0
-		_add_bag(root, Rect2(face + shift, top, bag_w, bag_h), pal, z, "SideBag%d_%d" % [index, row])
+func _ground_at_local_x(x: float) -> float:
+	var n := BarricadeSystem.SECTION_COUNT
+	var loc := PerspectiveScale.current_location(location_id)
+	var x0 := loc.side_lane_offset(0) if loc else 0.0
+	var x1 := loc.side_lane_offset(n - 1) if loc else 1.0
+	var y0 := side_stack_ground_y(0)
+	var y1 := side_stack_ground_y(n - 1)
+	var denom := x1 - x0
+	if absf(denom) < 1.0:
+		return y1
+	return lerpf(y0, y1, (x - x0) / denom)
 
 
-func _draw_fallen_bag(root: Node2D, index: int) -> void:
-	var ground := side_stack_ground_y(index)
-	var hip := side_stack_height(index)
-	var bag_w := clampf(hip * SIDE_BAG_W_FRAC, 78.0, 150.0)
-	var face := _side_face_local(index) + bag_w * 0.55
-	var h := hip * 0.28
-	var z := int(round(ground)) + 6
-	_add_bag(root, Rect2(face, ground - h, bag_w * 0.85, h), _side_palette(index + 3, 3), z, "SideBagFallen")
+func _hip_at_local_x(x: float) -> float:
+	return _survivor_standing(_ground_at_local_x(x)) * SIDE_HIP_FRAC * PerspectiveScale.barrier_mul(location_id)
 
 
 func side_bag_width(index: int) -> float:
@@ -354,61 +362,157 @@ func _side_palette(index: int, stage: int) -> Array:
 	return pal
 
 
-func _add_bag(root: Node2D, rect: Rect2, pal: Array, z: int, bag_name: String) -> void:
-	var pinch := clampf(rect.size.y * 0.22, 4.0, 10.0)
+func _draw_pillow(root: Node2D, x: float, bag_w: float, lift_frac: float, index: int, stage: int, bag_name: String, squash: float) -> void:
+	## lift_frac is how far above the ground this course starts, as a fraction of hip.
+	## Crown of a full top-course bag lands on the hip line.
+	var mid_x := x + bag_w * 0.46
+	var hip := _hip_at_local_x(mid_x) * squash
+	var ground := _ground_at_local_x(mid_x)
+	var z := int(round(ground)) + 8
+	var pal: Array = _side_palette(index, stage)
 	var outline := Color(0.14, 0.07, 0.03, 1.0)
-	var outer := _bag_poly(rect, pinch)
-	_add_poly(root, _expand_poly(outer, 2.5), outline, z, bag_name + "Out")
-	_add_poly(root, outer, pal[1], z, bag_name + "Mid")
-	var top_h := rect.size.y * 0.34
-	var hi := PackedVector2Array([
-		Vector2(rect.position.x + pinch, rect.position.y + 2.0),
-		Vector2(rect.position.x + rect.size.x - pinch, rect.position.y + 2.0),
-		Vector2(rect.position.x + rect.size.x - pinch * 0.35, rect.position.y + top_h),
-		Vector2(rect.position.x + pinch * 0.35, rect.position.y + top_h),
-	])
-	_add_poly(root, hi, pal[0], z, bag_name + "Hi")
-	var bot_y := rect.position.y + rect.size.y * 0.68
-	var lo := PackedVector2Array([
-		Vector2(rect.position.x + pinch * 0.4, bot_y),
-		Vector2(rect.position.x + rect.size.x - pinch * 0.4, bot_y),
-		Vector2(rect.position.x + rect.size.x - pinch, rect.position.y + rect.size.y - 2.0),
-		Vector2(rect.position.x + pinch, rect.position.y + rect.size.y - 2.0),
-	])
-	_add_poly(root, lo, pal[2], z, bag_name + "Lo")
-	var seam_y := rect.position.y + rect.size.y * 0.40
-	var seam := PackedVector2Array([
-		Vector2(rect.position.x + 8.0, seam_y),
-		Vector2(rect.position.x + rect.size.x - 8.0, seam_y),
-		Vector2(rect.position.x + rect.size.x - 8.0, seam_y + 2.5),
-		Vector2(rect.position.x + 8.0, seam_y + 2.5),
-	])
-	_add_poly(root, seam, outline, z, bag_name + "Seam")
+	var body := _pillow_poly(x, bag_w, hip, lift_frac, 0.0)
+	if lift_frac < 0.05:
+		var shadow := _pillow_poly(x + 4.0, bag_w * 0.86, hip * 0.22, 0.0, hip * 0.05)
+		_add_poly(root, shadow, Color(0.11, 0.14, 0.06, 1.0), z, bag_name + "Sh")
+	_add_poly(root, _expand_poly(body, 2.5), outline, z, bag_name + "Out")
+	_add_poly(root, body, pal[1], z, bag_name + "Mid")
+	_add_poly(root, _pillow_cap(x, bag_w, hip, lift_frac), pal[0], z, bag_name + "Hi")
+	_add_poly(root, _pillow_span(x, bag_w, hip, lift_frac, 0.84, 1.0), pal[1].darkened(0.16), z, bag_name + "End")
+	_add_tie(root, x, bag_w, hip, lift_frac, outline, z, bag_name)
+	_add_flecks(root, x, bag_w, hip, lift_frac, pal, outline, z, bag_name)
 
 
-func _shadow_poly(face: float, ground: float, bag_w: float) -> PackedVector2Array:
-	var y := ground + 1.0
-	var h := 4.0
-	var x0 := face + 4.0
-	var x1 := face + bag_w - 2.0
-	return PackedVector2Array([
-		Vector2(x0, y), Vector2(x1, y),
-		Vector2(x1, y + h), Vector2(x0, y + h),
-	])
+func _course_crown(hip: float, lift_frac: float) -> float:
+	## Top course crown + lift == hip. Bottom course is the lower half, overlapping the top.
+	return hip * (0.64 if lift_frac > 0.2 else 0.62)
 
 
-func _bag_poly(rect: Rect2, pinch: float) -> PackedVector2Array:
-	var x := rect.position.x
-	var y := rect.position.y
-	var w := rect.size.x
-	var h := rect.size.y
-	var c := clampf(pinch, 1.0, minf(w, h) * 0.45)
-	return PackedVector2Array([
-		Vector2(x + c, y), Vector2(x + w - c, y),
-		Vector2(x + w, y + c), Vector2(x + w, y + h - c),
-		Vector2(x + w - c, y + h), Vector2(x + c, y + h),
-		Vector2(x, y + h - c), Vector2(x, y + c),
+func _pillow_poly(x: float, bag_w: float, hip: float, lift_frac: float, drop: float) -> PackedVector2Array:
+	return _pillow_span(x, bag_w, hip, lift_frac, 0.0, 1.0, drop)
+
+
+func _pillow_span(x: float, bag_w: float, hip: float, lift_frac: float, t0: float, t1: float, drop: float = 0.0) -> PackedVector2Array:
+	## Sheared pillow between t0 and t1. The top follows the diagonal.
+	var samples := _pillow_samples(hip)
+	var crown := _course_crown(hip, lift_frac)
+	var base := hip * lift_frac
+	var top := PackedVector2Array()
+	var bot := PackedVector2Array()
+	for s in samples:
+		var t: float = clampf(float(s[0]), t0, t1)
+		var px := x + bag_w * t + float(s[3]) * (1.0 if t > t0 and t < t1 else 0.35)
+		var g := _ground_at_local_x(px)
+		var rise: float = base + crown * float(s[1])
+		var sag: float = crown * float(s[2])
+		var pt := Vector2(px, g - rise + drop)
+		var pb := Vector2(px, g - base + sag + drop)
+		if top.is_empty() or top[top.size() - 1].distance_to(pt) > 0.75:
+			top.append(pt)
+			bot.append(pb)
+	return _join_poly(top, bot)
+
+
+func _pillow_cap(x: float, bag_w: float, hip: float, lift_frac: float) -> PackedVector2Array:
+	## Light burlap on the bulging top, not a stripe across the middle.
+	var samples := _pillow_samples(hip)
+	var crown := _course_crown(hip, lift_frac)
+	var base := hip * lift_frac
+	var top := PackedVector2Array()
+	var cut := PackedVector2Array()
+	for s in samples:
+		var px := x + bag_w * float(s[0]) + float(s[3])
+		var g := _ground_at_local_x(px)
+		var rise: float = base + crown * float(s[1])
+		var y_top := g - rise
+		top.append(Vector2(px, y_top))
+		cut.append(Vector2(px, y_top + crown * float(s[1]) * 0.40))
+	return _join_poly(top, cut)
+
+
+func _pillow_samples(hip: float) -> Array:
+	var b := hip * 0.045
+	return [
+		[0.00, 0.78, 0.02, -b * 0.4],
+		[0.08, 0.90, 0.06, -b],
+		[0.22, 0.98, 0.12, -b * 0.3],
+		[0.40, 1.00, 0.16, 0.0],
+		[0.60, 0.99, 0.17, 0.0],
+		[0.78, 0.94, 0.12, b * 0.3],
+		[0.92, 0.86, 0.06, b * 0.7],
+		[1.00, 0.78, 0.02, b * 0.3],
+	]
+
+
+func _join_poly(top: PackedVector2Array, bot: PackedVector2Array) -> PackedVector2Array:
+	var pts := PackedVector2Array()
+	for p in top:
+		pts.append(p)
+	for i in range(bot.size() - 1, -1, -1):
+		pts.append(bot[i])
+	return _snap_poly(pts)
+
+
+func _add_tie(root: Node2D, x: float, bag_w: float, hip: float, lift_frac: float, outline: Color, z: int, bag_name: String) -> void:
+	## Short cinch and knot on the near end. Stays inside the pillow.
+	var kx := x + bag_w * 0.90
+	var g := _ground_at_local_x(kx)
+	var mid := g - hip * lift_frac - _course_crown(hip, lift_frac) * 0.55
+	var wrap := PackedVector2Array([
+		Vector2(kx - 5.0, mid - 1.5),
+		Vector2(kx + 3.0, mid - 1.5),
+		Vector2(kx + 3.0, mid + 1.5),
+		Vector2(kx - 5.0, mid + 1.5),
 	])
+	_add_poly(root, _snap_poly(wrap), outline, z, bag_name + "Tie")
+	var knot := PackedVector2Array([
+		Vector2(kx + 1.0, mid - 3.0),
+		Vector2(kx + 5.0, mid - 1.0),
+		Vector2(kx + 4.0, mid + 3.0),
+		Vector2(kx, mid + 2.0),
+	])
+	_add_poly(root, _snap_poly(knot), outline, z, bag_name + "Knot")
+
+
+func _add_flecks(root: Node2D, x: float, bag_w: float, hip: float, lift_frac: float, pal: Array, outline: Color, z: int, bag_name: String) -> void:
+	var spots := [
+		[0.18, 0.62, 5.0, 3.0],
+		[0.30, 0.40, 3.0, 4.0],
+		[0.42, 0.70, 4.0, 3.0],
+		[0.52, 0.48, 6.0, 3.0],
+		[0.28, 0.78, 3.0, 3.0],
+		[0.60, 0.58, 4.0, 4.0],
+		[0.48, 0.34, 3.0, 3.0],
+		[0.36, 0.52, 5.0, 2.0],
+	]
+	var base := hip * lift_frac
+	var crown := hip * 0.50
+	for i in range(spots.size()):
+		var s: Array = spots[i]
+		var px := x + bag_w * float(s[0])
+		var g := _ground_at_local_x(px)
+		var py := g - base - crown * float(s[1])
+		var w := float(s[2])
+		var h := float(s[3])
+		var fleck := PackedVector2Array([
+			Vector2(px, py), Vector2(px + w, py),
+			Vector2(px + w, py + h), Vector2(px, py + h),
+		])
+		var col: Color = pal[2] if i % 2 == 0 else pal[0].darkened(0.08)
+		if i == 2:
+			col = outline
+		_add_poly(root, _snap_poly(fleck), col, z, "%sF%d" % [bag_name, i])
+
+
+func _snap_poly(pts: PackedVector2Array) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	for p in pts:
+		var s := Vector2(round(p.x), round(p.y))
+		if out.is_empty() or out[out.size() - 1] != s:
+			out.append(s)
+	if out.size() >= 2 and out[0] == out[out.size() - 1]:
+		out.remove_at(out.size() - 1)
+	return out
 
 
 func _expand_poly(pts: PackedVector2Array, amount: float) -> PackedVector2Array:
