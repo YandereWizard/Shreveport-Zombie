@@ -766,6 +766,9 @@ static func _authored_leg_gib_image(type_id: String) -> Image:
 
 static func _crop_zombie_limb_region(type_id: String, limb: String) -> Image:
 	if limb == "leg":
+		var matched := _crop_matching_walk_leg(type_id)
+		if matched != null:
+			return matched
 		var authored := _authored_leg_gib_image(type_id)
 		if authored != null:
 			return authored
@@ -801,6 +804,66 @@ static func _crop_zombie_limb_region(type_id: String, limb: String) -> Image:
 	var tint: Color = vis.get("tint", Color.WHITE)
 	if tint != Color.WHITE:
 		_tint_image(cropped, tint)
+	return cropped
+
+
+static func _crop_matching_walk_leg(type_id: String) -> Image:
+	## One jean + sneaker from this zombie's own walk stride, with a red hip
+	## cap, laid on its side. The grey authored gib does not match the sheet.
+	if ZombieAnimationLibrary.set_for_type(type_id) != "skinny":
+		return null
+	var path := ZombieAnimationLibrary.sheet_path_for_type(type_id)
+	if path == "" or not ResourceLoader.exists(path):
+		return null
+	var sheet: Texture2D = load(path)
+	if sheet == null:
+		return null
+	var src: Image = sheet.get_image()
+	if src == null:
+		return null
+	if src.is_compressed():
+		src.decompress()
+	if src.get_format() != Image.FORMAT_RGBA8:
+		src.convert(Image.FORMAT_RGBA8)
+	var meta: Dictionary = ZombieAnimationLibrary.sheet_meta("skinny")
+	var cell_w := int(meta.get("cell_width", 146))
+	var cell_h := int(meta.get("cell_height", 128))
+	var packed: Dictionary = meta.get("animations", {})
+	var walk: Dictionary = packed.get("walk_right", {})
+	var row := int(walk.get("row", 1))
+	var col := int(walk.get("col", 0)) + 2
+	## Forward shin of walk_right frame 2: one blue jean and one white sneaker.
+	var region := Rect2i(col * cell_w + 78, row * cell_h + 78, 30, 44)
+	region = region.intersection(Rect2i(0, 0, src.get_width(), src.get_height()))
+	if region.size.x < 12 or region.size.y < 20:
+		return null
+	var cropped := src.get_region(region)
+	_mask_to_largest_blob(cropped)
+	if _opaque_pixel_count(cropped) < 40:
+		return null
+	var top := cropped.get_height()
+	for y in range(cropped.get_height()):
+		var hit := false
+		for x in range(cropped.get_width()):
+			if cropped.get_pixel(x, y).a >= 0.18:
+				top = y
+				hit = true
+				break
+		if hit:
+			break
+	var cap := Color(0.72, 0.07, 0.05, 1.0)
+	for y2 in range(top, mini(top + 5, cropped.get_height())):
+		for x2 in range(cropped.get_width()):
+			if cropped.get_pixel(x2, y2).a >= 0.18:
+				cropped.set_pixel(x2, y2, cap)
+	cropped.rotate_90(ClockDirection.CLOCKWISE)
+	var used := cropped.get_used_rect()
+	if used.size.x < 8 or used.size.y < 8:
+		return null
+	cropped = cropped.get_region(used)
+	var long_ax := maxi(cropped.get_width(), cropped.get_height())
+	if long_ax < 28 or long_ax > 52:
+		return null
 	return cropped
 
 

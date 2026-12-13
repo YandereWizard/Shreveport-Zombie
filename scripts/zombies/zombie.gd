@@ -68,16 +68,16 @@ var paper_doll: ZombiePaperDoll
 ## 0..1 across the short detach topple. The sheet takes over again at 1.
 var _fall_u: float = 0.0
 const FALL_SECS := 0.72
-## Painted-sheet fall: pivot the walk frame, then cross-fade into crawl.
-const SHEET_FALL_SECS := 0.35
-const SHEET_FALL_RAD := 1.309
-const SHEET_FADE_START := 0.72
+## Legless crawler tips from nose-up down onto the stump. No walk-frame fade.
+const SHEET_FALL_SECS := 0.30
+const SHEET_NOSE_UP := 0.8727
 var _sheet_fall_anim: String = ""
 var _sheet_fall_frame: int = 0
 var _fall_impact_spawned: bool = false
-## Centered texture pixels of the planted shoe and the crawl's ground contact.
-var _sheet_pivot: Vector2 = Vector2.ZERO
-var _crawl_pivot: Vector2 = Vector2.ZERO
+## Stump offset from the crawl cell center, and how far above the lane it starts.
+var _stump_off: Vector2 = Vector2(0, 54)
+var _sheet_lift: float = 28.0
+var _hit_burst_tex: Texture2D
 var snagged: bool = false
 var snag_timer: float = 0.0
 var trap_slow_mult: float = 1.0
@@ -1614,12 +1614,11 @@ func _begin_knockdown(broadcast: bool = true) -> void:
 		var impulse := Vector2(away * (110.0 if GameState.test_mode else randf_range(90.0, 140.0)), -36.0)
 		var spin := 2.4 * away
 		if paper_doll == null:
-			## Short hop back from the hip. A hard upward toss is still
-			## above the lane when the 0.35s fall ends, so the leg reads as
-			## leaving the body instead of landing beside it.
+			## Leave the hip already on its side. A hard upward toss is still
+			## in the air, and vertical, when the short fall ends.
 			var back := 1.0 if _facing_left() else -1.0
-			impulse = Vector2(back * 80.0, -90.0)
-			spin = 6.5 * back
+			impulse = Vector2(back * 70.0, -36.0)
+			spin = 8.0 * back
 		var gy := global_position.y + 2.0
 		if paper_doll:
 			paper_doll.detach_part("leg_near", impulse, spin, gy)
@@ -1649,10 +1648,11 @@ func _remember_sheet_fall_frame() -> void:
 	if n > 0:
 		_sheet_fall_frame = clampi(_sheet_fall_frame, 0, n - 1)
 	var walk_tex: Texture2D = sprite.sprite_frames.get_frame_texture(_sheet_fall_anim, _sheet_fall_frame)
-	_sheet_pivot = _contact_texel(walk_tex)
 	var crawl_name := "crawl_left" if _facing_left() else "crawl_right"
+	var crawl_tex: Texture2D = null
 	if sprite.sprite_frames.has_animation(crawl_name):
-		_crawl_pivot = _contact_texel(sprite.sprite_frames.get_frame_texture(crawl_name, 0))
+		crawl_tex = sprite.sprite_frames.get_frame_texture(crawl_name, 0)
+	_measure_sheet_fall(walk_tex, crawl_tex)
 
 
 func _finish_sheet_fall() -> void:
@@ -1663,9 +1663,10 @@ func _finish_sheet_fall() -> void:
 
 
 func _clear_sheet_fall_visual() -> void:
-	var ghost := get_node_or_null("CrawlFade") as CanvasItem
-	if ghost:
-		ghost.visible = false
+	for node_name in ["CrawlFade", "HitBurst", "ImpactMark"]:
+		var extra := get_node_or_null(node_name) as CanvasItem
+		if extra:
+			extra.visible = false
 	if sprite == null:
 		return
 	sprite.rotation = 0.0
@@ -1681,7 +1682,7 @@ func _clear_sheet_fall_visual() -> void:
 
 
 func pose_sheet_fall(u: float) -> void:
-	## Capture/QA. Freezes the painted walk frame at a fall phase.
+	## Capture/QA. Holds the legless crawler at a fall phase.
 	_fall_u = clampf(u, 0.0, 1.0)
 	if _sheet_fall_anim == "":
 		_remember_sheet_fall_frame()
@@ -1694,58 +1695,74 @@ func _apply_sheet_fall() -> void:
 	if _sheet_fall_anim == "":
 		_remember_sheet_fall_frame()
 	var u := clampf(_fall_u, 0.0, 1.0)
-	## Ease-in: the body hangs, then tips into the ground.
-	var spin_u := u * u
-	var sign := -1.0 if _facing_left() else 1.0
-	var rot := SHEET_FALL_RAD * spin_u * sign
+	## Ease-in: hang nose-up, then slam onto the stump. Fully down before the last blink.
+	var ease := u * u
+	if u > 0.94:
+		ease = 1.0
+	var sign := -1.0 if not _facing_left() else 1.0
+	var rot := sign * SHEET_NOSE_UP * (1.0 - ease)
+	var lift := _sheet_lift * (1.0 - ease)
 	var squash := 0.0
-	if u > 0.84:
-		squash = smoothstep(0.84, 1.0, u) * 0.14
+	if u > 0.82 and u < 1.0:
+		squash = sin((u - 0.82) / 0.18 * PI) * 0.12
 	var sc := world_scale()
-	var sy := sc * (1.0 - squash * 0.7)
+	var sy := sc * (1.0 - squash * 0.65)
 	var sx := sc * (1.0 + squash)
+	var crawl := "crawl_left" if _facing_left() else "crawl_right"
+	if sprite.sprite_frames.has_animation(crawl):
+		sprite.animation = crawl
+		sprite.frame = 0
+		sprite.pause()
+	sprite.centered = true
+	var tint := sprite.modulate
+	tint.a = 1.0
+	sprite.modulate = tint
 	sprite.scale = Vector2(sx, sy)
 	sprite.rotation = rot
 	var meta := ZombieAnimationLibrary.sheet_meta(sprite_set_id)
 	var cell_h := float(meta.get("cell_height", 128.0))
 	var baseline := float(meta.get("baseline", cell_h - 8.0))
-	## Baseline pixel stays on the origin so the feet do not slide.
-	sprite.centered = true
-	## Orbit the planted shoe, not the cell center, so a stride foot stays down.
-	sprite.position = Vector2(-_sheet_pivot.x * sx, -_sheet_pivot.y * sy).rotated(rot)
-	if sprite.sprite_frames.has_animation(_sheet_fall_anim):
-		sprite.animation = _sheet_fall_anim
-		sprite.frame = _sheet_fall_frame
-		sprite.pause()
-	var fade := 0.0
-	if u > SHEET_FADE_START:
-		fade = smoothstep(SHEET_FADE_START, 1.0, u)
-	var tint := sprite.modulate
-	tint.a = 1.0 - fade
-	sprite.modulate = tint
-	var ghost := _ensure_crawl_ghost()
+	var rest := Vector2(0.0, (cell_h * 0.5 - baseline) * sc)
+	var stump_s := Vector2(_stump_off.x * sx, _stump_off.y * sy)
+	var pivot := rest + Vector2(_stump_off.x * sx, _stump_off.y * sy) + Vector2(0.0, -lift * sc)
+	sprite.position = pivot - stump_s.rotated(rot)
+	var ghost := get_node_or_null("CrawlFade") as CanvasItem
 	if ghost:
-		ghost.visible = fade > 0.02
-		ghost.modulate = Color(tint.r, tint.g, tint.b, fade)
-		ghost.scale = Vector2(sc, sc)
-		ghost.rotation = 0.0
-		## Sit the crawl on the same ground point, under the falling chest,
-		## so the blend does not jump sideways.
-		ghost.position = Vector2(sprite.position.x, -_crawl_pivot.y * sc)
-	if u >= 0.9 and not _fall_impact_spawned:
-		_fall_impact_spawned = true
-		_spawn_fall_impact()
+		ghost.visible = false
+	var burst := _ensure_hit_burst()
+	burst.visible = u < 0.42
+	burst.position = pivot
+	burst.scale = Vector2(sc, sc)
+	var mark := _ensure_impact_mark()
+	mark.visible = u >= 0.90
+	mark.position = rest + Vector2(_stump_off.x * sc, _stump_off.y * sc)
+	mark.scale = Vector2(sc, sc)
 
 
-func _contact_texel(tex: Texture2D) -> Vector2:
-	## Lowest opaque pixel, as an offset from the texture center.
+func _measure_sheet_fall(walk_tex: Texture2D, crawl_tex: Texture2D) -> void:
+	var meta := ZombieAnimationLibrary.sheet_meta(sprite_set_id)
+	var cell_h := float(meta.get("cell_height", 128.0))
+	var baseline := float(meta.get("baseline", cell_h - 8.0))
+	var head_y := _top_opaque_y(walk_tex)
+	var head_above := baseline - head_y
+	var left := _facing_left()
+	_stump_off = _extreme_offset(crawl_tex, left, true)
+	var head_off := _top_offset(crawl_tex)
+	var rel := head_off - _stump_off
+	var ang := (-1.0 if not left else 1.0) * SHEET_NOSE_UP
+	var raised := -(rel.rotated(ang)).y
+	## A few pixels under the walk crown so the raised arm stays in frame.
+	_sheet_lift = maxf(0.0, head_above - raised - 10.0)
+
+
+func _top_offset(tex: Texture2D) -> Vector2:
 	if tex == null:
-		return Vector2(0.0, 32.0)
+		return Vector2(8.0, -40.0)
 	var img := tex.get_image()
 	if img == null:
-		return Vector2(0.0, float(tex.get_height()) * 0.5 - 4.0)
+		return Vector2(8.0, -40.0)
 	var sz := img.get_size()
-	for y in range(img.get_height() - 1, -1, -1):
+	for y in range(img.get_height()):
 		var sum_x := 0.0
 		var n := 0
 		for x in range(img.get_width()):
@@ -1755,61 +1772,109 @@ func _contact_texel(tex: Texture2D) -> Vector2:
 			n += 1
 		if n >= 2:
 			return Vector2(sum_x / float(n), float(y)) - sz * 0.5
-	return Vector2(0.0, sz.y * 0.5 - 4.0)
+	return Vector2(0.0, -sz.y * 0.4)
 
 
-func _ensure_crawl_ghost() -> Sprite2D:
-	var ghost := get_node_or_null("CrawlFade") as Sprite2D
-	if ghost == null:
-		ghost = Sprite2D.new()
-		ghost.name = "CrawlFade"
-		ghost.centered = true
-		ghost.visible = false
-		ghost.z_index = 4
-		add_child(ghost)
-	if sprite and sprite.sprite_frames and ghost.texture == null:
-		var crawl := "crawl_left" if _facing_left() else "crawl_right"
-		if sprite.sprite_frames.has_animation(crawl):
-			var src: Texture2D = sprite.sprite_frames.get_frame_texture(crawl, 0)
-			var img := src.get_image() if src else null
-			if img:
-				ghost.texture = ImageTexture.create_from_image(img)
-				ghost.texture_filter = sprite.texture_filter
-	return ghost
+func _top_opaque_y(tex: Texture2D) -> float:
+	if tex == null:
+		return 24.0
+	var img := tex.get_image()
+	if img == null:
+		return 24.0
+	for y in range(img.get_height()):
+		for x in range(img.get_width()):
+			if img.get_pixel(x, y).a >= 0.35:
+				return float(y)
+	return 24.0
 
 
-func _spawn_fall_impact() -> void:
-	if not is_inside_tree():
-		return
-	var parent: Node = get_parent()
-	if parent == null:
-		return
-	var dust := Sprite2D.new()
-	dust.name = "FallImpactPuff"
-	dust.texture = SpriteFactory.blast_dust_texture()
-	dust.centered = true
-	dust.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
-	dust.global_position = global_position + Vector2(8.0 if not _facing_left() else -8.0, -2.0)
-	dust.z_index = 22
-	dust.scale = Vector2(0.5, 0.32)
-	dust.modulate = Color(0.50, 0.38, 0.28, 0.8)
-	parent.add_child(dust)
-	var tw := dust.create_tween()
-	tw.tween_property(dust, "modulate:a", 0.0, 0.26)
-	tw.parallel().tween_property(dust, "scale", Vector2(1.15, 0.5), 0.26)
-	tw.finished.connect(dust.queue_free)
-	var drop := SpriteFactory.blood_droplet_texture()
-	for i in range(3):
-		var b := Sprite2D.new()
-		b.texture = drop
-		b.centered = true
-		b.z_index = 23
-		parent.add_child(b)
-		b.global_position = global_position + Vector2(randf_range(-6.0, 10.0), randf_range(-8.0, 0.0))
-		var tb := b.create_tween()
-		tb.tween_property(b, "position", b.position + Vector2(randf_range(-10.0, 12.0), randf_range(4.0, 12.0)), 0.2)
-		tb.parallel().tween_property(b, "modulate:a", 0.0, 0.2)
-		tb.finished.connect(b.queue_free)
+func _extreme_offset(tex: Texture2D, facing_left: bool, stump: bool) -> Vector2:
+	## Hip stump: centroid of the back half of the crawl, along the ground.
+	## A single blood drip at the cell edge is not the pivot.
+	if tex == null:
+		return Vector2(-30.0, 50.0)
+	var img := tex.get_image()
+	if img == null:
+		return Vector2(-30.0, 50.0)
+	var sz := img.get_size()
+	var sum := Vector2.ZERO
+	var n := 0
+	var x_cut := sz.x * 0.5
+	var y_cut := int(sz.y * 0.80)
+	for y in range(y_cut, img.get_height()):
+		for x in range(img.get_width()):
+			if img.get_pixel(x, y).a < 0.35:
+				continue
+			var on_back := x < x_cut if not facing_left else x > x_cut
+			if not on_back:
+				continue
+			sum += Vector2(float(x), float(y))
+			n += 1
+	if n < 8:
+		return Vector2(-30.0, 50.0)
+	return sum / float(n) - sz * 0.5
+
+
+func _ensure_hit_burst() -> Node2D:
+	var burst := get_node_or_null("HitBurst") as Node2D
+	if burst:
+		return burst
+	burst = Node2D.new()
+	burst.name = "HitBurst"
+	burst.z_index = 8
+	burst.visible = false
+	add_child(burst)
+	var spr := Sprite2D.new()
+	spr.centered = true
+	spr.texture = _opaque_burst_texture()
+	spr.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	spr.scale = Vector2(0.85, 0.85)
+	burst.add_child(spr)
+	return burst
+
+
+func _ensure_impact_mark() -> Node2D:
+	var mark := get_node_or_null("ImpactMark") as Node2D
+	if mark:
+		return mark
+	mark = Node2D.new()
+	mark.name = "ImpactMark"
+	mark.z_index = 6
+	mark.visible = false
+	add_child(mark)
+	var spr := Sprite2D.new()
+	spr.centered = true
+	spr.texture = _opaque_burst_texture()
+	spr.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	spr.scale = Vector2(0.55, 0.35)
+	spr.modulate = Color(0.55, 0.38, 0.26, 1.0)
+	mark.add_child(spr)
+	return mark
+
+
+func _opaque_burst_texture() -> Texture2D:
+	if _hit_burst_tex != null:
+		return _hit_burst_tex
+	var img := Image.create(40, 32, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0, 0, 0, 0))
+	_fill_disc(img, 16, 16, 9, Color(0.62, 0.08, 0.06, 1.0))
+	_fill_disc(img, 26, 18, 7, Color(0.78, 0.14, 0.09, 1.0))
+	_fill_disc(img, 10, 20, 6, Color(0.42, 0.30, 0.20, 1.0))
+	_fill_disc(img, 22, 10, 5, Color(0.50, 0.36, 0.24, 1.0))
+	_hit_burst_tex = ImageTexture.create_from_image(img)
+	return _hit_burst_tex
+
+
+func _fill_disc(img: Image, cx: int, cy: int, rad: int, color: Color) -> void:
+	var r2 := rad * rad
+	for y in range(cy - rad, cy + rad + 1):
+		for x in range(cx - rad, cx + rad + 1):
+			if x < 0 or y < 0 or x >= img.get_width() or y >= img.get_height():
+				continue
+			var dx := x - cx
+			var dy := y - cy
+			if dx * dx + dy * dy <= r2:
+				img.set_pixel(x, y, color)
 
 
 func _enter_crawl() -> void:
