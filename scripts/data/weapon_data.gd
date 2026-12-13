@@ -38,6 +38,23 @@ extends Resource
 @export var splash_radius: float = 0.0
 @export var splash_factor: float = 0.55
 @export var burn_damage: float = 0.0
+@export var is_throwable: bool = false
+@export var fuse_seconds: float = 1.35
+@export var blast_radius: float = 168.0
+@export var blast_damage: float = 120.0
+@export var throw_speed: float = 440.0
+@export var bounce_restitution: float = 0.46
+@export var min_air_seconds: float = 0.16
+@export var bolt_action: bool = false
+@export var bolt_cycle_seconds: float = 0.0
+@export var armor_pierce: float = 0.0
+@export var ignore_body_armor: bool = false
+@export var bayonet_range: float = 0.0
+@export var bayonet_damage: float = 0.0
+@export var crit_chance: float = 0.0
+@export var crit_multiplier: float = 1.75
+@export var stagger_seconds: float = 0.0
+@export var shells_per_shot: int = 1
 
 
 func is_bolt_weapon() -> bool:

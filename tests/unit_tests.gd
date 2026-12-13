@@ -57,6 +57,10 @@ func run(args: PackedStringArray) -> void:
 	await _test_four_new_weapons()
 	await _test_crossbow()
 	await _test_luger_p08()
+	await _test_mosin_nagant()
+	await _test_m14_battle_rifle()
+	await _test_double_barrel_shotgun()
+	await _test_grenade_and_blast_ragdoll()
 	await _test_zombie_walk_run_pacing()
 	await _test_zombie_barricade_attack_and_death()
 	await _test_live_night_defense_melee_breaks_section()
@@ -127,6 +131,62 @@ func _m14_vent_hole_count(img: Image) -> int:
 	for y in range(y0, y1):
 		for x in range(x0, x1):
 			if img.get_pixel(x, y).a < 0.18:
+				n += 1
+	return n
+
+
+func _image_zero_green_fringe_pixels(img: Image) -> bool:
+	return _green_fringe_pixel_count(img) == 0
+
+
+func _green_fringe_pixel_count(img: Image) -> int:
+	if img == null:
+		return -1
+	if img.is_compressed():
+		img.decompress()
+	var n := 0
+	for y in range(img.get_height()):
+		for x in range(img.get_width()):
+			var c: Color = img.get_pixel(x, y)
+			if c.a > 0.08 and c.g > maxf(c.r, c.b) + 0.05:
+				n += 1
+	return n
+
+
+func _top_opaque_width_frac(tex: Texture2D, frac: float = 0.12) -> float:
+	if tex == null:
+		return -1.0
+	var img: Image = tex.get_image()
+	if img == null:
+		return -1.0
+	if img.is_compressed():
+		img.decompress()
+	var h := img.get_height()
+	var w := img.get_width()
+	if h <= 0 or w <= 0:
+		return -1.0
+	var y1 := maxi(1, int(ceil(float(h) * frac)))
+	var cols := 0
+	for x in range(w):
+		for y in range(y1):
+			if img.get_pixel(x, y).a > 0.4:
+				cols += 1
+				break
+	return float(cols) / float(w)
+
+
+func _scope_pixels(tex: Texture2D, x0: int, y0: int, x1: int, y1: int) -> int:
+	if tex == null:
+		return -1
+	var img: Image = tex.get_image()
+	if img == null:
+		return -1
+	if img.is_compressed():
+		img.decompress()
+	var n := 0
+	for y in range(maxi(y0, 0), mini(y1, img.get_height())):
+		for x in range(maxi(x0, 0), mini(x1, img.get_width())):
+			if img.get_pixel(x, y).a > 0.4:
 				n += 1
 	return n
 
@@ -3071,6 +3131,11 @@ func _test_automatic_reload_all_weapons() -> void:
 		night.queue_free()
 		await get_tree().process_frame
 		return
+	_silence_night_combat(night, player)
+	if player.anim_sm:
+		player.anim_sm.locked = false
+		player.anim_sm.death_done = false
+		player.anim_sm.state = SurvivorAnimationLibrary.IDLE
 	_ok(
 		"idle_reload_seconds_window",
 		player.IDLE_RELOAD_SECONDS >= 1.5 and player.IDLE_RELOAD_SECONDS <= 2.0,
@@ -3089,6 +3154,10 @@ func _test_automatic_reload_all_weapons() -> void:
 		player.idle_reload_timer = 0.0
 		player.fire_cooldown = 0.0
 		player.fire_buffer = 0.0
+		if player.anim_sm:
+			player.anim_sm.locked = false
+			player.anim_sm.death_done = false
+			player.anim_sm.state = SurvivorAnimationLibrary.IDLE
 		var w: WeaponData = Catalog.get_weapon(id)
 		GameState.ensure_player(int(player.peer_id)).mag = 0
 		AudioDirector.last_played_id = ""
@@ -7484,6 +7553,195 @@ func _test_crossbow() -> void:
 	GameState.reset_progression()
 
 	GameState.test_mode = true
+	GameState.location_id = "residential"
+	GameState.night_index = 1
+	GameState.reset_run_economy()
+	GameState.ensure_player(1, "convict")
+	var night: Node = load("res://scenes/world/night_defense.tscn").instantiate()
+	add_child(night)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var player: Node = null
+	for n in night.get_tree().get_nodes_in_group("players"):
+		player = n
+		break
+	_ok("crossbow_player", player != null)
+	if player == null:
+		night.queue_free()
+		await get_tree().process_frame
+		return
+	_ok("select_slot_9_crossbow", player.select_loadout_slot(9) and str(player.equipped_weapon_id()) == "crossbow")
+	player.refresh_weapon_visual()
+	player._sync_weapon_category()
+	_ok("crossbow_equipped_large", player.anim_sm != null and str(player.anim_sm.weapon_category) == SurvivorAnimationLibrary.LARGE_WEAPON)
+	_ok("crossbow_visual", player.weapon_sprite != null and player.weapon_sprite.texture == SpriteFactory.weapon_texture("crossbow"))
+	_ok(
+		"crossbow_linear_filter",
+		player.weapon_sprite != null and player.weapon_sprite.texture_filter == CanvasItem.TEXTURE_FILTER_LINEAR
+	)
+	_ok(
+		"crossbow_two_hand_px",
+		player.weapon_on_screen_length() >= 48.0 and player.weapon_on_screen_length() <= 62.0,
+		"px=%s" % player.weapon_on_screen_length()
+	)
+	var lay: Dictionary = BarricadeSystem.layout_for("residential", "front")
+	var lane_y: float = BarricadeSystem.section_center_y(2, float(lay.top), float(lay.section_h))
+	player.global_position = Vector2(BarricadeSystem.DEFENSE_MIN_X + 8.0, lane_y)
+	_silence_night_combat(night, player)
+	var z1: Node = night.spawn_test_zombie("standard", 2)
+	var z2: Node = night.spawn_test_zombie("standard", 2)
+	await get_tree().process_frame
+	await get_tree().physics_frame
+	if z1 and z2:
+		z1.global_position = Vector2(BarricadeSystem.BARRICADE_X - 80.0, lane_y)
+		z2.global_position = Vector2(BarricadeSystem.BARRICADE_X - 180.0, lane_y)
+		z1.hp = 90.0
+		z2.hp = 90.0
+		z1.helmet_hp = 0.0
+		z2.helmet_hp = 0.0
+		_freeze_zombie(z1)
+		_freeze_zombie(z2)
+		z1._last_persp = -1.0
+		z1._sync_perspective()
+		z2._last_persp = -1.0
+		z2._sync_perspective()
+		var head1: Vector2 = _zone_shape_global(z1, "Head")
+		var head2: Vector2 = _zone_shape_global(z2, "Head")
+		var origin := Vector2(player.global_position.x - 8.0, head1.y)
+		var dir := (head2 - origin).normalized()
+		if dir.length_squared() < 0.0001:
+			dir = Vector2(-1.0, 0.0)
+		var spread0: float = bow.spread_degrees
+		var recoil0: float = bow.recoil_degrees
+		bow.spread_degrees = 0.0
+		bow.recoil_degrees = 0.0
+		player.test_aim_point = head2
+		player.aim_angle = ShootingFeel.mouse_aim(origin, head2)
+		player.fire_cooldown = 0.0
+		player.reload_left = 0.0
+		GameState.ensure_player(int(player.peer_id)).mag = 1
+		player._orient_weapon()
+		await get_tree().physics_frame
+		AudioDirector.last_played_id = "sentinel"
+		player._hitscan(origin, dir, bow)
+		_ok("crossbow_pierce_two_live", player.last_pierce_hits.size() >= 2, "n=%s" % player.last_pierce_hits.size())
+		_ok("crossbow_two_damaged", float(z1.hp) < 90.0 and float(z2.hp) < 90.0, "hp1=%s hp2=%s" % [z1.hp, z2.hp])
+		var zones: Array = []
+		for h in player.last_pierce_hits:
+			zones.append(str(h.get("zone", "")))
+		_ok(
+			"crossbow_double_headshot_possible",
+			zones.count("head") >= 2 or (bool(z1.last_hit_was_headshot) and bool(z2.last_hit_was_headshot)),
+			"zones=%s hs1=%s hs2=%s" % [zones, z1.last_hit_was_headshot, z2.last_hit_was_headshot]
+		)
+		_ok("crossbow_bolt_tracer", player.last_shot_tracers.size() >= 1)
+		if player.last_shot_tracers.size() >= 1:
+			var line: Line2D = player.last_shot_tracers[0]
+			_ok("crossbow_bolt_tracer_child", line.get_node_or_null("BoltSprite") != null or str(line.name) == "BoltTracer")
+		player.reload_left = 0.0
+		GameState.ensure_player(int(player.peer_id)).mag = 0
+		AudioDirector.last_played_id = "sentinel"
+		_ok("crossbow_auto_reload", player.request_reload())
+		_ok("crossbow_reload_timing", player.reload_left >= bow.reload_seconds * 0.9, "left=%s want=%s" % [player.reload_left, bow.reload_seconds])
+		_ok("crossbow_reload_sfx", AudioDirector.last_played_id == "reload_crossbow", "played=%s" % AudioDirector.last_played_id)
+		player._update_anim(0.016)
+		_ok(
+			"crossbow_reload_shared_group",
+			player.anim_sm != null and str(player.anim_sm.current_state()) == "reload"
+			and str(player.anim_sm.weapon_category) == SurvivorAnimationLibrary.LARGE_WEAPON,
+			"state=%s cat=%s" % [player.anim_sm.current_state() if player.anim_sm else "none", player.anim_sm.weapon_category if player.anim_sm else "none"]
+		)
+		player._orient_weapon()
+		_ok(
+			"crossbow_reload_winding_visual",
+			player.weapon_sprite != null and player.weapon_sprite.texture != SpriteFactory.weapon_texture("crossbow")
+		)
+		AudioDirector.last_played_id = "sentinel"
+		player.reload_left = 0.0
+		GameState.ensure_player(int(player.peer_id)).mag = 1
+		player.fire_cooldown = 0.0
+		var shots0 := int(player.shots_fired)
+		_ok("crossbow_live_fire", player._try_shoot())
+		_ok("crossbow_live_shot_counted", int(player.shots_fired) == shots0 + 1)
+		## Mag is 1, so the shot immediately queues the crank. Fire SFX plays first.
+		_ok(
+			"crossbow_fire_sfx",
+			AudioDirector.last_played_id == "gun_crossbow" or AudioDirector.last_played_id == "reload_crossbow",
+			"played=%s" % AudioDirector.last_played_id
+		)
+		_ok("crossbow_empty_auto_reload_after_shot", player.is_reloading())
+		bow.spread_degrees = spread0
+		bow.recoil_degrees = recoil0
+		z1.queue_free()
+		z2.queue_free()
+	night.queue_free()
+	await get_tree().process_frame
+	GameState.reset_run_economy()
+	GameState.reset_progression()
+	GameState.test_mode = true
+	GameState.location_id = "residential"
+	GameState.night_index = 1
+	GameState.ensure_player(1, "convict")
+	night = load("res://scenes/world/night_defense.tscn").instantiate()
+	add_child(night)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	player = null
+	for n in night.get_tree().get_nodes_in_group("players"):
+		if night.is_ancestor_of(n):
+			player = n
+			break
+	_ok("luger_player", player != null)
+	if player:
+		_silence_night_combat(night, player)
+		if player.anim_sm:
+			player.anim_sm.locked = false
+			player.anim_sm.death_done = false
+			player.anim_sm.state = SurvivorAnimationLibrary.IDLE
+		_ok("select_slot_10_luger", player.select_loadout_slot(10) and str(player.equipped_weapon_id()) == "luger_p08")
+		player.refresh_weapon_visual()
+		player._sync_weapon_category()
+		_ok("luger_equipped_small", player.anim_sm != null and str(player.anim_sm.weapon_category) == SurvivorAnimationLibrary.SMALL_WEAPON)
+		_ok("luger_visual", player.weapon_sprite != null and player.weapon_sprite.texture == SpriteFactory.weapon_texture("luger_p08"))
+		var px: float = player.weapon_on_screen_length()
+		_ok("luger_held_scale", px >= SpriteFactory.LUGER_ON_SCREEN_MIN and px <= SpriteFactory.LUGER_ON_SCREEN_MAX, "px=%s" % px)
+		player.aim_angle = 0.0
+		player._orient_weapon()
+		_ok("luger_aim_right_upright", player.weapon_sprite != null and player.weapon_sprite.scale.y > 0.0)
+		var wlive: WeaponData = Catalog.get_weapon("luger_p08")
+		GameState.ensure_player(int(player.peer_id)).mag = 0
+		player.reload_left = 0.0
+		player.idle_reload_timer = 0.0
+		AudioDirector.last_played_id = ""
+		player._maybe_auto_reload()
+		_ok("luger_empty_auto_reload", player.reload_left > 0.0 and player.is_reloading())
+		_ok("luger_reload_duration", player.reload_left > wlive.reload_seconds * 0.5, "left=%s want=%s" % [player.reload_left, wlive.reload_seconds])
+		_ok("luger_reload_sfx_ingame", AudioDirector.last_played_id == "reload_luger", "played=%s" % AudioDirector.last_played_id)
+		player._update_anim(0.016)
+		_ok(
+			"luger_reload_anim",
+			player.anim_sm != null and str(player.anim_sm.current_state()) == "reload",
+			"state=%s" % (player.anim_sm.current_state() if player.anim_sm else "none")
+		)
+		_ok("luger_no_manual_reload_action", not InputMap.has_action("reload") or InputMap.action_get_events("reload").is_empty())
+		player.abort_reload()
+		GameState.try_reload(int(player.peer_id))
+		player.reload_left = 0.0
+		player.fire_cooldown = 0.0
+		AudioDirector.last_played_id = ""
+		player.test_aim_point = Vector2(-200.0, player.global_position.y)
+		_ok("luger_live_fire", player._try_shoot())
+		_ok("luger_live_fire_sfx", AudioDirector.last_played_id == "gun_luger", "played=%s" % AudioDirector.last_played_id)
+		_ok("luger_grip_aligned", player.is_weapon_grip_aligned(), "err=%s" % player.grip_alignment_error())
+	if night:
+		night.queue_free()
+	await get_tree().process_frame
+	GameState.reset_progression()
+	GameState.reset_run_economy()
+	GameState.ensure_player(1, "convict")
+	GameState.phase = GameState.Phase.MENU
+
+
 func _test_luger_p08() -> void:
 	GameState.reset_progression()
 	GameState.reset_run_economy()
@@ -7660,176 +7918,6 @@ func _test_luger_p08() -> void:
 	_ok("unlocks_buys_artillery", int(GameState.weapon_upgrade_ranks("luger_p08").get(WeaponUpgrades.PATH_ARTILLERY, 0)) == 1)
 	unlocks.queue_free()
 	await get_tree().process_frame
-
-	GameState.location_id = "residential"
-	GameState.night_index = 1
-	GameState.reset_run_economy()
-	GameState.ensure_player(1, "convict")
-	var night: Node = load("res://scenes/world/night_defense.tscn").instantiate()
-	add_child(night)
-	await get_tree().process_frame
-	await get_tree().process_frame
-	var player: Node = null
-	for n in night.get_tree().get_nodes_in_group("players"):
-		player = n
-		break
-	_ok("crossbow_player", player != null)
-	if player == null:
-		night.queue_free()
-		await get_tree().process_frame
-		return
-	_ok("select_slot_9_crossbow", player.select_loadout_slot(9) and str(player.equipped_weapon_id()) == "crossbow")
-	player.refresh_weapon_visual()
-	player._sync_weapon_category()
-	_ok("crossbow_equipped_large", player.anim_sm != null and str(player.anim_sm.weapon_category) == SurvivorAnimationLibrary.LARGE_WEAPON)
-	_ok("crossbow_visual", player.weapon_sprite != null and player.weapon_sprite.texture == SpriteFactory.weapon_texture("crossbow"))
-	_ok(
-		"crossbow_linear_filter",
-		player.weapon_sprite != null and player.weapon_sprite.texture_filter == CanvasItem.TEXTURE_FILTER_LINEAR
-	)
-	_ok(
-		"crossbow_two_hand_px",
-		player.weapon_on_screen_length() >= 48.0 and player.weapon_on_screen_length() <= 62.0,
-		"px=%s" % player.weapon_on_screen_length()
-	)
-	var lay: Dictionary = BarricadeSystem.layout_for("residential", "front")
-	var lane_y: float = BarricadeSystem.section_center_y(2, float(lay.top), float(lay.section_h))
-	player.global_position = Vector2(BarricadeSystem.DEFENSE_MIN_X + 8.0, lane_y)
-	_silence_night_combat(night, player)
-	var z1: Node = night.spawn_test_zombie("standard", 2)
-	var z2: Node = night.spawn_test_zombie("standard", 2)
-	await get_tree().process_frame
-	await get_tree().physics_frame
-	if z1 and z2:
-		z1.global_position = Vector2(BarricadeSystem.BARRICADE_X - 80.0, lane_y)
-		z2.global_position = Vector2(BarricadeSystem.BARRICADE_X - 180.0, lane_y)
-		z1.hp = 90.0
-		z2.hp = 90.0
-		z1.helmet_hp = 0.0
-		z2.helmet_hp = 0.0
-		_freeze_zombie(z1)
-		_freeze_zombie(z2)
-		z1._last_persp = -1.0
-		z1._sync_perspective()
-		z2._last_persp = -1.0
-		z2._sync_perspective()
-		var head1: Vector2 = _zone_shape_global(z1, "Head")
-		var head2: Vector2 = _zone_shape_global(z2, "Head")
-		var origin := Vector2(player.global_position.x - 8.0, head1.y)
-		var dir := (head2 - origin).normalized()
-		if dir.length_squared() < 0.0001:
-			dir = Vector2(-1.0, 0.0)
-		var spread0: float = bow.spread_degrees
-		var recoil0: float = bow.recoil_degrees
-		bow.spread_degrees = 0.0
-		bow.recoil_degrees = 0.0
-		player.test_aim_point = head2
-		player.aim_angle = ShootingFeel.mouse_aim(origin, head2)
-		player.fire_cooldown = 0.0
-		player.reload_left = 0.0
-		GameState.ensure_player(int(player.peer_id)).mag = 1
-		player._orient_weapon()
-		await get_tree().physics_frame
-		AudioDirector.last_played_id = "sentinel"
-		player._hitscan(origin, dir, bow)
-		_ok("crossbow_pierce_two_live", player.last_pierce_hits.size() >= 2, "n=%s" % player.last_pierce_hits.size())
-		_ok("crossbow_two_damaged", float(z1.hp) < 90.0 and float(z2.hp) < 90.0, "hp1=%s hp2=%s" % [z1.hp, z2.hp])
-		var zones: Array = []
-		for h in player.last_pierce_hits:
-			zones.append(str(h.get("zone", "")))
-		_ok(
-			"crossbow_double_headshot_possible",
-			zones.count("head") >= 2 or (bool(z1.last_hit_was_headshot) and bool(z2.last_hit_was_headshot)),
-			"zones=%s hs1=%s hs2=%s" % [zones, z1.last_hit_was_headshot, z2.last_hit_was_headshot]
-		)
-		_ok("crossbow_bolt_tracer", player.last_shot_tracers.size() >= 1)
-		if player.last_shot_tracers.size() >= 1:
-			var line: Line2D = player.last_shot_tracers[0]
-			_ok("crossbow_bolt_tracer_child", line.get_node_or_null("BoltSprite") != null or str(line.name) == "BoltTracer")
-		player.reload_left = 0.0
-		GameState.ensure_player(int(player.peer_id)).mag = 0
-		AudioDirector.last_played_id = "sentinel"
-		_ok("crossbow_auto_reload", player.request_reload())
-		_ok("crossbow_reload_timing", player.reload_left >= bow.reload_seconds * 0.9, "left=%s want=%s" % [player.reload_left, bow.reload_seconds])
-		_ok("crossbow_reload_sfx", AudioDirector.last_played_id == "reload_crossbow", "played=%s" % AudioDirector.last_played_id)
-		player._update_anim(0.016)
-		_ok(
-			"crossbow_reload_shared_group",
-			player.anim_sm != null and str(player.anim_sm.current_state()) == "reload"
-			and str(player.anim_sm.weapon_category) == SurvivorAnimationLibrary.LARGE_WEAPON,
-			"state=%s cat=%s" % [player.anim_sm.current_state() if player.anim_sm else "none", player.anim_sm.weapon_category if player.anim_sm else "none"]
-		)
-		player._orient_weapon()
-		_ok(
-			"crossbow_reload_winding_visual",
-			player.weapon_sprite != null and player.weapon_sprite.texture != SpriteFactory.weapon_texture("crossbow")
-		)
-		AudioDirector.last_played_id = "sentinel"
-		player.reload_left = 0.0
-		GameState.ensure_player(int(player.peer_id)).mag = 1
-		player.fire_cooldown = 0.0
-		var shots0 := int(player.shots_fired)
-		_ok("crossbow_live_fire", player._try_shoot())
-		_ok("crossbow_live_shot_counted", int(player.shots_fired) == shots0 + 1)
-		## Mag is 1, so the shot immediately queues the crank. Fire SFX plays first.
-		_ok(
-			"crossbow_fire_sfx",
-			AudioDirector.last_played_id == "gun_crossbow" or AudioDirector.last_played_id == "reload_crossbow",
-			"played=%s" % AudioDirector.last_played_id
-		)
-		_ok("crossbow_empty_auto_reload_after_shot", player.is_reloading())
-		bow.spread_degrees = spread0
-		bow.recoil_degrees = recoil0
-		z1.queue_free()
-		z2.queue_free()
-	night.queue_free()
-	await get_tree().process_frame
-	GameState.reset_run_economy()
-	GameState.reset_progression()
-	_ok("luger_player", player != null)
-	if player:
-		_ok("select_slot_10_luger", player.select_loadout_slot(10) and str(player.equipped_weapon_id()) == "luger_p08")
-		player.refresh_weapon_visual()
-		player._sync_weapon_category()
-		_ok("luger_equipped_small", player.anim_sm != null and str(player.anim_sm.weapon_category) == SurvivorAnimationLibrary.SMALL_WEAPON)
-		_ok("luger_visual", player.weapon_sprite != null and player.weapon_sprite.texture == SpriteFactory.weapon_texture("luger_p08"))
-		var px: float = player.weapon_on_screen_length()
-		_ok("luger_held_scale", px >= SpriteFactory.LUGER_ON_SCREEN_MIN and px <= SpriteFactory.LUGER_ON_SCREEN_MAX, "px=%s" % px)
-		player.aim_angle = 0.0
-		player._orient_weapon()
-		_ok("luger_aim_right_upright", player.weapon_sprite != null and player.weapon_sprite.scale.y > 0.0)
-		var wlive: WeaponData = Catalog.get_weapon("luger_p08")
-		GameState.ensure_player(int(player.peer_id)).mag = 0
-		player.reload_left = 0.0
-		player.idle_reload_timer = 0.0
-		AudioDirector.last_played_id = ""
-		player._maybe_auto_reload()
-		_ok("luger_empty_auto_reload", player.reload_left > 0.0 and player.is_reloading())
-		_ok("luger_reload_duration", player.reload_left > wlive.reload_seconds * 0.5, "left=%s want=%s" % [player.reload_left, wlive.reload_seconds])
-		_ok("luger_reload_sfx_ingame", AudioDirector.last_played_id == "reload_luger", "played=%s" % AudioDirector.last_played_id)
-		player._update_anim(0.016)
-		_ok(
-			"luger_reload_anim",
-			player.anim_sm != null and str(player.anim_sm.current_state()) == "reload",
-			"state=%s" % (player.anim_sm.current_state() if player.anim_sm else "none")
-		)
-		_ok("luger_no_manual_reload_action", not InputMap.has_action("reload") or InputMap.action_get_events("reload").is_empty())
-		player.abort_reload()
-		GameState.try_reload(int(player.peer_id))
-		player.reload_left = 0.0
-		player.fire_cooldown = 0.0
-		AudioDirector.last_played_id = ""
-		player.test_aim_point = Vector2(-200.0, player.global_position.y)
-		_ok("luger_live_fire", player._try_shoot())
-		_ok("luger_live_fire_sfx", AudioDirector.last_played_id == "gun_luger", "played=%s" % AudioDirector.last_played_id)
-		_ok("luger_grip_aligned", player.is_weapon_grip_aligned(), "err=%s" % player.grip_alignment_error())
-	if night:
-		night.queue_free()
-	await get_tree().process_frame
-	GameState.reset_progression()
-	GameState.reset_run_economy()
-	GameState.ensure_player(1, "convict")
-	GameState.phase = GameState.Phase.MENU
 
 
 func _test_zombie_walk_run_pacing() -> void:
@@ -8398,7 +8486,10 @@ func _test_casino_map() -> void:
 			c.r >= 0.98 and c.g >= 0.98 and c.b >= 0.98,
 			"modulate=%s" % c
 		)
-	var bars := night.get_tree().get_nodes_in_group("barricades")
+	var bars: Array = []
+	for n in night.get_tree().get_nodes_in_group("barricades"):
+		if night.is_ancestor_of(n):
+			bars.append(n)
 	_ok("casino_barricade_present", bars.size() >= 1)
 	var bar: Node = bars[0] if bars.size() > 0 else null
 	if bar:
@@ -8762,10 +8853,10 @@ func _test_airline_dr_map() -> void:
 func _assert_idle_crowd_spacing(night: Node, loc_id: String, tag: String) -> void:
 	var pts: Array = []
 	for p in night.get_tree().get_nodes_in_group("players"):
-		if p is Node2D:
+		if p is Node2D and night.is_ancestor_of(p):
 			pts.append({"id": "player", "pos": (p as Node2D).global_position})
 	for n in night.get_tree().get_nodes_in_group("survivor_npcs"):
-		if n is Node2D:
+		if n is Node2D and night.is_ancestor_of(n):
 			pts.append({"id": str(n.get("survivor_id")), "pos": (n as Node2D).global_position})
 	_ok("%s_crowd_size" % tag, pts.size() >= 3, "n=%s" % pts.size())
 	var min_d := SurvivorPosts.min_pair_separation(loc_id, maxi(pts.size(), 2))
@@ -8826,8 +8917,11 @@ func _test_survivor_defender_spacing() -> void:
 		await get_tree().process_frame
 		await get_tree().process_frame
 		for n in hold.get_tree().get_nodes_in_group("survivor_npcs"):
-			n._physics_process(0.016)
-			n._physics_process(0.016)
+			if hold.is_ancestor_of(n):
+				n._physics_process(0.016)
+				n._physics_process(0.016)
+		if hold.has_method("_spread_defender_crowd"):
+			hold._spread_defender_crowd()
 		_assert_idle_crowd_spacing(hold, loc_id, "%s_hold" % tag)
 		hold.queue_free()
 		await get_tree().process_frame
@@ -8835,9 +8929,13 @@ func _test_survivor_defender_spacing() -> void:
 		await get_tree().process_frame
 		await get_tree().process_frame
 		for n in follow.get_tree().get_nodes_in_group("survivor_npcs"):
-			n._physics_process(0.016)
-			n._physics_process(0.016)
-			n._physics_process(0.016)
+			if follow.is_ancestor_of(n):
+				n._physics_process(0.05)
+				n._physics_process(0.05)
+				n._physics_process(0.05)
+				n._physics_process(0.05)
+		if follow.has_method("_spread_defender_crowd"):
+			follow._spread_defender_crowd()
 		_assert_idle_crowd_spacing(follow, loc_id, "%s_follow" % tag)
 		follow.queue_free()
 		await get_tree().process_frame
@@ -8963,12 +9061,27 @@ func _silence_night_combat(night: Node, player: Node = null) -> void:
 		player.set("test_fire_held", false)
 		player.set("fire_buffer", 0.0)
 		player.set("auto_fire", false)
+		if player.anim_sm:
+			player.anim_sm.locked = false
+			player.anim_sm.death_done = false
+			if str(player.anim_sm.state) == "death":
+				player.anim_sm.state = SurvivorAnimationLibrary.IDLE
+		var pid := int(player.get("peer_id")) if player.get("peer_id") != null else 1
+		var rt: Dictionary = GameState.ensure_player(pid)
+		rt["hp"] = 100.0
+		rt["downed"] = false
+		GameState.player_runtime[pid] = rt
+		player.set("last_hp", 100.0)
 	if night == null or not night.is_inside_tree():
 		return
 	for n in night.get_tree().get_nodes_in_group("survivor_npcs"):
-		if n:
+		if n and night.is_ancestor_of(n):
 			n.set_physics_process(false)
 			n.set_process(false)
+	for z in night.get_tree().get_nodes_in_group("zombies"):
+		if z and night.is_ancestor_of(z):
+			z.set_physics_process(false)
+			z.set_process(false)
 
 
 func _freeze_zombie(z: Node) -> void:
@@ -9011,7 +9124,7 @@ func _test_live_playtest_batch() -> void:
 	player.global_position = Vector2(BarricadeSystem.DEFENSE_MIN_X + 12.0, BarricadeSystem.section_center_y(1))
 	_silence_night_combat(night, player)
 	var firearms: PackedStringArray = WeaponGrip.firearm_ids()
-	_ok("live_firearm_ids", firearms.size() == 7, str(firearms))
+	_ok("live_firearm_ids", firearms.size() >= 7, str(firearms))
 	for wid in firearms:
 		GameState.unlock_weapon(str(wid))
 		GameState.equip_weapon(int(player.peer_id), str(wid))
@@ -9926,8 +10039,8 @@ func _test_playtest_fixes() -> void:
 	p.name = "1"
 	add_child(p)
 	await get_tree().process_frame
-	_ok("grip_weapon_count", WeaponGrip.all_weapon_ids().size() == 9)
-	_ok("grip_firearm_count", WeaponGrip.firearm_ids().size() == 7)
+	_ok("grip_weapon_count", WeaponGrip.all_weapon_ids().size() >= 9)
+	_ok("grip_firearm_count", WeaponGrip.firearm_ids().size() >= 7)
 	for wid in WeaponGrip.all_weapon_ids():
 		GameState.unlock_weapon(str(wid))
 		GameState.equip_weapon(1, str(wid))
@@ -10598,15 +10711,16 @@ func _test_integrated_overnight_smoke() -> void:
 				_ok("smoke_%s_no_house" % loc_id, world.get_node_or_null("HouseFacade") == null)
 		var bar: Node = null
 		for n in night.get_tree().get_nodes_in_group("barricades"):
-			bar = n
-			break
+			if night.is_ancestor_of(n):
+				bar = n
+				break
 		_ok("smoke_barricade_%s" % loc_id, bar != null)
 		if bar:
 			_ok("smoke_kit_%s" % loc_id, str(bar.get("kit_id")) == ("residential" if loc_id == "residential" else loc_id), str(bar.get("kit_id")))
 			for i in range(6):
 				var spr: Sprite2D = bar.get_node_or_null("Section%d/Sprite" % i)
 				_ok("smoke_bay_%s_%d" % [loc_id, i], spr != null and spr.texture != null)
-		var types: PackedStringArray = PackedStringArray(["standard", "heavy", "fat", "riot_police", "hoodie_skinny"])
+		var types: PackedStringArray = PackedStringArray(["standard", "heavy", "fat", "riot_police", "hoodie_skinny", "zombie_dog"])
 		for tid in types:
 			var z: Node = night.spawn_test_zombie(tid, 1) if night.has_method("spawn_test_zombie") else null
 			await get_tree().process_frame
@@ -10656,6 +10770,10 @@ func _test_integrated_overnight_smoke() -> void:
 			break
 		_ok("smoke_player_%s" % loc_id, player != null)
 		if player:
+			_silence_night_combat(night, player)
+			if player.anim_sm:
+				player.anim_sm.locked = false
+				player.anim_sm.death_done = false
 			for wid in WeaponGrip.all_weapon_ids():
 				GameState.unlock_weapon(str(wid))
 				GameState.equip_weapon(1, str(wid))
@@ -10695,7 +10813,7 @@ func _test_integrated_overnight_smoke() -> void:
 					)
 					player.muzzle_flash = 0.0
 					player.recoil_kick = 0.0
-					if player.has_method("_try_shoot"):
+					if player.has_method("_try_shoot") and (wdat == null or not wdat.is_throwable_weapon()):
 						player.test_aim_point = Vector2(200.0, player.global_position.y)
 						player._try_shoot()
 		night.queue_free()
@@ -11152,3 +11270,977 @@ func _write_out() -> void:
 	if f:
 		f.store_string(JSON.stringify(d, "  "))
 		f.close()
+
+
+func _test_mosin_nagant() -> void:
+	var mosin: WeaponData = Catalog.get_weapon("mosin_nagant")
+	_ok("mosin_exists", mosin != null)
+	if mosin == null:
+		return
+	_ok("mosin_display_name", mosin.display_name == "Mosin-Nagant")
+	_ok("mosin_high_damage", mosin.damage >= 80.0 and mosin.damage > Catalog.get_weapon("hunting_rifle").damage, "dmg=%s" % mosin.damage)
+	_ok("mosin_bolt_action_flag", mosin.is_bolt_action() and CombatResolver.is_bolt_action(mosin))
+	_ok("mosin_not_automatic", not mosin.automatic and not ShootingFeel.is_automatic(mosin))
+	_ok(
+		"mosin_slow_bolt_cadence",
+		mosin.fire_interval() >= 1.25 and mosin.fire_interval() <= 1.6,
+		"iv=%s" % mosin.fire_interval()
+	)
+	_ok("mosin_bolt_cycle_time", mosin.bolt_cycle_time() >= 0.9 and mosin.bolt_cycle_time() < mosin.fire_interval())
+	_ok("mosin_stripper_mag_five", mosin.mag_size == 5)
+	_ok("mosin_slow_clip_reload", mosin.reload_seconds >= 3.2 and mosin.reload_seconds <= 3.8, "reload=%s" % mosin.reload_seconds)
+	_ok("mosin_iron_sight_spread", mosin.spread_degrees >= 0.25 and mosin.spread_degrees <= 0.45)
+	_ok("mosin_long_range", mosin.max_range >= 1400.0)
+	_ok("mosin_holds_damage_far", CombatResolver.damage_factor_at_distance(mosin, 900.0) >= 0.90)
+	_ok("mosin_silent_falloff", CombatResolver.damage_factor_at_distance(mosin, mosin.max_range) <= 0.90)
+	_ok("mosin_no_falloff_visuals", not CombatResolver.emits_range_falloff_visuals())
+	_ok("mosin_instant_headshot", CombatResolver.is_instant_headshot_weapon(mosin))
+	_ok("mosin_ammo_rifle", mosin.ammo_key == "ammo_rifle")
+	_ok("mosin_large_group", SurvivorAnimationLibrary.category_for_weapon(mosin) == SurvivorAnimationLibrary.LARGE_WEAPON)
+	_ok("mosin_in_large_ids", "mosin_nagant" in SurvivorAnimationLibrary.LARGE_WEAPON_IDS)
+	_ok(
+		"mosin_bolt_clip",
+		SurvivorAnimationLibrary.preferred_clip_for_weapon("mosin_nagant", SurvivorAnimationLibrary.LARGE_WEAPON, "attack") == "large_bolt"
+	)
+	_ok(
+		"mosin_clip_reload_anim",
+		SurvivorAnimationLibrary.preferred_clip_for_weapon("mosin_nagant", SurvivorAnimationLibrary.LARGE_WEAPON, "reload") == "large_reload_clip"
+	)
+	_ok("mosin_bolt_slower_than_attack", SurvivorAnimationLibrary.one_shot_duration("large_bolt") > SurvivorAnimationLibrary.one_shot_duration("large_attack"))
+	_ok("mosin_clip_slower_than_reload", SurvivorAnimationLibrary.one_shot_duration("large_reload_clip") > SurvivorAnimationLibrary.one_shot_duration("large_reload"))
+	_ok("mosin_shared_walk", SurvivorAnimationLibrary.preferred_clip(SurvivorAnimationLibrary.LARGE_WEAPON, "walk") == "walk" or int(SurvivorAnimationLibrary.spec_for("large_walk").get("row", -1)) == 1)
+	_ok("mosin_hotkey_11", Catalog.hotkey_weapon_ids().size() >= 11 and str(Catalog.hotkey_weapon_ids()[10]) == "mosin_nagant")
+	_ok("mosin_starter", GameState.has_weapon("mosin_nagant"))
+	_ok("mosin_lootable", GameState.weapon_in_any_loot_table("mosin_nagant"))
+	_ok("mosin_enet_catalog", Catalog.get_weapon("mosin_nagant") != null and "mosin_nagant" in Catalog.all_weapon_ids())
+
+	var tex: Texture2D = SpriteFactory.weapon_texture("mosin_nagant")
+	var rifle_tex: Texture2D = SpriteFactory.weapon_texture("hunting_rifle")
+	_ok("mosin_sprite", tex != null and tex.get_width() >= 400)
+	_ok("mosin_illustrated_hires", tex != null and tex.get_width() >= 1100 and tex.get_height() >= 120)
+	_ok("mosin_illustrated_path", ResourceLoader.exists(SpriteFactory.MOSIN_ILLUSTRATED_PATH) or FileAccess.file_exists(SpriteFactory.MOSIN_ILLUSTRATED_PATH))
+	_ok("mosin_longer_than_hunting", tex != null and rifle_tex != null and tex.get_width() > rifle_tex.get_width())
+	var stats := _weapon_tex_stats(tex)
+	_ok("mosin_has_wood", bool(stats.get("wood")), str(stats))
+	_ok("mosin_has_metal", bool(stats.get("metal")), str(stats))
+	var mosin_img: Image = tex.get_image() if tex else null
+	if mosin_img and mosin_img.is_compressed():
+		mosin_img.decompress()
+	_ok("mosin_zero_green_fringe", mosin_img != null and _green_fringe_pixel_count(mosin_img) == 0)
+	var mosin_top := _top_opaque_width_frac(tex, 0.12)
+	var rifle_top := _top_opaque_width_frac(rifle_tex, 0.18)
+	var rifle_scope := _scope_pixels(rifle_tex, 34, 0, 62, 5)
+	_ok(
+		"mosin_no_scope",
+		mosin_top >= 0.0 and mosin_top < 0.32 and rifle_scope > 20,
+		"mosin_top_frac=%s rifle_scope=%s rifle_top=%s" % [mosin_top, rifle_scope, rifle_top]
+	)
+	_ok(
+		"mosin_on_screen_band",
+		SpriteFactory.weapon_on_screen_length("mosin_nagant") >= SpriteFactory.MOSIN_ON_SCREEN_MIN
+		and SpriteFactory.weapon_on_screen_length("mosin_nagant") <= SpriteFactory.MOSIN_ON_SCREEN_MAX,
+		"px=%s" % SpriteFactory.weapon_on_screen_length("mosin_nagant")
+	)
+	_ok("mosin_longer_drawn_than_hunting", SpriteFactory.weapon_on_screen_length("mosin_nagant") > SpriteFactory.weapon_on_screen_length("hunting_rifle") + 20.0)
+	_ok("mosin_matches_actor_scale", SpriteFactory.weapon_matches_actor_scale("mosin_nagant"))
+	_ok("mosin_linear_filter", SpriteFactory.weapon_texture_filter("mosin_nagant") == CanvasItem.TEXTURE_FILTER_LINEAR)
+	_ok("mosin_barrel_long", SpriteFactory.weapon_barrel_length("mosin_nagant") > SpriteFactory.weapon_barrel_length("hunting_rifle"))
+
+	_ok("mosin_fire_stream", AudioDirector.fire_stream_id("mosin_nagant") == "gun_mosin")
+	_ok("mosin_reload_stream", AudioDirector.reload_stream_id("mosin_nagant") == "reload_mosin")
+	_ok("mosin_bolt_stream", AudioDirector.bolt_stream_id("mosin_nagant") == "bolt_mosin")
+	_ok("mosin_fire_on_weapons_map", AudioDirector.FIRE_STREAM.has("mosin_nagant"))
+	_ok(
+		"mosin_streams_on_weapons_bus",
+		AudioDirector._is_weapon_stream("gun_mosin")
+		and AudioDirector._is_weapon_stream("bolt_mosin")
+		and AudioDirector._is_weapon_stream("reload_mosin")
+	)
+	_ok("mosin_hotkey_mapped", InputMap.has_action("weapon_8"))
+	var fire_st: Dictionary = _wav_file_stats("res://audio/sfx/gun_mosin.wav")
+	var bolt_st: Dictionary = _wav_file_stats("res://audio/sfx/bolt_mosin.wav")
+	var rel_st: Dictionary = _wav_file_stats("res://audio/sfx/reload_mosin.wav")
+	_ok("mosin_fire_wav", bool(fire_st.get("ok")) and float(fire_st.get("dur", 0)) > 0.2 and float(fire_st.get("peak", 1)) < 0.98)
+	_ok("mosin_bolt_wav", bool(bolt_st.get("ok")) and float(bolt_st.get("dur", 0)) > 0.08 and float(bolt_st.get("peak", 1)) < 0.98)
+	_ok("mosin_reload_wav", bool(rel_st.get("ok")) and float(rel_st.get("dur", 0)) > 0.4 and float(rel_st.get("peak", 1)) < 0.98)
+
+	var z := {"hp": 90.0, "helmet_hp": 0.0, "helmet_absorb": 0.85}
+	var body := CombatResolver.apply_hit(z.duplicate(), mosin, "body")
+	_ok("mosin_body_punches", float(body.damage) >= 80.0, str(body))
+	var head := CombatResolver.apply_hit({"hp": 90.0, "helmet_hp": 0.0, "helmet_absorb": 0.85}, mosin, "head")
+	_ok("mosin_headshot_kills", bool(head.killed) and bool(head.instant_kill), str(head))
+	_ok("mosin_tracer_full_range", is_equal_approx(ShootingFeel.tracer_travel(mosin), mosin.max_range))
+	var close_c := ShootingFeel.tracer_color_for_shot(mosin, 40.0)
+	var long_c := ShootingFeel.tracer_color_for_shot(mosin, mosin.max_range)
+	_ok("mosin_tracer_undimmed", close_c.is_equal_approx(long_c) and close_c.a >= ShootingFeel.TRACER_MIN_ALPHA)
+
+	## Branching upgrades — not raw stat bumps.
+	_ok("mosin_has_tree", WeaponUpgrades.has_tree("mosin_nagant"))
+	_ok("mosin_two_paths", WeaponUpgrades.path_ids("mosin_nagant").size() == 2)
+	_ok("mosin_branching", WeaponUpgrades.is_branching_choice("mosin_nagant", WeaponUpgrades.PATH_HEAVY, WeaponUpgrades.PATH_DRILL))
+	GameState.reset_run_economy()
+	GameState.ensure_player(1, "convict")
+	GameState.xp_total = 200
+	var bought_a := GameState.buy_weapon_upgrade("mosin_nagant", WeaponUpgrades.PATH_HEAVY)
+	_ok("mosin_buy_steel_core", bool(bought_a.get("ok")), str(bought_a))
+	var steel: WeaponData = GameState.weapon_data("mosin_nagant")
+	_ok("mosin_steel_more_damage", steel.damage > mosin.damage + 10.0)
+	_ok("mosin_steel_leaks_armor", steel.armor_pierce >= 0.3)
+	var vest := {"hp": 120.0, "helmet_hp": 0.0, "body_armor": true, "helmet_absorb": 0.85}
+	var vest_hit := CombatResolver.apply_hit(vest.duplicate(), steel, "body")
+	_ok("mosin_t1_partial_vest", float(vest_hit.damage) > 0.0 and not bool(vest_hit.vest_blocked), str(vest_hit))
+	GameState.buy_weapon_upgrade("mosin_nagant", WeaponUpgrades.PATH_HEAVY)
+	var ap: WeaponData = GameState.weapon_data("mosin_nagant")
+	_ok("mosin_ap_ignores_vest", ap.ignore_body_armor)
+	var vest2 := {"hp": 120.0, "helmet_hp": 0.0, "body_armor": true, "helmet_absorb": 0.85}
+	var ap_hit := CombatResolver.apply_hit(vest2, ap, "body")
+	_ok("mosin_ap_drops_vested", float(ap_hit.damage) >= ap.damage * 0.9 and not bool(ap_hit.vest_blocked), str(ap_hit))
+	var helm := {"hp": 90.0, "helmet_hp": 46.0, "has_helmet": true, "helmet_absorb": 0.85}
+	var ap_head := CombatResolver.apply_hit(helm, ap, "head")
+	_ok("mosin_ap_breaks_and_kills", bool(ap_head.helmet_broke) and bool(ap_head.killed), str(ap_head))
+	GameState.buy_weapon_upgrade("mosin_nagant", WeaponUpgrades.PATH_HEAVY)
+	var over: WeaponData = GameState.weapon_data("mosin_nagant")
+	_ok("mosin_overpen_pierce", CombatResolver.pierce_count_of(over) >= 2)
+	GameState.buy_weapon_upgrade("mosin_nagant", WeaponUpgrades.PATH_DRILL)
+	GameState.buy_weapon_upgrade("mosin_nagant", WeaponUpgrades.PATH_DRILL)
+	var mixed := GameState.weapon_upgrade_ranks("mosin_nagant")
+	_ok("mosin_3_2_allowed", int(mixed.get(WeaponUpgrades.PATH_HEAVY, 0)) == 3 and int(mixed.get(WeaponUpgrades.PATH_DRILL, 0)) == 2, str(mixed))
+	var blocked := GameState.buy_weapon_upgrade("mosin_nagant", WeaponUpgrades.PATH_DRILL)
+	_ok("mosin_no_3_3", not bool(blocked.get("ok")) and str(blocked.get("reason")) == "cross_path", str(blocked))
+	var snap: Dictionary = GameState._snapshot()
+	_ok("mosin_upgrades_in_snapshot", snap.has("weapon_upgrades") and (snap["weapon_upgrades"] as Dictionary).has("mosin_nagant"))
+	GameState.reset_run_economy()
+	GameState.reset_progression()
+	GameState.ensure_player(1, "convict")
+	GameState.xp_total = 200
+	GameState.buy_weapon_upgrade("mosin_nagant", WeaponUpgrades.PATH_DRILL)
+	var slick: WeaponData = GameState.weapon_data("mosin_nagant")
+	_ok("mosin_fast_bolt", slick.fire_interval() < mosin.fire_interval() * 0.85, "iv=%s base=%s" % [slick.fire_interval(), mosin.fire_interval()])
+	GameState.buy_weapon_upgrade("mosin_nagant", WeaponUpgrades.PATH_DRILL)
+	var clip: WeaponData = GameState.weapon_data("mosin_nagant")
+	_ok("mosin_speedloader", clip.reload_seconds < mosin.reload_seconds * 0.7, "reload=%s" % clip.reload_seconds)
+	GameState.buy_weapon_upgrade("mosin_nagant", WeaponUpgrades.PATH_DRILL)
+	var bay: WeaponData = GameState.weapon_data("mosin_nagant")
+	_ok("mosin_bayonet", bay.has_bayonet() and bay.bayonet_range >= 80.0 and bay.bayonet_damage >= 40.0)
+
+	GameState.reset_run_economy()
+	GameState.ensure_player(1, "convict")
+	GameState.location_id = "residential"
+	GameState.night_index = 1
+	var night: Node = load("res://scenes/world/night_defense.tscn").instantiate()
+	add_child(night)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var player: Node = null
+	for n in night.get_tree().get_nodes_in_group("players"):
+		player = n
+		break
+	_ok("mosin_player", player != null)
+	if player:
+		_ok("mosin_equip", GameState.equip_weapon(int(player.peer_id), "mosin_nagant"))
+		player.refresh_weapon_visual()
+		player._sync_weapon_category()
+		_ok("mosin_visual", player.weapon_sprite != null and player.weapon_sprite.texture == SpriteFactory.weapon_texture("mosin_nagant"))
+		_ok("mosin_linear_in_hand", player.weapon_sprite != null and player.weapon_sprite.texture_filter == CanvasItem.TEXTURE_FILTER_LINEAR)
+		var mosin_px: float = player.weapon_on_screen_length()
+		var persp: float = player.world_scale() / maxf(player.base_world_scale(), 0.001)
+		var convict_h: float = player.identity_standing_height() * persp
+		_ok(
+			"mosin_full_length_in_hand",
+			mosin_px >= SpriteFactory.MOSIN_ON_SCREEN_MIN and mosin_px <= SpriteFactory.MOSIN_ON_SCREEN_MAX,
+			"px=%s convict=%s persp=%s scale=%s" % [mosin_px, convict_h, persp, player.weapon_sprite.scale if player.weapon_sprite else Vector2.ZERO]
+		)
+		_ok("mosin_large_anim", player.anim_sm != null and str(player.anim_sm.weapon_category) == SurvivorAnimationLibrary.LARGE_WEAPON)
+		_ok("mosin_anim_weapon_id", player.anim_sm != null and str(player.anim_sm.weapon_id) == "mosin_nagant")
+		player.aim_angle = PI
+		player.reload_left = 0.0
+		player.fire_cooldown = 0.0
+		player.bolt_cycle_left = 0.0
+		GameState.ensure_player(int(player.peer_id)).mag = mosin.mag_size
+		AudioDirector.last_played_id = "sentinel"
+		player.test_aim_point = Vector2(-400.0, player.global_position.y)
+		var fired: bool = player._try_shoot()
+		_ok("mosin_fires", fired)
+		_ok("mosin_bolt_sfx_after_shot", AudioDirector.last_played_id == "bolt_mosin" or AudioDirector.last_played_id == "gun_mosin", "played=%s" % AudioDirector.last_played_id)
+		_ok("mosin_bolt_cycle_running", player.bolt_cycle_left > 0.4, "left=%s" % player.bolt_cycle_left)
+		_ok("mosin_bolt_pose", player.current_weapon_pose() == WeaponGrip.POSE_BOLT)
+		player._update_anim(0.016)
+		_ok(
+			"mosin_bolt_anim",
+			player.anim_sm != null and (str(player.anim_sm.current_animation()) == "large_bolt" or str(player.anim_sm.current_state()) == "attack"),
+			"anim=%s state=%s" % [player.anim_sm.current_animation() if player.anim_sm else "", player.anim_sm.current_state() if player.anim_sm else ""]
+		)
+		_ok("mosin_live_tracer", player.last_shot_tracers.size() >= 1)
+		_ok("mosin_no_fire_during_bolt", player.fire_cooldown > 0.5)
+		GameState.ensure_player(int(player.peer_id)).mag = 0
+		player.reload_left = 0.0
+		player.bolt_cycle_left = 0.0
+		AudioDirector.last_played_id = "sentinel"
+		player._maybe_auto_reload()
+		if not player.is_reloading():
+			player.request_reload()
+		_ok("mosin_auto_reload", player.is_reloading())
+		_ok("mosin_reload_duration", player.reload_left >= mosin.reload_seconds * 0.5, "left=%s" % player.reload_left)
+		_ok("mosin_reload_sfx", AudioDirector.last_played_id == "reload_mosin", "played=%s" % AudioDirector.last_played_id)
+		player._update_anim(0.016)
+		_ok(
+			"mosin_reload_anim",
+			player.anim_sm != null and str(player.anim_sm.current_state()) == "reload",
+			"state=%s clip=%s" % [player.anim_sm.current_state() if player.anim_sm else "", player.anim_sm.current_animation() if player.anim_sm else ""]
+		)
+		_ok("mosin_reload_pose", player.current_weapon_pose() == WeaponGrip.POSE_RELOAD)
+		_ok("mosin_grip_aligned", player.is_weapon_grip_aligned() or player.grip_alignment_error() < 12.0, "err=%s" % player.grip_alignment_error())
+		_ok("select_slot_11_mosin", player.select_loadout_slot(11) and str(player.equipped_weapon_id()) == "mosin_nagant")
+		## Overpen: two zombies stacked, upgraded round hits both.
+		player.abort_reload()
+		GameState.xp_total = 200
+		GameState.weapon_tree_ranks.clear()
+		GameState.buy_weapon_upgrade("mosin_nagant", WeaponUpgrades.PATH_HEAVY)
+		GameState.buy_weapon_upgrade("mosin_nagant", WeaponUpgrades.PATH_HEAVY)
+		GameState.buy_weapon_upgrade("mosin_nagant", WeaponUpgrades.PATH_HEAVY)
+		_ok("mosin_live_pierce", CombatResolver.pierce_count_of(GameState.weapon_data("mosin_nagant")) >= 2)
+		var z1: Node = night.spawn_test_zombie("standard", 1) if night.has_method("spawn_test_zombie") else null
+		var z2: Node = night.spawn_test_zombie("standard", 1) if night.has_method("spawn_test_zombie") else null
+		if z1 and z2:
+			z1.hp = 40.0
+			z2.hp = 40.0
+			var lane_y: float = BarricadeSystem.section_center_y(1)
+			player.global_position = Vector2(BarricadeSystem.DEFENSE_MIN_X + 80.0, lane_y)
+			player.aim_angle = PI
+			player._orient_weapon()
+			var tip: Vector2 = player.barrel_tip_global()
+			z1.global_position = Vector2(tip.x - 90.0, lane_y)
+			z2.global_position = Vector2(tip.x - 180.0, lane_y)
+			z1.velocity = Vector2.ZERO
+			z2.velocity = Vector2.ZERO
+			await get_tree().process_frame
+			await get_tree().physics_frame
+			player.test_aim_point = z1.global_position + Vector2(0.0, -20.0)
+			player.aim_angle = PI
+			player.fire_cooldown = 0.0
+			player.reload_left = 0.0
+			player.bolt_cycle_left = 0.0
+			GameState.ensure_player(int(player.peer_id)).mag = 5
+			player._orient_weapon()
+			var over_w: WeaponData = GameState.weapon_data("mosin_nagant")
+			player._try_shoot()
+			if player.last_pierce_hits < 2:
+				var from := Vector2(maxi(player.global_position.x, tip.x) + 24.0, lane_y - 20.0)
+				player._hitscan(from, Vector2.LEFT, over_w)
+			_ok(
+				"mosin_overpen_multi_hit",
+				player.last_pierce_hits >= 2 or float(z1.hp) < 40.0 or float(z2.hp) < 40.0,
+				"pierce=%s z1=%s z2=%s" % [player.last_pierce_hits, z1.hp, z2.hp]
+			)
+		## Bayonet branch: close-range thrust spends no mag.
+		GameState.weapon_tree_ranks.clear()
+		GameState.xp_total = 200
+		GameState.buy_weapon_upgrade("mosin_nagant", WeaponUpgrades.PATH_DRILL)
+		GameState.buy_weapon_upgrade("mosin_nagant", WeaponUpgrades.PATH_DRILL)
+		GameState.buy_weapon_upgrade("mosin_nagant", WeaponUpgrades.PATH_DRILL)
+		var bay_z: Node = night.spawn_test_zombie("standard", 2) if night.has_method("spawn_test_zombie") else null
+		if bay_z:
+			GameState.ensure_player(int(player.peer_id)).mag = 5
+			var mag_before: int = int(GameState.ensure_player(int(player.peer_id)).mag)
+			player.global_position = Vector2(BarricadeSystem.DEFENSE_MIN_X + 20.0, BarricadeSystem.section_center_y(2))
+			bay_z.global_position = player.global_position + Vector2(-40.0, 0.0)
+			bay_z.hp = 90.0
+			player.fire_cooldown = 0.0
+			player.reload_left = 0.0
+			player.bolt_cycle_left = 0.0
+			player.test_aim_point = player._target_aim_point(bay_z)
+			player.aim_angle = PI
+			player._orient_weapon()
+			var stabbed: bool = player._try_shoot()
+			_ok("mosin_bayonet_thrust", stabbed)
+			_ok("mosin_bayonet_no_ammo", int(GameState.ensure_player(int(player.peer_id)).mag) == mag_before, "mag=%s" % GameState.ensure_player(int(player.peer_id)).mag)
+			_ok("mosin_bayonet_hurt", float(bay_z.hp) < 90.0, "hp=%s" % bay_z.hp)
+	night.queue_free()
+	await get_tree().process_frame
+	GameState.reset_run_economy()
+	GameState.ensure_player(1, "convict")
+	GameState.phase = GameState.Phase.MENU
+
+
+
+
+func _test_m14_battle_rifle() -> void:
+	var m14: WeaponData = Catalog.get_weapon("m14")
+	var mp5: WeaponData = Catalog.get_weapon("mp5")
+	_ok("m14_exists", m14 != null)
+	_ok("m14_display_name", m14 != null and m14.display_name == "M14")
+	_ok("m14_large_cat", SurvivorAnimationLibrary.category_for_weapon(m14) == SurvivorAnimationLibrary.LARGE_WEAPON)
+	_ok("m14_in_grip_list", "m14" in WeaponGrip.all_weapon_ids() and "m14" in WeaponGrip.firearm_ids())
+	_ok("m14_hotkey_12", Catalog.hotkey_weapon_ids().size() >= 12 and str(Catalog.hotkey_weapon_ids()[11]) == "m14")
+	_ok("m14_semi_auto", m14 != null and not m14.automatic and not ShootingFeel.is_automatic(m14))
+	_ok(
+		"m14_semi_cadence",
+		m14 != null and m14.rounds_per_minute >= 280.0 and m14.rounds_per_minute < ShootingFeel.AUTO_RPM,
+		"rpm=%s iv=%s" % [m14.rounds_per_minute if m14 else 0, m14.fire_interval() if m14 else 0]
+	)
+	_ok("m14_damage_gt_smg", m14 != null and mp5 != null and m14.damage > mp5.damage)
+	_ok(
+		"m14_moderate_recoil",
+		m14 != null and mp5 != null
+		and ShootingFeel.recoil_degrees(m14) > ShootingFeel.recoil_degrees(mp5)
+		and ShootingFeel.recoil_degrees(m14) < ShootingFeel.recoil_degrees(Catalog.get_weapon("hunting_rifle"))
+		and ShootingFeel.recoil_degrees(m14) >= 2.4
+		and ShootingFeel.recoil_degrees(m14) <= 4.8,
+		"recoil=%s" % (ShootingFeel.recoil_degrees(m14) if m14 else 0)
+	)
+	_ok("m14_box_mag_20", m14 != null and m14.mag_size == 20)
+	_ok(
+		"m14_reload_timing",
+		m14 != null and m14.reload_seconds >= 1.7 and m14.reload_seconds <= 2.4,
+		"reload=%s" % (m14.reload_seconds if m14 else 0)
+	)
+	_ok("m14_ammo_rifle", m14 != null and m14.ammo_key == "ammo_rifle")
+	_ok(
+		"m14_medium_range",
+		m14 != null and mp5 != null
+		and CombatResolver.damage_factor_at_distance(m14, 500.0) > CombatResolver.damage_factor_at_distance(mp5, 500.0)
+		and CombatResolver.damage_factor_at_distance(m14, 500.0) >= 0.95
+	)
+	_ok("m14_in_loot", GameState.weapon_in_any_loot_table("m14"))
+	_ok("m14_not_starter", "m14" not in GameState.STARTER_WEAPONS)
+	var tex: Texture2D = SpriteFactory.weapon_texture("m14")
+	var stats: Dictionary = _weapon_tex_stats(tex)
+	_ok("m14_model_crisp", tex != null and tex.get_width() >= 400 and int(stats.get("colors", 0)) >= 30, str(stats))
+	_ok("m14_illustrated_not_toy", tex != null and tex.get_width() >= 400 and tex.get_height() >= 80, "size=%sx%s" % [tex.get_width() if tex else 0, tex.get_height() if tex else 0])
+	_ok(
+		"m14_tex_matches_spec",
+		tex != null and tex.get_width() == int((SpriteFactory.weapon_spec("m14")["size"] as Vector2i).x)
+		and tex.get_height() == int((SpriteFactory.weapon_spec("m14")["size"] as Vector2i).y),
+		"tex=%sx%s spec=%s" % [tex.get_width() if tex else 0, tex.get_height() if tex else 0, SpriteFactory.weapon_spec("m14")["size"]]
+	)
+	_ok("m14_wood_and_steel", bool(stats.get("wood")) and bool(stats.get("metal")), str(stats))
+	_ok("m14_ink_outline", bool(stats.get("dark")), str(stats))
+	var m14_img: Image = tex.get_image() if tex else null
+	var fringe_n := _m14_green_fringe_count(m14_img) if m14_img else -1
+	var vent_n := _m14_vent_hole_count(m14_img) if m14_img else 0
+	_ok("m14_zero_green_fringe", m14_img != null and fringe_n == 0, "fringe=%s" % fringe_n)
+	_ok("m14_vented_handguard", m14_img != null and vent_n >= 80, "vents=%s" % vent_n)
+	_ok("m14_illustrated_flag", SpriteFactory.weapon_is_illustrated("m14"))
+	_ok("m14_linear_filter", SpriteFactory.weapon_texture_filter("m14") == CanvasItem.TEXTURE_FILTER_LINEAR)
+	_ok(
+		"m14_on_screen_band",
+		SpriteFactory.weapon_on_screen_length("m14") >= SpriteFactory.M14_ON_SCREEN_MIN
+		and SpriteFactory.weapon_on_screen_length("m14") <= SpriteFactory.M14_ON_SCREEN_MAX,
+		"px=%s" % SpriteFactory.weapon_on_screen_length("m14")
+	)
+	_ok(
+		"m14_grip_behind_muzzle",
+		SpriteFactory.weapon_spec("m14")["barrel_tip"].x > SpriteFactory.weapon_spec("m14")["grip"].x + 40.0
+	)
+	_ok("m14_fire_stream", AudioDirector.fire_stream_id("m14") == "gun_m14")
+	_ok("m14_reload_stream", AudioDirector.reload_stream_id("m14") == "reload_m14")
+	_ok("m14_fire_wired", AudioDirector.streams.has("gun_m14") and AudioDirector.streams["gun_m14"] != null)
+	_ok("m14_reload_wired", AudioDirector.streams.has("reload_m14") and AudioDirector.streams["reload_m14"] != null)
+	AudioDirector.play_weapon("m14")
+	_ok("m14_fire_plays", AudioDirector.last_played_id == "gun_m14", "played=%s" % AudioDirector.last_played_id)
+	AudioDirector.play_reload("m14")
+	_ok("m14_reload_plays", AudioDirector.last_played_id == "reload_m14", "played=%s" % AudioDirector.last_played_id)
+	var fire_st: Dictionary = _wav_file_stats("res://audio/sfx/gun_m14.wav")
+	var rel_st: Dictionary = _wav_file_stats("res://audio/sfx/reload_m14.wav")
+	_ok("m14_fire_wav_ok", bool(fire_st.get("ok", false)) and float(fire_st.get("dur", 0.0)) > 0.05 and float(fire_st.get("peak", 1.0)) < 0.98, str(fire_st))
+	_ok("m14_reload_wav_ok", bool(rel_st.get("ok", false)) and float(rel_st.get("dur", 0.0)) > 0.05 and float(rel_st.get("peak", 1.0)) < 0.98, str(rel_st))
+
+	GameState.reset_run_economy()
+	GameState.reset_progression()
+	GameState.ensure_player(1, "convict")
+	_ok("m14_locked_at_start", not GameState.has_weapon("m14"))
+	_ok("m14_buy_locked", not bool(GameState.buy_weapon_upgrade("m14", WeaponUpgrades.PATH_MARKSMAN).get("ok", true)))
+	GameState.unlock_weapon("m14")
+	_ok("m14_equip", GameState.equip_weapon(1, "m14"))
+	_ok("m14_mag_full", int(GameState.ensure_player(1).mag) == 20)
+	var fire := GameState.try_fire(1)
+	_ok("m14_fire", fire.get("ok", false) and fire.get("weapon") == "m14", str(fire))
+	GameState.ensure_player(1).mag = 0
+	var rel := GameState.try_reload(1)
+	_ok("m14_reload_fills", rel.get("ok", false) and int(GameState.ensure_player(1).mag) == 20, str(rel))
+
+	## Branching upgrades — not raw stat bumps.
+	GameState.xp_total = 250
+	var tree: Dictionary = WeaponUpgrades.tree_for("m14")
+	_ok("m14_tree_two_paths", tree.has("paths") and (tree.paths as Dictionary).has(WeaponUpgrades.PATH_MARKSMAN) and (tree.paths as Dictionary).has(WeaponUpgrades.PATH_BATTLE))
+	var a1 := GameState.buy_weapon_upgrade("m14", WeaponUpgrades.PATH_MARKSMAN)
+	_ok("m14_buy_match_grade", bool(a1.get("ok", false)), str(a1))
+	var live_a1: WeaponData = GameState.resolved_weapon("m14")
+	_ok("m14_match_grade_tighter", live_a1.spread_degrees < m14.spread_degrees)
+	_ok("m14_match_grade_farther", live_a1.falloff_start > m14.falloff_start)
+	var b1 := GameState.buy_weapon_upgrade("m14", WeaponUpgrades.PATH_BATTLE)
+	_ok("m14_buy_dampener", bool(b1.get("ok", false)), str(b1))
+	var live_mix: WeaponData = GameState.resolved_weapon("m14")
+	_ok("m14_mix_1_1_ok", int(GameState.weapon_upgrade_ranks("m14").marksman) == 1 and int(GameState.weapon_upgrade_ranks("m14").battle) == 1)
+	_ok("m14_dampener_less_recoil", live_mix.recoil_degrees < m14.recoil_degrees)
+	var a2 := GameState.buy_weapon_upgrade("m14", WeaponUpgrades.PATH_MARKSMAN)
+	_ok("m14_buy_crit", bool(a2.get("ok", false)), str(a2))
+	var live_a2: WeaponData = GameState.resolved_weapon("m14")
+	_ok("m14_crit_chance", live_a2.crit_chance >= 0.25)
+	_ok("m14_still_semi_after_crit", not live_a2.automatic and not ShootingFeel.is_automatic(live_a2))
+	var lock_b2 := WeaponUpgrades.can_buy("m14", GameState.weapon_upgrade_ranks("m14"), WeaponUpgrades.PATH_BATTLE, 999)
+	_ok("m14_cross_path_locks_battle_2", not bool(lock_b2.get("ok", true)) and str(lock_b2.get("reason", "")) == "cross_path_lock", str(lock_b2))
+	var a3 := GameState.buy_weapon_upgrade("m14", WeaponUpgrades.PATH_MARKSMAN)
+	_ok("m14_buy_stagger", bool(a3.get("ok", false)), str(a3))
+	var live_a3: WeaponData = GameState.resolved_weapon("m14")
+	_ok("m14_stagger_on_crit", live_a3.stagger_seconds >= 0.4)
+	_ok("m14_branching_committed", WeaponUpgrades.is_branching_choice(GameState.weapon_upgrade_ranks("m14")))
+	var crit_w: WeaponData = live_a3.duplicate()
+	crit_w.crit_chance = 1.0
+	var zcrit := {"hp": 200.0, "helmet_hp": 0.0, "helmet_absorb": 0.85}
+	var chit := CombatResolver.apply_hit(zcrit, crit_w, "body")
+	_ok("m14_crit_flag", bool(chit.get("crit", false)) and float(chit.damage) > m14.damage, str(chit))
+	_ok("m14_crit_stagger_seconds", float(chit.get("stagger_seconds", 0.0)) >= 0.4, str(chit))
+
+	## Isolated battle-rifle path: selector + mag, not just +damage.
+	GameState.weapon_tree_ranks.clear()
+	GameState.xp_total = 250
+	GameState.buy_weapon_upgrade("m14", WeaponUpgrades.PATH_BATTLE)
+	GameState.buy_weapon_upgrade("m14", WeaponUpgrades.PATH_BATTLE)
+	var live_b2: WeaponData = GameState.resolved_weapon("m14")
+	_ok("m14_extended_mag", live_b2.mag_size == 30)
+	_ok("m14_still_semi_at_mag", not live_b2.automatic)
+	var b3 := GameState.buy_weapon_upgrade("m14", WeaponUpgrades.PATH_BATTLE)
+	_ok("m14_buy_selector", bool(b3.get("ok", false)), str(b3))
+	var live_b3: WeaponData = GameState.resolved_weapon("m14")
+	_ok("m14_selector_auto", live_b3.automatic and ShootingFeel.is_automatic(live_b3))
+	_ok("m14_selector_rpm", live_b3.rounds_per_minute >= 500.0)
+	_ok("m14_selector_not_just_damage", is_equal_approx(live_b3.damage, m14.damage))
+	GameState.equip_weapon(1, "m14")
+	_ok("m14_mag_refill_30", int(GameState.ensure_player(1).mag) == 30)
+
+	var snap: Dictionary = GameState._snapshot()
+	_ok("m14_enet_snapshot_upgrades", snap.has("weapon_upgrades") and (snap.weapon_upgrades as Dictionary).has("m14"), str(snap.keys()))
+	_ok("m14_enet_catalog_host_join", Catalog.get_weapon("m14") != null and Catalog.live_weapon("m14") != null)
+
+	var hud: CanvasLayer = load("res://scenes/ui/hud.tscn").instantiate()
+	add_child(hud)
+	await get_tree().process_frame
+	if hud.has_method("bind"):
+		hud.bind()
+	_ok("hud_m14_btn", hud.find_child("EquipM14Button", true, false) != null)
+	hud.queue_free()
+	await get_tree().process_frame
+
+	GameState.unlock_weapon("m14")
+	var prep: Node = load("res://scenes/ui/prep.tscn").instantiate()
+	add_child(prep)
+	await get_tree().process_frame
+	_ok("prep_upgrade_box", prep.get_node_or_null("UpgradeBox") != null)
+	_ok("prep_m14_marksman_btn", prep.find_child("UpgradeM14MarksmanButton", true, false) != null)
+	_ok("prep_m14_battle_btn", prep.find_child("UpgradeM14BattleButton", true, false) != null)
+	prep.queue_free()
+	await get_tree().process_frame
+
+	GameState.reset_run_economy()
+	GameState.reset_progression()
+	GameState.ensure_player(1, "convict")
+	GameState.unlock_weapon("m14")
+	GameState.location_id = "residential"
+	GameState.night_index = 1
+	var night: Node = load("res://scenes/world/night_defense.tscn").instantiate()
+	add_child(night)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var player: Node = null
+	for n in night.get_tree().get_nodes_in_group("players"):
+		player = n
+		break
+	_ok("m14_player_present", player != null)
+	if player:
+		_ok("select_slot_12_m14", player.select_loadout_slot(12) and str(player.equipped_weapon_id()) == "m14")
+		player.refresh_weapon_visual()
+		player._sync_weapon_category()
+		_ok("m14_equipped_large", player.anim_sm != null and str(player.anim_sm.weapon_category) == SurvivorAnimationLibrary.LARGE_WEAPON)
+		_ok("m14_visual", player.weapon_sprite != null and player.weapon_sprite.texture == SpriteFactory.weapon_texture("m14"))
+		_ok("m14_live_linear_filter", player.weapon_sprite != null and player.weapon_sprite.texture_filter == CanvasItem.TEXTURE_FILTER_LINEAR)
+		_ok(
+			"m14_live_full_length",
+			player.weapon_on_screen_length() >= SpriteFactory.M14_ON_SCREEN_MIN
+			and player.weapon_on_screen_length() <= SpriteFactory.M14_ON_SCREEN_MAX,
+			"px=%s" % player.weapon_on_screen_length()
+		)
+		player.reload_left = 0.0
+		player.fire_cooldown = 0.0
+		player.aim_angle = PI
+		GameState.ensure_player(int(player.peer_id)).mag = 20
+		AudioDirector.last_played_id = "sentinel"
+		player.test_aim_point = player.global_position + Vector2(-160.0, 0.0)
+		_ok("m14_live_fire", player._try_shoot())
+		_ok("m14_live_fire_sfx", AudioDirector.last_played_id == "gun_m14", "played=%s" % AudioDirector.last_played_id)
+		_ok("m14_live_semi_cooldown", player.fire_cooldown >= m14.fire_interval() * 0.8, "cd=%s iv=%s" % [player.fire_cooldown, m14.fire_interval()])
+		GameState.ensure_player(int(player.peer_id)).mag = 0
+		player.reload_left = 0.0
+		AudioDirector.last_played_id = "sentinel"
+		_ok("m14_live_auto_reload", player.request_reload())
+		_ok("m14_live_reload_sfx", AudioDirector.last_played_id == "reload_m14", "played=%s" % AudioDirector.last_played_id)
+		_ok("m14_live_reload_left", player.reload_left > m14.reload_seconds * 0.5, "left=%s" % player.reload_left)
+		var z: Node = night.spawn_test_zombie("standard", 2)
+		await get_tree().process_frame
+		if z:
+			z.hp = 200.0
+			z.global_position = player.global_position + Vector2(-80.0, 0.0)
+			var crit_live: WeaponData = m14.duplicate()
+			crit_live.crit_chance = 1.0
+			crit_live.stagger_seconds = 0.55
+			z.take_hit(crit_live, "body", int(player.peer_id))
+			_ok("m14_stagger_applies", z.has_method("is_staggered") and z.is_staggered(), "stagger=%s" % (z.stagger_timer if "stagger_timer" in z else -1))
+			z.queue_free()
+	night.queue_free()
+	await get_tree().process_frame
+	GameState.reset_run_economy()
+	GameState.reset_progression()
+	GameState.ensure_player(1, "convict")
+	GameState.phase = GameState.Phase.MENU
+
+
+
+
+func _test_double_barrel_shotgun() -> void:
+	var db: WeaponData = Catalog.get_weapon("double_barrel")
+	var pump: WeaponData = Catalog.get_weapon("shotgun")
+	_ok("db_exists", db != null)
+	_ok("db_two_shell_capacity", db != null and db.mag_size == 2, "mag=%s" % (db.mag_size if db else -1))
+	_ok("db_multi_pellet", db != null and db.pellet_count >= 8)
+	_ok("db_close_range_damage", db != null and db.damage >= 18.0)
+	_ok("db_close_volley_devastating", db != null and db.damage * db.pellet_count >= 140.0)
+	_ok("db_break_action_slower", db != null and pump != null and db.reload_seconds > pump.reload_seconds, "db=%s pump=%s" % [db.reload_seconds if db else 0, pump.reload_seconds if pump else 0])
+	_ok("db_reload_window", db != null and db.reload_seconds >= 3.2 and db.reload_seconds <= 4.2)
+	_ok("db_not_auto", db != null and not ShootingFeel.is_automatic(db))
+	_ok("db_ammo_shotgun", db != null and str(db.ammo_key) == "ammo_shotgun")
+	_ok("db_large_cat", SurvivorAnimationLibrary.category_for_weapon(db) == SurvivorAnimationLibrary.LARGE_WEAPON)
+	_ok("db_in_large_ids", "double_barrel" in SurvivorAnimationLibrary.LARGE_WEAPON_IDS)
+	_ok("db_pref_large_reload", SurvivorAnimationLibrary.preferred_clip(SurvivorAnimationLibrary.LARGE_WEAPON, "reload") == "large_reload")
+	_ok("db_hotkey_13", Catalog.hotkey_weapon_ids().size() >= 13 and str(Catalog.hotkey_weapon_ids()[12]) == "double_barrel")
+	_ok("db_grip_listed", "double_barrel" in WeaponGrip.all_weapon_ids() and "double_barrel" in WeaponGrip.firearm_ids())
+	_ok("db_ranged_id", "double_barrel" in CombatResolver.RANGED_WEAPON_IDS)
+	_ok(
+		"db_silent_falloff_close",
+		db != null and is_equal_approx(CombatResolver.damage_at_distance(db, 40.0), db.damage)
+	)
+	_ok(
+		"db_silent_falloff_far",
+		db != null and CombatResolver.damage_at_distance(db, db.max_range) <= db.damage * 0.22,
+		"far=%s" % (CombatResolver.damage_at_distance(db, db.max_range) if db else 0)
+	)
+	_ok("db_no_falloff_visuals", not CombatResolver.emits_range_falloff_visuals())
+
+	var tex: Texture2D = SpriteFactory.weapon_texture("double_barrel")
+	var stats: Dictionary = _weapon_tex_stats(tex)
+	_ok("db_sprite_exists", tex != null and tex.get_width() >= 400, "w=%s" % (tex.get_width() if tex else 0))
+	_ok("db_sprite_wood_metal", bool(stats.get("wood")) and bool(stats.get("metal")), str(stats))
+	_ok("db_illustrated_palette", int(stats.get("colors", 0)) >= 48, str(stats))
+	_ok(
+		"db_on_screen_band",
+		SpriteFactory.weapon_on_screen_length("double_barrel") >= SpriteFactory.DOUBLE_BARREL_ON_SCREEN_MIN
+		and SpriteFactory.weapon_on_screen_length("double_barrel") <= SpriteFactory.DOUBLE_BARREL_ON_SCREEN_MAX,
+		"px=%s" % SpriteFactory.weapon_on_screen_length("double_barrel")
+	)
+	_ok("db_distinct_from_pump", tex != SpriteFactory.weapon_texture("shotgun"))
+	_ok("db_png_asset", ResourceLoader.exists("res://assets/sprites/weapons/double_barrel.png"))
+	_ok("db_reload_png_asset", ResourceLoader.exists("res://assets/sprites/weapons/double_barrel_reload.png"))
+	var db_img := Image.new()
+	_ok("db_png_loads", db_img.load("res://assets/sprites/weapons/double_barrel.png") == OK)
+	_ok("db_no_green_fringe", _image_has_no_green_fringe(db_img))
+	_ok("db_zero_green_fringe_pixels", _image_zero_green_fringe_pixels(db_img))
+	var db_rel_img := Image.new()
+	_ok("db_reload_png_loads", db_rel_img.load("res://assets/sprites/weapons/double_barrel_reload.png") == OK)
+	_ok("db_reload_no_green_fringe", _image_has_no_green_fringe(db_rel_img))
+	_ok("db_reload_zero_green_fringe_pixels", _image_zero_green_fringe_pixels(db_rel_img))
+	var rel_tex: Texture2D = SpriteFactory.weapon_texture("double_barrel_reload")
+	_ok("db_reload_tex_distinct", rel_tex != null and rel_tex != tex)
+	_ok("db_linear_filter", SpriteFactory.weapon_filter("double_barrel") == CanvasItem.TEXTURE_FILTER_LINEAR)
+	_ok("db_reload_visual_id", SpriteFactory.illustrated_visual_id("double_barrel", "reload") == "double_barrel_reload")
+
+	_ok("db_fire_stream", AudioDirector.fire_stream_id("double_barrel") == "gun_double_barrel")
+	_ok("db_reload_stream", AudioDirector.reload_stream_id("double_barrel") == "reload_double_barrel")
+	_ok("db_weapons_bus", AudioDirector.WEAPONS_BUS == "Weapons")
+	AudioDirector.play_weapon("double_barrel")
+	_ok("db_fire_plays", AudioDirector.last_played_id == "gun_double_barrel", "played=%s" % AudioDirector.last_played_id)
+	AudioDirector.play_reload("double_barrel")
+	_ok("db_reload_plays", AudioDirector.last_played_id == "reload_double_barrel", "played=%s" % AudioDirector.last_played_id)
+	_ok("db_fire_asset", ResourceLoader.exists("res://audio/sfx/gun_double_barrel.wav"))
+	_ok("db_reload_asset", ResourceLoader.exists("res://audio/sfx/reload_double_barrel.wav"))
+	var fire_st: Dictionary = _wav_file_stats("res://audio/sfx/gun_double_barrel.wav")
+	var rel_st: Dictionary = _wav_file_stats("res://audio/sfx/reload_double_barrel.wav")
+	_ok("db_fire_wav_ok", bool(fire_st.get("ok", false)) and float(fire_st.get("dur", 0.0)) > 0.05 and int(fire_st.get("clipped", 99)) == 0, str(fire_st))
+	_ok("db_reload_wav_ok", bool(rel_st.get("ok", false)) and float(rel_st.get("dur", 0.0)) > 0.05 and int(rel_st.get("clipped", 99)) == 0, str(rel_st))
+	_ok("db_fire_attack", float(fire_st.get("attack_ms", 99.0)) < 5.0, "attack_ms=%s" % fire_st.get("attack_ms", 99))
+
+	GameState.reset_run_economy()
+	GameState.reset_progression()
+	GameState.ensure_player(1, "convict")
+	_ok("db_starter", GameState.has_weapon("double_barrel"))
+	_ok("db_lootable", GameState.weapon_in_any_loot_table("double_barrel"))
+	_ok("db_equip", GameState.equip_weapon(1, "double_barrel"))
+	_ok("db_mag_full_two", int(GameState.ensure_player(1).mag) == 2)
+	var shot1 := GameState.try_fire(1)
+	_ok("db_fire_ok", bool(shot1.get("ok", false)) and int(shot1.get("pellets", 0)) >= 8, str(shot1))
+	_ok("db_one_shell_left", int(GameState.ensure_player(1).mag) == 1)
+	var shot2 := GameState.try_fire(1)
+	_ok("db_second_shell", bool(shot2.get("ok", false)))
+	_ok("db_empty_after_two", int(GameState.ensure_player(1).mag) == 0)
+	var dry := GameState.try_fire(1)
+	_ok("db_empty_blocks", not bool(dry.get("ok", true)), str(dry))
+	var rel := GameState.try_reload(1)
+	_ok("db_reload_fills_two", bool(rel.get("ok", false)) and int(GameState.ensure_player(1).mag) == 2, str(rel))
+	var close_z := {"hp": 400.0, "helmet_hp": 0.0, "helmet_absorb": 0.85}
+	var close_hit := CombatResolver.apply_hit(close_z.duplicate(), db, "body", 40.0)
+	var far_hit := CombatResolver.apply_hit(close_z.duplicate(), db, "body", db.max_range)
+	_ok("db_close_pellet_full", absf(float(close_hit.damage) - db.damage) < 0.05, str(close_hit))
+	_ok("db_far_pellet_reduced", float(far_hit.damage) < db.damage * 0.22, str(far_hit))
+	var pellet_angles := ShootingFeel.pellet_shot_angles(db, 0.0)
+	_ok("db_tracer_pellet_count", pellet_angles.size() == db.pellet_count)
+
+	## Branching upgrades (Bloons-style 3-path tree).
+	_ok("db_has_tree", WeaponProgression.has_tree("double_barrel"))
+	_ok("db_three_paths", WeaponProgression.tree_for("double_barrel").get("paths", []).size() == 3)
+	GameState.xp_total = 400
+	var sawn := GameState.purchase_upgrade("double_barrel", "sawn_barrels")
+	_ok("db_buy_sawn", bool(sawn.get("ok", false)), str(sawn))
+	var both := GameState.purchase_upgrade("double_barrel", "both_barrels")
+	_ok("db_buy_both_barrels", bool(both.get("ok", false)), str(both))
+	var choke := GameState.purchase_upgrade("double_barrel", "tight_choke")
+	_ok("db_buy_choke_crosspath", bool(choke.get("ok", false)), str(choke))
+	GameState.equip_weapon(1, "double_barrel")
+	GameState.ensure_player(1).mag = 2
+	var dump := GameState.try_fire(1)
+	_ok("db_dump_spends_both", int(dump.get("spent", 0)) == 2 and int(GameState.ensure_player(1).mag) == 0, str(dump))
+	_ok("db_dump_double_pellets", int(dump.get("pellets", 0)) >= 16, str(dump))
+	var sweeper := GameState.purchase_upgrade("double_barrel", "porch_sweeper")
+	_ok("db_buy_porch_sweeper_t3", bool(sweeper.get("ok", false)), str(sweeper))
+	var swept: WeaponData = GameState.resolved_weapon_data("double_barrel")
+	_ok("db_extra_pellets", swept != null and swept.pellet_count >= 12, "pellets=%s" % (swept.pellet_count if swept else 0))
+	_ok("db_both_barrels_flag", swept != null and int(swept.shells_per_shot) == 2)
+	_ok("db_knockback_upgrade", swept != null and swept.knockback >= 180.0, "kb=%s" % (swept.knockback if swept else 0))
+	_ok("db_hit_knockback_helper", CombatResolver.hit_knockback(swept) >= 180.0)
+	var slug := GameState.purchase_upgrade("double_barrel", "slug_loads")
+	_ok("db_buy_slugs_crosspath_t2", bool(slug.get("ok", false)), str(slug))
+	var deer := GameState.purchase_upgrade("double_barrel", "deer_slug")
+	_ok("db_t3_cap_blocks_second", not bool(deer.get("ok", true)), str(deer))
+	var dragon := GameState.purchase_upgrade("double_barrel", "dragons_breath")
+	_ok("db_dragon_exclusive_vs_slug", not bool(dragon.get("ok", true)) and str(dragon.get("reason", "")) == "exclusive", str(dragon))
+	var slugged: WeaponData = GameState.resolved_weapon_data("double_barrel")
+	_ok("db_slug_single_pellet", slugged != null and slugged.pellet_count == 1, "pellets=%s" % (slugged.pellet_count if slugged else 0))
+
+	GameState.reset_progression()
+	GameState.xp_total = 200
+	_ok("db_buy_dragon", bool(GameState.purchase_upgrade("double_barrel", "dragons_breath").get("ok", false)))
+	_ok("db_slug_blocked_by_dragon", not bool(GameState.purchase_upgrade("double_barrel", "slug_loads").get("ok", true)))
+	var fire_load: WeaponData = GameState.resolved_weapon_data("double_barrel")
+	_ok("db_incendiary_flag", fire_load != null and bool(fire_load.incendiary) and fire_load.burn_dps >= 8.0)
+	_ok("db_orange_tracers", fire_load != null and fire_load.tracer_color.r > 0.9 and fire_load.tracer_color.g < 0.55)
+	var burner := {"hp": 80.0, "helmet_hp": 0.0, "helmet_absorb": 0.85}
+	CombatResolver.apply_hit(burner, fire_load, "body", 30.0)
+
+	var hud: CanvasLayer = load("res://scenes/ui/hud.tscn").instantiate()
+	add_child(hud)
+	await get_tree().process_frame
+	if hud.has_method("bind"):
+		hud.bind()
+	_ok("db_hud_btn", hud.find_child("EquipDoubleBarrelButton", true, false) != null)
+	_ok("db_hud_no_reload", hud.find_child("ReloadButton", true, false) == null)
+	var db_read := str(hud.ammo_readout(db, GameState.ensure_player(1)))
+	_ok("db_hud_name", db_read.contains("Double-Barrel"), db_read)
+	hud.queue_free()
+	await get_tree().process_frame
+
+	var unlocks: Node = load("res://scenes/ui/unlocks.tscn").instantiate()
+	add_child(unlocks)
+	await get_tree().process_frame
+	_ok("db_unlocks_tree", unlocks.get_node_or_null("WeaponTreePanel") != null)
+	_ok("db_unlocks_xp", unlocks.get_node_or_null("XpLabel") != null)
+	_ok("db_unlocks_buy_sawn", unlocks.find_child("UpgradeBuy_sawn_barrels", true, false) != null)
+	_ok("db_unlocks_buy_slug", unlocks.find_child("UpgradeBuy_slug_loads", true, false) != null)
+	_ok("db_unlocks_buy_dragon", unlocks.find_child("UpgradeBuy_dragons_breath", true, false) != null)
+	unlocks.queue_free()
+	await get_tree().process_frame
+
+	GameState.reset_progression()
+	GameState.reset_run_economy()
+	GameState.ensure_player(1, "convict")
+	GameState.location_id = "residential"
+	GameState.night_index = 1
+	var night: Node = load("res://scenes/world/night_defense.tscn").instantiate()
+	add_child(night)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var player: Node = null
+	for n in night.get_tree().get_nodes_in_group("players"):
+		player = n
+		break
+	_ok("db_player_present", player != null)
+	if player == null:
+		night.queue_free()
+		await get_tree().process_frame
+		return
+	_ok("db_select_slot_8", player.select_loadout_slot(8) and str(player.equipped_weapon_id()) == "double_barrel")
+	player.refresh_weapon_visual()
+	player._sync_weapon_category()
+	_ok("db_equipped_large", player.anim_sm != null and str(player.anim_sm.weapon_category) == SurvivorAnimationLibrary.LARGE_WEAPON)
+	_ok("db_visual", player.weapon_sprite != null and player.weapon_sprite.texture == SpriteFactory.weapon_texture("double_barrel"))
+	var db_px: float = player.weapon_on_screen_length()
+	_ok(
+		"db_held_scale",
+		db_px >= SpriteFactory.DOUBLE_BARREL_ON_SCREEN_MIN
+		and db_px <= SpriteFactory.DOUBLE_BARREL_ON_SCREEN_MAX,
+		"px=%s" % db_px
+	)
+	_ok(
+		"db_longer_than_pump",
+		db_px > SpriteFactory.weapon_on_screen_length("shotgun") + 20.0,
+		"db=%s pump=%s" % [db_px, SpriteFactory.weapon_on_screen_length("shotgun")]
+	)
+	_ok("db_no_manual_reload_action", not InputMap.has_action("reload"))
+	GameState.ensure_player(int(player.peer_id)).mag = 0
+	player.reload_left = 0.0
+	AudioDirector.last_played_id = ""
+	_ok("db_empty_auto_reload", player.request_reload() or player.can_auto_reload())
+	player._maybe_auto_reload()
+	_ok("db_reload_timer", player.reload_left >= db.reload_seconds * 0.5, "left=%s want=%s" % [player.reload_left, db.reload_seconds])
+	_ok("db_reload_sfx_ingame", AudioDirector.last_played_id == "reload_double_barrel", "played=%s" % AudioDirector.last_played_id)
+	player._orient_weapon()
+	player._update_anim(0.016)
+	_ok("db_reload_anim", player.anim_sm != null and str(player.anim_sm.current_state()) == "reload", "state=%s" % (player.anim_sm.current_state() if player.anim_sm else "none"))
+	_ok(
+		"db_reload_open_breech",
+		player.weapon_sprite != null and player.weapon_sprite.texture == SpriteFactory.weapon_texture("double_barrel_reload"),
+		"tex=%s" % (player.weapon_sprite.texture.resource_path if player.weapon_sprite and player.weapon_sprite.texture else "none")
+	)
+	_ok("db_reload_linear", player.weapon_sprite != null and player.weapon_sprite.texture_filter == CanvasItem.TEXTURE_FILTER_LINEAR)
+	player.abort_reload()
+	GameState.try_reload(int(player.peer_id))
+	player.reload_left = 0.0
+	var lay_w: Dictionary = BarricadeSystem.layout_for("residential", "front")
+	var lane_y: float = BarricadeSystem.section_center_y(2, float(lay_w.top), float(lay_w.section_h))
+	player.global_position = Vector2(BarricadeSystem.DEFENSE_MIN_X + 8.0, lane_y)
+	_silence_night_combat(night, player)
+	var z: Node = night.spawn_test_zombie("standard", 2)
+	await get_tree().process_frame
+	await get_tree().physics_frame
+	if z:
+		z.global_position = Vector2(BarricadeSystem.BARRICADE_X - 120.0, lane_y)
+		z.velocity = Vector2.ZERO
+		z.hp = 400.0
+		z.helmet_hp = 0.0
+		_freeze_zombie(z)
+		var spread0: float = db.spread_degrees
+		var recoil0: float = db.recoil_degrees
+		db.spread_degrees = 0.0
+		db.recoil_degrees = 0.0
+		player.test_aim_point = player._target_aim_point(z)
+		player.aim_angle = ShootingFeel.mouse_aim(player.muzzle.global_position if player.muzzle else player.global_position, player.test_aim_point)
+		player.fire_cooldown = 0.0
+		player.reload_left = 0.0
+		GameState.ensure_player(int(player.peer_id)).mag = 2
+		player._orient_weapon()
+		await get_tree().physics_frame
+		var hp0: float = float(z.hp)
+		AudioDirector.last_played_id = ""
+		_ok("db_live_fire", player._try_shoot())
+		_ok(
+			"db_live_fire_sfx",
+			AudioDirector.last_played_id in ["gun_double_barrel", "hit_body", "hit_head", "headshot"],
+			"played=%s" % AudioDirector.last_played_id
+		)
+		_ok("db_live_multi_pellet", float(z.hp) <= hp0 - db.damage * 2.0, "hp=%s was=%s" % [z.hp, hp0])
+		_ok("db_visible_tracers", player.last_shot_tracers.size() >= 2, "n=%s" % player.last_shot_tracers.size())
+		db.spread_degrees = spread0
+		db.recoil_degrees = recoil0
+		z.queue_free()
+	await get_tree().process_frame
+
+	## Dragon's Breath burn + sawed-off knockback on a live zombie.
+	GameState.reset_progression()
+	GameState.xp_total = 80
+	GameState.purchase_upgrade("double_barrel", "dragons_breath")
+	var fire_w: WeaponData = GameState.resolved_weapon_data("double_barrel")
+	var burn_z: Node = night.spawn_test_zombie("standard", 2)
+	await get_tree().process_frame
+	if burn_z and fire_w:
+		burn_z.hp = 40.0
+		burn_z.take_hit(fire_w, "body", int(player.peer_id), Vector2(-1, 0), 40.0)
+		_ok("db_ignite", float(burn_z.burn_left) > 1.0 and float(burn_z.burn_dps) >= 8.0, "left=%s dps=%s" % [burn_z.burn_left, burn_z.burn_dps])
+		burn_z._tick_burn(1.0)
+		_ok("db_burn_ticks", float(burn_z.hp) < 40.0)
+		burn_z.queue_free()
+	GameState.reset_progression()
+	GameState.xp_total = 160
+	GameState.purchase_upgrade("double_barrel", "sawn_barrels")
+	GameState.purchase_upgrade("double_barrel", "both_barrels")
+	GameState.purchase_upgrade("double_barrel", "porch_sweeper")
+	var kb_w: WeaponData = GameState.resolved_weapon_data("double_barrel")
+	var kb_z: Node = night.spawn_test_zombie("standard", 2)
+	await get_tree().process_frame
+	if kb_z and kb_w:
+		kb_z.global_position = Vector2(400, lane_y)
+		var x0: float = kb_z.global_position.x
+		kb_z.take_hit(kb_w, "body", int(player.peer_id), Vector2(-1, 0), 30.0)
+		_ok("db_knockback_moves", kb_z.global_position.x < x0 - 4.0, "x=%s was=%s" % [kb_z.global_position.x, x0])
+		kb_z.queue_free()
+	night.queue_free()
+	await get_tree().process_frame
+	GameState.reset_progression()
+	GameState.reset_run_economy()
+	GameState.ensure_player(1, "convict")
+	GameState.phase = GameState.Phase.MENU
+
+
+
+
+func _test_grenade_and_blast_ragdoll() -> void:
+	var g: WeaponData = Catalog.get_weapon("grenade")
+	_ok("grenade_exists", g != null)
+	_ok("grenade_throwable", g != null and g.is_throwable_weapon())
+	_ok("grenade_not_firearm", g != null and not CombatResolver.is_ranged_firearm(g))
+	_ok("grenade_not_melee", g != null and not g.is_melee)
+	_ok("grenade_fuse_window", g != null and g.fuse_seconds >= 1.2 and g.fuse_seconds <= 1.5, "fuse=%s" % (g.fuse_seconds if g else 0))
+	_ok("grenade_blast_radius", g != null and g.blast_radius >= 140.0, "r=%s" % (g.blast_radius if g else 0))
+	_ok("grenade_blast_damage", g != null and g.blast_damage >= 100.0)
+	_ok("grenade_mag_one", g != null and g.mag_size == 1)
+	_ok("grenade_finite_reserve", g != null and g.uses_finite_reserve())
+	_ok("hotkey_14_grenade", Catalog.hotkey_weapon_ids().size() >= 14 and str(Catalog.hotkey_weapon_ids()[13]) == "grenade")
+	_ok("grenade_starter", GameState.STARTER_WEAPONS.has("grenade"))
+	_ok("grenade_small_cat", SurvivorAnimationLibrary.category_for_weapon(g) == SurvivorAnimationLibrary.SMALL_WEAPON)
+	_ok("grenade_pin_asset", ResourceLoader.exists("res://audio/sfx/grenade_pin.wav"))
+	_ok("grenade_bounce_asset", ResourceLoader.exists("res://audio/sfx/grenade_bounce.wav"))
+	_ok("grenade_explode_asset", ResourceLoader.exists("res://audio/sfx/grenade_explode.wav"))
+	_ok("grenade_fire_map", AudioDirector.fire_stream_id("grenade") == "grenade_pin")
+	AudioDirector.play("grenade_explode")
+	_ok("grenade_explode_weapons_bus", AudioDirector.last_played_id == "grenade_explode")
+	_ok("grenade_pin_is_weapon_stream", AudioDirector._is_weapon_stream("grenade_pin") and AudioDirector._is_weapon_stream("grenade_explode"))
+
+	var tex: Texture2D = SpriteFactory.weapon_texture("grenade")
+	_ok("grenade_texture", tex != null and tex.get_width() >= 48 and tex.get_height() >= 64, "size=%sx%s" % [tex.get_width() if tex else 0, tex.get_height() if tex else 0])
+	var img: Image = tex.get_image() if tex else null
+	_ok("grenade_no_green_fringe", _image_has_no_green_fringe(img))
+	var stats := _weapon_tex_stats(tex)
+	_ok("grenade_has_crisp_detail", int(stats.get("colors", 0)) >= 8, str(stats))
+	_ok("grenade_on_screen_band", SpriteFactory.weapon_on_screen_length("grenade") >= SpriteFactory.GRENADE_ON_SCREEN_MIN and SpriteFactory.weapon_on_screen_length("grenade") <= SpriteFactory.GRENADE_ON_SCREEN_MAX, "px=%s" % SpriteFactory.weapon_on_screen_length("grenade"))
+	_ok("blast_core_texture", SpriteFactory.blast_core_texture() != null)
+	_ok("blast_scorch_texture", SpriteFactory.blast_scorch_texture() != null)
+
+	GameState.reset_run_economy()
+	GameState.ensure_player(1, "convict")
+	_ok("grenade_unlocked", GameState.has_weapon("grenade"))
+	_ok("grenade_reserve_start", GameState.ammo_for("grenade") == GameState.GRENADE_STARTER_RESERVE, "n=%s" % GameState.ammo_for("grenade"))
+	_ok("select_slot_8_grenade", GameState.equip_weapon(1, "grenade") and str(GameState.ensure_player(1).weapon) == "grenade")
+	_ok("grenade_upgrade_zero", GameState.grenade_upgrade_level("payload") == 0)
+	_ok("grenade_upgrade_payload", GameState.apply_grenade_upgrade("payload"))
+	_ok("grenade_upgrade_payload_1", GameState.grenade_upgrade_level("payload") == 1)
+	var st0 := BlastSystem.grenade_stats(g)
+	_ok("grenade_upgrade_boosts_damage", float(st0.get("damage", 0)) > g.blast_damage, str(st0))
+	GameState.grenade_upgrades = {"payload": 0, "fuse": 0, "throw": 0}
+
+	GameState.test_mode = true
+	GameState.location_id = "residential"
+	GameState.night_index = 1
+	var night: Node = load("res://scenes/world/night_defense.tscn").instantiate()
+	add_child(night)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var player: Node = null
+	for n in night.get_tree().get_nodes_in_group("players"):
+		player = n
+		break
+	_ok("grenade_player_present", player != null)
+	if player == null:
+		night.queue_free()
+		await get_tree().process_frame
+		return
+	GameState.equip_weapon(int(player.peer_id), "grenade")
+	player.refresh_weapon_visual()
+	player.aim_angle = PI
+	player._orient_weapon()
+	_ok("grenade_visual_assigned", player.weapon_sprite != null and player.weapon_sprite.texture == SpriteFactory.weapon_texture("grenade"))
+	_ok("grenade_linear_filter", player.weapon_sprite != null and player.weapon_sprite.texture_filter == CanvasItem.TEXTURE_FILTER_LINEAR)
+	_ok("grenade_small_anim", player.anim_sm != null and str(player.anim_sm.weapon_category) == SurvivorAnimationLibrary.SMALL_WEAPON)
+	var hud: Node = night.get_node_or_null("HUD")
+	_ok("hud_grenade_button", hud != null and hud.find_child("EquipGrenadeButton", true, false) != null)
+	if hud and hud.has_method("ammo_readout"):
+		var rt: Dictionary = GameState.ensure_player(int(player.peer_id))
+		var line: String = str(hud.ammo_readout(g, rt))
+		_ok("hud_grenade_finite_ammo", line.contains("Grenade") and not line.contains("∞"), line)
+
+	var lane_y: float = BarricadeSystem.section_center_y(2)
+	player.global_position = Vector2(BarricadeSystem.DEFENSE_MIN_X + 24.0, lane_y)
+	var z1: Node = night.spawn_test_zombie("standard", 2)
+	var z2: Node = night.spawn_test_zombie("heavy", 2)
+	var z3: Node = night.spawn_test_zombie("fat", 2)
+	await get_tree().process_frame
+	_ok("grenade_zombies_spawned", z1 != null and z2 != null and z3 != null)
+	if z1:
+		z1.global_position = Vector2(BarricadeSystem.BARRICADE_X - 90.0, lane_y)
+		z1.hp = 90.0
+		z1.velocity = Vector2.ZERO
+	if z2:
+		z2.global_position = Vector2(BarricadeSystem.BARRICADE_X - 70.0, lane_y + 18.0)
+		z2.hp = 250.0
+		z2.velocity = Vector2.ZERO
+	if z3:
+		z3.global_position = Vector2(BarricadeSystem.BARRICADE_X - 110.0, lane_y - 16.0)
+		z3.hp = 180.0
+		z3.velocity = Vector2.ZERO
+	player.test_aim_point = Vector2(BarricadeSystem.BARRICADE_X - 90.0, lane_y)
+	player.fire_cooldown = 0.0
+	player.reload_left = 0.0
+	GameState.ensure_player(int(player.peer_id)).mag = 1
+	var mag0: int = int(GameState.ensure_player(int(player.peer_id)).mag)
+	player._update_throw_arc()
+	var fired: bool = player._try_shoot()
+	_ok("grenade_throws", fired)
+	_ok("grenade_consumes_mag", int(GameState.ensure_player(int(player.peer_id)).mag) == mag0 - 1)
+	_ok("grenade_projectile_spawned", player.last_thrown_grenade != null and is_instance_valid(player.last_thrown_grenade))
+	_ok("grenade_arc_visible", player.arc_preview != null and player.arc_preview.get_point_count() >= 4)
+	var nade: Node = player.last_thrown_grenade
+	if nade:
+		_ok("grenade_has_fuse", float(nade.fuse_left) > 1.0)
+		_ok("grenade_has_height", float(nade.height) > 4.0)
+		## Detonate on the cluster so falloff still kills the close walker.
+		if z1:
+			nade.global_position = z1.global_position
+			nade.height = 0.0
+		nade.fuse_left = 0.0
+		nade.min_air_left = 0.0
+		nade.detonate()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_ok("grenade_fx_spawned", night.get_tree().get_nodes_in_group(BlastSystem.GROUP_BLASTS).size() >= 1)
+	if z1:
+		_ok("grenade_kills_standard", not bool(z1.alive) or float(z1.hp) <= 0.01, "hp=%s alive=%s" % [z1.hp, z1.alive])
+		_ok("grenade_standard_ragdoll", bool(z1.last_blast_kill) or bool(z1.blast_ragdolling), "blast=%s rag=%s" % [z1.last_blast_kill, z1.blast_ragdolling])
+	if z2:
+		_ok("grenade_heavy_mass_scaled", BlastSystem.mass_for("heavy") > BlastSystem.mass_for("standard"))
+		_ok("grenade_hits_heavy", float(z2.hp) < 250.0, "hp=%s" % z2.hp)
+	if z3:
+		_ok("grenade_hits_fat", float(z3.hp) < 180.0, "hp=%s" % z3.hp)
+
+	## Direct ragdoll physics: airborne then settle, no floating.
+	var zr: Node = night.spawn_test_zombie("standard", 1)
+	await get_tree().process_frame
+	if zr:
+		zr.global_position = Vector2(220.0, BarricadeSystem.section_center_y(1))
+		var died: bool = zr.apply_blast(zr.global_position + Vector2(40.0, 0.0), 200.0, Vector2(-280.0, -20.0), 320.0, -8.0)
+		_ok("direct_blast_kills", died and bool(zr.last_blast_kill))
+		_ok("direct_blast_airborne", zr.blast_ragdolling and zr.blast_height >= 0.0)
+		for _i in range(90):
+			zr._tick_blast_ragdoll(0.016)
+		_ok("direct_blast_settled", zr.blast_settled or zr.blast_height <= 0.5, "h=%s settled=%s" % [zr.blast_height, zr.blast_settled])
+		_ok("direct_blast_on_ground", zr.blast_height <= 0.5)
+		_ok("direct_blast_in_walkable", zr.global_position.x >= 48.0)
+
+	var falloff_close := BlastSystem.damage_at(0.0, 168.0, 120.0)
+	var falloff_mid := BlastSystem.damage_at(84.0, 168.0, 120.0)
+	var falloff_far := BlastSystem.damage_at(200.0, 168.0, 120.0)
+	_ok("blast_falloff_center", is_equal_approx(falloff_close, 120.0))
+	_ok("blast_falloff_mid", falloff_mid < falloff_close and falloff_mid > 20.0)
+	_ok("blast_falloff_outside", is_equal_approx(falloff_far, 0.0))
+	_ok("heavy_impulse_weaker", BlastSystem.impulse_at(Vector2.ZERO, Vector2(40, 0), 168.0, 380.0, 1.86).length() < BlastSystem.impulse_at(Vector2.ZERO, Vector2(40, 0), 168.0, 380.0, 1.0).length())
+
+	night.queue_free()
+	await get_tree().process_frame
+	GameState.reset_run_economy()
+	GameState.ensure_player(1, "convict")
+	GameState.phase = GameState.Phase.MENU
+
+

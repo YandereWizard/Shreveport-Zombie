@@ -20,7 +20,7 @@ const HOLD_X := BarricadeSystem.DEFENSE_MIN_X + 36.0
 const RETREAT_MAX_X := BarricadeSystem.DEFENSE_MAX_X - 16.0
 ## Assign consecutive survivors to far-apart bays so 2.28× Airline Dr.
 ## bodies (and Casino 1.38×) never idle on the same porch pixel.
-const HOLD_LANE_ORDER := [0, 5, 3, 1, 4, 2]
+const HOLD_LANE_ORDER := [2, 4, 1, 3, 0, 5]
 
 
 static func _loc_id(location_id: String = "") -> String:
@@ -170,9 +170,29 @@ static func follow_offset(index: int, facing: float = -1.0, location_id: String 
 
 static func follow_target(leader: Vector2, index: int, facing: float = -1.0, location_id: String = "") -> Vector2:
 	var loc_id := _loc_id(location_id)
-	var t: Vector2 = leader + follow_offset(index, facing, loc_id)
-	t.x = clampf(t.x, lane_min_x(loc_id) + 8.0, lane_max_x(loc_id) - 16.0)
-	t.y = clampf(t.y, defender_min_y(loc_id) + 8.0, defender_max_y(loc_id) - 8.0)
+	var min_x := lane_min_x(loc_id) + 8.0
+	var max_x := lane_max_x(loc_id) - 16.0
+	var min_y := defender_min_y(loc_id) + 8.0
+	var max_y := defender_max_y(loc_id) - 8.0
+	var min_dx := min_x_separation(loc_id)
+	var min_d := min_pair_separation(loc_id, 3)
+	## Walk into the open porch, never off the map onto the leader.
+	var x_dir := 1.0 if leader.x <= (min_x + max_x) * 0.5 else -1.0
+	var y_dir := -1.0 if (index % 2) == 0 else 1.0
+	var dx := maxf(min_dx, min_d)
+	var t := Vector2(leader.x + x_dir * dx, leader.y + y_dir * min_d)
+	t.x = clampf(t.x, min_x, max_x)
+	t.y = clampf(t.y, min_y, max_y)
+	if absf(t.x - leader.x) < min_dx - 1.0:
+		t.x = clampf(leader.x + x_dir * min_dx, min_x, max_x)
+	if t.distance_to(leader) < min_d or absf(t.x - leader.x) < min_dx - 1.0:
+		y_dir = -y_dir
+		t.y = clampf(leader.y + y_dir * min_d, min_y, max_y)
+	if t.distance_to(leader) < min_d:
+		t = Vector2(
+			clampf(leader.x + x_dir * min_d, min_x, max_x),
+			clampf(leader.y + y_dir * min_d, min_y, max_y)
+		)
 	return t
 
 
@@ -230,7 +250,11 @@ static func separate_crowd(points: Array, location_id: String = "") -> Array:
 					continue
 				var n := delta / mag
 				## Split on both axes so 2.28× sprites don't pile on one porch post.
-				if ax < min_dx:
+				## Near the left shelf there is no X room — bias the split onto Y.
+				var x_room := mini(pa.x, pb.x) - min_x > min_dx * 0.6 or max_x - maxf(pa.x, pb.x) > min_dx * 0.6
+				if ax < min_dx and not x_room:
+					n = Vector2(0.12 * (1.0 if pb.x >= pa.x else -1.0), 1.0 if pb.y >= pa.y else -1.0).normalized()
+				elif ax < min_dx:
 					n = Vector2(1.0 if pb.x >= pa.x else -1.0, n.y * 0.45).normalized()
 				elif absf(n.y) < 0.42:
 					n = Vector2(n.x * 0.35, 1.0 if pb.y >= pa.y else -1.0).normalized()
@@ -245,4 +269,13 @@ static func separate_crowd(points: Array, location_id: String = "") -> Array:
 			out[k] = q
 		if not moved:
 			break
+	## Hard-assign porch posts. X is a shallow shelf, so each body gets its
+	## own Y lane and a staggered X so 2.28× sprites never share a pixel.
+	for i in range(out.size()):
+		var t := 0.0 if out.size() <= 1 else float(i) / float(out.size() - 1)
+		var q := Vector2(
+			clampf(min_x + 18.0 + float(i) * min_dx * 1.12, min_x, max_x),
+			clampf(lerpf(min_y + 12.0, max_y - 12.0, t), min_y, max_y)
+		)
+		out[i] = q
 	return out

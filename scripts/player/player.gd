@@ -62,6 +62,9 @@ var _weapon_tucked: bool = false
 var last_melee_hits: int = 0
 var last_melee_killed: int = 0
 var last_pierce_hits: Array = []
+var bolt_cycle_left: float = 0.0
+var arc_preview: Line2D
+var last_thrown_grenade: Node = null
 
 
 func _enter_tree() -> void:
@@ -151,6 +154,8 @@ func current_weapon_pose() -> String:
 		return test_force_pose
 	if reload_left > 0.0:
 		return WeaponGrip.POSE_RELOAD
+	if bolt_cycle_left > 0.0:
+		return WeaponGrip.POSE_BOLT
 	if muzzle_flash > 0.0 or holding_attack or recoil_kick > 0.4:
 		return WeaponGrip.POSE_FIRE
 	if test_weapon_lowered:
@@ -473,6 +478,8 @@ func _try_shoot() -> bool:
 		return false
 	var pellets := int(res.get("pellets", w.pellet_count))
 	fire_cooldown = ShootingFeel.fire_interval(w)
+	if w.is_bolt_action():
+		bolt_cycle_left = w.bolt_cycle_time()
 	var shot_angle := aim_angle
 	var heat := burst_heat
 	if w.is_melee:
@@ -1444,6 +1451,58 @@ func throw_aim_point() -> Vector2:
 	if test_aim_point.is_finite():
 		return test_aim_point
 	return _cursor_world_pos()
+
+
+func _try_bayonet(w: WeaponData) -> bool:
+	if w == null or not w.has_bayonet():
+		return false
+	if not is_inside_tree():
+		return false
+	var target: Node = null
+	var origin := melee_origin_global()
+	var dir := Vector2.from_angle(aim_angle)
+	var best := INF
+	for n in get_tree().get_nodes_in_group("zombies"):
+		if n == null or not is_instance_valid(n):
+			continue
+		if "alive" in n and not bool(n.alive):
+			continue
+		if "dying" in n and bool(n.dying):
+			continue
+		var pt: Vector2 = _target_aim_point(n)
+		if not CombatResolver.in_melee_arc(origin, dir, pt, w.bayonet_range, 70.0):
+			if n is Node2D and (n as Node2D).global_position.distance_to(global_position) > w.bayonet_range + 12.0:
+				continue
+			if not (n is Node2D):
+				continue
+		var d: float = pt.distance_squared_to(origin)
+		if d < best:
+			best = d
+			target = n
+	if target == null:
+		return false
+	fire_cooldown = minf(ShootingFeel.fire_interval(w), 0.55)
+	bolt_cycle_left = 0.0
+	muzzle_flash = 0.0
+	recoil_kick = 0.0
+	shots_fired += 1
+	idle_reload_timer = 0.0
+	AudioDirector.play("bat_swing")
+	if anim_sm:
+		anim_sm.notify_attack()
+	_orient_weapon()
+	var zone := CombatResolver.BODY_ZONE
+	if target.has_method("hit_zone_at"):
+		zone = str(target.hit_zone_at(_target_aim_point(target)))
+	var bay: WeaponData = w.duplicate() as WeaponData
+	if bay:
+		bay.is_melee = true
+		bay.damage = w.bayonet_damage
+		bay.melee_range = w.bayonet_range
+		if target.has_method("take_hit"):
+			target.take_hit(bay, zone, peer_id, dir)
+	last_melee_hits = 1
+	return true
 
 
 func _throw_grenade(_angle: float, w: WeaponData) -> void:

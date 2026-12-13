@@ -45,7 +45,7 @@ const HEADSHOT_HIGH_OVERKILL_THRESHOLD := 16.0
 
 ## Silent damage-over-distance: never drive HUD badges, range rings, or dimmed tracers.
 const FALLOFF_VISUAL_CUES := false
-const RANGED_WEAPON_IDS := ["pistol", "revolver", "shotgun", "assault_rifle", "hunting_rifle", "mp5", "uzi", "crossbow", "luger_p08"]
+const RANGED_WEAPON_IDS := ["pistol", "revolver", "shotgun", "assault_rifle", "hunting_rifle", "mp5", "uzi", "crossbow", "luger_p08", "mosin_nagant", "m14", "double_barrel"]
 const MELEE_WEAPON_IDS := ["baseball_bat", "chainsaw"]
 const THROWABLE_WEAPON_IDS := ["grenade"]
 

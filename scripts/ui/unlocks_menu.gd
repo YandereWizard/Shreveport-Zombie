@@ -217,6 +217,11 @@ func _on_buy(weapon_id: String, upgrade_id: String) -> void:
 	_refresh()
 
 
+func _refresh() -> void:
+	_rebuild()
+	_refresh_crossbow()
+
+
 func _refresh_crossbow() -> void:
 	if xp_label:
 		xp_label.text = "Career XP  %d" % GameState.xp_total

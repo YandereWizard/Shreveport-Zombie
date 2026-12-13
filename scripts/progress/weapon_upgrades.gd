@@ -7,8 +7,13 @@ const PATH_CONTROL := "control"
 const PATH_SPRAY := "spray"
 const PATH_ARTILLERY := "artillery"
 const PATH_SNAIL := "snail"
-const PATHS := [PATH_CONTROL, PATH_SPRAY, PATH_ARTILLERY, PATH_SNAIL]
+const PATH_HEAVY := "heavy_ball"
+const PATH_DRILL := "bayonet_drill"
+const PATH_MARKSMAN := "marksman"
+const PATH_BATTLE := "battle"
+const PATHS := [PATH_CONTROL, PATH_SPRAY, PATH_ARTILLERY, PATH_SNAIL, PATH_HEAVY, PATH_DRILL, PATH_MARKSMAN, PATH_BATTLE]
 const MAX_TIER := 2
+const MAX_RANK := 3
 const CROSSPATH_CAP := 1
 
 const MAX_PATHS := 2
@@ -70,6 +75,63 @@ const TREES := {
 			},
 		},
 	},
+	"mosin_nagant": {
+		"display_name": "Mosin-Nagant",
+		"flavor": "Iron-sight 7.62x54R. Work the bolt. Thumb the clip.",
+		"paths": {
+			PATH_HEAVY: {
+				"id": PATH_HEAVY,
+				"name": "Heavy Ball",
+				"short": "AP",
+				"blurb": "Armor-piercing 7.62x54R.",
+				"tiers": [
+					{"id": "steel_core", "name": "Steel-Core Ball", "cost": 20, "blurb": "Harder bullet. Helmets ring, vests leak."},
+					{"id": "ap_762", "name": "AP 7.62x54R", "cost": 40, "blurb": "Ignores body armor. One round wrecks a lid."},
+					{"id": "overpen", "name": "Overpenetration", "cost": 70, "blurb": "The round keeps going. Two more bodies behind the first."},
+				],
+			},
+			PATH_DRILL: {
+				"id": PATH_DRILL,
+				"name": "Infantry Drill",
+				"short": "DRILL",
+				"blurb": "Work the bolt. Feed the clip.",
+				"tiers": [
+					{"id": "fast_bolt", "name": "Slick Bolt", "cost": 20, "blurb": "Faster bolt cycle."},
+					{"id": "speedloader", "name": "Stripper-Clip Speedloader", "cost": 40, "blurb": "Thumb the clip home."},
+					{"id": "spike_bayonet", "name": "Spike Bayonet", "cost": 70, "blurb": "Close-range thrust."},
+				],
+			},
+		},
+	},
+	"m14": {
+		"display_name": "M14 Battle Rifle",
+		"flavor": "Wood-and-steel 7.62. Semi until you click the selector.",
+		"paths": {
+			PATH_MARKSMAN: {
+				"id": PATH_MARKSMAN,
+				"name": "Marksman",
+				"short": "MRK",
+				"blurb": "Tighter groups.",
+				"tiers": [
+					{"id": "match_grade_barrel", "name": "Match-Grade Barrel", "cost": 20, "blurb": "Tighter groups."},
+					{"id": "glass_bedded", "name": "Glass-Bedded Action", "cost": 40, "blurb": "Clean shots find bone."},
+					{"id": "kinetic_stagger", "name": "Kinetic Stagger", "cost": 70, "blurb": "A crit stops them cold."},
+				],
+			},
+			PATH_BATTLE: {
+				"id": PATH_BATTLE,
+				"name": "Battle",
+				"short": "BTL",
+				"blurb": "Volume of 7.62.",
+				"tiers": [
+					{"id": "recoil_dampener", "name": "Recoil Dampener", "cost": 20, "blurb": "The wood stock still talks, just quieter."},
+					{"id": "extended_box_mag", "name": "30-Round Box Mag", "cost": 40, "blurb": "A fat steel box."},
+					{"id": "selector_switch", "name": "Selector Switch", "cost": 70, "blurb": "Full-auto 7.62."},
+				],
+			},
+		},
+	},
+
 }
 
 
@@ -127,9 +189,10 @@ static func empty_ranks(weapon_id: String = "") -> Dictionary:
 
 static func normalize_ranks(ranks = null, weapon_id: String = "") -> Dictionary:
 	var out := empty_ranks(weapon_id)
+	var cap := max_tier_for(weapon_id) if weapon_id != "" else MAX_RANK
 	if ranks is Dictionary:
 		for k in out.keys():
-			out[k] = clampi(int(ranks.get(k, 0)), 0, MAX_TIER)
+			out[k] = clampi(int(ranks.get(k, 0)), 0, cap)
 	return out
 
 
@@ -154,6 +217,10 @@ static func tier_info(weapon_id: String, path: String, tier: int) -> Dictionary:
 	return tier_spec(weapon_id, path, tier)
 
 
+static func tier_data(weapon_id: String, path: String, rank: int) -> Dictionary:
+	return tier_spec(weapon_id, path, rank)
+
+
 static func next_tier_spec(weapon_id: String, path: String, ranks: Dictionary) -> Dictionary:
 	var cur := int(normalize_ranks(ranks, weapon_id).get(path, 0))
 	return tier_spec(weapon_id, path, cur + 1)
@@ -168,21 +235,74 @@ static func other_path(path: String) -> String:
 		return PATH_SNAIL
 	if path == PATH_SNAIL:
 		return PATH_ARTILLERY
+	if path == PATH_HEAVY:
+		return PATH_DRILL
+	if path == PATH_DRILL:
+		return PATH_HEAVY
+	if path == PATH_MARKSMAN:
+		return PATH_BATTLE
+	if path == PATH_BATTLE:
+		return PATH_MARKSMAN
 	return PATH_SPRAY
 
 
-static func can_buy(weapon_id: String, path: String, ranks: Dictionary, xp: int) -> Dictionary:
+static func max_tier_for(weapon_id: String) -> int:
+	var m := 0
+	for p in TREES.get(weapon_id, {}).get("paths", {}).values():
+		m = maxi(m, int((p.get("tiers", []) as Array).size()))
+	return m if m > 0 else MAX_TIER
+
+
+static func max_allowed_rank(weapon_id: String, ranks: Dictionary, path: String) -> int:
+	var other := int(normalize_ranks(ranks, weapon_id).get(other_path(path), 0))
+	var max_t := max_tier_for(weapon_id)
+	if weapon_id == "mosin_nagant":
+		if other >= max_t:
+			return 2
+		return max_t
+	if other >= 2:
+		return CROSSPATH_CAP
+	return max_t
+
+
+static func can_buy(a = "", b = null, c = null, d = 0) -> Dictionary:
+	var weapon_id := ""
+	var path := ""
+	var ranks := {}
+	var xp := 0
+	if a is Dictionary:
+		ranks = a
+		weapon_id = str(b)
+		path = str(c)
+		xp = int(d)
+	elif b is Dictionary:
+		weapon_id = str(a)
+		ranks = b
+		path = str(c)
+		xp = int(d)
+	else:
+		weapon_id = str(a)
+		path = str(b)
+		ranks = c if c is Dictionary else {}
+		xp = int(d)
 	if not has_tree(weapon_id):
 		return {"ok": false, "reason": "unknown_weapon"}
 	if path not in PATHS or not TREES.get(weapon_id, {}).get("paths", {}).has(path):
 		return {"ok": false, "reason": "unknown_path"}
 	var n := normalize_ranks(ranks, weapon_id)
 	var cur: int = int(n.get(path, 0))
-	if cur >= MAX_TIER:
-		return {"ok": false, "reason": "maxed", "rank": cur}
-	var other: int = int(n.get(other_path(path), 0))
-	if other >= MAX_TIER and cur >= CROSSPATH_CAP:
-		return {"ok": false, "reason": "crosspath_cap", "rank": cur, "other": other}
+	var cap := max_allowed_rank(weapon_id, n, path)
+	if cur >= cap:
+		var reason := "crosspath_cap"
+		if weapon_id == "m14":
+			reason = "cross_path_lock"
+		elif weapon_id == "mosin_nagant":
+			reason = "cross_path"
+		elif weapon_id == "luger_p08":
+			reason = "capstone_exclusive"
+		if cur >= max_tier_for(weapon_id):
+			reason = "maxed"
+		return {"ok": false, "reason": reason, "rank": cur, "other": int(n.get(other_path(path), 0))}
 	var spec := tier_spec(weapon_id, path, cur + 1)
 	if spec.is_empty():
 		return {"ok": false, "reason": "maxed", "rank": cur}
@@ -192,13 +312,33 @@ static func can_buy(weapon_id: String, path: String, ranks: Dictionary, xp: int)
 	return {"ok": true, "reason": "ready", "cost": cost, "tier": spec, "next_rank": cur + 1}
 
 
-static func apply_purchase(ranks: Dictionary, path: String) -> Dictionary:
-	var n := normalize_ranks(ranks)
-	if n.has(path):
-		n[path] = mini(MAX_TIER, int(n.get(path, 0)) + 1)
-	else:
-		n[path] = 1
+static func apply_purchase(ranks: Dictionary, path: String, weapon_id: String = "") -> Dictionary:
+	var n := normalize_ranks(ranks, weapon_id)
+	var cap := max_allowed_rank(weapon_id, n, path) if weapon_id != "" else MAX_TIER
+	n[path] = mini(cap, int(n.get(path, 0)) + 1)
 	return n
+
+
+static func is_branching_choice(a = null, b = null, c = null) -> bool:
+	if a is Dictionary:
+		var wid := ""
+		if a.has(PATH_MARKSMAN) or a.has(PATH_BATTLE):
+			wid = "m14"
+		elif a.has(PATH_HEAVY) or a.has(PATH_DRILL):
+			wid = "mosin_nagant"
+		elif a.has(PATH_ARTILLERY) or a.has(PATH_SNAIL):
+			wid = "luger_p08"
+		elif a.has(PATH_CONTROL) or a.has(PATH_SPRAY):
+			wid = "uzi"
+		var n := normalize_ranks(a, wid)
+		var vals: Array = []
+		for k in n.keys():
+			vals.append(int(n[k]))
+		vals.sort()
+		if vals.size() < 2:
+			return false
+		return int(vals[-1]) >= 2 and int(vals[-2]) <= CROSSPATH_CAP
+	return has_tree(str(a)) and str(b) != str(c) and str(b) != "" and str(c) != ""
 
 
 static func flavor_for(weapon_id: String, ranks: Dictionary, base_desc: String = "") -> String:
@@ -239,8 +379,56 @@ static func _apply_ranks(base: WeaponData, ranks: Dictionary) -> WeaponData:
 		w.description = flavor_for(base.id, n, base.description)
 	elif base.id == "luger_p08":
 		_apply_luger(w, int(n.get(PATH_ARTILLERY, 0)), int(n.get(PATH_SNAIL, 0)))
+	elif base.id == "mosin_nagant":
+		_apply_mosin(w, int(n.get(PATH_HEAVY, 0)), int(n.get(PATH_DRILL, 0)))
+	elif base.id == "m14":
+		_apply_m14(w, int(n.get(PATH_MARKSMAN, 0)), int(n.get(PATH_BATTLE, 0)))
 	return w
 
+
+
+static func _apply_mosin(w: WeaponData, heavy: int, drill: int) -> void:
+	if heavy >= 1:
+		w.damage += 14.0
+		w.armor_pierce = maxf(w.armor_pierce, 0.35)
+	if heavy >= 2:
+		w.ignore_body_armor = true
+		w.armor_pierce = 1.0
+	if heavy >= 3:
+		w.pierce_count = maxi(w.pierce_count, 2)
+	if drill >= 1:
+		w.rounds_per_minute = w.rounds_per_minute * 1.38
+		if w.bolt_cycle_seconds > 0.0:
+			w.bolt_cycle_seconds *= 0.72
+	if drill >= 2:
+		w.reload_seconds = w.reload_seconds * 0.55
+	if drill >= 3:
+		w.bayonet_range = 86.0
+		w.bayonet_damage = 46.0
+
+
+static func _apply_m14(w: WeaponData, marksman: int, battle: int) -> void:
+	if marksman >= 1:
+		w.spread_degrees = minf(w.spread_degrees, 0.22)
+		w.falloff_start = maxf(w.falloff_start, 860.0)
+		w.min_damage_factor = maxf(w.min_damage_factor, 0.88)
+		w.projectile_speed = maxf(w.projectile_speed, 1900.0)
+	if marksman >= 2:
+		w.crit_chance = maxf(w.crit_chance, 0.28)
+		w.crit_multiplier = maxf(w.crit_multiplier, 1.85)
+		w.headshot_multiplier = maxf(w.headshot_multiplier, 2.55)
+	if marksman >= 3:
+		w.stagger_seconds = maxf(w.stagger_seconds, 0.55)
+		w.crit_chance = maxf(w.crit_chance, 0.28)
+	if battle >= 1:
+		w.recoil_degrees = minf(w.recoil_degrees, 1.65)
+	if battle >= 2:
+		w.mag_size = maxi(w.mag_size, 30)
+		w.reload_seconds = minf(w.reload_seconds, 2.25)
+	if battle >= 3:
+		w.automatic = true
+		w.rounds_per_minute = maxf(w.rounds_per_minute, 520.0)
+		w.spread_degrees = maxf(w.spread_degrees, 1.35)
 
 static func _apply_uzi(w: WeaponData, control: int, spray: int) -> void:
 	if control >= 1:

@@ -66,8 +66,9 @@ func _setup_inputs() -> void:
 	_ensure_key("weapon_prev", [KEY_Q, KEY_COMMA])
 	_ensure_key("pause", [KEY_ESCAPE])
 	_ensure_key("radio_toggle", [KEY_T])
-	for i in range(8):
-		_ensure_key("weapon_%d" % (i + 1), [KEY_1 + i])
+	var weapon_keys := [KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_7, KEY_8, KEY_9, KEY_0, KEY_MINUS, KEY_EQUAL, KEY_BRACKETLEFT, KEY_G]
+	for i in range(weapon_keys.size()):
+		_ensure_key("weapon_%d" % (i + 1), [weapon_keys[i]])
 	_ensure_key("trap_bear", [KEY_B])
 	_ensure_key("trap_wire", [KEY_V])
 	_ensure_key("trap_mine", [KEY_M])
@@ -210,7 +211,7 @@ func _spread_defender_crowd() -> void:
 	var pts: Array = []
 	for n in nodes:
 		pts.append((n as Node2D).global_position)
-	var spread: Array = SurvivorPosts.separate_crowd(pts)
+	var spread: Array = SurvivorPosts.separate_crowd(pts, str(GameState.location_id))
 	for i in range(mini(nodes.size(), spread.size())):
 		var n: Node2D = nodes[i]
 		n.global_position = spread[i]

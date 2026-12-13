@@ -71,6 +71,20 @@ var trap_slow_timer: float = 0.0
 var stagger_timer: float = 0.0
 var ground_shadow: Sprite2D
 var _spawn_barked: bool = false
+var last_blast_kill: bool = false
+var blast_ragdolling: bool = false
+var blast_staggering: bool = false
+var blast_settled: bool = false
+var blast_height: float = 0.0
+var blast_height_vel: float = 0.0
+var blast_spin: float = 0.0
+var blast_vel: Vector2 = Vector2.ZERO
+var blast_bounces: int = 0
+var blast_origin: Vector2 = Vector2.ZERO
+var burn_left: float = 0.0
+var burn_dps: float = 0.0
+var _blast_blood_cool: float = 0.0
+var _sprite_rest_y: float = 0.0
 
 
 func _ready() -> void:

@@ -93,8 +93,9 @@ func _ensure_default_inputs() -> void:
 		var m := InputEventMouseButton.new()
 		m.button_index = MOUSE_BUTTON_LEFT
 		InputMap.action_add_event("fire", m)
-	for i in range(8):
-		_act("weapon_%d" % (i + 1), [KEY_1 + i])
+	var weapon_keys := [KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_7, KEY_8, KEY_9, KEY_0, KEY_MINUS, KEY_EQUAL, KEY_BRACKETLEFT, KEY_G]
+	for i in range(weapon_keys.size()):
+		_act("weapon_%d" % (i + 1), [weapon_keys[i]])
 	_act("trap_bear", [KEY_B])
 	_act("trap_wire", [KEY_V])
 	_act("trap_mine", [KEY_M])

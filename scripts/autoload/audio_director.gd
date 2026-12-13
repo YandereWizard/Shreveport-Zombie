@@ -28,6 +28,7 @@ const FIRE_STREAM := {
 	"baseball_bat": "bat_swing",
 	"chainsaw": "chainsaw_buzz",
 	"crossbow": "gun_crossbow",
+	"grenade": "grenade_pin",
 }
 
 const RELOAD_STREAM := {
@@ -42,6 +43,7 @@ const RELOAD_STREAM := {
 	"uzi": "reload_uzi",
 	"assault_rifle": "reload_ar",
 	"crossbow": "reload_crossbow",
+	"m14": "reload_m14",
 }
 
 const BOLT_STREAM := {
@@ -281,9 +283,9 @@ func stop_loop(id: String = "") -> void:
 
 func _load_streams() -> void:
 	var names := [
-		"gun_pistol", "gun_luger", "gun_revolver", "gun_rifle", "gun_shotgun", "gun_mp5", "gun_uzi", "gun_ar", "gun_crossbow", "bat_swing",
-		"chainsaw_buzz", "reload", "reload_pistol", "reload_luger", "reload_revolver", "reload_shotgun", "reload_rifle",
-		"reload_ar", "reload_mp5", "reload_uzi", "reload_crossbow", "groan", "groan_fat", "scream", "bang", "pager", "radio_static", "hit_body", "hit_head",
+		"gun_pistol", "gun_luger", "gun_revolver", "gun_rifle", "gun_mosin", "gun_shotgun", "gun_double_barrel", "gun_mp5", "gun_uzi", "gun_ar", "gun_m14", "gun_crossbow", "bat_swing",
+		"chainsaw_buzz", "reload", "reload_pistol", "reload_luger", "reload_revolver", "reload_shotgun", "reload_double_barrel", "reload_rifle",
+		"reload_mosin", "bolt_mosin", "reload_ar", "reload_m14", "reload_mp5", "reload_uzi", "reload_crossbow", "grenade_pin", "grenade_bounce", "grenade_explode", "groan", "groan_fat", "scream", "bang", "pager", "radio_static", "hit_body", "hit_head",
 		"headshot", "helmet_break", "vest_ricochet", "breach", "night_ambience", "reel_spin",
 		"dog_bark",
 	]
@@ -324,9 +326,12 @@ func _tone_fallback(id: String) -> AudioStreamWAV:
 		"gun_double_barrel":
 			hz = 36.0
 			ms = 220
-		"gun_ar":
+		"gun_ar", "gun_m14":
 			hz = 110.0
 			ms = 40
+		"reload_m14":
+			hz = 240.0
+			ms = 180
 		"gun_mp5":
 			hz = 150.0
 			ms = 32

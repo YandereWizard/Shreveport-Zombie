@@ -262,7 +262,9 @@ func _tick_follow(delta: float) -> void:
 
 func _tick_defend(delta: float) -> void:
 	var slot := SurvivorPosts.slot_by_id(post_id)
-	if not slot.is_empty():
+	## Crowd spread writes home_pos after spawn. Do not snap back onto the
+	## raw lane post or 2.28× bodies stack on the porch.
+	if home_pos == Vector2.ZERO and not slot.is_empty():
 		home_pos = slot.pos
 	var threat := _nearest_zombie()
 	var threat_d := 9999.0

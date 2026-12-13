@@ -322,9 +322,56 @@ func _run_host() -> void:
 		host_player._try_shoot()
 		host_player.rpc("_rpc_shot_fx", host_player.barrel_tip_global() if host_player.has_method("barrel_tip_global") else host_player.global_position, host_player.aim_angle, "luger_p08")
 		GameState.xp_total = 20
-		var up := GameState.purchase_weapon_upgrade("luger_p08", WeaponUpgrades.PATH_ARTILLERY)
-		_mark("host_luger_upgrade", bool(up.get("ok", false)), str(up))
+		var luger_up := GameState.buy_weapon_upgrade("luger_p08", WeaponUpgrades.PATH_ARTILLERY)
+		_mark("host_luger_upgrade", bool(luger_up.get("ok", false)), str(luger_up))
 		GameState._sync_full()
+		GameState.unlock_weapon("m14")
+		_mark("host_m14_catalog", Catalog.get_weapon("m14") != null and not Catalog.get_weapon("m14").automatic)
+		_mark("host_m14_equip", GameState.equip_weapon(1, "m14"))
+		host_player.refresh_weapon_visual()
+		host_player._sync_weapon_category()
+		_mark("host_m14_large", host_player.anim_sm != null and str(host_player.anim_sm.weapon_category) == SurvivorAnimationLibrary.LARGE_WEAPON)
+		host_player.fire_cooldown = 0.0
+		host_player.reload_left = 0.0
+		GameState.ensure_player(1).mag = Catalog.get_weapon("m14").mag_size
+		host_player._try_shoot()
+		_mark("host_m14_fire", AudioDirector.last_played_id == "gun_m14" or AudioDirector.fire_stream_id("m14") == "gun_m14", "played=%s" % AudioDirector.last_played_id)
+		_mark("host_grenade_equip", GameState.equip_weapon(1, "grenade"))
+		host_player.refresh_weapon_visual()
+		_mark("host_grenade_small", host_player.anim_sm != null and str(host_player.anim_sm.weapon_category) == SurvivorAnimationLibrary.SMALL_WEAPON)
+		var gz1: Node = night.spawn_test_zombie("standard", 2) if night else null
+		var gz2: Node = night.spawn_test_zombie("standard", 2) if night else null
+		if gz1 and gz2:
+			host_player.global_position = Vector2(BarricadeSystem.DEFENSE_MIN_X + 18.0, BarricadeSystem.section_center_y(2))
+			gz1.global_position = host_player.global_position + Vector2(-82.0, 0.0)
+			gz2.global_position = host_player.global_position + Vector2(-98.0, 10.0)
+			gz1.hp = 90.0
+			gz2.hp = 90.0
+			host_player.test_aim_point = gz1.global_position
+			host_player.aim_angle = PI
+			host_player.fire_cooldown = 0.0
+			host_player.reload_left = 0.0
+			GameState.ensure_player(1).mag = 1
+			host_player._try_shoot()
+			_mark("host_grenade_throw", host_player.last_thrown_grenade != null, "nade=%s" % host_player.last_thrown_grenade)
+			var nade: Node = host_player.last_thrown_grenade
+			if nade and nade.has_method("detonate"):
+				nade.global_position = gz1.global_position
+				nade.height = 0.0
+				nade.fuse_left = 0.0
+				nade.min_air_left = 0.0
+				nade.detonate()
+			await _wait(0.25)
+			_mark(
+				"host_grenade_blast_kill",
+				(not bool(gz1.alive) or bool(gz1.last_blast_kill) or bool(gz1.blast_ragdolling)),
+				"alive=%s blast=%s rag=%s hp=%s" % [gz1.alive, gz1.last_blast_kill, gz1.blast_ragdolling, gz1.hp]
+			)
+			_mark(
+				"host_grenade_second_hit",
+				float(gz2.hp) < 90.0 or bool(gz2.last_blast_kill) or not bool(gz2.alive),
+				"hp=%s" % gz2.hp
+			)
 		GameState.equip_weapon(1, "pistol")
 		host_player.refresh_weapon_visual()
 		GameState._sync_players()
@@ -879,6 +926,7 @@ func _run_join() -> void:
 	var saw_dog := false
 	var saw_dog_fast := false
 	var saw_hoodie := false
+	var saw_grenade_blast := false
 	while Time.get_ticks_msec() - t0 < 2500:
 		if str(GameState.player_runtime.get(1, {}).get("weapon", "")) == "baseball_bat":
 			saw_host_bat = true
@@ -919,6 +967,12 @@ func _run_join() -> void:
 					saw_dog_fast = true
 			if str(zn.get("type_id")) == "hoodie_skinny" or str(zn.get("sprite_set_id")) == "hoodie_skinny":
 				saw_hoodie = true
+			if bool(zn.get("last_blast_kill")) or bool(zn.get("blast_ragdolling")) or bool(zn.get("blast_settled")):
+				saw_grenade_blast = true
+		if get_tree().get_nodes_in_group("grenades").size() > 0:
+			saw_grenade_blast = true
+		if BlastSystem and get_tree().get_nodes_in_group(BlastSystem.GROUP_BLASTS).size() > 0:
+			saw_grenade_blast = true
 		if saw_host_bat and saw_host_melee and saw_traps and (saw_snag or saw_bear_rec):
 			break
 		await get_tree().process_frame

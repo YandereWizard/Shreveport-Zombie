@@ -91,8 +91,8 @@ const CLIP_SPEC := {
 	"rescued": {"frames": 4, "fps": 6.0, "loop": true, "row": 0, "logical": FOLLOWING, "shared": true, "source": "idle"},
 }
 
-const SMALL_WEAPON_IDS := ["pistol", "revolver", "handgun", "uzi", "luger_p08", "luger"]
-const LARGE_WEAPON_IDS := ["hunting_rifle", "shotgun", "assault_rifle", "rifle", "carbine", "mp5", "crossbow"]
+const SMALL_WEAPON_IDS := ["pistol", "revolver", "handgun", "uzi", "luger_p08", "luger", "grenade"]
+const LARGE_WEAPON_IDS := ["hunting_rifle", "shotgun", "assault_rifle", "rifle", "carbine", "mp5", "crossbow", "mosin_nagant", "mosin", "m14", "double_barrel"]
 const MELEE_WEAPON_IDS := ["baseball_bat", "bat", "crowbar", "machete", "melee", "chainsaw"]
 
 static var _cache: Dictionary = {}

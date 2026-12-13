@@ -127,6 +127,20 @@ func notify_attack() -> void:
 	_start_one_shot(_dir("attack"))
 
 
+func notify_blast_death() -> void:
+	locked = true
+	moving = false
+	running = false
+	falling = false
+	death_done = false
+	one_shot_left = 8.0
+	state = "blast_ragdoll"
+	_death_clip = "blast_ragdoll"
+	one_shot = ""
+	if sprite:
+		sprite.pause()
+
+
 func notify_bark() -> void:
 	if locked or falling:
 		return

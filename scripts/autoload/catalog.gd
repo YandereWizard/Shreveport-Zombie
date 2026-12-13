@@ -42,6 +42,8 @@ func get_weapon(id: String) -> WeaponData:
 	var base: WeaponData = weapons.get(id)
 	if base == null:
 		return null
+	if Engine.get_main_loop() == null or GameState == null:
+		return base
 	if WeaponUpgrades.has_tree(id):
 		return WeaponUpgrades.apply(base, GameState.weapon_ranks(id))
 	if WeaponUpgrades.has_listed_tree(id):
@@ -95,17 +97,12 @@ func get_character(id: String) -> CharacterData:
 
 func hotkey_weapon_ids() -> PackedStringArray:
 	return PackedStringArray([
-		"pistol", "hunting_rifle", "revolver", "shotgun", "mp5", "uzi", "baseball_bat", "chainsaw", "crossbow", "luger_p08",
+		"pistol", "hunting_rifle", "revolver", "shotgun", "mp5", "uzi", "baseball_bat", "chainsaw", "crossbow", "luger_p08", "mosin_nagant", "m14", "double_barrel", "grenade",
 	])
 
 
 func live_weapon(id: String) -> WeaponData:
-	var base: WeaponData = get_weapon(id)
-	if base == null:
-		return null
-	if Engine.get_main_loop() == null or GameState == null:
-		return base
-	return WeaponUpgrades.apply(base, GameState.weapon_upgrade_ranks(id))
+	return get_weapon(id)
 
 
 func all_weapon_ids() -> PackedStringArray:
@@ -255,6 +252,19 @@ func _build_defaults() -> void:
 	weapons["crossbow"].pierce_count = 2
 	weapons["crossbow"].falloff_start = 720.0
 	weapons["crossbow"].min_damage_factor = 0.84
+	weapons["grenade"] = _wpn("grenade", "Grenade", "Pineapple from the firehouse locker. Cook it, bounce it down Airline Dr., don't be standing on it.", 120, 1.0, 52, 1, 0.8, 0.0, 1, false, 0, 520, "ammo_grenade", Color(1.0, 0.48, 0.16), 0.4)
+	weapons["grenade"].is_throwable = true
+	weapons["grenade"].fuse_seconds = 1.35
+	weapons["grenade"].blast_radius = 168.0
+	weapons["grenade"].blast_damage = 120.0
+	weapons["grenade"].throw_speed = 440.0
+	weapons["grenade"].bounce_restitution = 0.46
+	weapons["grenade"].min_air_seconds = 0.16
+	weapons["grenade"].knockback = 380.0
+	weapons["grenade"].recoil_degrees = 0.0
+	weapons["grenade"].projectile_speed = 440.0
+	weapons["grenade"].falloff_start = 0.0
+	weapons["grenade"].min_damage_factor = 0.28
 
 	zombies["standard"] = _zom("standard", "Standard Zombie", 40.0, 90.0, false, 0.0, false, 8.0, 1.2, 12.0, 20.0, Color(0.2, 0.24, 0.16), Color(0.7, 0.12, 0.08))
 	## Same combat stats / hitboxes as the tank-top skinny walker; hoodie is a skin set.

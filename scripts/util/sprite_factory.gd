@@ -144,6 +144,13 @@ const AR_ON_SCREEN_MIN := 36.0
 const AR_ON_SCREEN_MAX := 42.0
 const CROSSBOW_ON_SCREEN_MIN := 48.0
 const CROSSBOW_ON_SCREEN_MAX := 60.0
+const MOSIN_ON_SCREEN_MIN := 70.0
+const MOSIN_ON_SCREEN_MAX := 88.0
+const MOSIN_ILLUSTRATED_PATH := "res://assets/sprites/weapons/mosin_nagant.png"
+const M14_ON_SCREEN_MIN := 48.0
+const M14_ON_SCREEN_MAX := 58.0
+const GRENADE_ON_SCREEN_MIN := 24.0
+const GRENADE_ON_SCREEN_MAX := 30.0
 
 const WEAPON_SPEC := {
 	"pistol": {"size": Vector2i(56, 28), "grip": Vector2(12, 20), "barrel_tip": Vector2(54, 10), "on_screen_length": 19.0},
@@ -173,6 +180,7 @@ const WEAPON_SPEC := {
 	"chainsaw": {"size": Vector2i(92, 34), "grip": Vector2(10, 22), "barrel_tip": Vector2(88, 14), "on_screen_length": 38.0},
 	"chainsaw_buzz": {"size": Vector2i(92, 34), "grip": Vector2(10, 22), "barrel_tip": Vector2(88, 14), "on_screen_length": 38.0},
 	"crossbow": {"size": Vector2i(754, 216), "grip": Vector2(252, 175), "barrel_tip": Vector2(745, 73), "on_screen_length": 56.0},
+	"grenade": {"size": Vector2i(64, 80), "grip": Vector2(32, 58), "barrel_tip": Vector2(32, 10), "on_screen_length": 26.0},
 }
 
 
@@ -285,8 +293,16 @@ static func illustrated_weapon_path(id: String) -> String:
 		return "res://art/weapons/uzi.png"
 	if id == "luger_p08":
 		return "res://assets/sprites/weapons/luger_p08.png"
+	if id == "mosin_nagant":
+		return "res://assets/sprites/weapons/mosin_nagant.png"
+	if id == "m14":
+		return "res://art/weapons/m14.png"
+	if id == "double_barrel" or id == "double_barrel_reload":
+		return "res://assets/sprites/weapons/%s.png" % id
 	if id == "crossbow" or id.begins_with("crossbow"):
 		return "res://assets/sprites/weapons/%s.png" % id
+	if id == "grenade":
+		return "res://assets/sprites/weapons/grenade.png"
 	return ""
 
 
@@ -298,10 +314,35 @@ static func is_illustrated_weapon(id: String) -> bool:
 	return weapon_uses_linear(id)
 
 
+static func weapon_is_illustrated(id: String) -> bool:
+	return is_illustrated_weapon(id)
+
+
 static func weapon_texture_filter(id: String) -> CanvasItem.TextureFilter:
 	if weapon_uses_linear(id):
 		return CanvasItem.TEXTURE_FILTER_LINEAR
 	return CanvasItem.TEXTURE_FILTER_NEAREST
+
+
+static func weapon_filter(id: String) -> CanvasItem.TextureFilter:
+	return weapon_texture_filter(id)
+
+
+static func weapon_matches_actor_scale(id: String) -> bool:
+	return bool(weapon_spec(id).get("match_actor_scale", false))
+
+
+static func weapon_overlay_scale(id: String, actor_scale: float = 1.0) -> float:
+	var vis := weapon_display_scale(id)
+	if weapon_matches_actor_scale(id):
+		return vis * maxf(actor_scale, 0.01)
+	return vis
+
+
+static func illustrated_visual_id(weapon_id: String, pose: String) -> String:
+	if weapon_id == "double_barrel" and pose == "reload":
+		return "double_barrel_reload"
+	return weapon_id
 
 
 static func crossbow_reload_frame(progress: float) -> int:
@@ -334,17 +375,17 @@ static func weapon_texture(id: String, buzzing: bool = false, reload_progress: f
 		key = "crossbow_reload_%d" % reload_frame
 	if _weapon_cache.has(key):
 		return _weapon_cache[key]
-	var illustrated := illustrated_weapon_path(key)
-	if illustrated != "":
-		var loaded := _load_png(illustrated)
+	var illustrated_path := illustrated_weapon_path(key)
+	if illustrated_path != "":
+		var loaded := _load_png(illustrated_path)
 		if loaded:
 			_weapon_cache[key] = loaded
 			return loaded
 	var spec := weapon_spec(key)
-	var illustrated: Texture2D = _load_illustrated_weapon(str(spec.get("illustrated_path", "")))
-	if illustrated != null:
-		_weapon_cache[key] = illustrated
-		return illustrated
+	var from_spec := _load_png(str(spec.get("illustrated_path", "")))
+	if from_spec:
+		_weapon_cache[key] = from_spec
+		return from_spec
 	var sz: Vector2i = spec["size"]
 	var img := Image.create(sz.x, sz.y, false, Image.FORMAT_RGBA8)
 	img.fill(Color(0, 0, 0, 0))
@@ -382,6 +423,8 @@ static func weapon_texture(id: String, buzzing: bool = false, reload_progress: f
 			_draw_chainsaw(img, true)
 		"crossbow":
 			_draw_crossbow(img, 1.0, true, 3)
+		"grenade":
+			_draw_grenade(img)
 		_:
 			if key.begins_with("crossbow_reload_"):
 				var crank: Array[float] = [0.08, 0.38, 0.78, 1.0]
@@ -1105,6 +1148,47 @@ static func _draw_shotgun(img: Image) -> void:
 	_rect(img, 102, 10, 4, 4, Color(0.06, 0.06, 0.07, 1))
 	_rect(img, 96, 7, 3, 3, brass)
 	_rect(img, 70, 8, 2, 2, steel_h)
+
+
+static func _draw_double_barrel(img: Image) -> void:
+	## Side-by-side coach gun fallback if the illustrated plate is missing.
+	var outline := Color(0.07, 0.04, 0.02, 1)
+	var wood := Color(0.50, 0.30, 0.12, 1)
+	var wood_d := Color(0.32, 0.16, 0.06, 1)
+	var wood_h := Color(0.68, 0.44, 0.18, 1)
+	var steel := Color(0.34, 0.36, 0.38, 1)
+	var steel_h := Color(0.66, 0.68, 0.70, 1)
+	var steel_d := Color(0.16, 0.16, 0.18, 1)
+	var brass := Color(0.70, 0.52, 0.20, 1)
+	_rect(img, 1, 14, 22, 18, outline)
+	_rect(img, 2, 15, 8, 16, wood_d)
+	_rect(img, 2, 15, 3, 16, Color(0.18, 0.08, 0.04, 1))
+	_rect(img, 8, 15, 14, 8, wood)
+	_rect(img, 10, 17, 10, 3, wood_h)
+	_rect(img, 10, 22, 12, 9, wood_d)
+	_rect(img, 4, 26, 10, 5, wood)
+	_rect(img, 20, 11, 20, 16, outline)
+	_rect(img, 22, 12, 16, 9, steel)
+	_rect(img, 22, 12, 16, 2, steel_h)
+	_rect(img, 24, 20, 10, 6, steel_d)
+	_rect(img, 26, 21, 6, 4, Color(0, 0, 0, 0))
+	_rect(img, 28, 20, 2, 5, steel)
+	_rect(img, 36, 14, 5, 8, brass)
+	_rect(img, 37, 16, 3, 4, Color(0.42, 0.28, 0.10, 1))
+	_rect(img, 38, 16, 18, 10, outline)
+	_rect(img, 39, 17, 16, 8, wood)
+	_rect(img, 41, 18, 12, 2, wood_h)
+	_rect(img, 41, 22, 10, 2, wood_d)
+	_rect(img, 40, 7, 56, 12, outline)
+	_rect(img, 42, 8, 52, 4, steel_d)
+	_rect(img, 42, 13, 52, 4, steel)
+	_rect(img, 42, 12, 52, 1, steel_h)
+	_rect(img, 90, 7, 8, 12, steel_d)
+	_rect(img, 92, 9, 3, 3, Color(0.05, 0.05, 0.06, 1))
+	_rect(img, 92, 14, 3, 3, Color(0.05, 0.05, 0.06, 1))
+	_rect(img, 86, 6, 3, 3, brass)
+	_rect(img, 62, 7, 2, 2, steel_h)
+	_rect(img, 62, 16, 2, 2, steel_h)
 
 
 static func _draw_uzi(img: Image) -> void:
