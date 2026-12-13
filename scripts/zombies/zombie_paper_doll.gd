@@ -37,6 +37,8 @@ var _crawl_hip_y: float = 0.0
 var _knee_y: float = 16.0
 var _elbow_y: float = 15.0
 var _pose_locked: bool = false
+## Doll-local X of the planted sole during a one-leg topple / death.
+var _pivot_sole_x: float = INF
 
 
 static func should_use(type_id: String) -> bool:
@@ -74,31 +76,30 @@ func _force_ground_contact() -> void:
 	var crawl := _crawl_hip_y
 	match _clip:
 		"fall_down":
-			## One-leg topple: remaining far leg stays visible; near is already
-			## detached. Rotate over the planted sole — do not lerp hip Y up
-			## or the whole figure lifts off the lane.
-			_hip.rotation = lerpf(0.18, 1.05, u)
-			_hip.position.x = lerpf(0.0, 3.0, u)
+			## Pivot over the remaining sole (no X glide). End nearly
+			## horizontal so the hip actually reaches the grass.
+			_hip.rotation = lerpf(0.06, 1.48, u)
 			_pose_fall_body(u)
-			_hip.position.y = stand
-			_plant_lowest_on_origin()
+			_pose_fall_support_leg()
+			_plant_pivoted_to_ground(u)
 		"crawl", "crawl_attack":
-			var lurch := 0.07 * sin(u * TAU)
-			_hip.rotation = 1.05 + lurch
-			_hip.position.x = 2.0 + 3.0 * sin(u * TAU)
+			## Torso ~15–20° off the ground (hip 1.30 = 15.5° from horizontal).
+			var lurch := 0.035 * sin(u * TAU)
+			_hip.rotation = 1.30 + lurch
 			_set_crawl_legs_hidden(true)
 			_pose_crawl_arms(u)
 			_plant_lowest_on_origin()
 		"crawl_death":
-			_hip.rotation = lerpf(1.05, 1.32, u)
+			_hip.rotation = lerpf(1.30, 1.42, u)
 			_set_crawl_legs_hidden(true)
 			_pose_crawl_arms(1.0)
 			_plant_lowest_on_origin()
 		"death":
-			_hip.position.x = lerpf(0.0, -10.0, u)
-			_hip.rotation = lerpf(0.0, -1.35, u)
-			_hip.position.y = stand
-			_plant_lowest_on_origin()
+			## Fall backward over the heels, then the back/hip hits the lane.
+			_hip.rotation = lerpf(0.0, -1.48, u)
+			_pose_death_body(u)
+			_pose_fall_support_leg()
+			_plant_pivoted_to_ground(u)
 		"walk":
 			## ~10° forward lean (facing +X), small bob, feet stay planted.
 			_hip.position.y = stand + 1.2 * sin(u * TAU)
@@ -310,6 +311,8 @@ func play_clip(anim_name: String, restart: bool = false) -> void:
 		mapped = "idle"
 	if _clip == mapped and player.is_playing() and not restart:
 		return
+	if mapped != "fall_down" and mapped != "death":
+		_pivot_sole_x = INF
 	_clip = mapped
 	player.speed_scale = 1.0
 	player.play(mapped)
@@ -472,6 +475,169 @@ func _set_part_filter(rotated: bool) -> void:
 			spr.texture_filter = filt
 
 
+func _pose_fall_support_leg() -> void:
+	## Keep the remaining leg straight so rotation happens around the sole,
+	## not as a ragdoll dive.
+	var near_gone := is_part_detached("leg_near")
+	var far_gone := is_part_detached("leg_far")
+	if near_gone and not far_gone:
+		_zero_leg("Far")
+	elif far_gone and not near_gone:
+		_zero_leg("Near")
+	else:
+		_zero_leg("Near")
+		_zero_leg("Far")
+
+
+func _zero_leg(side: String) -> void:
+	var thigh := get_node_or_null("Hip/Thigh%s" % side) as Node2D
+	var shin := get_node_or_null("Hip/Thigh%s/Knee%s/Shin%s" % [side, side, side]) as Node2D
+	if thigh:
+		thigh.rotation = 0.0
+	if shin:
+		shin.rotation = 0.0
+
+
+func _remaining_shin_sprite() -> Sprite2D:
+	var near_gone := is_part_detached("leg_near")
+	var far_gone := is_part_detached("leg_far")
+	var shin: Node = null
+	if near_gone and not far_gone:
+		shin = get_node_or_null("Hip/ThighFar/KneeFar/ShinFar")
+	elif far_gone and not near_gone:
+		shin = get_node_or_null("Hip/ThighNear/KneeNear/ShinNear")
+	else:
+		## Intact death: plant the camera-side heel so the pivot does not jump.
+		shin = get_node_or_null("Hip/ThighNear/KneeNear/ShinNear")
+		if shin == null:
+			shin = get_node_or_null("Hip/ThighFar/KneeFar/ShinFar")
+	return _sprite_of(shin)
+
+
+func _sprite_quad_points_local(spr: Sprite2D) -> Array[Vector2]:
+	var out: Array[Vector2] = []
+	if spr == null or spr.texture == null:
+		return out
+	var sz := spr.texture.get_size()
+	var local := Rect2(spr.offset, sz)
+	if spr.centered:
+		local.position = -sz * 0.5
+	var xf := spr.global_transform
+	var inv := global_transform.affine_inverse()
+	for p in [
+		local.position,
+		local.position + Vector2(sz.x, 0.0),
+		local.position + Vector2(0.0, sz.y),
+		local.position + sz,
+	]:
+		out.append(inv * (xf * p))
+	return out
+
+
+func _sprite_lowest_local(spr: Sprite2D) -> Vector2:
+	var opaque := _sprite_lowest_opaque_local(spr)
+	if opaque.y > -9990.0:
+		return opaque
+	var best := Vector2(0.0, -9999.0)
+	for p in _sprite_quad_points_local(spr):
+		if p.y >= best.y:
+			best = p
+	return best
+
+
+func _part_image(spr: Sprite2D) -> Image:
+	if spr == null or spr.texture == null:
+		return null
+	var img: Image = spr.texture.get_image()
+	if img != null:
+		return img
+	var path := str(spr.texture.resource_path)
+	if path == "" or not FileAccess.file_exists(path):
+		return null
+	var loaded := Image.new()
+	if loaded.load(path) != OK:
+		return null
+	return loaded
+
+
+func _sprite_lowest_opaque_local(spr: Sprite2D) -> Vector2:
+	## Pin the lowest *visible* texel, not a transparent quad corner.
+	var img := _part_image(spr)
+	if img == null:
+		return Vector2(0.0, -9999.0)
+	var xf := spr.global_transform
+	var inv := global_transform.affine_inverse()
+	var off := spr.offset
+	if spr.centered:
+		off = -img.get_size() * 0.5
+	var best := Vector2(0.0, -9999.0)
+	var found := false
+	var step := 1
+	if img.get_width() * img.get_height() > 2500:
+		step = 2
+	for y in range(0, img.get_height(), step):
+		for x in range(0, img.get_width(), step):
+			if img.get_pixel(x, y).a < 0.35:
+				continue
+			var lp: Vector2 = inv * (xf * (off + Vector2(x, y)))
+			if not found or lp.y >= best.y:
+				best = lp
+				found = true
+	return best if found else Vector2(0.0, -9999.0)
+
+
+func _is_core_ground_sprite(spr: Sprite2D) -> bool:
+	## Arms reaching to catch must not lift the rest of the body off the lane.
+	var n: Node = spr
+	while n != null and n != self:
+		var nm := str(n.name)
+		if (
+			nm.begins_with("Arm")
+			or nm.begins_with("Forearm")
+			or nm.begins_with("Shoulder")
+			or nm.begins_with("Elbow")
+		):
+			return false
+		n = n.get_parent()
+	return true
+
+
+func _lowest_torso_head_y() -> float:
+	var lowest := -9999.0
+	var any := false
+	for path in ["Hip/Torso", "Hip/Torso/Neck/Head"]:
+		var spr := _sprite_of(get_node_or_null(path))
+		if spr == null or spr.texture == null:
+			continue
+		if not _sprite_on_screen(spr):
+			continue
+		var p := _sprite_lowest_local(spr)
+		if not any or p.y > lowest:
+			lowest = p.y
+			any = true
+	return lowest if any else -9999.0
+
+
+func _plant_pivoted_to_ground(u: float) -> void:
+	## Orbit the remaining sole: each frame starts from standing hip so the
+	## body does not glide. Pin the sneaker to (planted_x, 0). In the last
+	## third of the clip, drop the chest/back onto the lane as well.
+	if _hip == null:
+		return
+	_hip.position = Vector2(0.0, _stand_hip_y)
+	var sole_spr := _remaining_shin_sprite()
+	var sole := _sprite_lowest_local(sole_spr) if sole_spr else Vector2.ZERO
+	if is_inf(_pivot_sole_x) or u <= 0.001:
+		_pivot_sole_x = sole.x
+	_hip.position.x += _pivot_sole_x - sole.x
+	_hip.position.y -= sole.y
+	if u >= 0.55:
+		var hit := _lowest_torso_head_y()
+		if hit < -0.2:
+			var land := smoothstep(0.55, 1.0, u)
+			_hip.position.y -= hit * land
+
+
 func _pose_fall_body(u: float) -> void:
 	var torso := get_node_or_null("Hip/Torso") as Node2D
 	var head := get_node_or_null("Hip/Torso/Neck/Head") as Node2D
@@ -480,22 +646,46 @@ func _pose_fall_body(u: float) -> void:
 	var near_fore := get_node_or_null("Hip/Torso/ShoulderNear/ArmNear/ElbowNear/ForearmNear") as Node2D
 	var far_fore := get_node_or_null("Hip/Torso/ShoulderFar/ArmFar/ElbowFar/ForearmFar") as Node2D
 	if torso:
-		torso.rotation = lerpf(0.0, -0.22, u)
+		torso.rotation = lerpf(0.0, -0.06, u)
 	if head:
-		head.rotation = lerpf(0.02, -0.88, u)
+		head.rotation = lerpf(0.02, -0.55, u)
 	if near_arm:
-		near_arm.rotation = lerpf(-0.08, -1.22, u)
+		near_arm.rotation = lerpf(-0.08, 3.35, u)
 	if far_arm:
-		far_arm.rotation = lerpf(0.06, -0.70, u)
+		far_arm.rotation = lerpf(0.06, 3.22, u)
 	if near_fore:
-		near_fore.rotation = lerpf(0.04, 0.18, u)
+		near_fore.rotation = lerpf(0.04, 0.22, u)
 	if far_fore:
-		far_fore.rotation = lerpf(0.04, 0.55, u)
+		far_fore.rotation = lerpf(0.04, 0.28, u)
+
+
+func _pose_death_body(u: float) -> void:
+	## Arms stay along the torso so hanging hands cannot become the ground
+	## contact and lift the back off the lane.
+	var torso := get_node_or_null("Hip/Torso") as Node2D
+	var head := get_node_or_null("Hip/Torso/Neck/Head") as Node2D
+	var near_arm := get_node_or_null("Hip/Torso/ShoulderNear/ArmNear") as Node2D
+	var far_arm := get_node_or_null("Hip/Torso/ShoulderFar/ArmFar") as Node2D
+	var near_fore := get_node_or_null("Hip/Torso/ShoulderNear/ArmNear/ElbowNear/ForearmNear") as Node2D
+	var far_fore := get_node_or_null("Hip/Torso/ShoulderFar/ArmFar/ElbowFar/ForearmFar") as Node2D
+	if torso:
+		torso.rotation = lerpf(0.0, 0.08, u)
+	if head:
+		head.rotation = lerpf(0.02, 0.28, u)
+	if near_arm:
+		near_arm.rotation = lerpf(-0.08, 0.45, u)
+	if far_arm:
+		far_arm.rotation = lerpf(0.06, 0.55, u)
+	if near_fore:
+		near_fore.rotation = lerpf(0.04, 0.12, u)
+	if far_fore:
+		far_fore.rotation = lerpf(0.04, 0.16, u)
 
 
 func _pose_crawl_arms(u: float) -> void:
-	## Chest-up crawl (hip ~60°): near arm reaches forward and plants the
-	## hand; far arm pulls under the chest. Head looks toward +X (porch).
+	## Prone drag at hip ~1.30. Hanging-arm world angle is hip+arm; arm ≈ π
+	## + (π/2 − hip) points the hands along +X on the grass. Head lifts
+	## off the dirt; opposite-phase reach/pull.
 	var reach := 0.5 + 0.5 * sin(u * TAU)
 	var near_arm := get_node_or_null("Hip/Torso/ShoulderNear/ArmNear") as Node2D
 	var far_arm := get_node_or_null("Hip/Torso/ShoulderFar/ArmFar") as Node2D
@@ -503,18 +693,19 @@ func _pose_crawl_arms(u: float) -> void:
 	var far_fore := get_node_or_null("Hip/Torso/ShoulderFar/ArmFar/ElbowFar/ForearmFar") as Node2D
 	var head := get_node_or_null("Hip/Torso/Neck/Head") as Node2D
 	var torso := get_node_or_null("Hip/Torso") as Node2D
+	var arm_off := 1.5708 - _hip.rotation if _hip else 0.27
 	if torso:
-		torso.rotation = lerpf(-0.16, -0.28, reach)
+		torso.rotation = lerpf(0.0, -0.08, reach)
 	if near_arm:
-		near_arm.rotation = lerpf(-0.92, -1.38, reach)
+		near_arm.rotation = lerpf(2.95, 3.42, reach) + arm_off
 	if far_arm:
-		far_arm.rotation = lerpf(-1.18, -0.52, reach)
+		far_arm.rotation = lerpf(3.42, 2.95, reach) + arm_off
 	if near_fore:
-		near_fore.rotation = lerpf(0.32, 0.10, reach)
+		near_fore.rotation = lerpf(0.35, 0.12, reach)
 	if far_fore:
-		far_fore.rotation = lerpf(0.18, 0.68, reach)
+		far_fore.rotation = lerpf(0.12, 0.35, reach)
 	if head:
-		head.rotation = lerpf(-0.72, -0.98, reach)
+		head.rotation = lerpf(-0.48, -0.68, reach)
 
 
 func _sprite_on_screen(spr: Sprite2D) -> bool:
@@ -612,6 +803,8 @@ func _plant_lowest_on_origin() -> void:
 	## legs so an invisible sneaker cannot shove the torso into the dirt.
 	if _hip == null:
 		return
+	_hip.position.x = 0.0
+	_hip.position.y = _crawl_hip_y
 	var lowest := _lowest_local_y()
 	_hip.position.y -= lowest
 
@@ -619,7 +812,6 @@ func _plant_lowest_on_origin() -> void:
 func _lowest_local_y() -> float:
 	var lowest := 0.0
 	var any := false
-	var inv := global_transform.affine_inverse()
 	for spr in _all_sprites():
 		if spr == null or spr.texture == null:
 			continue
@@ -629,20 +821,88 @@ func _lowest_local_y() -> float:
 			_clip == "crawl" or _clip == "crawl_attack" or _clip == "crawl_death"
 		):
 			continue
-		var sz := spr.texture.get_size()
-		var local := Rect2(spr.offset, sz)
-		var xf := spr.global_transform
-		for p in [
-			local.position,
-			local.position + Vector2(sz.x, 0.0),
-			local.position + Vector2(0.0, sz.y),
-			local.position + sz,
-		]:
-			var lp: Vector2 = inv * (xf * p)
-			if not any or lp.y > lowest:
-				lowest = lp.y
-				any = true
+		var lp := _sprite_lowest_local(spr)
+		if not any or lp.y > lowest:
+			lowest = lp.y
+			any = true
 	return lowest if any else 0.0
+
+
+func visible_aabb_local() -> Rect2:
+	## Tight bounds of visible texels, plus a few pixels of grass under the
+	## lowest contact so the ground line stays in frame.
+	var minp := Vector2(9999.0, 9999.0)
+	var maxp := Vector2(-9999.0, -9999.0)
+	var any := false
+	for spr in _all_sprites():
+		if spr == null or spr.texture == null:
+			continue
+		if not _sprite_on_screen(spr):
+			continue
+		var box := _sprite_opaque_aabb_local(spr)
+		if box.size.x <= 0.0 and box.size.y <= 0.0:
+			for p in _sprite_quad_points_local(spr):
+				if not any:
+					minp = p
+					maxp = p
+					any = true
+				else:
+					minp.x = minf(minp.x, p.x)
+					minp.y = minf(minp.y, p.y)
+					maxp.x = maxf(maxp.x, p.x)
+					maxp.y = maxf(maxp.y, p.y)
+			continue
+		if not any:
+			minp = box.position
+			maxp = box.end
+			any = true
+		else:
+			minp.x = minf(minp.x, box.position.x)
+			minp.y = minf(minp.y, box.position.y)
+			maxp.x = maxf(maxp.x, box.end.x)
+			maxp.y = maxf(maxp.y, box.end.y)
+	if not any:
+		return Rect2(Vector2(-10.0, -20.0), Vector2(20.0, 28.0))
+	## Keep a strip of grass under the lowest visible pixel.
+	maxp.y += 5.0
+	minp.x -= 3.0
+	maxp.x += 3.0
+	minp.y -= 3.0
+	return Rect2(minp, maxp - minp)
+
+
+func _sprite_opaque_aabb_local(spr: Sprite2D) -> Rect2:
+	var img := _part_image(spr)
+	if img == null:
+		return Rect2()
+	var xf := spr.global_transform
+	var inv := global_transform.affine_inverse()
+	var off := spr.offset
+	if spr.centered:
+		off = -img.get_size() * 0.5
+	var minp := Vector2(9999.0, 9999.0)
+	var maxp := Vector2(-9999.0, -9999.0)
+	var found := false
+	var step := 1
+	if img.get_width() * img.get_height() > 2500:
+		step = 2
+	for y in range(0, img.get_height(), step):
+		for x in range(0, img.get_width(), step):
+			if img.get_pixel(x, y).a < 0.35:
+				continue
+			var lp: Vector2 = inv * (xf * (off + Vector2(x, y)))
+			if not found:
+				minp = lp
+				maxp = lp
+				found = true
+			else:
+				minp.x = minf(minp.x, lp.x)
+				minp.y = minf(minp.y, lp.y)
+				maxp.x = maxf(maxp.x, lp.x)
+				maxp.y = maxf(maxp.y, lp.y)
+	if not found:
+		return Rect2()
+	return Rect2(minp, maxp - minp)
 
 
 func _rest_xy(key: String, fallback: Vector2) -> Vector2:

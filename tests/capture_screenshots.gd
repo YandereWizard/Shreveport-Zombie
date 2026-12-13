@@ -4752,16 +4752,74 @@ func _pd_freeze_zombie(z: Node) -> void:
 		z.paper_doll.lock_pose(true)
 
 
-func _pd_qa_crop(night: Node, z: Node, prone: bool) -> Image:
-	## Do not re-place / _sync_perspective here — that calls _sync_paper_doll
-	## and resets the posed clip back to idle/walk.
+func _pd_world_to_screen(night: Node, world: Vector2) -> Vector2:
+	var cam: Camera2D = night.get_node_or_null("Camera2D")
+	var vp := get_viewport().get_visible_rect().size
+	if cam == null:
+		return world
+	return (world - cam.get_screen_center_position()) * cam.zoom + vp * 0.5
+
+
+func _pd_qa_tight_frame(img: Image, night: Node, z: Node) -> Image:
+	if img == null or z == null:
+		return img
+	var doll = z.get("paper_doll")
+	var x0 := 0
+	var y0 := 0
+	var x1 := img.get_width()
+	var y1 := img.get_height()
+	if doll and doll.has_method("visible_aabb_local"):
+		var aabb: Rect2 = doll.visible_aabb_local()
+		var corners := [
+			aabb.position,
+			aabb.position + Vector2(aabb.size.x, 0.0),
+			aabb.position + Vector2(0.0, aabb.size.y),
+			aabb.end,
+		]
+		var min_s := Vector2(99999.0, 99999.0)
+		var max_s := Vector2(-99999.0, -99999.0)
+		for lp in corners:
+			var sp: Vector2 = _pd_world_to_screen(night, doll.to_global(lp))
+			min_s.x = minf(min_s.x, sp.x)
+			min_s.y = minf(min_s.y, sp.y)
+			max_s.x = maxf(max_s.x, sp.x)
+			max_s.y = maxf(max_s.y, sp.y)
+		x0 = clampi(int(floor(min_s.x)) - 4, 0, img.get_width() - 2)
+		y0 = clampi(int(floor(min_s.y)) - 4, 0, img.get_height() - 2)
+		x1 = clampi(int(ceil(max_s.x)) + 4, x0 + 2, img.get_width())
+		y1 = clampi(int(ceil(max_s.y)) + 4, y0 + 2, img.get_height())
+	else:
+		var crop := _pd_crop_around(img, night, z, 90, 110, 90.0)
+		img = crop
+		x0 = 0
+		y0 = 0
+		x1 = img.get_width()
+		y1 = img.get_height()
+	var region := img.get_region(Rect2i(x0, y0, x1 - x0, y1 - y0))
+	var h := region.get_height()
+	if h < 2:
+		return region
+	var scale := 300.0 / float(h)
+	var nw := maxi(int(round(float(region.get_width()) * scale)), 2)
+	var nh := 300
+	region.resize(nw, nh, Image.INTERPOLATE_NEAREST)
+	return region
+
+
+func _pd_qa_crop(night: Node, z: Node, _prone: bool) -> Image:
+	## Tight AABB around the posed doll, including the ground line, then
+	## nearest-scale so each frame is ~300px tall. Do not re-place — that
+	## calls _sync_paper_doll and resets the clip.
 	_pd_face_barricade(z)
 	_pd_hide_bars(z)
 	_pd_gameplay_cam(night)
+	## Gibs sit at the origin and inflate the crawl/topple crop into a
+	## disconnected-jeans read. Hide them for the posed clip sheets.
+	for g in get_tree().get_nodes_in_group("zombie_leg_gibs"):
+		if g is CanvasItem:
+			(g as CanvasItem).visible = false
 	var img := await _pd_grab()
-	if prone:
-		return _pd_crop_around(img, night, z, 170, 130, 70.0)
-	return _pd_crop_around(img, night, z, 130, 150, 100.0)
+	return _pd_qa_tight_frame(img, night, z)
 
 
 func _pd_qa_sheet(night: Node, z: Node, clip: String, frames: int, filename: String, prone: bool) -> Dictionary:
@@ -4776,6 +4834,22 @@ func _pd_qa_sheet(night: Node, z: Node, clip: String, frames: int, filename: Str
 		if doll:
 			doll.pose_at(clip, u)
 			_pd_freeze_zombie(z)
+			if i == 0 or i == nframes - 1 or clip in ["crawl", "fall_down", "death"]:
+				var hip: Node2D = doll.get_node_or_null("Hip")
+				if hip:
+					var sole_spr: Sprite2D = doll._remaining_shin_sprite() if doll.has_method("_remaining_shin_sprite") else null
+					var sole_y := 0.0
+					if sole_spr:
+						sole_y = doll._sprite_lowest_local(sole_spr).y
+					print(
+						"QA ", clip, " u=", snapped(u, 0.01),
+						" hip=", hip.position, " rot=", snapped(hip.rotation, 0.01),
+						" lowest=", snapped(doll._lowest_local_y(), 0.1),
+						" sole=", snapped(sole_y, 0.1),
+						" torso=", snapped(doll._lowest_torso_head_y(), 0.1),
+						" aabb=", doll.visible_aabb_local(),
+						" z=", z.global_position
+					)
 			var w: Dictionary = doll.worst_joint_gap()
 			var gap := float(w.get("gap", 0.0))
 			if gap >= max_gap:
@@ -4808,6 +4882,8 @@ func _shot_paper_doll_qa_contact_sheets() -> void:
 	var z: Node = night.spawn_test_zombie("standard", lane)
 	await get_tree().process_frame
 	_pd_place(player, BarricadeSystem.DEFENSE_SPAWN_X, y)
+	if player:
+		player.visible = false
 	_pd_place(z, zx, y)
 	_pd_hide_bars(z)
 	_pd_gameplay_cam(night)
@@ -4815,7 +4891,7 @@ func _shot_paper_doll_qa_contact_sheets() -> void:
 
 	var reports: Array = []
 	reports.append(await _pd_qa_sheet(night, z, "idle", 6, "qa_idle.png", false))
-	reports.append(await _pd_qa_sheet(night, z, "walk", 8, "qa_walk.png", false))
+	reports.append(await _pd_qa_sheet(night, z, "walk", 6, "qa_walk.png", false))
 	reports.append(await _pd_qa_sheet(night, z, "attack", 6, "qa_attack.png", false))
 	reports.append(await _pd_qa_sheet(night, z, "flinch", 6, "qa_flinch.png", false))
 	reports.append(await _pd_qa_sheet(night, z, "death", 6, "qa_death.png", false))
@@ -4828,9 +4904,9 @@ func _shot_paper_doll_qa_contact_sheets() -> void:
 		g.ground_y = y + 2.0
 		if g.has_method("_rest_on_ground"):
 			g._rest_on_ground()
-	reports.append(await _pd_qa_sheet(night, z, "fall_down", 8, "qa_topple_near.png", true))
-	reports.append(await _pd_qa_sheet(night, z, "fall_down", 4, "qa_one_leg_near.png", true))
-	reports.append(await _pd_qa_sheet(night, z, "crawl", 8, "qa_crawl.png", true))
+	reports.append(await _pd_qa_sheet(night, z, "fall_down", 6, "qa_topple_near.png", true))
+	reports.append(await _pd_qa_sheet(night, z, "fall_down", 6, "qa_one_leg_near.png", true))
+	reports.append(await _pd_qa_sheet(night, z, "crawl", 6, "qa_crawl.png", true))
 	reports.append(await _pd_qa_sheet(night, z, "crawl_attack", 6, "qa_crawl_attack.png", true))
 	reports.append(await _pd_qa_sheet(night, z, "crawl_death", 6, "qa_crawl_death.png", true))
 
@@ -4852,8 +4928,8 @@ func _shot_paper_doll_qa_contact_sheets() -> void:
 		g3.ground_y = y + 2.0
 		if g3.has_method("_rest_on_ground"):
 			g3._rest_on_ground()
-	reports.append(await _pd_qa_sheet(night, z2, "fall_down", 8, "qa_topple_far.png", true))
-	reports.append(await _pd_qa_sheet(night, z2, "fall_down", 4, "qa_one_leg_far.png", true))
+	reports.append(await _pd_qa_sheet(night, z2, "fall_down", 6, "qa_topple_far.png", true))
+	reports.append(await _pd_qa_sheet(night, z2, "fall_down", 6, "qa_one_leg_far.png", true))
 
 	var lines: PackedStringArray = PackedStringArray()
 	lines.append("Paper-doll QA checklist (gameplay zoom contact sheets)")
