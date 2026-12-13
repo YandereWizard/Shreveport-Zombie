@@ -90,6 +90,22 @@ extends Resource
 @export var gib_scale: float = 1.0
 ## Uniform illustrated-wall extra. 1.0 leaves Airline Dr. / casino kits alone.
 @export var barrier_scale: float = 1.0
+## Grass Field: stack upright side-view segments instead of the 3/4 palisade.
+@export var barrier_side_view: bool = false
+## Hide the mid-field weapon flavor line ("Reliable 9mm...").
+@export var hide_weapon_flavor: bool = false
+## Contact-shadow alpha/size extra. 1.0 is Airline Dr.
+@export var shadow_strength: float = 1.0
+## If >= 0, HP bar sits this many px above the crown instead of 8× map scale.
+@export var hp_bar_gap_px: float = -1.0
+## If > 0, HP bar world Y is clamped so north bars stay under the title chip.
+@export var hp_bar_min_world_y: float = 0.0
+## If > 0, AUTO-FIRE button X. 0 keeps the default 820.
+@export var hud_auto_fire_x: float = 0.0
+## If > 0, AUTO-FIRE button Y. 0 keeps the default 616.
+@export var hud_auto_fire_y: float = 0.0
+## Extra world-X per spawn lane so a packed wave is not one column.
+@export var spawn_lane_x_step: float = 0.0
 ## Collapse the trap placement strip during NIGHT (it is locked anyway).
 @export var hide_trap_hud_at_night: bool = false
 

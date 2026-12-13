@@ -36,8 +36,9 @@ camera_zoom = 1.35
 camera_wide_zoom = 1.24
 camera_center = Vector2(816, 415)
 weave_amp = 36.0
-spawn_jitter = Vector2(48, 16)
-wall_stagger_px = 12.0
+spawn_jitter = Vector2(72, 22)
+spawn_lane_x_step = 48.0
+wall_stagger_px = 28.0
 wall_top = 388.0
 wall_section_h = 44.0
 trap_origin = Vector2(400, 396)
@@ -50,8 +51,8 @@ weapon_scale = {
 "pistol": 1.32,
 "revolver": 1.28,
 "luger_p08": 1.18,
-"hunting_rifle": 1.16,
-"shotgun": 1.3,
+"hunting_rifle": 1.08,
+"shotgun": 1.12,
 "uzi": 1.12,
 "mp5": 1.12,
 "grenade": 1.2
@@ -63,6 +64,13 @@ trap_scale = {
 }
 fx_scale = 1.7
 overlay_scale = 1.28
-gib_scale = 0.78
-barrier_scale = 1.4
+gib_scale = 0.62
+barrier_scale = 1.0
+barrier_side_view = true
+hide_weapon_flavor = true
+shadow_strength = 1.75
+hp_bar_gap_px = 3.0
+hp_bar_min_world_y = 208.0
+hud_auto_fire_x = 1008.0
+hud_auto_fire_y = 668.0
 hide_trap_hud_at_night = true

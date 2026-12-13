@@ -9930,11 +9930,22 @@ func _test_grass_field_map() -> void:
 		loc != null and absf(loc.camera_center.x - 816.0) < 0.5 and absf(loc.camera_center.y - 415.0) < 0.5,
 		str(loc.camera_center if loc else Vector2.ZERO)
 	)
-	_ok("grass_field_barrier_scale", loc != null and loc.barrier_scale > 1.25 and loc.barrier_scale < 1.65, "s=%s" % (loc.barrier_scale if loc else -1))
+	_ok("grass_field_barrier_scale", loc != null and loc.barrier_scale > 0.85 and loc.barrier_scale < 1.15, "s=%s" % (loc.barrier_scale if loc else -1))
+	_ok("grass_field_barrier_side_view", loc != null and loc.barrier_side_view)
+	_ok(
+		"grass_field_side_barrier_art",
+		ResourceLoader.exists("res://assets/sprites/barricade/grass_field_side_intact.png")
+		and ResourceLoader.exists("res://assets/sprites/barricade/grass_field_side_rubble.png")
+	)
+	_ok("grass_field_hide_weapon_flavor", loc != null and loc.hide_weapon_flavor)
+	_ok("grass_field_shadow_strength", loc != null and loc.shadow_strength > 1.2 and loc.shadow_strength < 2.0)
+	_ok("grass_field_hp_bar_gap", loc != null and loc.hp_bar_gap_px >= 0.0 and loc.hp_bar_gap_px < 8.0)
+	_ok("grass_field_hud_auto_fire_x", loc != null and loc.hud_auto_fire_x > 900.0)
 	_ok("grass_field_barbed_wire_mul", loc != null and loc.trap_scale_mul("barbed_wire") > 1.30)
 	_ok("grass_field_weave_36", loc != null and is_equal_approx(loc.weave_amp, 36.0))
-	_ok("grass_field_spawn_jitter", loc != null and is_equal_approx(loc.spawn_jitter.x, 48.0) and is_equal_approx(loc.spawn_jitter.y, 16.0))
-	_ok("grass_field_wall_stagger_12", loc != null and is_equal_approx(loc.wall_stagger_px, 12.0))
+	_ok("grass_field_spawn_jitter", loc != null and loc.spawn_jitter.x > 60.0 and loc.spawn_jitter.y > 18.0)
+	_ok("grass_field_spawn_lane_x_step", loc != null and loc.spawn_lane_x_step > 30.0)
+	_ok("grass_field_wall_stagger", loc != null and loc.wall_stagger_px > 20.0 and loc.wall_stagger_px < 40.0)
 	_ok("grass_field_trap_origin", loc != null and loc.trap_origin == Vector2(400.0, 396.0))
 	_ok("grass_field_trap_hud_y", loc != null and loc.trap_hud_y > 0.0 and loc.trap_hud_y < 80.0)
 	_ok("grass_field_wall_band", loc != null and loc.has_custom_wall_band() and is_equal_approx(loc.wall_top, 388.0))
@@ -9943,8 +9954,10 @@ func _test_grass_field_map() -> void:
 	_ok("residential_weave_untouched", res != null and is_equal_approx(res.resolved_weave_amp(), 22.0))
 	_ok("residential_not_sandbox", res != null and not res.sandbox)
 	_ok("residential_actor_scale_identity", res != null and is_equal_approx(res.survivor_scale, 1.0) and is_equal_approx(res.zombie_scale, 1.0) and is_equal_approx(res.dog_scale, 1.0))
-	_ok("residential_overlay_identity", res != null and is_equal_approx(res.overlay_scale, 1.0) and is_equal_approx(res.gib_scale, 1.0) and is_equal_approx(res.fx_scale, 1.0) and is_equal_approx(res.barrier_scale, 1.0))
+	_ok("residential_overlay_identity", res != null and is_equal_approx(res.overlay_scale, 1.0) and is_equal_approx(res.gib_scale, 1.0) and is_equal_approx(res.fx_scale, 1.0) and is_equal_approx(res.barrier_scale, 1.0) and not res.barrier_side_view)
 	_ok("residential_trap_hud_stays", res != null and not res.hide_trap_hud_at_night)
+	_ok("residential_flavor_stays", res != null and not res.hide_weapon_flavor)
+	_ok("residential_auto_fire_default", res != null and loc != null and is_equal_approx(res.hud_auto_fire_x, 0.0) and is_equal_approx(res.shadow_strength, 1.0))
 	_ok(
 		"residential_trap_origin_default",
 		TrapSystem.origin_for("residential") == TrapSystem.ORIGIN,
@@ -10070,6 +10083,14 @@ func _test_grass_field_map() -> void:
 	_ok("grass_field_trap_hud_hidden_night", trap_hud == null or trap_hud.visible == false)
 	var title_bg: Node = night.find_child("NightLabelBg", true, false)
 	_ok("grass_field_night_title_chip", title_bg != null)
+	var flavor: Node = night.find_child("WeaponFlavorLabel", true, false)
+	_ok("grass_field_weapon_flavor_hidden", flavor == null or flavor.visible == false)
+	var auto_btn: Control = night.find_child("AutoFireButton", true, false)
+	_ok(
+		"grass_field_auto_fire_clear_of_wall",
+		auto_btn != null and auto_btn.position.x >= 960.0,
+		"x=%s" % (auto_btn.position.x if auto_btn else -1)
+	)
 	night.queue_free()
 	await get_tree().process_frame
 	GameState.set_phase(GameState.Phase.MENU, "menu")

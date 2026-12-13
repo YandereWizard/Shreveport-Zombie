@@ -9,5 +9,5 @@
   ],
   "horizon_y": 318,
   "grass_y": 360,
-  "notes": "Sandbox scaling map: dusk sky, low tree-line, back fence, turf. No collision."
+  "notes": "Sandbox scaling map: dusk sky, low tree-line, back fence, turf. Side-view barricade segments. No collision on scenery."
 }

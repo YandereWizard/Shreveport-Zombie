@@ -663,6 +663,7 @@ static func _add_barricade(parent: Node2D, id: String, location_id: String) -> v
 	b.set("line_top", float(lay.top))
 	b.set("section_h", float(lay.section_h))
 	b.set("approach_dir", float(lay.get("approach_dir", 1.0)))
+	b.set("location_id", location_id)
 	var loc: LocationData = Catalog.get_location(location_id)
 	if loc:
 		b.set("kit_id", loc.barricade_kit_id)

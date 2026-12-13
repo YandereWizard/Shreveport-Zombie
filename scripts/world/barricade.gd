@@ -6,6 +6,16 @@ extends Node2D
 @export var section_h: float = BarricadeSystem.SECTION_HEIGHT
 @export var kit_id: String = ""
 @export var approach_dir: float = 1.0
+@export var location_id: String = ""
+
+## Waist-to-chest vs Convict at the same Y. Grass Field side-view only.
+const SIDE_HEIGHT_FRAC := 0.50
+const SIDE_STAGE_PATH := {
+	1: "res://assets/sprites/barricade/grass_field_side_intact.png",
+	2: "res://assets/sprites/barricade/grass_field_side_damaged.png",
+	3: "res://assets/sprites/barricade/grass_field_side_collapsing.png",
+	0: "res://assets/sprites/barricade/grass_field_side_rubble.png",
+}
 
 var visual: String = "intact"
 var pct: float = 100.0
@@ -169,8 +179,18 @@ func _apply_sections() -> void:
 					c.disabled = destroyed
 
 
+func _uses_side_stack() -> bool:
+	var id := location_id
+	if id == "" and GameState:
+		id = str(GameState.location_id)
+	return PerspectiveScale.barrier_side_view(id)
+
+
 func _apply_section_sprite(spr: Sprite2D, index: int, stage: int) -> void:
 	if spr == null:
+		return
+	if _uses_side_stack():
+		_apply_side_stack_sprite(spr, index, stage)
 		return
 	var kit := _kit()
 	var path := BarricadeSystem.section_sprite_path(index, stage, kit)
@@ -211,6 +231,53 @@ func _apply_section_sprite(spr: Sprite2D, index: int, stage: int) -> void:
 	spr.modulate = Color(1, 1, 1, 1)
 	if index == 0:
 		_ensure_ground_shadow()
+
+
+func _apply_side_stack_sprite(spr: Sprite2D, index: int, stage: int) -> void:
+	## One upright side-on segment per lane. No 3/4 shear, no shared canvas.
+	var path := str(SIDE_STAGE_PATH.get(stage, SIDE_STAGE_PATH[1]))
+	var tex: Texture2D = load(path) as Texture2D
+	var intact: Texture2D = load(str(SIDE_STAGE_PATH[1])) as Texture2D
+	spr.texture = tex
+	spr.visible = tex != null
+	spr.region_enabled = false
+	spr.centered = true
+	if tex == null:
+		return
+	var tw := float(tex.get_width())
+	var th := float(tex.get_height())
+	var holder := spr.get_parent() as Node2D
+	var y := holder.global_position.y if holder else BarricadeSystem.section_center_y(index, line_top, section_h)
+	var loc := PerspectiveScale.current_location(location_id)
+	var char_s := loc.character_scale if loc else 1.0
+	var surv := loc.actor_scale_mul("survivor") if loc else 1.0
+	var convict_h := ModelScale.HUMAN_STANDING_PX * char_s * PerspectiveScale.at_y(y) * surv
+	var target_h := convict_h * SIDE_HEIGHT_FRAC * PerspectiveScale.barrier_mul(location_id)
+	var ref := _texture_opaque_rect(intact if intact else tex)
+	var oh := ref.size.y if ref.size.y > 2.0 else th
+	var s := target_h / maxf(8.0, oh)
+	## Far lanes shrink a little more so the column does not read as a tower.
+	var lane_t := clampf(float(index) / maxf(1.0, float(BarricadeSystem.SECTION_COUNT - 1)), 0.0, 1.0)
+	s *= lerpf(0.90, 1.0, lane_t)
+	## Height is waist–chest; cap width so a wide PNG does not become a mound.
+	var s_x := s
+	var max_w := convict_h * 0.78
+	if tw * s_x > max_w:
+		s_x = max_w / tw
+	spr.scale = Vector2(s_x, s)
+	var opaque := _texture_opaque_rect(tex)
+	if opaque.size.x < 2.0 or opaque.size.y < 2.0:
+		opaque = Rect2(0, 0, tw, th)
+	## Plant the base on this lane's ground line.
+	var bottom := opaque.position.y + opaque.size.y
+	spr.position.y = -(bottom - th * 0.5) * s
+	## Slight north recession; stay a column, not a crate staircase.
+	var right := opaque.position.x + opaque.size.x
+	var lane_shift := -8.0 * float(BarricadeSystem.SECTION_COUNT - 1 - index)
+	spr.position.x = -40.0 - (right - tw * 0.5) * s_x + lane_shift
+	spr.z_index = -1 if stage <= 0 else 0
+	spr.modulate = Color(1, 1, 1, 1)
+	spr.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 
 
 func _apply_per_bay_sprite(spr: Sprite2D, index: int, stage: int, kit: BarricadeKit, tex: Texture2D, tw: float, th: float) -> void:

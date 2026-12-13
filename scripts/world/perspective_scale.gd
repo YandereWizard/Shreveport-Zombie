@@ -102,6 +102,11 @@ static func barrier_mul(location_id: String = "") -> float:
 	return loc.barrier_scale_mul()
 
 
+static func barrier_side_view(location_id: String = "") -> bool:
+	var loc := current_location(location_id)
+	return loc != null and loc.barrier_side_view
+
+
 static func map_character_scale(location_id: String = "") -> float:
 	## Shared rig scale only — never touches animation PNG sheets.
 	var loc_id := location_id

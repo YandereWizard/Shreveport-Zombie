@@ -11,10 +11,11 @@ import json
 from pathlib import Path
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageDraw
 
 ROOT = Path(__file__).resolve().parents[1]
 WORLD = ROOT / "assets" / "sprites" / "world"
+BARRIER = ROOT / "assets" / "sprites" / "barricade"
 W, H = 1280, 720
 ## Walkable combat band starts here; scenery stays strictly north of it.
 GRASS_Y = 360
@@ -79,12 +80,13 @@ def _sky_rgb(yy: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
 def _paint_hills(rgba: np.ndarray, xx: np.ndarray, yy: np.ndarray) -> None:
     ridge = HORIZON_Y + 8.0 * np.sin(xx.astype(np.float64) * 0.0068) + 5.0 * np.sin(xx.astype(np.float64) * 0.017 + 1.3)
     ridge += (_hash(xx // 24, np.zeros_like(xx), 71) - 0.5) * 6.0
-    ## Sit the hills on the grass so no sky stripe shows under the tree-line.
+    ## Dark canopy-shadow on the far turf. Keep it low and tree-colored so
+    ## it reads as distant ground, not a terrace colliding with the wall.
     hill = (yy >= ridge - 22) & (yy <= GRASS_Y - 2)
-    d = np.clip((yy.astype(np.float64) - (ridge - 22)) / 28.0, 0.0, 1.0)
-    rgba[..., 0] = np.where(hill, (np.clip(32.0 + 8.0 * d, 0, 255)).astype(np.uint8), rgba[..., 0])
-    rgba[..., 1] = np.where(hill, (np.clip(40.0 + 10.0 * d, 0, 255)).astype(np.uint8), rgba[..., 1])
-    rgba[..., 2] = np.where(hill, (np.clip(26.0 + 4.0 * d, 0, 255)).astype(np.uint8), rgba[..., 2])
+    d = np.clip((yy.astype(np.float64) - (ridge - 22)) / 40.0, 0.0, 1.0)
+    rgba[..., 0] = np.where(hill, (np.clip(22.0 + 8.0 * d, 0, 255)).astype(np.uint8), rgba[..., 0])
+    rgba[..., 1] = np.where(hill, (np.clip(30.0 + 12.0 * d, 0, 255)).astype(np.uint8), rgba[..., 1])
+    rgba[..., 2] = np.where(hill, (np.clip(16.0 + 6.0 * d, 0, 255)).astype(np.uint8), rgba[..., 2])
 
 
 def _paint_trees(rgba: np.ndarray, xx: np.ndarray, yy: np.ndarray) -> None:
@@ -95,8 +97,9 @@ def _paint_trees(rgba: np.ndarray, xx: np.ndarray, yy: np.ndarray) -> None:
     n2 = _hash(xx // 5, np.zeros_like(xx), 77)
     crown = HORIZON_Y - 14.0 - 12.0 * n0 - 7.0 * n1 - 4.0 * n2
     crown -= 6.0 * np.sin(xf * 0.028 + 0.4)
-    ## Fill down to the grass so the horizon stays a solid silhouette.
-    in_line = (yy >= crown) & (yy <= GRASS_Y - 4)
+    ## Thin horizon silhouette only — stop above the fence so north
+    ## barricade segments sit on grass, not inside the tree mass.
+    in_line = (yy >= crown) & (yy <= HORIZON_Y + 8)
     rgba[..., 0] = np.where(in_line, 20, rgba[..., 0])
     rgba[..., 1] = np.where(in_line, 28, rgba[..., 1])
     rgba[..., 2] = np.where(in_line, 18, rgba[..., 2])
@@ -111,9 +114,11 @@ def _paint_trees(rgba: np.ndarray, xx: np.ndarray, yy: np.ndarray) -> None:
 def _paint_fence(rgba: np.ndarray, xx: np.ndarray, yy: np.ndarray) -> None:
     """Low post-and-rail along the back of the grass, north of walkable y=388."""
     rail_y0, rail_y1 = 372, 384
-    post = (xx % 28) < 3
+    ## Stop short of the barricade column so posts don't collide with the wall.
+    west = xx < 900
+    post = ((xx % 28) < 3) & west
     in_post = post & (yy >= rail_y0 - 10) & (yy <= rail_y1 + 2)
-    in_rail = ((yy == rail_y0) | (yy == rail_y0 + 1) | (yy == rail_y1) | (yy == rail_y1 + 1)) & (yy < GRASS_Y + 30)
+    in_rail = west & ((yy == rail_y0) | (yy == rail_y0 + 1) | (yy == rail_y1) | (yy == rail_y1 + 1)) & (yy < GRASS_Y + 30)
     wood = in_post | in_rail
     rgba[..., 0] = np.where(wood, 58, rgba[..., 0])
     rgba[..., 1] = np.where(wood, 42, rgba[..., 1])
@@ -130,9 +135,8 @@ def _paint_bushes(rgba: np.ndarray, xx: np.ndarray, yy: np.ndarray) -> None:
         (210, 376, 14, 8),
         (430, 380, 16, 9),
         (640, 377, 20, 11),
-        (860, 379, 15, 8),
-        (1080, 376, 18, 10),
-        (1210, 381, 14, 8),
+        (760, 378, 14, 8),
+        (1188, 376, 16, 9),
     ]
     for cx, cy, rx, ry in spots:
         dx = (xx.astype(np.float64) - cx) / float(rx)
@@ -170,6 +174,73 @@ def far_plane(scene: Image.Image) -> Image.Image:
     return Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8), "RGBA")
 
 
+def _bag(draw: ImageDraw.ImageDraw, cx: float, cy: float, rx: float, ry: float, fill: tuple, outline: tuple) -> None:
+    box = [cx - rx, cy - ry, cx + rx, cy + ry]
+    draw.ellipse(box, fill=fill, outline=outline, width=2)
+    ## Highlight stitch so it reads as a sandbag, not a blob.
+    draw.arc([cx - rx * 0.7, cy - ry * 0.55, cx + rx * 0.7, cy + ry * 0.15], 200, 340, fill=outline, width=1)
+
+
+def paint_side_barrier(stage: str) -> Image.Image:
+    """Compact upright sandbag fighting position. Waist-high, not a mound."""
+    w, h = 96, 64
+    im = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    outline = (28, 18, 12, 255)
+    wood_d = (62, 38, 22, 255)
+    wood = (102, 68, 38, 255)
+    wood_l = (138, 96, 58, 255)
+    bag = (176, 138, 86, 255)
+    bag_d = (124, 92, 54, 255)
+    rubble = stage == "rubble"
+    collapsing = stage == "collapsing"
+    damaged = stage == "damaged"
+
+    d.ellipse([10, 55, 86, 63], fill=(18, 12, 8, 72 if not rubble else 44))
+
+    if rubble:
+        _bag(d, 32, 54, 16, 7, bag_d, outline)
+        _bag(d, 56, 55, 15, 6, bag, outline)
+        d.rectangle([38, 52, 58, 58], fill=wood_d, outline=outline, width=1)
+        return im
+
+    post_top = 16 if not collapsing else 26
+    d.rectangle([10, post_top, 18, 58], fill=wood_d, outline=outline, width=2)
+    d.rectangle([12, post_top + 2, 16, 56], fill=wood_l)
+    d.rectangle([78, post_top, 86, 58], fill=wood_d, outline=outline, width=2)
+    d.rectangle([80, post_top + 2, 84, 56], fill=wood_l)
+
+    plank_top = 32 if not collapsing else 38
+    d.rectangle([16, plank_top, 80, 58], fill=wood, outline=outline, width=2)
+    d.line([(18, plank_top + 5), (78, plank_top + 5)], fill=wood_l, width=2)
+
+    bags = [
+        (30, 48, 16, 8),
+        (48, 50, 15, 7),
+        (66, 48, 15, 8),
+        (38, 34, 14, 7),
+        (58, 33, 14, 8),
+    ]
+    if damaged:
+        bags = bags[:-1]
+    if collapsing:
+        bags = [
+            (32, 50, 16, 7),
+            (52, 52, 14, 6),
+            (44, 38, 13, 6),
+        ]
+    for cx, cy, rx, ry in bags:
+        _bag(d, cx, cy, rx, ry, bag if int(cx) % 22 > 8 else bag_d, outline)
+
+    return im
+
+
+def emit_side_barriers() -> None:
+    BARRIER.mkdir(parents=True, exist_ok=True)
+    for stage in ("intact", "damaged", "collapsing", "rubble"):
+        save(paint_side_barrier(stage), BARRIER / f"grass_field_side_{stage}.png")
+
+
 def emit() -> dict:
     WORLD.mkdir(parents=True, exist_ok=True)
     turf = grass_plane()
@@ -178,12 +249,13 @@ def emit() -> dict:
     save(scene, WORLD / "grass_field_ground.png")
     save(scene, WORLD / "grass_field_scene.png")
     save(far, WORLD / "grass_field_far.png")
+    emit_side_barriers()
     meta = {
         "size": [W, H],
         "layers": ["grass_field_far", "grass_field_ground"],
         "horizon_y": HORIZON_Y,
         "grass_y": GRASS_Y,
-        "notes": "Sandbox scaling map: dusk sky, low tree-line, back fence, turf. No collision.",
+        "notes": "Sandbox scaling map: dusk sky, low tree-line, back fence, turf. Side-view barricade segments. No collision on scenery.",
     }
     (WORLD / "grass_field_art.json").write_text(json.dumps(meta, indent=2) + "\n")
     print("wrote", (WORLD / "grass_field_art.json").relative_to(ROOT))

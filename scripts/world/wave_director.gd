@@ -123,6 +123,8 @@ func _spawn(type_id: String, lane: int, force_sprinter: bool = false) -> void:
 		var loc: LocationData = Catalog.get_location(loc_id)
 		if loc:
 			jitter = loc.spawn_jitter_offset()
+			if loc.spawn_lane_x_step > 0.5:
+				jitter.x += float(spawn_lane) * loc.spawn_lane_x_step
 	if BarricadeSystem.is_dual_lane(loc_id):
 		var ad := BarricadeSystem.approach_dir_for(loc_id, bid)
 		jitter.x = ad * absf(jitter.x)

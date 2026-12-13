@@ -649,10 +649,12 @@ func _refresh_ground_shadow() -> void:
 	ground_shadow.visible = true
 	ground_shadow.position = Vector2(0.0, 2.0)
 	var extra := 1.35 if downed else 1.0
+	var loc := PerspectiveScale.current_location()
+	var stren := loc.shadow_strength if loc and loc.shadow_strength > 0.01 else 1.0
 	ground_shadow.scale = ModelScale.shadow_scale(
-		rendered_standing_height() * PerspectiveScale.map_character_scale(), extra
+		rendered_standing_height() * PerspectiveScale.map_character_scale(), extra * stren
 	)
-	ground_shadow.modulate = Color(0.05, 0.04, 0.03, 0.45 if not downed else 0.28)
+	ground_shadow.modulate = Color(0.05, 0.04, 0.03, clampf((0.45 if not downed else 0.28) * stren, 0.12, 0.78))
 
 
 func _suppress_baked_reload_body() -> void:

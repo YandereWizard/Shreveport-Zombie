@@ -129,8 +129,9 @@ func _process(_d: float) -> void:
 	var w: WeaponData = GameState.effective_weapon(str(rt.get("weapon", "pistol")))
 	if w:
 		ammo_label.text = ammo_readout(w, rt)
-		weapon_label.text = w.description
-		weapon_label.size = Vector2(320, 72)
+		if weapon_label and weapon_label.visible:
+			weapon_label.text = w.description
+			weapon_label.size = Vector2(320, 72)
 		_refresh_mag_bar(w, rt)
 	_refresh_uzi_upgrades(w)
 	_refresh_auto_fire_button()
@@ -143,18 +144,19 @@ func _process(_d: float) -> void:
 		survived % 60,
 		GameState.xp_total,
 	]
-	var bids: Array = GameState.barricades.keys()
-	if bids.size() > 0:
-		var parts: Array = []
-		for b in bids:
-			var bid := str(b)
-			var segs: Array = []
-			for i in range(BarricadeSystem.SECTION_COUNT):
-				segs.append("%d" % int(GameState.barricade_section_hp(bid, i)))
-			var gap := GameState.barricade_gap_index(bid)
-			var gap_txt := " GAP%d" % (gap + 1) if gap >= 0 else ""
-			parts.append("%s [%s]%s" % [bid, " ".join(segs), gap_txt])
-		bar_label.text = "  |  ".join(parts)
+	if bar_label and bar_label.visible:
+		var bids: Array = GameState.barricades.keys()
+		if bids.size() > 0:
+			var parts: Array = []
+			for b in bids:
+				var bid := str(b)
+				var segs: Array = []
+				for i in range(BarricadeSystem.SECTION_COUNT):
+					segs.append("%d" % int(GameState.barricade_section_hp(bid, i)))
+				var gap := GameState.barricade_gap_index(bid)
+				var gap_txt := " GAP%d" % (gap + 1) if gap >= 0 else ""
+				parts.append("%s [%s]%s" % [bid, " ".join(segs), gap_txt])
+			bar_label.text = "  |  ".join(parts)
 
 
 func ammo_readout(w: WeaponData, rt: Dictionary) -> String:
@@ -256,6 +258,17 @@ func _apply_night_title_chip(root: Control) -> void:
 
 func _apply_location_hud_lift(root: Control) -> void:
 	var loc: LocationData = Catalog.get_location(str(GameState.location_id)) if Catalog and GameState else null
+	if loc and loc.hide_weapon_flavor and weapon_label:
+		weapon_label.visible = false
+		weapon_label.text = ""
+	if loc and loc.hide_weapon_flavor and bar_label:
+		bar_label.visible = false
+		bar_label.text = ""
+	if loc and auto_fire_button:
+		if loc.hud_auto_fire_x > 8.0:
+			auto_fire_button.position.x = loc.hud_auto_fire_x
+		if loc.hud_auto_fire_y > 8.0:
+			auto_fire_button.position.y = loc.hud_auto_fire_y
 	var lift := loc.hud_lift_px if loc else 0.0
 	if lift <= 0.01 or root == null:
 		return
