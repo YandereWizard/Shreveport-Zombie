@@ -4326,6 +4326,19 @@ func _pd_gameplay_cam(night: Node) -> void:
 	cam.make_current()
 
 
+func _pd_close_cam(night: Node, target: Node, zoom: float = 2.35, y_off: float = -70.0) -> void:
+	var cam: Camera2D = night.get_node_or_null("Camera2D")
+	if cam == null or target == null:
+		return
+	cam.set_process(false)
+	cam.offset = Vector2.ZERO
+	var p: Vector2 = (target as Node2D).global_position
+	cam.position = Vector2(p.x, p.y + y_off)
+	cam.zoom = Vector2(zoom, zoom)
+	cam.enabled = true
+	cam.make_current()
+
+
 func _pd_place(n: Node, x: float, y: float) -> void:
 	if n == null:
 		return
@@ -4423,6 +4436,14 @@ func _shot_paper_doll_walk_strip() -> void:
 		_pd_hide_bars(z)
 		frames.append(await _pd_grab())
 	_pd_stitch(frames, "paperdoll_walk_cycle_strip.png")
+	## Close-up of mid-stride for silhouette/seam inspection.
+	if z.get("paper_doll") and z.paper_doll.player:
+		z.paper_doll.player.seek(0.24, true)
+		z.paper_doll._force_ground_contact()
+	_pd_place(z, zx, y)
+	_pd_close_cam(night, z, 2.15)
+	_pd_hide_bars(z)
+	await _save_shot("paperdoll_walk_close.png")
 	night.queue_free()
 	await get_tree().process_frame
 
@@ -4462,6 +4483,10 @@ func _shot_paper_doll_leg_sequence() -> void:
 		_pd_gameplay_cam(night)
 		_pd_hide_bars(z)
 	await _save_shot("paperdoll_03_leg_tumbling.png")
+	_pd_close_cam(night, z, 2.15)
+	_pd_hide_bars(z)
+	await _save_shot("paperdoll_tumbling_close.png")
+	_pd_gameplay_cam(night)
 
 	for i in range(90):
 		await get_tree().process_frame
@@ -4497,6 +4522,10 @@ func _shot_paper_doll_leg_sequence() -> void:
 		z.paper_doll._force_ground_contact()
 		z.paper_doll._apply_clip_visibility()
 	await _save_shot("paperdoll_04_leg_resting_beside_crawler.png")
+	_pd_close_cam(night, z, 2.45, -18.0)
+	_pd_hide_bars(z)
+	await _save_shot("paperdoll_crawler_close.png")
+	_pd_gameplay_cam(night)
 
 	z.hp = 1.0
 	z.take_hit(Catalog.get_weapon("pistol"), "body", 1)

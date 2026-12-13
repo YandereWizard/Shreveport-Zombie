@@ -4530,10 +4530,15 @@ func _test_paper_doll_dismember() -> void:
 		var aabb_bottom: float = part_gib.global_position.y
 		if part_gib.has_method("_local_aabb"):
 			aabb_bottom = part_gib.global_position.y + part_gib._local_aabb().end.y
+		var lowest: float = aabb_bottom
+		if part_gib.has_method("_global_max_y"):
+			lowest = part_gib._global_max_y()
 		_ok(
 			"paper_doll_gib_rests_on_lane",
-			absf(aabb_bottom - (gy + 2.0)) <= 10.0 or absf(part_gib.global_position.y - gy) <= 12.0,
-			"gib_y=%s gy=%s bottom=%s" % [part_gib.global_position.y, gy, aabb_bottom]
+			absf(lowest - (gy + 2.0)) <= 10.0
+			or absf(aabb_bottom - (gy + 2.0)) <= 10.0
+			or absf(part_gib.global_position.y - gy) <= 12.0,
+			"gib_y=%s gy=%s bottom=%s lowest=%s" % [part_gib.global_position.y, gy, aabb_bottom, lowest]
 		)
 
 	## Generic detach API: arm hides without forcing crawl.

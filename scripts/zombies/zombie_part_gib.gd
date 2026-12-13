@@ -22,6 +22,7 @@ var variant_tint: Color = Color.WHITE
 var _blood_vel: Array = []
 var _blood_root: Node2D
 var _rest_rot: float = 1.5708
+var _rest_y: float = 0.0
 
 
 static func spawn(
@@ -57,6 +58,7 @@ func setup(origin: Transform2D, sprites: Array, impulse: Vector2, spin: float, p
 	velocity = impulse
 	angular_velocity = spin
 	ground_y = p_ground_y
+	_rest_y = p_ground_y
 	grounded = false
 	age = 0.0
 	z_index = 55
@@ -170,16 +172,17 @@ func _rest_on_ground() -> void:
 	grounded = true
 	velocity.y = 0.0
 	angular_velocity = 0.0
-	## Zero the copied walk-pose bend so thigh+shin lie along the ground
-	## instead of a planted pivot with the sneaker kicking up.
+	## Straighten so the whole limb lies along the ground (hip/blood at one
+	## end, sneaker at the other) instead of keeping the walk-pose knee bend.
 	for c in get_children():
 		if c == _blood_root or not (c is Sprite2D):
 			continue
 		(c as Sprite2D).rotation = 0.0
 	rotation = _rest_rot
-	## Pivot on the lane line (same contract as ZombieLegGib). AABB planting
-	## lifted the jeans because the copied world-scale inflated max Y.
-	global_position.y = ground_y
+	## Plant the lowest pixel of the posed sprite on the lane.
+	var bottom := _global_max_y()
+	global_position.y += ground_y - bottom
+	_rest_y = global_position.y
 
 
 func displayed_long_px() -> float:
@@ -198,7 +201,7 @@ func _process(delta: float) -> void:
 	else:
 		velocity.x = move_toward(velocity.x, 0.0, SLIDE_FRICTION * delta)
 		global_position.x += velocity.x * delta
-		global_position.y = ground_y
+		global_position.y = _rest_y
 	if _blood_root:
 		var kids := _blood_root.get_children()
 		for i in range(mini(kids.size(), _blood_vel.size())):
