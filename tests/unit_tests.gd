@@ -4228,8 +4228,11 @@ func _test_leg_shot_knockdown_and_crawl() -> void:
 	var saw_stun := false
 	var saw_fall := false
 	var saw_crawl := false
+	var max_tilt := 0.0
 	for i in range(90):
 		await get_tree().physics_frame
+		if z.sprite:
+			max_tilt = maxf(max_tilt, absf(z.sprite.rotation))
 		if z.anim_sm:
 			var clip := str(z.anim_sm.current_animation())
 			if clip == "leg_stun":
@@ -4241,7 +4244,7 @@ func _test_leg_shot_knockdown_and_crawl() -> void:
 		if z.is_crawling():
 			break
 	_ok("leg_sequence_stun", saw_stun)
-	_ok("leg_sequence_fall_down", saw_fall)
+	_ok("leg_sequence_sheet_fall", saw_fall or max_tilt > 0.35, "tilt=%s" % max_tilt)
 	_ok("leg_sequence_enters_crawl", z.is_crawling() and saw_crawl, "posture=%s anim=%s" % [z.posture, z.anim_sm.current_animation() if z.anim_sm else ""])
 	_ok("knockdown_severs_leg", z.leg_severed)
 	_ok("one_leg_no_overlay", z.overlay_gore_hidden())
@@ -4393,14 +4396,14 @@ func _test_leg_shot_knockdown_and_crawl() -> void:
 
 
 func _test_paper_doll_dismember() -> void:
-	_ok("paper_doll_flag_default_on", GameState.use_paper_doll_skinny == true)
-	_ok("paper_doll_uses_skinny_set", ZombiePaperDoll.should_use("standard") and ZombiePaperDoll.should_use("skinny"))
+	_ok("paper_doll_flag_default_off", GameState.use_paper_doll_skinny == false)
 	_ok("paper_doll_skips_hoodie", not ZombiePaperDoll.should_use("hoodie_skinny"))
 	_ok("paper_doll_skips_heavy", not ZombiePaperDoll.should_use("heavy"))
 	_ok("paper_doll_skips_dog", not ZombiePaperDoll.should_use("zombie_dog"))
 	GameState.use_paper_doll_skinny = false
 	_ok("paper_doll_flag_off", not ZombiePaperDoll.should_use("standard"))
 	GameState.use_paper_doll_skinny = true
+	_ok("paper_doll_uses_skinny_set", ZombiePaperDoll.should_use("standard") and ZombiePaperDoll.should_use("skinny"))
 
 	var head_tex: Texture2D = load("res://assets/sprites/zombies/paper_doll/head.png")
 	var torso_tex: Texture2D = load("res://assets/sprites/zombies/paper_doll/torso.png")
@@ -4626,7 +4629,7 @@ func _test_paper_doll_dismember() -> void:
 		_ok("paper_doll_toggle_off_shows_sheet", sheet_z.sprite.visible == true)
 	if sheet_z:
 		sheet_z.queue_free()
-	GameState.use_paper_doll_skinny = true
+	GameState.use_paper_doll_skinny = false
 
 	night.queue_free()
 	await get_tree().process_frame

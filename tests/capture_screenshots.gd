@@ -4286,6 +4286,98 @@ func _shot_scene(path: String, filename: String, select_id: String = "") -> void
 	await get_tree().process_frame
 
 
+func capture_sheet_fall(args: PackedStringArray) -> void:
+	var i := args.find("--out")
+	if i >= 0 and i + 1 < args.size():
+		out_dir = args[i + 1]
+	DirAccess.make_dir_recursive_absolute(out_dir)
+	DirAccess.make_dir_recursive_absolute(out_dir.path_join("qa_frames"))
+	GameState.test_mode = true
+	GameState.use_paper_doll_skinny = false
+	var pack := _pd_night()
+	GameState.use_paper_doll_skinny = false
+	var night: Node = pack["night"]
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_hide_night_chrome(night)
+	var lane := 3
+	var y: float = BarricadeSystem.section_center_y(lane)
+	var zx: float = BarricadeSystem.BARRICADE_X - 220.0
+	var player: Node = _pd_player(night)
+	_pd_place(player, BarricadeSystem.DEFENSE_SPAWN_X, y)
+	if player:
+		player.visible = false
+	var z: Node = night.spawn_test_zombie("standard", lane)
+	await get_tree().process_frame
+	_pd_place(z, zx, y)
+	_pd_hide_bars(z)
+	_pd_face_barricade(z)
+	_pd_freeze_zombie(z)
+	if z.sprite and z.sprite.sprite_frames:
+		z.sprite.animation = "walk_right"
+		z.sprite.frame = 2
+		z.sprite.pause()
+		z.sprite.flip_h = false
+	z._remember_sheet_fall_frame()
+	_pd_aim_gameplay_cam(night, z.global_position + Vector2(20.0, -90.0))
+	var origin_s: Vector2 = _pd_world_to_screen(night, z.global_position)
+	var phases := [0.0, 0.42, 0.62, 0.78, 0.88, 0.94, 1.0, 1.0]
+	var gib: Node = ZombieLegGib.spawn(z, z.global_position + Vector2(-18.0, -36.0), Vector2(-72.0, -250.0), -6.5, y + 2.0, "skinny")
+	if gib:
+		gib.set_process(false)
+	var crops: Array = []
+	for n in range(phases.size()):
+		var u := float(phases[n])
+		if n == 0:
+			z._clear_sheet_fall_visual()
+			z.sprite.animation = "walk_right"
+			z.sprite.frame = 2
+			z.sprite.pause()
+		else:
+			z.pose_sheet_fall(u)
+		if gib:
+			var t := clampf(u, 0.0, 1.0)
+			if n == 0:
+				gib.visible = false
+			elif t >= 0.92 or n >= 6:
+				gib.visible = true
+				gib.global_position = z.global_position + Vector2(-78.0, 2.0)
+				gib.rotation = 0.0
+				if gib.has_method("_rest_on_ground"):
+					gib._rest_on_ground()
+			else:
+				gib.visible = true
+				var hop := sin(t * PI) * 52.0
+				gib.global_position = z.global_position + Vector2(-20.0 - t * 70.0, -hop)
+				gib.rotation = -t * 5.2
+		await get_tree().process_frame
+		var img := await _pd_grab()
+		var crop := _sheet_fall_window(img, origin_s)
+		if crop:
+			crop.save_png(out_dir.path_join("qa_frames/sheet_fall_%d.png" % n))
+			print("saved sheet_fall_", n, " ", crop.get_width(), "x", crop.get_height(), " u=", u)
+		crops.append(crop)
+	_pd_stitch(crops, "qa_sheet_fall.png")
+	print("SHEET FALL written to ", out_dir)
+	get_tree().quit(0)
+
+
+func _sheet_fall_window(img: Image, origin_s: Vector2) -> Image:
+	if img == null:
+		return null
+	var x0 := int(round(origin_s.x)) - 200
+	var y0 := int(round(origin_s.y)) - 230
+	var w := 460
+	var h := 280
+	x0 = clampi(x0, 0, img.get_width() - 2)
+	y0 = clampi(y0, 0, img.get_height() - 2)
+	w = mini(w, img.get_width() - x0)
+	h = mini(h, img.get_height() - y0)
+	var region := img.get_region(Rect2i(x0, y0, w, h))
+	region.resize(w * 2, h * 2, Image.INTERPOLATE_NEAREST)
+	return region
+
+
 func capture_paper_doll(args: PackedStringArray) -> void:
 	var i := args.find("--out")
 	if i >= 0 and i + 1 < args.size():

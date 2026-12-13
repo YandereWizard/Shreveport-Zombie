@@ -123,11 +123,14 @@ func _rest_on_ground() -> void:
 	## Origin is the sprite center while flying. Once it hits the lane,
 	## flatten the jeans and sit the bottom edge on ground_y so the prop
 	## does not hover at hip height.
+	var just_landed := not grounded
 	grounded = true
 	velocity.y = 0.0
 	angular_velocity = 0.0
 	rotation = 0.0
 	global_position.y = ground_y
+	if just_landed:
+		_spawn_land_puff()
 	var spr: Sprite2D = get_node_or_null("Sprite")
 	if spr == null or spr.texture == null:
 		return
@@ -161,3 +164,36 @@ func _process(delta: float) -> void:
 			d.modulate.a = fade
 		if age >= 0.55:
 			_blood_root.visible = false
+
+
+func _spawn_land_puff() -> void:
+	var parent: Node = get_parent()
+	if parent == null:
+		return
+	var dust := Sprite2D.new()
+	dust.name = "LegLandPuff"
+	dust.texture = SpriteFactory.blast_dust_texture()
+	dust.centered = true
+	dust.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	dust.global_position = global_position
+	dust.z_index = z_index + 1
+	dust.scale = Vector2(0.42, 0.28)
+	dust.modulate = Color(0.55, 0.42, 0.32, 0.75)
+	parent.add_child(dust)
+	var tw := dust.create_tween()
+	tw.tween_property(dust, "modulate:a", 0.0, 0.28)
+	tw.parallel().tween_property(dust, "scale", Vector2(0.9, 0.45), 0.28)
+	tw.finished.connect(dust.queue_free)
+	var drop := SpriteFactory.blood_droplet_texture()
+	for i in range(4):
+		var b := Sprite2D.new()
+		b.texture = drop
+		b.centered = true
+		b.scale = Vector2(0.8, 0.8)
+		b.z_index = z_index + 1
+		parent.add_child(b)
+		b.global_position = global_position + Vector2(randf_range(-8.0, 8.0), randf_range(-10.0, -2.0))
+		var tb := b.create_tween()
+		tb.tween_property(b, "position", b.position + Vector2(randf_range(-14.0, 14.0), randf_range(6.0, 16.0)), 0.22)
+		tb.parallel().tween_property(b, "modulate:a", 0.0, 0.22)
+		tb.finished.connect(b.queue_free)

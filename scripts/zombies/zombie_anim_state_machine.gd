@@ -58,6 +58,18 @@ func set_crawling(p_crawling: bool) -> void:
 		wound = "leg"
 
 
+func abort_to_crawl() -> void:
+	## Sheet fall finishes in ~0.35s. Drop the stun/fall one-shot so it cannot
+	## start the drawn fall row after the crawl handoff.
+	falling = false
+	crawling = true
+	running = false
+	wound = "leg"
+	one_shot = ""
+	one_shot_left = 0.0
+	_resume_locomotion()
+
+
 func set_wound(zone: String) -> void:
 	wound = zone
 

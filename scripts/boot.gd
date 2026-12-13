@@ -89,6 +89,12 @@ func _ready() -> void:
 		add_child(t)
 		await t.capture_two_arms(args)
 		return
+	if "--capture-sheet-fall" in args:
+		var t = load("res://tests/capture_screenshots.gd").new()
+		t.name = "ShotCapture"
+		add_child(t)
+		await t.capture_sheet_fall(args)
+		return
 	if "--capture-paper-doll" in args:
 		var t = load("res://tests/capture_screenshots.gd").new()
 		t.name = "ShotCapture"
