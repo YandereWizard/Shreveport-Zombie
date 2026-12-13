@@ -267,6 +267,17 @@ func run(args: PackedStringArray) -> void:
 		print("AGENT2 SHEETS written to ", out_dir)
 		get_tree().quit(0)
 		return
+	if "--uzi-verify" in args:
+		await _shot_caleb_weapon("uzi", "caleb_holding_uzi.png", false)
+		await _shot_caleb_weapon("uzi", "caleb_holding_illustrated_uzi.png", false)
+		await _shot_caleb_weapon("uzi", "caleb_firing_uzi.png", true)
+		await _shot_caleb_weapon("uzi", "caleb_firing_illustrated_uzi.png", true)
+		await _shot_grip_pose("uzi", WeaponGrip.POSE_AIM, "caleb_uzi_grip_idle.png")
+		await _shot_grip_pose("uzi", WeaponGrip.POSE_FIRE, "caleb_uzi_grip_fire.png")
+		await _shot_grip_pose("uzi", WeaponGrip.POSE_RELOAD, "caleb_uzi_grip_reload.png")
+		print("UZI VERIFY written to ", out_dir)
+		get_tree().quit(0)
+		return
 	await _shot_scene("res://scenes/ui/main_menu.tscn", "01_main_menu.png")
 	Net.host_game(24601)
 	Net.set_local_character("convict")
@@ -624,6 +635,9 @@ func _shot_caleb_bat(filename: String, swinging: bool) -> void:
 
 
 func _shot_caleb_weapon(weapon_id: String, filename: String, firing: bool) -> void:
+	if weapon_id == "uzi":
+		await _shot_uzi_hold_or_fire(filename, firing)
+		return
 	GameState.reset_run_economy()
 	GameState.test_mode = true
 	GameState.location_id = "residential"
@@ -687,6 +701,81 @@ func _shot_caleb_weapon(weapon_id: String, filename: String, firing: bool) -> vo
 			cam.make_current()
 	await get_tree().process_frame
 	await get_tree().create_timer(0.10).timeout
+	await _save_shot(filename)
+	night.queue_free()
+	await get_tree().process_frame
+
+
+func _shot_uzi_hold_or_fire(filename: String, firing: bool) -> void:
+	## Horizontal in-hand pose so the illustrated mag-hang plate reads as a
+	## compact SMG in Caleb's fist, not a punch-up overlay on a mashed zombie.
+	GameState.reset_run_economy()
+	GameState.test_mode = true
+	GameState.location_id = "residential"
+	GameState.night_index = 1
+	GameState.ensure_player(1, "convict")
+	GameState.unlock_weapon("uzi")
+	GameState.equip_weapon(1, "uzi")
+	var night: Node = load("res://scenes/world/night_defense.tscn").instantiate()
+	add_child(night)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var hud: Node = night.get_node_or_null("HUD")
+	if hud:
+		hud.visible = false
+	var grid: Node = night.get_node_or_null("TrapGrid")
+	if grid:
+		var trap_hud: Node = grid.get_node_or_null("TrapHud")
+		if trap_hud:
+			trap_hud.visible = false
+	var player: Node = null
+	for n in night.get_tree().get_nodes_in_group("players"):
+		player = n
+		break
+	var zombie: Node = null
+	if night.has_method("spawn_test_zombie"):
+		zombie = night.spawn_test_zombie("standard", 1)
+	if player:
+		player.global_position = Vector2(BarricadeSystem.DEFENSE_SPAWN_X, BarricadeSystem.section_center_y(1))
+		GameState.equip_weapon(int(player.peer_id), "uzi")
+		player.refresh_weapon_visual()
+		player.aim_angle = PI
+		player.facing = -1.0
+		player.reload_left = 0.0
+		player.test_weapon_lowered = false
+		player.test_force_pose = WeaponGrip.POSE_FIRE if firing else WeaponGrip.POSE_AIM
+		player.test_aim_point = player.global_position + Vector2(-280.0, 0.0)
+		if player.has_method("_sync_weapon_category"):
+			player._sync_weapon_category()
+		if zombie:
+			zombie.global_position = player.global_position + Vector2(-168.0, 10.0)
+			zombie.velocity = Vector2.ZERO
+			zombie.hp = 400.0
+			if zombie.has_method("_update_anim"):
+				zombie._update_anim(0.016)
+		if player.has_method("_update_anim"):
+			player._update_anim(0.0)
+		if player.has_method("_orient_weapon"):
+			player._orient_weapon()
+		if firing:
+			## Keep the in-hand SMG pose. notify_attack() would drop the arm
+			## into a punch/reload frame; the orange muzzle flash is the fire tell.
+			player.reload_left = 0.0
+			player.test_force_pose = WeaponGrip.POSE_FIRE
+			player.muzzle_flash = 0.55
+			if player.has_method("_update_anim"):
+				player._update_anim(0.0)
+			if player.has_method("_orient_weapon"):
+				player._orient_weapon()
+		var cam: Camera2D = night.get_node_or_null("Camera2D")
+		if cam:
+			cam.set_process(false)
+			cam.position = player.global_position + Vector2(-40.0, -28.0)
+			cam.zoom = Vector2(3.6, 3.6)
+			cam.enabled = true
+			cam.make_current()
+	await get_tree().process_frame
+	await get_tree().create_timer(0.12).timeout
 	await _save_shot(filename)
 	night.queue_free()
 	await get_tree().process_frame

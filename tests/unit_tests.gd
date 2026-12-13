@@ -1000,7 +1000,11 @@ func _test_pistol_visual_and_hunting_rifle() -> void:
 	_ok("pistol_aim_left_flag", player.is_weapon_aiming_left())
 	_ok("pistol_aim_left_not_upside_down", player.weapon_sprite != null and player.weapon_sprite.scale.x > 0.0 and player.weapon_sprite.scale.y < 0.0)
 	if player.flash:
-		_ok("muzzle_flash_at_barrel_tip", player.flash.position.x >= SpriteFactory.weapon_barrel_length("pistol") - 4.0, "fx=%s" % player.flash.position)
+		_ok(
+			"muzzle_flash_at_barrel_tip",
+			player.flash.position.x >= SpriteFactory.weapon_barrel_world_length("pistol") - 4.0,
+			"fx=%s" % player.flash.position
+		)
 	_ok("select_slot_2_rifle", player.select_loadout_slot(2) and str(player.equipped_weapon_id()) == "hunting_rifle")
 	player.refresh_weapon_visual()
 	_ok("rifle_visual_after_switch", player.weapon_sprite != null and player.weapon_sprite.texture == SpriteFactory.weapon_texture("hunting_rifle"))
@@ -9135,6 +9139,16 @@ func _test_one_handed_uzi() -> void:
 		float(uspec["barrel_tip"].x) > float(uspec["grip"].x) + 200.0,
 		str(uspec.get("barrel_tip"))
 	)
+	var uzi_barrel_world: float = SpriteFactory.weapon_barrel_world_length("uzi")
+	_ok(
+		"uzi_barrel_world_compact",
+		uzi_barrel_world >= 18.0 and uzi_barrel_world <= 30.0,
+		"px=%s" % uzi_barrel_world
+	)
+	_ok(
+		"uzi_flash_not_texture_pixels",
+		uzi_barrel_world < SpriteFactory.weapon_barrel_length("uzi") * 0.2
+	)
 	_ok(
 		"uzi_on_screen_band",
 		SpriteFactory.weapon_on_screen_length("uzi") >= SpriteFactory.UZI_ON_SCREEN_MIN
@@ -9266,6 +9280,25 @@ func _test_one_handed_uzi() -> void:
 			player.weapon_sprite != null and player.weapon_sprite.texture_filter == CanvasItem.TEXTURE_FILTER_LINEAR
 		)
 		_ok("uzi_grip_aligned", player.is_weapon_grip_aligned(), "err=%s" % player.grip_alignment_error())
+		player.aim_angle = PI
+		player.facing = -1.0
+		player._orient_weapon()
+		var palm: Vector2 = player.muzzle.global_position if player.muzzle else player.global_position
+		var tipg: Vector2 = player.barrel_tip_global()
+		_ok(
+			"uzi_barrel_tip_on_gun",
+			palm.distance_to(tipg) >= 16.0 and palm.distance_to(tipg) <= 32.0,
+			"d=%s palm=%s tip=%s" % [palm.distance_to(tipg), palm, tipg]
+		)
+		if player.flash:
+			_ok(
+				"uzi_flash_on_barrel",
+				player.flash.global_position.distance_to(tipg) < 3.0,
+				"flash=%s tip=%s" % [player.flash.global_position, tipg]
+			)
+		player.aim_angle = 0.0
+		player.facing = 1.0
+		player._orient_weapon()
 		_ok(
 			"uzi_held_length",
 			player.weapon_on_screen_length() >= SpriteFactory.UZI_ON_SCREEN_MIN

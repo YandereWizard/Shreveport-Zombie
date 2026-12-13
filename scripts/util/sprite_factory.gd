@@ -151,6 +151,20 @@ static func weapon_spec(id: String) -> Dictionary:
 	return WEAPON_SPEC["pistol"]
 
 
+static func weapon_barrel_world_length(id: String) -> float:
+	return weapon_barrel_length(id) * weapon_display_scale(id)
+
+
+static func weapon_muzzle_local(id: String, facing_left: bool) -> Vector2:
+	## Barrel tip relative to the palm, in world pixels (after display scale).
+	var spec := weapon_spec(id)
+	var vis := weapon_display_scale(id)
+	var delta: Vector2 = ((spec["barrel_tip"] as Vector2) - (spec["grip"] as Vector2)) * vis
+	if facing_left:
+		delta.y = -delta.y
+	return delta
+
+
 static func weapon_barrel_length(id: String) -> float:
 	var spec := weapon_spec(id)
 	return float((spec["barrel_tip"] as Vector2).x - (spec["grip"] as Vector2).x)

@@ -706,10 +706,9 @@ func is_weapon_aiming_left() -> bool:
 
 
 func barrel_tip_global() -> Vector2:
-	if flash and is_instance_valid(flash):
-		return flash.global_position
 	if muzzle:
-		return muzzle.global_position + Vector2.from_angle(aim_angle) * SpriteFactory.weapon_barrel_length(equipped_weapon_id()) * SpriteFactory.weapon_display_scale(equipped_weapon_id())
+		var wid := equipped_weapon_id()
+		return muzzle.to_global(SpriteFactory.weapon_muzzle_local(wid, ShootingFeel.aiming_left(aim_angle)))
 	return global_position
 
 
@@ -783,16 +782,16 @@ func _ensure_weapon_nodes() -> void:
 		weapon_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 		muzzle.add_child(weapon_sprite)
 	if flash == null:
-		flash = weapon_sprite.get_node_or_null("Flash")
-		if flash == null:
-			flash = muzzle.get_node_or_null("Flash")
+		flash = muzzle.get_node_or_null("Flash")
+		if flash == null and weapon_sprite:
+			flash = weapon_sprite.get_node_or_null("Flash")
 	if flash == null:
 		flash = Sprite2D.new()
 		flash.name = "Flash"
 		flash.centered = true
-		weapon_sprite.add_child(flash)
-	elif flash.get_parent() != weapon_sprite:
-		flash.reparent(weapon_sprite)
+		muzzle.add_child(flash)
+	elif flash.get_parent() != muzzle:
+		flash.reparent(muzzle)
 
 
 func _orient_weapon() -> void:
@@ -808,9 +807,6 @@ func _orient_weapon() -> void:
 				if SpriteFactory.weapon_uses_linear(wid)
 				else CanvasItem.TEXTURE_FILTER_NEAREST
 			)
-	var spec := SpriteFactory.weapon_spec(wid)
-	var grip: Vector2 = spec["grip"]
-	var tip: Vector2 = spec["barrel_tip"]
 	var left := ShootingFeel.aiming_left(aim_angle)
 	var w := Catalog.get_weapon(wid)
 	var melee := w != null and w.is_melee
@@ -844,7 +840,10 @@ func _orient_weapon() -> void:
 		else:
 			weapon_sprite.visible = true
 	if flash:
-		flash.position = tip - grip
+		## World-pixel offset from the palm. Do not use raw texture pixels —
+		## the illustrated Uzi plate is 717px wide and would throw the flash
+		## (and any tracer that tracks it) off the gun.
+		flash.position = SpriteFactory.weapon_muzzle_local(wid, left)
 		flash.centered = true
 		if melee or pose == WeaponGrip.POSE_RELOAD:
 			flash.visible = false
