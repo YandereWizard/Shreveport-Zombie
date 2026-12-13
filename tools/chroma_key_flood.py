@@ -175,6 +175,108 @@ def chroma_key_magenta_flood(rgb: np.ndarray) -> np.ndarray:
     return drop_orphan_specks(out, max_size=12)
 
 
+# Strict paper-white for illustrated plates. Cream shirts, white socks, and
+# white sneakers sit well below this (sneakers ~248,235,229) so a *border*
+# flood never punches interior clothing.
+WHITE_MIN = 242
+WHITE_CHROMA = 18
+
+
+def white_screen_mask(rgb: np.ndarray, white_min: int = WHITE_MIN, chroma: int = WHITE_CHROMA) -> np.ndarray:
+    """True paper-white pixels. Never matches cream shirts or off-white kicks."""
+    pix = rgb.astype(np.int16)
+    mn = pix.min(axis=2)
+    mx = pix.max(axis=2)
+    return (mn >= white_min) & ((mx - mn) <= chroma)
+
+
+def chroma_key_white_flood(
+    rgb: np.ndarray,
+    white_min: int = WHITE_MIN,
+    chroma: int = WHITE_CHROMA,
+    aa_px: int = 0,
+) -> np.ndarray:
+    """Key a pure-white plate with border flood-fill (no global white RGB key).
+
+    Interior white clothing is *not* connected to the crop border, so it
+    stays fully opaque. The 1–2px paper-white AA ring around the ink
+    outline is stripped afterward so it cannot glow on dark backdrops.
+    """
+    pix = rgb.astype(np.float32)
+    screen = white_screen_mask(rgb, white_min, chroma)
+    bg_mask = flood_from_border(screen)
+    alpha = np.ones(screen.shape, dtype=np.float32)
+    alpha[bg_mask] = 0.0
+    a8 = np.clip(np.rint(alpha * 255.0), 0, 255).astype(np.uint8)
+    a8 = np.where(bg_mask, 0, a8)
+    out = np.concatenate(
+        [np.clip(np.rint(pix), 0, 255).astype(np.uint8), a8[..., None]],
+        axis=2,
+    )
+    out[a8 == 0] = 0
+    out = fill_interior_rgba(out)
+    out = strip_outer_white_halo(out, dilate_px=2)
+    return drop_orphan_specks(out, max_size=16)
+
+
+def strip_outer_white_halo(rgba: np.ndarray, dilate_px: int = 6) -> np.ndarray:
+    """Eat the 1–2px paper-white AA fringe on the exterior silhouette.
+
+    JPEG / illustrator anti-alias mixes the black ink outline with the white
+    plate. Those light-grey pixels are not strict paper-white, so a border
+    flood stops on them and they glow against dark game backdrops.
+
+    This dilates the *already-transparent exterior* into light-grey /
+    near-white / bright-fringe pixels only (never into dark ink, never into
+    interior cream clothing sitting behind the outline). Remaining
+    semi-transparent outer pixels are un-premultiplied against white so any
+    leftover ink+paper mix goes dark instead of bright.
+    """
+    if rgba.size == 0:
+        return rgba
+    out = rgba.copy()
+    a = out[:, :, 3]
+    pix = out[:, :, :3].astype(np.float32)
+    luma = 0.2126 * pix[:, :, 0] + 0.7152 * pix[:, :, 1] + 0.0722 * pix[:, :, 2]
+    chroma = pix.max(axis=2) - pix.min(axis=2)
+    exterior = flood_from_border(a < 8)
+    # Paper-mix: high luma, *neutral* chroma. Dark ink / hair / outline skip
+    # this. Cream tee, sleeve, socks, and sneakers are warmer (chroma ~20–45)
+    # so a 1px clothing edge on the silhouette is not eaten.
+    light = (a > 0) & (luma >= 150.0) & (chroma <= 18.0)
+    # Semi-transparent pixels that still carry a bright (white-composited) RGB.
+    bright_fringe = (a > 0) & (a < 252) & (luma >= 140.0) & (chroma <= 22.0)
+    eat = np.zeros(a.shape, dtype=bool)
+    ext = exterior.copy()
+    steps = max(1, int(dilate_px))
+    for i in range(steps):
+        ring = binary_dilate(ext, 1) & ~ext
+        # Keep eating only neutral paper-mix. Cream clothing (higher chroma)
+        # stops the dilation so sneakers / tee / sleeve stay opaque.
+        take = ring & (light | (bright_fringe if i == 0 else False))
+        if not take.any():
+            break
+        eat |= take
+        ext |= take
+    out[eat] = 0
+
+    a_f = out[:, :, 3].astype(np.float32) / 255.0
+    pix = out[:, :, :3].astype(np.float32)
+    exterior2 = flood_from_border(out[:, :, 3] < 8)
+    outer = binary_dilate(exterior2, 2) & (out[:, :, 3] > 0)
+    fringe = outer & (a_f > 0.0) & (a_f < 0.97)
+    if fringe.any():
+        al = np.maximum(a_f, 1e-3)[..., None]
+        unmixed = np.clip((pix - (1.0 - al) * 255.0) / al, 0.0, 255.0)
+        pix = np.where(fringe[..., None], unmixed, pix)
+        luma2 = 0.2126 * pix[:, :, 0] + 0.7152 * pix[:, :, 1] + 0.0722 * pix[:, :, 2]
+        still_glow = fringe & (luma2 >= 190.0) & (a_f < 0.70)
+        out[:, :, :3] = np.clip(np.rint(pix), 0, 255).astype(np.uint8)
+        out[still_glow] = 0
+    out[out[:, :, 3] == 0] = 0
+    return out
+
+
 def fill_interior_rgba(
     rgba: np.ndarray,
     body_cut: int = BODY_CUT,

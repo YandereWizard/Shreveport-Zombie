@@ -353,13 +353,19 @@ const ARM_TEXTURES := {
 	LARGE_WEAPON: "res://assets/sprites/survivors/caleb_arm_large.png",
 	MELEE_WEAPON: "res://assets/sprites/survivors/caleb_arm_melee.png",
 }
-const ARM_PIVOT_PX := Vector2(72, 24)
+const ARM_PIVOT_PX := Vector2(90, 27)
 const ARM_TEX_SIZE := Vector2(96, 56)
-const ARM_PALM_PX := Vector2(34, 25)
-## Painted overlay sleeve is ~1.7× the torso arm in the 160px cell. Shrink
-## toward the shoulder pivot so the sleeve matches the body at 1× and at
-## Airline Dr. 2.28× (where the mismatch reads as a blocky coat).
-const ARM_OVERLAY_SCALE := 0.56
+const ARM_PALM_PX := Vector2(8, 28)
+## Human-arm thickness relative to the 160px body cell. ShoulderPivot still
+## carries the actor world scale (~2.28× on Airline Dr.). Weapons are a
+## sibling of the overlay and use actor_scale only — never this factor —
+## so shrinking the sleeve does not bury the pistol. Future characters
+## swap the 6×12 sheet + three 96×56 arm PNGs; same pivot / palm. The
+## illustrated left-pointing arm fills the 96×56 (sleeve on the right at
+## the pivot, fist on the left at the palm).
+const ARM_OVERLAY_SCALE := 0.60
+const ARM_OVERLAY_SCALE_MIN := 0.56
+const ARM_OVERLAY_SCALE_MAX := 0.65
 
 
 static func overlay_arm_scale(body_scale: float) -> float:

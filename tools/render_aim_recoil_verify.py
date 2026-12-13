@@ -18,9 +18,9 @@ OUT = Path("/opt/cursor/artifacts")
 SURV = ROOT / "assets" / "sprites" / "survivors"
 ART = ROOT / "art" / "weapons"
 CW = CH = 160
-ARM_PIVOT = (72.0, 24.0)
-ARM_PALM = (34.0, 25.0)
-SHOULDER_LARGE = (88.0, 54.0)
+ARM_PIVOT = (90.0, 27.0)
+ARM_PALM = (8.0, 28.0)
+SHOULDER_LARGE = (87.0, 46.0)
 KICK_PX = 18.0
 KICK_DEG = KICK_PX / 2.2
 

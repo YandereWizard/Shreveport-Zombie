@@ -31,11 +31,13 @@ CONTACT_PATH = Path("/opt/cursor/artifacts/zombie_dog_animation_sheet.png")
 SPRINT_REF = REF_DIR / "zombie_dog_sprint_chroma.jpg"
 POSES_REF = REF_DIR / "zombie_dog_poses_chroma.jpg"
 
-# Native-resolution cells. Painted withers is ~220 px; Godot downsamples at
-# Residential character_scale 2.28 so the hound stays sharp, never blocky.
+# Native-resolution cells. Painted withers is ~220 px. Packed at PACK_SCALE
+# so the GPU atlas is ~4× smaller (fixes Airline Dr. first-frame hitch);
+# world_scale uses target_standing so on-screen size stays the same.
 CELL_W = 384
 CELL_H = 288
 BASELINE = 264
+PACK_SCALE = 0.5
 SHEET_COLS = 6
 CX = CELL_W // 2
 
@@ -629,6 +631,24 @@ def build() -> dict:
     if fringe != 0:
         raise RuntimeError(f"green fringe pixels remain: {fringe}")
     sheet_img = Image.fromarray(sheet, "RGBA")
+    out_cell_w, out_cell_h = CELL_W, CELL_H
+    out_baseline = BASELINE
+    out_standing = int(target_standing)
+    if abs(PACK_SCALE - 1.0) > 1e-6:
+        nw = max(1, int(round(sheet_img.size[0] * PACK_SCALE)))
+        nh = max(1, int(round(sheet_img.size[1] * PACK_SCALE)))
+        sheet_img = sheet_img.resize((nw, nh), Image.Resampling.LANCZOS)
+        packed_arr = _strip_green_fringe(np.array(sheet_img.convert("RGBA"), dtype=np.uint8))
+        packed_arr[packed_arr[:, :, 3] < 18] = (0, 0, 0, 0)
+        fringe = _green_fringe(packed_arr)
+        if fringe != 0:
+            raise RuntimeError(f"green fringe after pack: {fringe}")
+        sheet_img = Image.fromarray(packed_arr, "RGBA")
+        out_cell_w = max(1, int(round(CELL_W * PACK_SCALE)))
+        out_cell_h = max(1, int(round(CELL_H * PACK_SCALE)))
+        out_baseline = int(round(BASELINE * PACK_SCALE))
+        out_standing = max(1, int(round(target_standing * PACK_SCALE)))
+        print(f"packed {PACK_SCALE}x -> {sheet_img.size} cell={out_cell_w}x{out_cell_h} standing={out_standing}")
     png_path = OUT_DIR / "zombie_dog_sheet.png"
     sheet_img.save(png_path, "PNG", optimize=True)
     print("wrote", png_path, sheet_img.size)
@@ -636,12 +656,12 @@ def build() -> dict:
     meta = {
         "set_id": "zombie_dog",
         "sheet": "res://assets/sprites/zombies/zombie_dog_sheet.png",
-        "cell_width": CELL_W,
-        "cell_height": CELL_H,
+        "cell_width": out_cell_w,
+        "cell_height": out_cell_h,
         "columns": SHEET_COLS,
         "rows": n_rows,
-        "baseline": BASELINE,
-        "target_standing": target_standing,
+        "baseline": out_baseline,
+        "target_standing": out_standing,
         "quadruped": True,
         "source": {
             "sprint": "tools/refs/zombie_dog_sprint_chroma.jpg",
@@ -667,8 +687,10 @@ def build() -> dict:
 def render_sheet_preview(sheet: Image.Image, packed: dict) -> Image.Image:
     """Compact labeled preview (cells downscaled) so the artifact stays readable."""
     disp_w, disp_h = 160, 120
-    scale_x = disp_w / float(CELL_W)
-    scale_y = disp_h / float(CELL_H)
+    cell_w = max(1, sheet.size[0] // SHEET_COLS)
+    cell_h = max(1, sheet.size[1] // 27)
+    scale_x = disp_w / float(cell_w)
+    scale_y = disp_h / float(cell_h)
     small = sheet.resize(
         (max(1, int(round(sheet.size[0] * scale_x))), max(1, int(round(sheet.size[1] * scale_y)))),
         Image.Resampling.LANCZOS,

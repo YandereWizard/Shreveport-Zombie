@@ -577,16 +577,16 @@ def paint_arm(kind: str) -> Image.Image:
         return int(round(x * scale)), int(round(y * scale))
 
     # Shoulder cap (pivot ~72,24) — round, sits in the socket.
-    d.ellipse([P(66, 12), P(86, 36)], fill=outline)
-    d.ellipse([P(68, 14), P(84, 34)], fill=plaid_d)
-    d.ellipse([P(70, 16), P(82, 32)], fill=plaid)
-    d.rectangle([P(70, 18), P(82, 21)], fill=plaid_h)
-    d.rectangle([P(71, 26), P(81, 28)], fill=plaid_x)
+    d.ellipse([P(68, 14), P(84, 34)], fill=outline)
+    d.ellipse([P(69, 15), P(83, 33)], fill=plaid_d)
+    d.ellipse([P(71, 17), P(81, 31)], fill=plaid)
+    d.rectangle([P(71, 19), P(81, 21)], fill=plaid_h)
+    d.rectangle([P(72, 26), P(80, 28)], fill=plaid_x)
 
     # Upper arm tapering toward the elbow.
-    sleeve = [P(78, 16), P(82, 32), P(46, 34), P(42, 18)]
+    sleeve = [P(78, 17), P(81, 31), P(46, 32), P(43, 18)]
     d.polygon(sleeve, fill=outline)
-    sleeve_i = [P(76, 18), P(80, 30), P(48, 32), P(44, 20)]
+    sleeve_i = [P(76, 19), P(79, 29), P(48, 30), P(45, 20)]
     d.polygon(sleeve_i, fill=plaid)
     # Plaid checks.
     for i, col in enumerate((plaid_h, plaid_d, plaid_x, plaid_h)):
@@ -627,26 +627,41 @@ def paint_arm(kind: str) -> Image.Image:
         d.ellipse([P(28, 24), P(36, 32)], fill=skin_h)
         d.ellipse([P(22, 28), P(30, 38)], fill=skin_d)
 
-    # Primary fist around palm (34, 25). Fingers wrap toward the muzzle (left).
+    # Primary fist around palm (34, 25). Sized for ARM_OVERLAY_SCALE 0.60
+    # so the hand reads as a human fist, not a second head.
     if kind != "melee":
-        d.ellipse([P(22, 16), P(40, 36)], fill=outline)
-        d.ellipse([P(24, 18), P(38, 34)], fill=skin)
-        d.ellipse([P(26, 20), P(34, 28)], fill=skin_h)
+        d.ellipse([P(24, 18), P(38, 34)], fill=outline)
+        d.ellipse([P(25, 19), P(36, 32)], fill=skin)
+        d.ellipse([P(27, 21), P(33, 27)], fill=skin_h)
         for i, (fx, fy, fw, fh) in enumerate(
-            ((22, 18, 28, 24), (20, 22, 26, 28), (21, 26, 27, 32), (24, 29, 30, 34))
+            ((24, 19, 29, 24), (22, 22, 27, 27), (23, 26, 28, 31), (26, 28, 31, 33))
         ):
             d.ellipse([P(fx, fy), P(fw, fh)], fill=skin if i % 2 == 0 else skin_d)
-        d.ellipse([P(28, 19), P(33, 23)], fill=nail)
-        d.ellipse([P(30, 22), P(38, 30)], fill=skin_d)
-        d.ellipse([P(32, 23), P(36, 28)], fill=skin)
+        d.ellipse([P(28, 20), P(32, 23)], fill=nail)
+        d.ellipse([P(30, 23), P(36, 29)], fill=skin_d)
+        d.ellipse([P(31, 24), P(35, 28)], fill=skin)
 
     # Downscale with box filter so it matches the illustrated (not 1-bit) body.
     out = im.resize((96, 56), Image.BOX)
     # Soften a hair then snap back so edges are painted, not rectangles.
     out = out.filter(ImageFilter.MedianFilter(size=3))
-    # Re-zero fully transparent noise.
+    # Re-zero fully transparent noise and any chroma-smear from the filter.
     arr = np.array(out)
     arr[arr[:, :, 3] < 18] = (0, 0, 0, 0)
+    r = arr[:, :, 0].astype(np.int16)
+    g = arr[:, :, 1].astype(np.int16)
+    b = arr[:, :, 2].astype(np.int16)
+    a = arr[:, :, 3]
+    mag = (
+        (a >= 40)
+        & (r > 140)
+        & (g < 110)
+        & (b > 48)
+        & (r > g + 40)
+        & (b > g - 12)
+        & (r - g > (g - b) + 20)
+    )
+    arr[mag] = (0, 0, 0, 0)
     # Guarantee the far-left 4 columns have no gunmetal (unit test).
     left = arr[:, :4]
     for y in range(left.shape[0]):

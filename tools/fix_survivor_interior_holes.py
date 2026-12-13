@@ -32,11 +32,21 @@ SHEETS = [
     SURVIVOR_DIR / "survivor_base_sheet.png",
     SURVIVOR_DIR / "survivor_dee_sheet.png",
     SURVIVOR_DIR / "survivor_roland_sheet.png",
+    SURVIVOR_DIR / "survivor_mike_sheet.png",
 ]
 ARMS = [
     SURVIVOR_DIR / "caleb_arm_small.png",
     SURVIVOR_DIR / "caleb_arm_large.png",
     SURVIVOR_DIR / "caleb_arm_melee.png",
+    SURVIVOR_DIR / "dee_arm_small.png",
+    SURVIVOR_DIR / "dee_arm_large.png",
+    SURVIVOR_DIR / "dee_arm_melee.png",
+    SURVIVOR_DIR / "roland_arm_small.png",
+    SURVIVOR_DIR / "roland_arm_large.png",
+    SURVIVOR_DIR / "roland_arm_melee.png",
+    SURVIVOR_DIR / "mike_arm_small.png",
+    SURVIVOR_DIR / "mike_arm_large.png",
+    SURVIVOR_DIR / "mike_arm_melee.png",
 ]
 
 

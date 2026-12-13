@@ -705,7 +705,7 @@ func _orient_weapon() -> void:
 	if weapon_sprite:
 		weapon_sprite.texture = SpriteFactory.weapon_texture(SpriteFactory.illustrated_visual_id(wid, pose))
 		weapon_sprite.texture_filter = SpriteFactory.weapon_filter(wid)
-		WeaponGrip.seat_overlay(weapon_sprite, wid, left)
+		WeaponGrip.seat_overlay(weapon_sprite, wid, left, 0.0, _arm_scale())
 		weapon_sprite.texture_filter = (
 			CanvasItem.TEXTURE_FILTER_LINEAR
 			if SpriteFactory.weapon_uses_linear(wid)

@@ -568,13 +568,24 @@ def process_sheet(
     print("wrote", path.name)
 
 
-def process_arm(path: Path) -> None:
+def process_arm(path: Path, chroma_restore: bool = True) -> None:
     arr = np.array(Image.open(path).convert("RGBA"))
+    mag = magenta_fringe_mask(arr)
+    if mag.any():
+        arr = arr.copy()
+        arr[mag] = (0, 0, 0, 0)
     arr = fill_interior_rgba(arr)
     arr = drop_orphan_specks(arr, max_size=6)
-    dirty = magenta_fringe_mask(arr) | contaminated_skin_mask(arr)
-    if dirty.any():
-        arr = inpaint_rgb_mask(arr, dirty, donor=arr, donor_cut=200)
+    # Caleb-only: olive/magenta leftover from the chroma plates. Variant arms
+    # are a recolor of that geometry — do not inpaint them back toward peach.
+    if chroma_restore:
+        dirty = magenta_fringe_mask(arr) | contaminated_skin_mask(arr)
+        if dirty.any():
+            arr = inpaint_rgb_mask(arr, dirty, donor=arr, donor_cut=200)
+            leftover = magenta_fringe_mask(arr)
+            if leftover.any():
+                arr = arr.copy()
+                arr[leftover] = (0, 0, 0, 0)
     Image.fromarray(arr, "RGBA").save(path)
     print("wrote", path.name, "opaque", int((arr[:, :, 3] > 20).sum()))
 
@@ -592,6 +603,10 @@ def load_hires_idle() -> list[np.ndarray]:
 
 
 def main() -> int:
+    illustrated = ROOT / "tools" / "refs" / "survivor_illustrated" / "body_sheet.jpg"
+    if illustrated.exists():
+        print("illustrated Convict template present — skip magenta pass2 / palette variants")
+        return 0
     authored = ensure_authored_sheet()
     hires_idle = load_hires_idle()
     pass1 = np.array(Image.open(PASS1_PATH).convert("RGBA")) if PASS1_PATH.exists() else None
@@ -599,8 +614,23 @@ def main() -> int:
     for name in ("caleb_arm_small.png", "caleb_arm_large.png", "caleb_arm_melee.png"):
         process_arm(SURVIVOR_DIR / name)
     rescued.main()
-    for name in ("survivor_dee_sheet.png", "survivor_roland_sheet.png"):
-        process_sheet(SURVIVOR_DIR / name, authored, False, None, None)
+    # Variants are the last writer. Do not re-process Dee/Roland/Mike here —
+    # fill_interior on palette-swapped cells used to flood arm sockets and
+    # punch accessory stamps into empty space.
+    for name in (
+        "dee_arm_small.png",
+        "dee_arm_large.png",
+        "dee_arm_melee.png",
+        "roland_arm_small.png",
+        "roland_arm_large.png",
+        "roland_arm_melee.png",
+        "mike_arm_small.png",
+        "mike_arm_large.png",
+        "mike_arm_melee.png",
+    ):
+        path = SURVIVOR_DIR / name
+        if path.exists():
+            process_arm(path, chroma_restore=False)
     print("pass2 cleanup: done")
     return 0
 

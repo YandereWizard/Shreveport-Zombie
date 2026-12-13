@@ -1,0 +1,15 @@
+{
+  "shoulder_anchor_px": [
+    87,
+    46
+  ],
+  "arm_pivot_px": [
+    90,
+    27
+  ],
+  "arm_palm_px": [
+    8,
+    28
+  ],
+  "arm_hand_reach_px": 82
+}

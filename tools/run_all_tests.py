@@ -191,6 +191,10 @@ def capture_screenshots() -> None:
     except Exception as e:
         print("convict hole stills error", e)
     try:
+        run([sys.executable, str(ROOT / "tools" / "render_character_arm_verify.py")], cwd=ROOT, timeout=20)
+    except Exception as e:
+        print("character arm stills error", e)
+    try:
         run([sys.executable, str(ROOT / "tools" / "render_aim_recoil_verify.py")], cwd=ROOT, timeout=20)
     except Exception as e:
         print("aim recoil stills error", e)
@@ -282,12 +286,13 @@ def main() -> int:
     run([sys.executable, str(ROOT / "tools" / "build_hoodie_skinny_zombie_sheet.py")], check=False)
     run([sys.executable, str(ROOT / "tools" / "render_hoodie_skinny_preview.py")], check=False)
     run([sys.executable, str(ROOT / "tools" / "build_riot_police_sheet.py")], check=False)
-    run([sys.executable, str(ROOT / "tools" / "rebuild_aim_arms.py")], check=False)
+    run([sys.executable, str(ROOT / "tools" / "pack_convict_illustrated.py")], check=False)
     run([sys.executable, str(ROOT / "tools" / "fix_survivor_interior_holes.py")], check=False)
-    run([sys.executable, str(ROOT / "tools" / "fix_survivor_pass2_cleanup.py")], check=False)
     run([sys.executable, str(ROOT / "tools" / "render_crawl_proof.py")], check=False)
     run([sys.executable, str(ROOT / "tools" / "render_rescued_survivor_shots.py")], check=False)
     run([sys.executable, str(ROOT / "tools" / "render_convict_hole_verify.py")], check=False)
+    run([sys.executable, str(ROOT / "tools" / "render_character_arm_verify.py")], check=False)
+    run([sys.executable, str(ROOT / "tools" / "render_survivor_clip_audit.py")], check=False)
     run([sys.executable, str(ROOT / "tools" / "render_aim_recoil_verify.py")], check=False)
     run([sys.executable, str(ROOT / "tools" / "render_animation_audit.py")], check=False)
     run([sys.executable, str(ROOT / "tools" / "render_survivor_variant_audit.py")], check=False)

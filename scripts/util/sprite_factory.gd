@@ -252,10 +252,10 @@ static func weapon_barrel_world_length(id: String) -> float:
 	return weapon_barrel_length(id) * weapon_display_scale(id)
 
 
-static func weapon_muzzle_local(id: String, facing_left: bool) -> Vector2:
-	## Barrel tip relative to the palm, in world pixels (after display scale).
+static func weapon_muzzle_local(id: String, facing_left: bool, actor_scale: float = 1.0) -> Vector2:
+	## Barrel tip relative to the palm, in world pixels (after overlay scale).
 	var spec := weapon_spec(id)
-	var vis := weapon_display_scale(id)
+	var vis := weapon_overlay_scale(id, actor_scale)
 	var delta: Vector2 = ((spec["barrel_tip"] as Vector2) - (spec["grip"] as Vector2)) * vis
 	if facing_left:
 		delta.y = -delta.y
@@ -333,10 +333,10 @@ static func weapon_matches_actor_scale(id: String) -> bool:
 
 
 static func weapon_overlay_scale(id: String, actor_scale: float = 1.0) -> float:
-	var vis := weapon_display_scale(id)
-	if weapon_matches_actor_scale(id):
-		return vis * maxf(actor_scale, 0.01)
-	return vis
+	## Guns follow the actor (body) scale, not ARM_OVERLAY_SCALE. The sleeve
+	## is a thinner human-arm overlay; the pistol must stay readable at
+	## Airline Dr. 2.28×. Spec on-screen length stays identity for tests.
+	return weapon_display_scale(id) * maxf(actor_scale, 0.01)
 
 
 static func illustrated_visual_id(weapon_id: String, pose: String) -> String:
