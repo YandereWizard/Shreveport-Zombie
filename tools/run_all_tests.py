@@ -268,6 +268,8 @@ def main() -> int:
     run([sys.executable, str(ROOT / "tools" / "render_fat_zombie_preview.py")], check=False)
     run([sys.executable, str(ROOT / "tools" / "build_zombie_dog_sheet.py")], check=False)
     run([sys.executable, str(ROOT / "tools" / "render_zombie_dog_preview.py")], check=False)
+    run([sys.executable, str(ROOT / "tools" / "build_hoodie_skinny_zombie_sheet.py")], check=False)
+    run([sys.executable, str(ROOT / "tools" / "render_hoodie_skinny_preview.py")], check=False)
     run([sys.executable, str(ROOT / "tools" / "build_riot_police_sheet.py")], check=False)
     run([sys.executable, str(ROOT / "tools" / "rebuild_aim_arms.py")], check=False)
     run([sys.executable, str(ROOT / "tools" / "fix_survivor_interior_holes.py")], check=False)

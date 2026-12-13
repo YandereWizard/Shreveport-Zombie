@@ -61,6 +61,8 @@ static func zombie_texture(kind: String, frame: int = 0) -> Texture2D:
 		body = Color(0.78, 0.74, 0.68)
 	elif kind == "zombie_dog" or kind == "dog" or kind == "hound":
 		body = Color(0.22, 0.18, 0.14)
+	elif kind == "hoodie_skinny" or kind == "hoodie":
+		body = Color(0.18, 0.20, 0.22)
 	var skin := Color(0.32, 0.38, 0.28)
 	if kind == "heavy":
 		skin = Color(0.42, 0.34, 0.28)
@@ -68,6 +70,8 @@ static func zombie_texture(kind: String, frame: int = 0) -> Texture2D:
 		skin = Color(0.28, 0.18, 0.12)
 	elif kind == "zombie_dog" or kind == "dog" or kind == "hound":
 		skin = Color(0.55, 0.48, 0.40)
+	elif kind == "hoodie_skinny" or kind == "hoodie":
+		skin = Color(0.36, 0.30, 0.24)
 	var lean := (frame % 4) - 1
 	var cx := w / 2 + lean
 	var bw := 22 if kind == "heavy" or kind == "fat" else 16

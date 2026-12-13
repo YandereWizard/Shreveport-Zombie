@@ -311,6 +311,7 @@ func run(args: PackedStringArray) -> void:
 	await _shot_heavy_vs_skinny()
 	await _shot_fat_zombie_ingame()
 	await _shot_zombie_dog_ingame()
+	await _shot_hoodie_skinny_ingame()
 	await _shot_riot_police_ingame()
 	await _shot_survivor_setup()
 	await _shot_scene("res://scenes/ui/scavenge_map.tscn", "04_scavenge_map.png", "hardware")
@@ -410,7 +411,7 @@ func _shot_integrated_live_map(location_id: String, filename: String) -> void:
 			nametag.visible = false
 		DepthSort.apply(player, 2)
 	if night.has_method("spawn_test_zombie"):
-		var types: PackedStringArray = PackedStringArray(["fat", "standard", "heavy", "standard", "fat", "standard"])
+		var types: PackedStringArray = PackedStringArray(["fat", "standard", "hoodie_skinny", "standard", "fat", "hoodie_skinny"])
 		for i in range(types.size()):
 			var z: Node = night.spawn_test_zombie(types[i], i % BarricadeSystem.SECTION_COUNT)
 			if z == null:
@@ -1099,6 +1100,75 @@ func _shot_fat_zombie_ingame() -> void:
 	await get_tree().process_frame
 
 
+func capture_hoodie_shots(args: PackedStringArray) -> void:
+	var i := args.find("--out")
+	if i >= 0 and i + 1 < args.size():
+		out_dir = args[i + 1]
+	DirAccess.make_dir_recursive_absolute(out_dir)
+	GameState.test_mode = true
+	await _shot_hoodie_skinny_ingame()
+	await _shot_hoodie_skinny_wave()
+	print("HOODIE SHOTS written to ", out_dir)
+	get_tree().quit(0)
+
+func _shot_hoodie_skinny_wave() -> void:
+	## Wider Airline Dr. porch shot: tank-top and hoodie skinny in the same wave.
+	GameState.reset_run_economy()
+	GameState.test_mode = true
+	GameState.location_id = "residential"
+	GameState.night_index = 1
+	GameState.ensure_player(1, "convict")
+	var night: Node = load("res://scenes/world/night_defense.tscn").instantiate()
+	add_child(night)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var hud: Node = night.get_node_or_null("HUD")
+	if hud:
+		hud.visible = true
+		if hud.has_method("bind"):
+			hud.bind()
+	var pause: Node = night.get_node_or_null("PauseMenu")
+	if pause:
+		pause.visible = false
+	var player: Node = null
+	for n in night.get_tree().get_nodes_in_group("players"):
+		player = n
+		break
+	var y := BarricadeSystem.section_center_y(1)
+	if player:
+		player.global_position = Vector2(BarricadeSystem.DEFENSE_SPAWN_X, y)
+		player.aim_angle = PI
+		player.facing = -1.0
+		if player.has_method("_sync_perspective"):
+			player._last_persp = -1.0
+			player._sync_perspective()
+	var std: Node = night.spawn_test_zombie("standard", 1) if night.has_method("spawn_test_zombie") else null
+	var hoodie: Node = night.spawn_test_zombie("hoodie_skinny", 2) if night.has_method("spawn_test_zombie") else null
+	var std2: Node = night.spawn_test_zombie("standard", 0) if night.has_method("spawn_test_zombie") else null
+	if std:
+		std.global_position = Vector2(BarricadeSystem.BARRICADE_X - 220.0, y)
+		std.velocity = Vector2.ZERO
+		if std.has_method("_update_anim"):
+			std._update_anim(0.016)
+	if hoodie:
+		hoodie.global_position = Vector2(BarricadeSystem.BARRICADE_X - 130.0, y + 8.0)
+		hoodie.velocity = Vector2.ZERO
+		if hoodie.has_method("_update_anim"):
+			hoodie._update_anim(0.016)
+	if std2:
+		std2.global_position = Vector2(BarricadeSystem.BARRICADE_X - 280.0, BarricadeSystem.section_center_y(0))
+		std2.velocity = Vector2.ZERO
+	var cam: Camera2D = night.get_node_or_null("Camera2D")
+	if cam:
+		cam.position = Vector2(BarricadeSystem.BARRICADE_X - 40.0, y - 24.0)
+		cam.zoom = Vector2(1.55, 1.55)
+		cam.enabled = true
+		cam.make_current()
+	await get_tree().process_frame
+	await _save_shot("hoodie_skinny_airline_dr.png")
+	night.queue_free()
+	await get_tree().process_frame
+
 func _shot_zombie_dog_ingame() -> void:
 	GameState.reset_run_economy()
 	GameState.test_mode = true
@@ -1152,6 +1222,40 @@ func _shot_zombie_dog_ingame() -> void:
 	night.queue_free()
 	await get_tree().process_frame
 
+func _shot_hoodie_skinny_ingame() -> void:
+	GameState.reset_run_economy()
+	GameState.test_mode = true
+	GameState.location_id = "residential"
+	GameState.night_index = 1
+	GameState.ensure_player(1, "convict")
+	var night: Node = load("res://scenes/world/night_defense.tscn").instantiate()
+	add_child(night)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var std: Node = night.spawn_test_zombie("standard", 1) if night.has_method("spawn_test_zombie") else null
+	var hoodie: Node = night.spawn_test_zombie("hoodie_skinny", 1) if night.has_method("spawn_test_zombie") else null
+	var y := BarricadeSystem.section_center_y(1)
+	if std:
+		std.global_position = Vector2(BarricadeSystem.BARRICADE_X - 150.0, y)
+		std.velocity = Vector2.ZERO
+		if std.has_method("_update_anim"):
+			std._update_anim(0.016)
+	if hoodie:
+		hoodie.global_position = Vector2(BarricadeSystem.BARRICADE_X - 70.0, y)
+		hoodie.velocity = Vector2.ZERO
+		if hoodie.has_method("_update_anim"):
+			hoodie._update_anim(0.016)
+	var cam: Camera2D = night.get_node_or_null("Camera2D")
+	if cam:
+		var mid: Vector2 = Vector2(BarricadeSystem.BARRICADE_X - 110.0, y - 40.0)
+		cam.position = mid
+		cam.zoom = Vector2(2.6, 2.6)
+		cam.enabled = true
+		cam.make_current()
+	await get_tree().process_frame
+	await _save_shot("hoodie_skinny_ingame.png")
+	night.queue_free()
+	await get_tree().process_frame
 
 func _shot_riot_police_ingame() -> void:
 	GameState.reset_run_economy()
@@ -2377,6 +2481,7 @@ func _shot_map_still(location_id: String) -> Image:
 	var std: Node = night.spawn_test_zombie("standard", 1) if night.has_method("spawn_test_zombie") else null
 	var heavy: Node = night.spawn_test_zombie("heavy", 2) if night.has_method("spawn_test_zombie") else null
 	var fat: Node = night.spawn_test_zombie("fat", 0) if night.has_method("spawn_test_zombie") else null
+	var hoodie: Node = night.spawn_test_zombie("hoodie_skinny", 4) if night.has_method("spawn_test_zombie") else null
 	var riot: Node = night.spawn_test_zombie("riot_police", 3) if night.has_method("spawn_test_zombie") else null
 	if std:
 		std.global_position = Vector2(BarricadeSystem.BARRICADE_X - 160.0, BarricadeSystem.section_center_y(1))
@@ -2389,6 +2494,11 @@ func _shot_map_still(location_id: String) -> Image:
 		fat.velocity = Vector2.ZERO
 		if fat.has_method("_update_anim"):
 			fat._update_anim(0.016)
+	if hoodie:
+		hoodie.global_position = Vector2(BarricadeSystem.BARRICADE_X - 230.0, BarricadeSystem.section_center_y(4))
+		hoodie.velocity = Vector2.ZERO
+		if hoodie.has_method("_update_anim"):
+			hoodie._update_anim(0.016)
 	if riot:
 		riot.global_position = Vector2(BarricadeSystem.BARRICADE_X - 140.0, BarricadeSystem.section_center_y(3))
 		riot.velocity = Vector2.ZERO

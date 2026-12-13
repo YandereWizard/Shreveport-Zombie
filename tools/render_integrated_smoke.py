@@ -91,6 +91,7 @@ def render_combat() -> Path:
         live = dest
     sets = [
         ("skinny", "STANDARD", "walk_right", 2),
+        ("hoodie_skinny", "HOODIE SKINNY", "walk_right", 2),
         ("heavy", "HEAVY 250 HP", "walk_right", 2),
         ("fat", "FAT 180 HP", "walk_right", 2),
         ("riot_police", "RIOT HELMET ON", "idle", 0),
@@ -105,6 +106,9 @@ def render_combat() -> Path:
         if set_id == "skinny":
             meta_p = ZDIR / "skinny_zombie_sheet.json"
             sheet_p = ZDIR / "skinny_zombie_sheet.png"
+        elif set_id == "hoodie_skinny":
+            meta_p = ZDIR / "hoodie_skinny_zombie_sheet.json"
+            sheet_p = ZDIR / "hoodie_skinny_zombie_sheet.png"
         elif set_id == "heavy":
             meta_p = ZDIR / "heavy_zombie_sheet.json"
             sheet_p = ZDIR / "heavy_zombie_sheet.png"
