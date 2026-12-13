@@ -116,7 +116,7 @@ func _active_sprite_set() -> String:
 
 ## Re-bind catalog data / sprites after MultiplayerSpawner instantiates the
 ## default zombie.tscn (type_id = "standard") on a join peer. Spawn RPC and
-## _sync_z both call this so heavy / fat / riot_police / armored identities survive.
+## _sync_z both call this so heavy / fat / riot_police / armored / hoodie_skinny identities survive.
 func apply_replicated_type(p_type_id: String, reset_vitals: bool = false) -> void:
 	if p_type_id == "":
 		return

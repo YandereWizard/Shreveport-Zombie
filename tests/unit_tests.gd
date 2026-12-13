@@ -45,6 +45,7 @@ func run(args: PackedStringArray) -> void:
 	await _test_headshot_death_sequence()
 	await _test_heavy_zombie()
 	await _test_fat_zombie()
+	await _test_hoodie_skinny_zombie()
 	await _test_night_survived_sunrise_gate()
 	await _test_survivor_anims()
 	await _test_rescued_survivors()
@@ -1375,6 +1376,7 @@ func _test_wave_zombies_use_updated_sheet() -> void:
 	_ok("wave2_has_armed", wave2_types.has("armed"), str(wave2_types.keys()))
 	_ok("wave2_has_heavy", wave2_types.has("heavy"), str(wave2_types.keys()))
 	_ok("wave2_has_fat", wave2_types.has("fat"), str(wave2_types.keys()))
+	_ok("wave2_has_hoodie_skinny", wave2_types.has("hoodie_skinny"), str(wave2_types.keys()))
 	for extra in ["runner", "brute", "spitter", "walker", "sprinter"]:
 		all_wave_types[extra] = true
 	for t in Catalog.zombies.keys():
@@ -2453,16 +2455,21 @@ func _test_nights_and_locations() -> void:
 			for s in w.get("spawns", []):
 				n1_types.append(s.get("type"))
 	_ok("night1_fat_on_residential", "fat" in n1_types, str(n1_types))
+	_ok("night1_hoodie_skinny", "hoodie_skinny" in n1_types, str(n1_types))
+	_ok("night2_hoodie_skinny", "hoodie_skinny" in types, str(types))
 	var n3: NightData = Catalog.get_night(3)
 	var n3_types: Array = []
 	for w in n3.waves:
 		for s in w.get("spawns", []):
 			n3_types.append(s.get("type"))
+	_ok("night3_hoodie_skinny", "hoodie_skinny" in n3_types, str(n3_types))
 	_ok("night3_riot_police", "riot_police" in n3_types, str(n3_types))
 	_ok("night3_heavier", n3.pressure > Catalog.get_night(1).pressure)
 	var riot_data: ZombieData = Catalog.get_zombie("riot_police")
 	var fat_data: ZombieData = Catalog.get_zombie("fat")
 	_ok("catalog_fat", fat_data != null and fat_data.id == "fat")
+	var hoodie_data: ZombieData = Catalog.get_zombie("hoodie_skinny")
+	_ok("catalog_hoodie_skinny", hoodie_data != null and hoodie_data.id == "hoodie_skinny")
 	_ok("catalog_riot_police", riot_data != null and riot_data.id == "riot_police")
 	_ok("catalog_riot_has_helmet", riot_data != null and riot_data.has_helmet)
 	_ok("catalog_riot_body_armor", riot_data != null and riot_data.body_armor)
@@ -3523,7 +3530,7 @@ func _test_leg_shot_knockdown_and_crawl() -> void:
 	await get_tree().process_frame
 	await get_tree().process_frame
 
-	for type_id in ["standard", "armored", "armed", "riot_police", "fat"]:
+	for type_id in ["standard", "armored", "armed", "riot_police", "fat", "hoodie_skinny"]:
 		var probe: Node = night.spawn_test_zombie(str(type_id), 0)
 		await get_tree().process_frame
 		_ok("leg_zone_on_%s" % type_id, probe != null and probe.get_node_or_null("Leg") != null)
@@ -4673,6 +4680,342 @@ func _test_fat_zombie() -> void:
 
 	night.queue_free()
 	await get_tree().process_frame
+
+
+func _test_hoodie_skinny_zombie() -> void:
+	var hoodie_data: ZombieData = Catalog.get_zombie("hoodie_skinny")
+	var std_data: ZombieData = Catalog.get_zombie("standard")
+	_ok("hoodie_catalog_registered", hoodie_data != null and str(hoodie_data.id) == "hoodie_skinny")
+	_ok(
+		"hoodie_display_name",
+		hoodie_data != null and str(hoodie_data.display_name).to_lower().contains("hoodie")
+	)
+	_ok(
+		"hoodie_same_hp_as_standard",
+		hoodie_data != null and std_data != null and is_equal_approx(hoodie_data.max_hp, std_data.max_hp),
+		"hoodie=%s std=%s" % [hoodie_data.max_hp if hoodie_data else -1, std_data.max_hp if std_data else -1]
+	)
+	_ok(
+		"hoodie_same_speed_as_standard",
+		hoodie_data != null and std_data != null and is_equal_approx(hoodie_data.move_speed, std_data.move_speed)
+	)
+	_ok("hoodie_no_helmet", hoodie_data != null and hoodie_data.has_helmet == false)
+	_ok("hoodie_not_armed", hoodie_data != null and hoodie_data.is_armed == false)
+
+	_ok("lib_has_hoodie_set", ZombieAnimationLibrary.has_set("hoodie_skinny"))
+	_ok("lib_hoodie_maps_hoodie", ZombieAnimationLibrary.set_for_type("hoodie_skinny") == "hoodie_skinny")
+	_ok("lib_hoodie_alias", ZombieAnimationLibrary.set_for_type("hoodie") == "hoodie_skinny")
+	var vis: Dictionary = ZombieAnimationLibrary.visual_for_type("hoodie_skinny")
+	_ok("hoodie_scale_matches_standard", is_equal_approx(float(vis.get("scale", 0.0)), 1.0), "scale=%s" % vis.get("scale", 0.0))
+	_ok(
+		"hoodie_height_matches_standard",
+		is_equal_approx(
+			ZombieAnimationLibrary.standing_height_px("hoodie_skinny"),
+			ZombieAnimationLibrary.standing_height_px("standard")
+		)
+	)
+	_ok("hoodie_untinted", vis.get("tint", Color.WHITE).is_equal_approx(Color.WHITE))
+
+	var tex: Texture2D = load("res://assets/sprites/zombies/hoodie_skinny_zombie_sheet.png")
+	_ok("hoodie_sheet_loads", tex != null)
+	var img: Image = tex.get_image() if tex else null
+	_ok("hoodie_sheet_has_size", img != null and img.get_width() > 8 and img.get_height() > 8)
+	_ok("hoodie_sheet_transparent_corner", img != null and img.get_pixel(0, 0).a < 0.08)
+	var fringe := 0
+	if img:
+		for y in range(0, img.get_height(), 2):
+			for x in range(0, img.get_width(), 2):
+				var c: Color = img.get_pixel(x, y)
+				if c.a < 0.08:
+					continue
+				if c.g > 0.63 and c.g > c.r + 0.08 and c.g > c.b + 0.08 and c.r < 0.35 and c.b < 0.35:
+					fringe += 1
+	_ok("hoodie_sheet_zero_green_fringe", fringe == 0, "fringe=%s" % fringe)
+
+	var expected: Array = [
+		"walk_left", "walk_right", "run_left", "run_right", "idle",
+		"attack_left", "attack_right",
+		"leg_stun", "fall_down",
+		"crawl_left", "crawl_right",
+		"crawl_attack_left", "crawl_attack_right",
+		"death", "fall", "headshot_death", "headshot_death_partial", "crawl_death",
+	]
+	var counts := {
+		"walk_left": 6, "walk_right": 6, "run_left": 6, "run_right": 6, "idle": 4,
+		"attack_left": 4, "attack_right": 4,
+		"leg_stun": 4, "fall_down": 6,
+		"crawl_left": 6, "crawl_right": 6,
+		"crawl_attack_left": 4, "crawl_attack_right": 4,
+		"death": 6, "fall": 6, "headshot_death": 6, "headshot_death_partial": 6, "crawl_death": 6,
+	}
+	var sf: SpriteFrames = ZombieAnimationLibrary.sprite_frames_for("hoodie_skinny")
+	var skinny_sf: SpriteFrames = ZombieAnimationLibrary.sprite_frames_for("skinny")
+	_ok("hoodie_frames_built", sf != null)
+	if sf:
+		for n in expected:
+			_ok("hoodie_sf_has:" + str(n), sf.has_animation(n))
+			_ok("hoodie_sf_count:" + str(n), sf.get_frame_count(n) == int(counts[n]), "got=%s" % sf.get_frame_count(n))
+			if skinny_sf:
+				_ok(
+					"hoodie_shares_skinny_count:" + str(n),
+					sf.get_frame_count(n) == skinny_sf.get_frame_count(n),
+					"hoodie=%s skinny=%s" % [sf.get_frame_count(n), skinny_sf.get_frame_count(n)]
+				)
+	_ok(
+		"hoodie_uses_updated_sheet",
+		ZombieAnimationLibrary.frames_use_updated_sheet(sf, "walk_right"),
+		"path=%s" % ZombieAnimationLibrary.sheet_path_for_type("hoodie_skinny")
+	)
+	_ok(
+		"hoodie_sheet_path",
+		ZombieAnimationLibrary.sheet_path_for_type("hoodie_skinny").contains("hoodie_skinny_zombie_sheet")
+	)
+	var hoodie_meta: Dictionary = ZombieAnimationLibrary.sheet_meta("hoodie_skinny")
+	var skinny_meta: Dictionary = ZombieAnimationLibrary.sheet_meta("skinny")
+	_ok(
+		"hoodie_cell_matches_skinny",
+		int(hoodie_meta.get("cell_width", 0)) == int(skinny_meta.get("cell_width", -1))
+		and int(hoodie_meta.get("cell_height", 0)) == int(skinny_meta.get("cell_height", -1))
+		and int(hoodie_meta.get("baseline", 0)) == int(skinny_meta.get("baseline", -1))
+		and int(hoodie_meta.get("target_standing", 0)) == int(skinny_meta.get("target_standing", -1))
+	)
+	_ok(
+		"hoodie_rows_match_skinny",
+		int(hoodie_meta.get("rows", 0)) == int(skinny_meta.get("rows", -1))
+	)
+
+	## Zero interior holes + every authored frame is non-empty.
+	var hole_frames := 0
+	var empty_frames := 0
+	var checked_frames := 0
+	var packed: Dictionary = hoodie_meta.get("animations", {})
+	var cell_w := int(hoodie_meta.get("cell_width", 146))
+	var cell_h := int(hoodie_meta.get("cell_height", 128))
+	if img and not packed.is_empty():
+		for anim_name in packed.keys():
+			var entry: Dictionary = packed[anim_name]
+			var row := int(entry.get("row", 0))
+			var col0 := int(entry.get("col", 0))
+			var nframes := int(entry.get("frames", 0))
+			for i in range(nframes):
+				var cell := Image.create(cell_w, cell_h, false, Image.FORMAT_RGBA8)
+				cell.blit_rect(img, Rect2i((col0 + i) * cell_w, row * cell_h, cell_w, cell_h), Vector2i.ZERO)
+				checked_frames += 1
+				if _hoodie_frame_opaque_count(cell) < 40:
+					empty_frames += 1
+					continue
+				if _hoodie_frame_interior_holes(cell) > 0:
+					hole_frames += 1
+	_ok("hoodie_frames_checked", checked_frames >= 80, "n=%s" % checked_frames)
+	_ok("hoodie_frames_non_empty", empty_frames == 0, "empty=%s / %s" % [empty_frames, checked_frames])
+	_ok("hoodie_frames_zero_interior_holes", hole_frames == 0, "holes_in=%s / %s" % [hole_frames, checked_frames])
+
+	var n1: NightData = Catalog.get_night(1)
+	var n2: NightData = Catalog.get_night(2)
+	var n3: NightData = Catalog.get_night(3)
+	var types1: Dictionary = {}
+	var types2: Dictionary = {}
+	var types3: Dictionary = {}
+	if n1:
+		for w in n1.waves:
+			for s in w.get("spawns", []):
+				types1[str(s.get("type", "standard"))] = true
+	if n2:
+		for w in n2.waves:
+			for s in w.get("spawns", []):
+				types2[str(s.get("type", "standard"))] = true
+	if n3:
+		for w in n3.waves:
+			for s in w.get("spawns", []):
+				types3[str(s.get("type", "standard"))] = true
+	_ok("hoodie_on_night1", types1.has("hoodie_skinny"), str(types1.keys()))
+	_ok("hoodie_on_night2", types2.has("hoodie_skinny"), str(types2.keys()))
+	_ok("hoodie_on_night3", types3.has("hoodie_skinny"), str(types3.keys()))
+	_ok("hoodie_waves_keep_standard", types1.has("standard") and types2.has("standard") and types3.has("standard"))
+
+	GameState.reset_run_economy()
+	GameState.test_mode = true
+	GameState.location_id = "residential"
+	GameState.night_index = 1
+	GameState._init_barricades_for_location()
+	var night: Node = load("res://scenes/world/night_defense.tscn").instantiate()
+	add_child(night)
+	await get_tree().process_frame
+	await get_tree().process_frame
+
+	var std: Node = night.spawn_test_zombie("standard", 0)
+	var hoodie: Node = night.spawn_test_zombie("hoodie_skinny", 1)
+	await get_tree().process_frame
+	_ok("hoodie_spawned", hoodie != null)
+	_ok("hoodie_type_id", hoodie != null and str(hoodie.type_id) == "hoodie_skinny")
+	_ok(
+		"hoodie_live_hp",
+		hoodie != null and is_equal_approx(float(hoodie.hp), float(hoodie_data.max_hp)),
+		"hp=%s" % (hoodie.hp if hoodie else -1)
+	)
+	_ok("hoodie_sprite_set", hoodie != null and str(hoodie.sprite_set_id) == "hoodie_skinny")
+	_ok("hoodie_has_state_machine", hoodie != null and hoodie.get("anim_sm") != null)
+	if hoodie:
+		var spr: Node = hoodie.get_node_or_null("Sprite")
+		_ok("hoodie_animated_sprite", spr is AnimatedSprite2D)
+		_ok(
+			"hoodie_not_legacy_placeholder",
+			ZombieAnimationLibrary.frames_use_updated_sheet((spr as AnimatedSprite2D).sprite_frames if spr is AnimatedSprite2D else null)
+		)
+
+	if std and hoodie:
+		var y := BarricadeSystem.section_center_y(1)
+		std.global_position.y = y
+		hoodie.global_position.y = y
+		std._last_persp = -1.0
+		hoodie._last_persp = -1.0
+		std._sync_perspective()
+		hoodie._sync_perspective()
+		var std_head: Rect2 = std._active_head_rect()
+		var hoodie_head: Rect2 = hoodie._active_head_rect()
+		_ok(
+			"hoodie_head_hitbox_size_matches_standard",
+			is_equal_approx(std_head.size.x, hoodie_head.size.x) and is_equal_approx(std_head.size.y, hoodie_head.size.y),
+			"std=%s hoodie=%s" % [std_head.size, hoodie_head.size]
+		)
+		_ok(
+			"hoodie_head_hitbox_scale_locked",
+			is_equal_approx(float(hoodie.head_hitbox_scale()), float(std.head_hitbox_scale()))
+		)
+		_ok(
+			"hoodie_world_scale_matches_standard",
+			is_equal_approx(float(hoodie.world_scale()), float(std.world_scale())),
+			"hoodie=%s std=%s" % [hoodie.world_scale(), std.world_scale()]
+		)
+
+	var pistol: WeaponData = Catalog.get_weapon("pistol")
+	if hoodie:
+		var hp_before: float = float(hoodie.hp)
+		hoodie.take_hit(pistol, "body", 1)
+		await get_tree().process_frame
+		_ok("hoodie_body_shot_applies", float(hoodie.hp) < hp_before and hoodie.alive)
+
+	var wd: WaveDirector = night.get_node_or_null("WaveDirector") as WaveDirector
+	if wd == null:
+		for c in night.get_children():
+			if c is WaveDirector:
+				wd = c
+				break
+	_ok("hoodie_wave_director_present", wd != null)
+	_ok("hoodie_net_spawn_rpc", wd != null and wd.has_method("_net_spawn_zombie"))
+	var synced: Node = night.spawn_test_zombie("hoodie_skinny", 2)
+	await get_tree().process_frame
+	_ok("hoodie_enet_spawn_name", synced != null and str(synced.name).begins_with("Z_"))
+	if synced:
+		_ok("hoodie_enet_type_replicates", str(synced.type_id) == "hoodie_skinny")
+		_ok("hoodie_enet_set_replicates", str(synced.sprite_set_id) == "hoodie_skinny")
+		_ok("hoodie_enet_hp_replicates", is_equal_approx(float(synced.hp), float(hoodie_data.max_hp)))
+
+	var ghost: Node = night.spawn_test_zombie("standard", 3)
+	await get_tree().process_frame
+	_ok("hoodie_join_ghost_starts_standard", ghost != null and str(ghost.type_id) == "standard")
+	if ghost:
+		ghost.apply_replicated_spawn(
+			"hoodie_skinny",
+			int(ghost.lane),
+			false,
+			str(ghost.target_barricade),
+			int(ghost.target_section),
+			ghost.position
+		)
+		await get_tree().process_frame
+		_ok("hoodie_join_rpc_retargets_type", str(ghost.type_id) == "hoodie_skinny")
+		_ok("hoodie_join_rpc_retargets_hp", is_equal_approx(float(ghost.hp), float(hoodie_data.max_hp)), "hp=%s" % ghost.hp)
+		_ok("hoodie_join_rpc_retargets_set", str(ghost.sprite_set_id) == "hoodie_skinny")
+		_ok("hoodie_join_rpc_retargets_data", ghost.data != null and str(ghost.data.id) == "hoodie_skinny")
+
+	night.queue_free()
+	await get_tree().process_frame
+
+
+func _hoodie_frame_opaque_count(cell: Image) -> int:
+	if cell == null:
+		return 0
+	var data: PackedByteArray = cell.get_data()
+	if cell.get_format() != Image.FORMAT_RGBA8 or data.size() < 4:
+		var n := 0
+		for y in range(cell.get_height()):
+			for x in range(cell.get_width()):
+				if cell.get_pixel(x, y).a > 0.09:
+					n += 1
+		return n
+	var count := 0
+	var i := 3
+	while i < data.size():
+		if data[i] > 24:
+			count += 1
+		i += 4
+	return count
+
+
+func _hoodie_frame_interior_holes(cell: Image) -> int:
+	if cell == null:
+		return 0
+	var w := cell.get_width()
+	var h := cell.get_height()
+	var data: PackedByteArray = cell.get_data()
+	if cell.get_format() != Image.FORMAT_RGBA8 or data.size() < w * h * 4:
+		return 0
+	var opaque := PackedByteArray()
+	opaque.resize(w * h)
+	for p in range(w * h):
+		opaque[p] = 1 if data[p * 4 + 3] > 24 else 0
+	var seen := PackedByteArray()
+	seen.resize(w * h)
+	var q: Array[int] = []
+	for x in range(w):
+		if opaque[x] == 0:
+			seen[x] = 1
+			q.append(x)
+		var b := (h - 1) * w + x
+		if opaque[b] == 0:
+			seen[b] = 1
+			q.append(b)
+	for y in range(h):
+		var l := y * w
+		if opaque[l] == 0 and seen[l] == 0:
+			seen[l] = 1
+			q.append(l)
+		var r := y * w + (w - 1)
+		if opaque[r] == 0 and seen[r] == 0:
+			seen[r] = 1
+			q.append(r)
+	var qi := 0
+	while qi < q.size():
+		var idx: int = q[qi]
+		qi += 1
+		var x := idx % w
+		var y := int(idx / w)
+		if x + 1 < w:
+			var n := y * w + x + 1
+			if opaque[n] == 0 and seen[n] == 0:
+				seen[n] = 1
+				q.append(n)
+		if x > 0:
+			var n2 := y * w + x - 1
+			if opaque[n2] == 0 and seen[n2] == 0:
+				seen[n2] = 1
+				q.append(n2)
+		if y + 1 < h:
+			var n3 := (y + 1) * w + x
+			if opaque[n3] == 0 and seen[n3] == 0:
+				seen[n3] = 1
+				q.append(n3)
+		if y > 0:
+			var n4 := (y - 1) * w + x
+			if opaque[n4] == 0 and seen[n4] == 0:
+				seen[n4] = 1
+				q.append(n4)
+	var holes := 0
+	for p2 in range(w * h):
+		if opaque[p2] == 0 and seen[p2] == 0:
+			holes += 1
+	return holes
 
 
 func _test_night_survived_sunrise_gate() -> void:
@@ -8778,7 +9121,7 @@ func _test_integrated_overnight_smoke() -> void:
 			for i in range(6):
 				var spr: Sprite2D = bar.get_node_or_null("Section%d/Sprite" % i)
 				_ok("smoke_bay_%s_%d" % [loc_id, i], spr != null and spr.texture != null)
-		var types: PackedStringArray = PackedStringArray(["standard", "heavy", "fat", "riot_police"])
+		var types: PackedStringArray = PackedStringArray(["standard", "heavy", "fat", "riot_police", "hoodie_skinny"])
 		for tid in types:
 			var z: Node = night.spawn_test_zombie(tid, 1) if night.has_method("spawn_test_zombie") else null
 			await get_tree().process_frame
@@ -8791,6 +9134,9 @@ func _test_integrated_overnight_smoke() -> void:
 			if tid == "fat":
 				_ok("smoke_fat_hp_%s" % loc_id, float(z.hp) >= 160.0 and float(z.hp) <= 200.0, "hp=%s" % z.hp)
 				_ok("smoke_fat_set_%s" % loc_id, str(z.sprite_set_id) == "fat")
+			if tid == "hoodie_skinny":
+				_ok("smoke_hoodie_hp_%s" % loc_id, is_equal_approx(float(z.hp), 90.0), "hp=%s" % z.hp)
+				_ok("smoke_hoodie_set_%s" % loc_id, str(z.sprite_set_id) == "hoodie_skinny")
 			if tid == "riot_police":
 				_ok("smoke_riot_helm_on_%s" % loc_id, bool(z.has_helmet) and str(z.sprite_set_id) == "riot_police")
 				var hp0: float = float(z.hp)
@@ -8869,7 +9215,7 @@ func _test_integrated_overnight_smoke() -> void:
 						player._try_shoot()
 		night.queue_free()
 		await get_tree().process_frame
-	for set_id in ["skinny", "heavy", "riot_police", "riot_police_bare"]:
+	for set_id in ["skinny", "heavy", "riot_police", "riot_police_bare", "hoodie_skinny"]:
 		var sf: SpriteFrames = ZombieAnimationLibrary.sprite_frames_for(set_id)
 		_ok("smoke_frames_%s" % set_id, sf != null and sf.has_animation("walk_right"))
 		_ok("smoke_updated_sheet_%s" % set_id, ZombieAnimationLibrary.frames_use_updated_sheet(sf), ZombieAnimationLibrary.sheet_path_for_type(set_id))
@@ -8996,7 +9342,7 @@ func _test_model_scale_vs_environment() -> void:
 		"err=%s" % (player.grip_alignment_error() if player.has_method("grip_alignment_error") else "")
 	)
 
-	for zid in ["standard", "heavy", "riot_police", "armored"]:
+	for zid in ["standard", "hoodie_skinny", "heavy", "riot_police", "armored"]:
 		var z: Node = zscn.instantiate()
 		z.type_id = zid
 		z.position = Vector2(80.0, 0.0)

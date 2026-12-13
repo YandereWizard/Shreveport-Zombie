@@ -284,6 +284,40 @@ func _run_host() -> void:
 			fat_z.take_hit(Catalog.get_weapon("pistol"), "body", 1)
 			_mark("host_fat_body_damage", float(fat_z.hp) < fhp0 and fat_z.alive)
 			fat_z.global_position = Vector2(170.0, BarricadeSystem.section_center_y(0))
+		var hoodie_z: Node = night.spawn_test_zombie("hoodie_skinny", 2)
+		await _wait(0.08)
+		_mark("host_hoodie_spawn", hoodie_z != null)
+		if hoodie_z:
+			_mark("host_hoodie_type", str(hoodie_z.type_id) == "hoodie_skinny")
+			_mark(
+				"host_hoodie_hp_standard",
+				is_equal_approx(float(hoodie_z.hp), 90.0),
+				"hp=%s" % hoodie_z.hp
+			)
+			_mark("host_hoodie_sprite_set", str(hoodie_z.sprite_set_id) == "hoodie_skinny", "set=%s" % hoodie_z.sprite_set_id)
+			if z:
+				var hy := BarricadeSystem.section_center_y(2)
+				z.global_position.y = hy
+				hoodie_z.global_position.y = hy
+				z._last_persp = -1.0
+				hoodie_z._last_persp = -1.0
+				z._sync_perspective()
+				hoodie_z._sync_perspective()
+			var std_head_h: Rect2 = z._active_head_rect() if z else Rect2()
+			var hoodie_head: Rect2 = hoodie_z._active_head_rect()
+			_mark(
+				"host_hoodie_head_hitbox_matches",
+				z != null and is_equal_approx(std_head_h.size.x, hoodie_head.size.x) and is_equal_approx(std_head_h.size.y, hoodie_head.size.y),
+				"std=%s hoodie=%s" % [std_head_h.size, hoodie_head.size]
+			)
+			var hdhp0: float = float(hoodie_z.hp)
+			hoodie_z.take_hit(Catalog.get_weapon("pistol"), "body", 1)
+			_mark("host_hoodie_body_damage", float(hoodie_z.hp) < hdhp0 and hoodie_z.alive)
+			hoodie_z.global_position = Vector2(190.0, BarricadeSystem.section_center_y(2))
+			hoodie_z.velocity = Vector2.ZERO
+			hoodie_z.snagged = true
+			hoodie_z.snag_timer = 999.0
+			hoodie_z.set_physics_process(false)
 		var heavy_z: Node = night.spawn_test_zombie("heavy", 1)
 		await _wait(0.2)
 		_mark("host_heavy_spawn", heavy_z != null)
@@ -676,6 +710,7 @@ func _run_join() -> void:
 	var saw_heavy_tank := false
 	var saw_fat := false
 	var saw_fat_tank := false
+	var saw_hoodie := false
 	while Time.get_ticks_msec() - t0 < 2500:
 		if str(GameState.player_runtime.get(1, {}).get("weapon", "")) == "baseball_bat":
 			saw_host_bat = true
@@ -710,6 +745,8 @@ func _run_join() -> void:
 				saw_fat = true
 				if float(zn.get("hp")) >= 150.0 or (zn.get("data") != null and float(zn.data.max_hp) >= 160.0):
 					saw_fat_tank = true
+			if str(zn.get("type_id")) == "hoodie_skinny" or str(zn.get("sprite_set_id")) == "hoodie_skinny":
+				saw_hoodie = true
 		if saw_host_bat and saw_host_melee and saw_traps and (saw_snag or saw_bear_rec):
 			break
 		await get_tree().process_frame
@@ -769,6 +806,8 @@ func _run_join() -> void:
 				saw_fat = true
 				if float(n.get("hp")) >= 150.0 or (n.get("data") != null and float(n.data.max_hp) >= 160.0):
 					saw_fat_tank = true
+			if str(n.get("type_id")) == "hoodie_skinny" or str(n.get("sprite_set_id")) == "hoodie_skinny":
+				saw_hoodie = true
 		if saw_splat and saw_headshot_death and saw_partial_death:
 			break
 		await get_tree().process_frame
@@ -791,10 +830,15 @@ func _run_join() -> void:
 				saw_fat = true
 				if float(n.data.max_hp) >= 160.0:
 					saw_fat_tank = true
+			if tid == "hoodie_skinny" or str(n.get("sprite_set_id")) == "hoodie_skinny":
+				saw_hoodie = true
+			if n.get("data") != null and str(n.data.id) == "hoodie_skinny":
+				saw_hoodie = true
 	_mark("client_sees_heavy_zombie", saw_heavy)
 	_mark("client_heavy_hp_or_data", saw_heavy_tank or saw_heavy)
 	_mark("client_sees_fat_zombie", saw_fat)
 	_mark("client_fat_hp_or_data", saw_fat_tank or saw_fat)
+	_mark("client_sees_hoodie_skinny", saw_hoodie)
 	var saw_crawler := false
 	var saw_crawl_death := false
 	var crawl_t0 := Time.get_ticks_msec()

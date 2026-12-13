@@ -47,6 +47,12 @@ func _ready() -> void:
 		add_child(t)
 		await t.capture_depth_shots(args)
 		return
+	if "--capture-hoodie" in args:
+		var t = load("res://tests/capture_screenshots.gd").new()
+		t.name = "ShotCapture"
+		add_child(t)
+		await t.capture_hoodie_shots(args)
+		return
 	if "--capture-scale-sheet" in args:
 		var t = load("res://tests/capture_scale_sheet.gd").new()
 		t.name = "ScaleSheet"
