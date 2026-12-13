@@ -1,6 +1,10 @@
 extends Node
 
 var out_dir: String = "/opt/cursor/artifacts"
+## Uniform 2x of gameplay pixels for every QA frame (do not per-frame fit-to-300).
+var _qa_scale: float = 2.0
+var _qa_frame_h: int = 300
+var _qa_ground_row: int = 260
 
 
 func capture_pistol_reload(args: PackedStringArray) -> void:
@@ -4760,50 +4764,72 @@ func _pd_world_to_screen(night: Node, world: Vector2) -> Vector2:
 	return (world - cam.get_screen_center_position()) * cam.zoom + vp * 0.5
 
 
+func _pd_qa_screen_aabb(night: Node, z: Node) -> Rect2:
+	var doll = z.get("paper_doll")
+	if doll == null or not doll.has_method("visible_aabb_local"):
+		return Rect2()
+	var aabb: Rect2 = doll.visible_aabb_local()
+	var min_s := Vector2(99999.0, 99999.0)
+	var max_s := Vector2(-99999.0, -99999.0)
+	for lp in [
+		aabb.position,
+		aabb.position + Vector2(aabb.size.x, 0.0),
+		aabb.position + Vector2(0.0, aabb.size.y),
+		aabb.end,
+	]:
+		var sp: Vector2 = _pd_world_to_screen(night, doll.to_global(lp))
+		min_s.x = minf(min_s.x, sp.x)
+		min_s.y = minf(min_s.y, sp.y)
+		max_s.x = maxf(max_s.x, sp.x)
+		max_s.y = maxf(max_s.y, sp.y)
+	var origin: Vector2 = _pd_world_to_screen(night, z.global_position)
+	min_s.y = minf(min_s.y, origin.y - 4.0)
+	max_s.y = maxf(max_s.y, origin.y + 8.0)
+	return Rect2(min_s, max_s - min_s)
+
+
+func _pd_qa_init_scale(night: Node, z: Node) -> void:
+	## Lock 2x gameplay scale from the idle figure so later prone frames
+	## are not independently stretched to 300px tall.
+	_qa_scale = 2.0
+	var aabb := _pd_qa_screen_aabb(night, z)
+	var origin: Vector2 = _pd_world_to_screen(night, z.global_position)
+	_qa_ground_row = maxi(int(round((origin.y - aabb.position.y) * _qa_scale)), 40)
+	_qa_frame_h = maxi(int(round(aabb.size.y * _qa_scale)) + 16, _qa_ground_row + 24)
+	_qa_frame_h = maxi(_qa_frame_h, 280)
+	print("QA scale=", _qa_scale, " frame_h=", _qa_frame_h, " ground_row=", _qa_ground_row)
+
+
 func _pd_qa_tight_frame(img: Image, night: Node, z: Node) -> Image:
 	if img == null or z == null:
 		return img
-	var doll = z.get("paper_doll")
-	var x0 := 0
-	var y0 := 0
-	var x1 := img.get_width()
-	var y1 := img.get_height()
-	if doll and doll.has_method("visible_aabb_local"):
-		var aabb: Rect2 = doll.visible_aabb_local()
-		var corners := [
-			aabb.position,
-			aabb.position + Vector2(aabb.size.x, 0.0),
-			aabb.position + Vector2(0.0, aabb.size.y),
-			aabb.end,
-		]
-		var min_s := Vector2(99999.0, 99999.0)
-		var max_s := Vector2(-99999.0, -99999.0)
-		for lp in corners:
-			var sp: Vector2 = _pd_world_to_screen(night, doll.to_global(lp))
-			min_s.x = minf(min_s.x, sp.x)
-			min_s.y = minf(min_s.y, sp.y)
-			max_s.x = maxf(max_s.x, sp.x)
-			max_s.y = maxf(max_s.y, sp.y)
-		x0 = clampi(int(floor(min_s.x)) - 4, 0, img.get_width() - 2)
-		y0 = clampi(int(floor(min_s.y)) - 4, 0, img.get_height() - 2)
-		x1 = clampi(int(ceil(max_s.x)) + 4, x0 + 2, img.get_width())
-		y1 = clampi(int(ceil(max_s.y)) + 4, y0 + 2, img.get_height())
-	else:
-		var crop := _pd_crop_around(img, night, z, 90, 110, 90.0)
-		img = crop
-		x0 = 0
-		y0 = 0
-		x1 = img.get_width()
-		y1 = img.get_height()
+	var aabb := _pd_qa_screen_aabb(night, z)
+	var origin: Vector2 = _pd_world_to_screen(night, z.global_position)
+	var x0 := clampi(int(floor(aabb.position.x)) - 6, 0, img.get_width() - 2)
+	var y0 := clampi(int(floor(aabb.position.y)) - 6, 0, img.get_height() - 2)
+	var x1 := clampi(int(ceil(aabb.end.x)) + 6, x0 + 2, img.get_width())
+	var y1 := clampi(int(ceil(aabb.end.y)) + 6, y0 + 2, img.get_height())
 	var region := img.get_region(Rect2i(x0, y0, x1 - x0, y1 - y0))
-	var h := region.get_height()
-	if h < 2:
-		return region
-	var scale := 300.0 / float(h)
-	var nw := maxi(int(round(float(region.get_width()) * scale)), 2)
-	var nh := 300
+	var nw := maxi(int(round(float(region.get_width()) * _qa_scale)), 2)
+	var nh := maxi(int(round(float(region.get_height()) * _qa_scale)), 2)
 	region.resize(nw, nh, Image.INTERPOLATE_NEAREST)
-	return region
+	var canvas := Image.create(nw, _qa_frame_h, false, Image.FORMAT_RGBA8)
+	canvas.fill(Color(0.04, 0.03, 0.04, 1))
+	var origin_in := (origin.y - float(y0)) * _qa_scale
+	## Keep the ground line at _qa_ground_row even when the crop is taller
+	## than the canvas: clip the sky, never slide the origin.
+	var dest_y := _qa_ground_row - int(round(origin_in))
+	var src_y := 0
+	var blit_h := nh
+	if dest_y < 0:
+		src_y = -dest_y
+		blit_h -= src_y
+		dest_y = 0
+	if dest_y + blit_h > _qa_frame_h:
+		blit_h = _qa_frame_h - dest_y
+	if blit_h > 0 and nw > 0:
+		canvas.blit_rect(region, Rect2i(0, src_y, nw, blit_h), Vector2i(0, dest_y))
+	return canvas
 
 
 func _pd_qa_crop(night: Node, z: Node, _prone: bool) -> Image:
@@ -4822,6 +4848,20 @@ func _pd_qa_crop(night: Node, z: Node, _prone: bool) -> Image:
 	return _pd_qa_tight_frame(img, night, z)
 
 
+func _pd_pixel_diff(a: Image, b: Image) -> int:
+	if a == null or b == null:
+		return 1 << 30
+	if a.get_width() != b.get_width() or a.get_height() != b.get_height():
+		return 1 << 29
+	var n := 0
+	var step := 2
+	for yy in range(0, a.get_height(), step):
+		for xx in range(0, a.get_width(), step):
+			if a.get_pixel(xx, yy) != b.get_pixel(xx, yy):
+				n += 1
+	return n
+
+
 func _pd_qa_sheet(night: Node, z: Node, clip: String, frames: int, filename: String, prone: bool) -> Dictionary:
 	var doll = z.get("paper_doll")
 	var crops: Array = []
@@ -4829,27 +4869,34 @@ func _pd_qa_sheet(night: Node, z: Node, clip: String, frames: int, filename: Str
 	var worst_pair := ""
 	var mag := 0
 	var nframes := maxi(frames, 2)
+	var intra := 0
 	for i in range(nframes):
-		var u := float(i) / float(nframes - 1)
+		## Looping clips: skip u=1 (same pose as u=0). One-shots include the end.
+		## Crawl samples are offset so we hit each plant/pull peak, not the
+		## both-arms-hanging midpoint at u=0 and u=0.5.
+		var looping := clip in ["idle", "walk", "crawl", "one_leg"]
+		var u: float
+		if clip == "crawl":
+			var crawl_u := [0.10, 0.22, 0.32, 0.58, 0.72, 0.88]
+			u = float(crawl_u[mini(i, crawl_u.size() - 1)])
+		elif looping:
+			u = float(i) / float(nframes)
+		else:
+			u = float(i) / float(nframes - 1)
 		if doll:
 			doll.pose_at(clip, u)
 			_pd_freeze_zombie(z)
-			if i == 0 or i == nframes - 1 or clip in ["crawl", "fall_down", "death"]:
-				var hip: Node2D = doll.get_node_or_null("Hip")
-				if hip:
-					var sole_spr: Sprite2D = doll._remaining_shin_sprite() if doll.has_method("_remaining_shin_sprite") else null
-					var sole_y := 0.0
-					if sole_spr:
-						sole_y = doll._sprite_lowest_local(sole_spr).y
-					print(
-						"QA ", clip, " u=", snapped(u, 0.01),
-						" hip=", hip.position, " rot=", snapped(hip.rotation, 0.01),
-						" lowest=", snapped(doll._lowest_local_y(), 0.1),
-						" sole=", snapped(sole_y, 0.1),
-						" torso=", snapped(doll._lowest_torso_head_y(), 0.1),
-						" aabb=", doll.visible_aabb_local(),
-						" z=", z.global_position
-					)
+			if doll.has_method("_hide_detached_parts"):
+				doll._hide_detached_parts()
+			var hip: Node2D = doll.get_node_or_null("Hip")
+			if hip and (i == 0 or i == nframes - 1 or clip in ["crawl", "crawl_attack", "fall_down", "one_leg", "death"]):
+				print(
+					"QA ", clip, " u=", snapped(u, 0.01),
+					" hip=", hip.position, " rot=", snapped(hip.rotation, 0.01),
+					" near_vis=", doll.get_node_or_null("Hip/ThighNear") != null and (doll.get_node_or_null("Hip/ThighNear") as CanvasItem).visible,
+					" far_vis=", doll.get_node_or_null("Hip/ThighFar") != null and (doll.get_node_or_null("Hip/ThighFar") as CanvasItem).visible,
+					" stumpN=", doll.get_node_or_null("Hip/StumpNear") != null and (doll.get_node_or_null("Hip/StumpNear") as CanvasItem).visible
+				)
 			var w: Dictionary = doll.worst_joint_gap()
 			var gap := float(w.get("gap", 0.0))
 			if gap >= max_gap:
@@ -4857,6 +4904,9 @@ func _pd_qa_sheet(night: Node, z: Node, clip: String, frames: int, filename: Str
 				worst_pair = str(w.get("pair", ""))
 		var crop := await _pd_qa_crop(night, z, prone)
 		mag += _pd_magenta_count(crop)
+		if i > 0:
+			intra = maxi(intra, _pd_pixel_diff(crops[i - 1], crop))
+		_pd_save_img(crop, "qa_frames/%s_%d.png" % [filename.get_basename(), i])
 		crops.append(crop)
 	_pd_stitch(crops, filename)
 	return {
@@ -4865,6 +4915,7 @@ func _pd_qa_sheet(night: Node, z: Node, clip: String, frames: int, filename: Str
 		"gap": max_gap,
 		"pair": worst_pair,
 		"magenta": mag,
+		"intra": intra,
 		"pass": max_gap <= 6.0 and mag == 0,
 	}
 
@@ -4888,6 +4939,11 @@ func _shot_paper_doll_qa_contact_sheets() -> void:
 	_pd_hide_bars(z)
 	_pd_gameplay_cam(night)
 	_pd_face_barricade(z)
+	DirAccess.make_dir_recursive_absolute(out_dir.path_join("qa_frames"))
+	if z.get("paper_doll"):
+		z.paper_doll.pose_at("idle", 0.0)
+		_pd_freeze_zombie(z)
+	_pd_qa_init_scale(night, z)
 
 	var reports: Array = []
 	reports.append(await _pd_qa_sheet(night, z, "idle", 6, "qa_idle.png", false))
@@ -4896,16 +4952,18 @@ func _shot_paper_doll_qa_contact_sheets() -> void:
 	reports.append(await _pd_qa_sheet(night, z, "flinch", 6, "qa_flinch.png", false))
 	reports.append(await _pd_qa_sheet(night, z, "death", 6, "qa_death.png", false))
 
-	## Near-leg (camera-side) removed: topple sequence.
+	## Near-leg (camera-side) removed: one-leg stance, then topple, then crawl.
 	if z.get("paper_doll"):
-		z.paper_doll.detach_part("leg_near", Vector2(-90, -30), 2.4, y + 2.0)
+		var gib_n = z.paper_doll.detach_part("leg_near", Vector2(-90, -30), 2.4, y + 2.0)
+		print("DETACH near gib=", gib_n != null, " detached=", z.paper_doll.detached)
+		z.paper_doll._hide_detached_parts()
 	for g in get_tree().get_nodes_in_group("zombie_leg_gibs"):
 		g.set_process(false)
 		g.ground_y = y + 2.0
 		if g.has_method("_rest_on_ground"):
 			g._rest_on_ground()
+	reports.append(await _pd_qa_sheet(night, z, "one_leg", 6, "qa_one_leg_near.png", false))
 	reports.append(await _pd_qa_sheet(night, z, "fall_down", 6, "qa_topple_near.png", true))
-	reports.append(await _pd_qa_sheet(night, z, "fall_down", 6, "qa_one_leg_near.png", true))
 	reports.append(await _pd_qa_sheet(night, z, "crawl", 6, "qa_crawl.png", true))
 	reports.append(await _pd_qa_sheet(night, z, "crawl_attack", 6, "qa_crawl_attack.png", true))
 	reports.append(await _pd_qa_sheet(night, z, "crawl_death", 6, "qa_crawl_death.png", true))
@@ -4923,28 +4981,46 @@ func _shot_paper_doll_qa_contact_sheets() -> void:
 	_pd_face_barricade(z2)
 	if z2.get("paper_doll"):
 		z2.paper_doll.detach_part("leg_far", Vector2(-90, -30), 2.4, y + 2.0)
+		z2.paper_doll._hide_detached_parts()
 	for g3 in get_tree().get_nodes_in_group("zombie_leg_gibs"):
 		g3.set_process(false)
 		g3.ground_y = y + 2.0
 		if g3.has_method("_rest_on_ground"):
 			g3._rest_on_ground()
+	reports.append(await _pd_qa_sheet(night, z2, "one_leg", 6, "qa_one_leg_far.png", false))
 	reports.append(await _pd_qa_sheet(night, z2, "fall_down", 6, "qa_topple_far.png", true))
-	reports.append(await _pd_qa_sheet(night, z2, "fall_down", 6, "qa_one_leg_far.png", true))
 
 	var lines: PackedStringArray = PackedStringArray()
-	lines.append("Paper-doll QA checklist (gameplay zoom contact sheets)")
-	lines.append("Joint gap limit: 6px local. Magenta pixels must be 0.")
+	lines.append("Paper-doll QA checklist (uniform 2x gameplay crops)")
+	lines.append("Joint gap limit: 6px local. Magenta pixels must be 0. Sheets must not be byte-identical.")
 	lines.append("")
+	var images: Dictionary = {}
 	for r in reports:
 		var d: Dictionary = r
-		var status := "PASS" if bool(d.get("pass", false)) else "FAIL"
+		var fpath := out_dir.path_join(str(d.get("file", "")))
+		var img := Image.new()
+		if img.load(fpath) == OK:
+			images[str(d.get("file", ""))] = img
+		var dup := ""
+		for other_name in images.keys():
+			if other_name == str(d.get("file", "")):
+				continue
+			var other: Image = images[other_name]
+			if img.get_data() == other.get_data():
+				dup = other_name
+				break
+		var status := "PASS" if bool(d.get("pass", false)) and dup == "" else "FAIL"
+		if dup != "":
+			status = "FAIL"
 		lines.append(
-			"%s  %s  gap=%.2f (%s)  magenta=%s  file=%s" % [
+			"%s  %s  gap=%.2f (%s)  magenta=%s  intra=%s  dup=%s  file=%s" % [
 				status,
 				str(d.get("clip", "")),
 				float(d.get("gap", 0.0)),
 				str(d.get("pair", "")),
 				str(d.get("magenta", 0)),
+				str(d.get("intra", 0)),
+				dup if dup != "" else "-",
 				str(d.get("file", "")),
 			]
 		)

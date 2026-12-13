@@ -82,18 +82,35 @@ func _force_ground_contact() -> void:
 			_pose_fall_body(u)
 			_pose_fall_support_leg()
 			_plant_pivoted_to_ground(u)
-		"crawl", "crawl_attack":
-			## Torso ~15–20° off the ground (hip 1.30 = 15.5° from horizontal).
-			var lurch := 0.035 * sin(u * TAU)
-			_hip.rotation = 1.30 + lurch
+		"crawl":
+			## Belly-down: hip stump on the grass, chest propped on elbows.
+			## 1.38 rad ≈ 11° off the ground; head is lifted separately.
+			var pull := sin(u * TAU)
+			_hip.rotation = 1.38 + 0.03 * pull
+			_hip.position.x = 9.0 * absf(pull)
 			_set_crawl_legs_hidden(true)
 			_pose_crawl_arms(u)
 			_plant_lowest_on_origin()
-		"crawl_death":
-			_hip.rotation = lerpf(1.30, 1.42, u)
+		"crawl_attack":
+			## One-way lunge (jab = u, not sin) so mid-frames are not mirrors.
+			var jab := u
+			_hip.rotation = 1.34 - 0.10 * jab
+			_hip.position.x = 12.0 * jab
 			_set_crawl_legs_hidden(true)
-			_pose_crawl_arms(1.0)
+			_pose_crawl_attack_arms(u)
 			_plant_lowest_on_origin()
+		"crawl_death":
+			_hip.rotation = lerpf(1.38, 1.50, u)
+			_set_crawl_legs_hidden(true)
+			_pose_crawl_death_arms(u)
+			_plant_lowest_on_origin()
+		"one_leg":
+			## Remaining-leg stance: lean and wobble, do not fall.
+			_hip.rotation = 0.16 + 0.10 * sin(u * TAU)
+			_pose_one_leg_body(u)
+			_pose_fall_support_leg()
+			_plant_pivoted_to_ground(0.0)
+			_hip.position.x += 2.0 * sin(u * TAU)
 		"death":
 			## Fall backward over the heels, then the back/hip hits the lane.
 			_hip.rotation = lerpf(0.0, -1.48, u)
@@ -118,11 +135,12 @@ func _force_ground_contact() -> void:
 
 
 func _apply_clip_visibility() -> void:
-	## Crawl is belly-on-ground with both legs gone. Fall keeps the remaining
-	## far leg so the one-legged drop reads. Re-applied every frame because
-	## AnimationPlayer / sync can restore CanvasItem.visible.
+	## Crawl is belly-on-ground with both legs gone. Fall / one-leg keep the
+	## remaining support leg. Re-applied every frame because AnimationPlayer
+	## can restore CanvasItem.visible from RESET.
 	var crawl_like := _clip == "crawl" or _clip == "crawl_attack" or _clip == "crawl_death"
 	_set_crawl_legs_hidden(crawl_like)
+	_hide_detached_parts()
 	_set_part_filter(crawl_like or _clip == "fall_down")
 	var stump_n := get_node_or_null("Hip/StumpNear") as CanvasItem
 	var stump_f := get_node_or_null("Hip/StumpFar") as CanvasItem
@@ -208,6 +226,7 @@ func pose_at(clip: String, u: float) -> void:
 		player.speed_scale = 0.0
 	_force_ground_contact()
 	_apply_clip_visibility()
+	_hide_detached_parts()
 	lock_pose(true)
 
 
@@ -274,7 +293,7 @@ func worst_joint_gap() -> Dictionary:
 func sample_all_clips_max_joint_gap(steps: int = 8) -> Dictionary:
 	var clips := [
 		"idle", "walk", "attack", "flinch", "death",
-		"fall_down", "crawl", "crawl_attack", "crawl_death",
+		"fall_down", "one_leg", "crawl", "crawl_attack", "crawl_death",
 	]
 	var worst := {"gap": 0.0, "clip": "", "pair": "", "u": 0.0, "pos": Vector2.ZERO, "expected": Vector2.ZERO}
 	var prev := _clip
@@ -434,6 +453,16 @@ func _show_stump(part_id: String, on: bool) -> void:
 	var s := get_node_or_null("Hip/%s" % stump_name) as CanvasItem
 	if s:
 		s.visible = on
+
+
+func _hide_detached_parts() -> void:
+	## AnimationPlayer / RESET can restore CanvasItem.visible after seek.
+	for key in ["leg_near", "leg_far", "arm_near", "arm_far", "head"]:
+		if not is_part_detached(key):
+			continue
+		for h in _holders_for(key):
+			_set_holder_visible(h, false)
+		_show_stump(key, true)
 
 
 func _set_crawl_legs_hidden(hide: bool) -> void:
@@ -682,30 +711,97 @@ func _pose_death_body(u: float) -> void:
 		far_fore.rotation = lerpf(0.04, 0.16, u)
 
 
+func _pose_one_leg_body(u: float) -> void:
+	var sway := sin(u * TAU)
+	var torso := get_node_or_null("Hip/Torso") as Node2D
+	var head := get_node_or_null("Hip/Torso/Neck/Head") as Node2D
+	var near_arm := get_node_or_null("Hip/Torso/ShoulderNear/ArmNear") as Node2D
+	var far_arm := get_node_or_null("Hip/Torso/ShoulderFar/ArmFar") as Node2D
+	if torso:
+		torso.rotation = -0.04 + 0.04 * sway
+	if head:
+		head.rotation = 0.06 - 0.08 * sway
+	if near_arm:
+		near_arm.rotation = -0.18 + 0.22 * sway
+	if far_arm:
+		far_arm.rotation = 0.12 - 0.20 * sway
+
+
 func _pose_crawl_arms(u: float) -> void:
-	## Prone drag at hip ~1.30. Hanging-arm world angle is hip+arm; arm ≈ π
-	## + (π/2 − hip) points the hands along +X on the grass. Head lifts
-	## off the dirt; opposite-phase reach/pull.
-	var reach := 0.5 + 0.5 * sin(u * TAU)
+	## Commando crawl: chest on elbows, one forearm planted forward along
+	## the grass (hand flat), the other bent under the chest pulling back.
+	## w=1 plants the near arm; w=0 plants the far arm. Lerp so the six
+	## sampled frames actually show the reach/pull, not two copied poses.
+	## Arm world +Y = (-sin α, cos α); planted forearm wants α ≈ -π/2.
+	const PLANT_ARM := -2.20
+	const PLANT_FORE := -0.45
+	const PULL_ARM := -0.50
+	const PULL_FORE := 0.95
+	## Bias toward the plant/pull extremes so sampled mid-frames are not
+	## both-arms-hanging (that reads as a crouched runner).
+	var s := sin(u * TAU)
+	var w := 0.5 + 0.5 * signf(s) * pow(absf(s), 0.25)
 	var near_arm := get_node_or_null("Hip/Torso/ShoulderNear/ArmNear") as Node2D
 	var far_arm := get_node_or_null("Hip/Torso/ShoulderFar/ArmFar") as Node2D
 	var near_fore := get_node_or_null("Hip/Torso/ShoulderNear/ArmNear/ElbowNear/ForearmNear") as Node2D
 	var far_fore := get_node_or_null("Hip/Torso/ShoulderFar/ArmFar/ElbowFar/ForearmFar") as Node2D
 	var head := get_node_or_null("Hip/Torso/Neck/Head") as Node2D
 	var torso := get_node_or_null("Hip/Torso") as Node2D
-	var arm_off := 1.5708 - _hip.rotation if _hip else 0.27
 	if torso:
-		torso.rotation = lerpf(0.0, -0.08, reach)
-	if near_arm:
-		near_arm.rotation = lerpf(2.95, 3.42, reach) + arm_off
-	if far_arm:
-		far_arm.rotation = lerpf(3.42, 2.95, reach) + arm_off
-	if near_fore:
-		near_fore.rotation = lerpf(0.35, 0.12, reach)
-	if far_fore:
-		far_fore.rotation = lerpf(0.12, 0.35, reach)
+		torso.rotation = lerpf(-0.08, -0.16, w)
 	if head:
-		head.rotation = lerpf(-0.48, -0.68, reach)
+		head.rotation = lerpf(-0.58, -0.72, w)
+	if near_arm:
+		near_arm.rotation = lerpf(PULL_ARM, PLANT_ARM, w)
+	if near_fore:
+		near_fore.rotation = lerpf(PULL_FORE, PLANT_FORE, w)
+	if far_arm:
+		far_arm.rotation = lerpf(PLANT_ARM, PULL_ARM, w)
+	if far_fore:
+		far_fore.rotation = lerpf(PLANT_FORE, PULL_FORE, w)
+
+
+func _pose_crawl_attack_arms(u: float) -> void:
+	var jab := u
+	var near_arm := get_node_or_null("Hip/Torso/ShoulderNear/ArmNear") as Node2D
+	var far_arm := get_node_or_null("Hip/Torso/ShoulderFar/ArmFar") as Node2D
+	var near_fore := get_node_or_null("Hip/Torso/ShoulderNear/ArmNear/ElbowNear/ForearmNear") as Node2D
+	var far_fore := get_node_or_null("Hip/Torso/ShoulderFar/ArmFar/ElbowFar/ForearmFar") as Node2D
+	var head := get_node_or_null("Hip/Torso/Neck/Head") as Node2D
+	var torso := get_node_or_null("Hip/Torso") as Node2D
+	if torso:
+		torso.rotation = lerpf(-0.12, -0.22, jab)
+	if head:
+		head.rotation = lerpf(-0.62, -0.40, jab)
+	if near_arm:
+		near_arm.rotation = lerpf(-1.85, -2.35, jab)
+	if far_arm:
+		far_arm.rotation = lerpf(-0.70, -2.05, jab)
+	if near_fore:
+		near_fore.rotation = lerpf(-0.20, -0.50, jab)
+	if far_fore:
+		far_fore.rotation = lerpf(0.70, -0.30, jab)
+
+
+func _pose_crawl_death_arms(u: float) -> void:
+	var near_arm := get_node_or_null("Hip/Torso/ShoulderNear/ArmNear") as Node2D
+	var far_arm := get_node_or_null("Hip/Torso/ShoulderFar/ArmFar") as Node2D
+	var near_fore := get_node_or_null("Hip/Torso/ShoulderNear/ArmNear/ElbowNear/ForearmNear") as Node2D
+	var far_fore := get_node_or_null("Hip/Torso/ShoulderFar/ArmFar/ElbowFar/ForearmFar") as Node2D
+	var head := get_node_or_null("Hip/Torso/Neck/Head") as Node2D
+	var torso := get_node_or_null("Hip/Torso") as Node2D
+	if torso:
+		torso.rotation = lerpf(-0.18, 0.08, u)
+	if head:
+		head.rotation = lerpf(-0.48, 0.30, u)
+	if near_arm:
+		near_arm.rotation = lerpf(-1.70, -0.80, u)
+	if far_arm:
+		far_arm.rotation = lerpf(-0.95, -2.10, u)
+	if near_fore:
+		near_fore.rotation = lerpf(0.85, 0.25, u)
+	if far_fore:
+		far_fore.rotation = lerpf(1.20, 0.40, u)
 
 
 func _sprite_on_screen(spr: Sprite2D) -> bool:
@@ -730,6 +826,8 @@ func _map_clip(name: String) -> String:
 			return "death"
 		"leg_stun", "fall_down":
 			return "fall_down"
+		"one_leg":
+			return "one_leg"
 		"hit_recoil", "hit_body", "hit_head", "flinch":
 			return "flinch"
 		"crawl":
@@ -803,10 +901,22 @@ func _plant_lowest_on_origin() -> void:
 	## legs so an invisible sneaker cannot shove the torso into the dirt.
 	if _hip == null:
 		return
-	_hip.position.x = 0.0
+	var keep_x := _hip.position.x
 	_hip.position.y = _crawl_hip_y
-	var lowest := _lowest_local_y()
-	_hip.position.y -= lowest
+	## Pin the hip stump / torso, not the reaching hands, so the jeans cap
+	## sits on the grass while the chest stays propped on the elbows.
+	var pin := _lowest_torso_head_y()
+	var stump_n := _sprite_of(get_node_or_null("Hip/StumpNear"))
+	var stump_f := _sprite_of(get_node_or_null("Hip/StumpFar"))
+	for spr in [stump_n, stump_f]:
+		if spr and _sprite_on_screen(spr):
+			var sy := _sprite_lowest_local(spr).y
+			if sy > pin:
+				pin = sy
+	if pin < -9000.0:
+		pin = _lowest_local_y()
+	_hip.position.y -= pin
+	_hip.position.x = keep_x
 
 
 func _lowest_local_y() -> float:
@@ -1062,6 +1172,7 @@ func _build_animations() -> void:
 	lib.add_animation("flinch", _anim_flinch())
 	lib.add_animation("death", _anim_death())
 	lib.add_animation("fall_down", _anim_fall_down())
+	lib.add_animation("one_leg", _anim_idle())
 	lib.add_animation("crawl", _anim_crawl())
 	lib.add_animation("crawl_attack", _anim_crawl_attack())
 	lib.add_animation("crawl_death", _anim_crawl_death())
