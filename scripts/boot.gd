@@ -89,6 +89,18 @@ func _ready() -> void:
 		add_child(t)
 		await t.capture_two_arms(args)
 		return
+	if "--capture-sheet-fall" in args:
+		var t = load("res://tests/capture_screenshots.gd").new()
+		t.name = "ShotCapture"
+		add_child(t)
+		await t.capture_sheet_fall(args)
+		return
+	if "--capture-paper-doll" in args:
+		var t = load("res://tests/capture_screenshots.gd").new()
+		t.name = "ShotCapture"
+		add_child(t)
+		await t.capture_paper_doll(args)
+		return
 	var map_i := args.find("--map")
 	if map_i >= 0 and map_i + 1 < args.size():
 		_debug_jump_to_map(str(args[map_i + 1]))

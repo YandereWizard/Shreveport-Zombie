@@ -64,6 +64,18 @@ var hp_bar_bg: ColorRect
 var posture: String = CombatResolver.POSTURE_STANDING
 var _leg_gib_spawned: bool = false
 var leg_severed: bool = false
+var paper_doll: ZombiePaperDoll
+## 0..1 across the short detach topple. The sheet takes over again at 1.
+var _fall_u: float = 0.0
+const FALL_SECS := 0.72
+## Legless crawler tips from nearly upright down onto the planted stump.
+const SHEET_FALL_SECS := 0.25
+const SHEET_NOSE_UP := 1.3265
+var _sheet_fall_anim: String = ""
+var _sheet_fall_frame: int = 0
+var _fall_impact_spawned: bool = false
+## Stump/knee offset from the crawl cell center. This point stays on the grass.
+var _stump_off: Vector2 = Vector2(0, 54)
 var snagged: bool = false
 var snag_timer: float = 0.0
 var trap_slow_mult: float = 1.0
@@ -236,6 +248,7 @@ func _setup_animation() -> void:
 	_ensure_gore_nodes()
 	_ensure_ground_shadow()
 	_apply_archetype_visual()
+	_setup_paper_doll()
 	_maybe_spawn_bark()
 
 
@@ -264,9 +277,15 @@ func _physics_process(delta: float) -> void:
 		return
 	if is_falling():
 		velocity = Vector2.ZERO
+		var dur := SHEET_FALL_SECS if paper_doll == null else FALL_SECS
+		_fall_u = minf(1.0, _fall_u + delta / dur)
 		move_and_slide()
 		_update_anim(delta)
-		if anim_sm and anim_sm.crawling:
+		if paper_doll == null:
+			_apply_sheet_fall()
+			if _fall_u >= 1.0:
+				_finish_sheet_fall()
+		elif anim_sm and anim_sm.crawling:
 			_enter_crawl()
 		if Net.is_server(self):
 			_broadcast_sync()
@@ -405,6 +424,7 @@ func _update_anim(delta: float) -> void:
 	if is_crawling():
 		anim_sm.set_crawling(true)
 	anim_sm.tick(delta)
+	_sync_paper_doll()
 	_refresh_ground_shadow()
 	_sync_gore_overlay_flip()
 	if stomach_gore_level > 0 or arm_severed or leg_severed or last_headshot_kill:
@@ -1256,6 +1276,7 @@ func _tick_death(delta: float) -> void:
 		return
 	if anim_sm:
 		anim_sm.tick(delta)
+	_sync_paper_doll()
 	_refresh_ground_shadow()
 	if _corpse_linger >= 0.0:
 		_corpse_linger -= delta
@@ -1300,6 +1321,7 @@ func _apply_archetype_visual() -> void:
 	_refresh_wounded_sprite()
 	_sync_gore_overlay_flip()
 	_update_hp_bar()
+	_sync_paper_doll()
 
 
 func has_stomach_gore() -> bool:
@@ -1322,6 +1344,8 @@ func overlay_gore_hidden() -> bool:
 
 
 func shows_one_leg() -> bool:
+	if paper_doll and paper_doll.has_any_leg_detached():
+		return true
 	return ZombieWounds.sprite_shows_one_leg(sprite) if sprite else leg_severed
 
 
@@ -1571,6 +1595,9 @@ func _begin_knockdown(broadcast: bool = true) -> void:
 	posture = CombatResolver.POSTURE_FALLING
 	is_running = false
 	velocity = Vector2.ZERO
+	_fall_u = 0.0
+	_fall_impact_spawned = false
+	_remember_sheet_fall_frame()
 	leg_severed = true
 	_apply_posture_hitboxes()
 	_refresh_wounded_sprite()
@@ -1581,11 +1608,588 @@ func _begin_knockdown(broadcast: bool = true) -> void:
 		_leg_gib_spawned = true
 		var origin := to_global(ZombieGore.anchor_local("leg", world_scale(), false, _facing_left()))
 		var away := -1.0 if _facing_left() else 1.0
+		## Sheet gib hops back and tumbles. The rig path keeps the short toss.
 		var impulse := Vector2(away * (110.0 if GameState.test_mode else randf_range(90.0, 140.0)), -36.0)
-		ZombieLegGib.spawn(self, origin, impulse, 2.4 * away, global_position.y + 2.0, type_id)
+		var spin := 2.4 * away
+		if paper_doll == null:
+			## Hop back from the hip and tumble. Stay near the body so the
+			## crawl-start distance check still sees the leg.
+			var back := 1.0 if _facing_left() else -1.0
+			impulse = Vector2(back * 120.0, 30.0)
+			spin = 7.0 * back
+		var gy := global_position.y + 2.0
+		if paper_doll:
+			paper_doll.detach_part("leg_near", impulse, spin, gy)
+		else:
+			ZombieLegGib.spawn(self, origin, impulse, spin, gy, type_id)
 	if broadcast and Net.is_server(self):
 		rpc("_net_knockdown")
 		_broadcast_sync()
+
+
+func _remember_sheet_fall_frame() -> void:
+	_sheet_fall_anim = ""
+	_sheet_fall_frame = 0
+	if sprite == null or sprite.sprite_frames == null:
+		return
+	var anim := str(sprite.animation)
+	var right := not _facing_left()
+	if anim.begins_with("walk") or anim.begins_with("run") or anim == "idle":
+		_sheet_fall_anim = anim
+		_sheet_fall_frame = sprite.frame
+	else:
+		_sheet_fall_anim = "walk_right" if right else "walk_left"
+	if not sprite.sprite_frames.has_animation(_sheet_fall_anim):
+		_sheet_fall_anim = "walk_right" if sprite.sprite_frames.has_animation("walk_right") else anim
+		_sheet_fall_frame = 0
+	var n := sprite.sprite_frames.get_frame_count(_sheet_fall_anim)
+	if n > 0:
+		_sheet_fall_frame = clampi(_sheet_fall_frame, 0, n - 1)
+	var walk_tex: Texture2D = sprite.sprite_frames.get_frame_texture(_sheet_fall_anim, _sheet_fall_frame)
+	var crawl_name := "crawl_left" if _facing_left() else "crawl_right"
+	var crawl_tex: Texture2D = null
+	if sprite.sprite_frames.has_animation(crawl_name):
+		crawl_tex = sprite.sprite_frames.get_frame_texture(crawl_name, 0)
+	_measure_sheet_fall(walk_tex, crawl_tex)
+
+
+func _finish_sheet_fall() -> void:
+	_clear_sheet_fall_visual()
+	if anim_sm and anim_sm.has_method("abort_to_crawl"):
+		anim_sm.abort_to_crawl()
+	_enter_crawl()
+
+
+func _clear_sheet_fall_visual() -> void:
+	for node_name in ["CrawlFade", "HitBurst", "ImpactMark"]:
+		var extra := get_node_or_null(node_name) as CanvasItem
+		if extra:
+			extra.visible = false
+	if sprite == null:
+		return
+	sprite.rotation = 0.0
+	sprite.modulate.a = 1.0
+	sprite.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	if sprite.has_meta("crawl_frames_src"):
+		sprite.sprite_frames = sprite.get_meta("crawl_frames_src")
+	var sc := world_scale()
+	sprite.scale = Vector2(sc, sc)
+	var meta := ZombieAnimationLibrary.sheet_meta(sprite_set_id)
+	if not meta.is_empty():
+		var cell_h := float(meta.get("cell_height", 128.0))
+		var baseline := float(meta.get("baseline", cell_h - 8.0))
+		sprite.centered = true
+		sprite.position = Vector2(0.0, (cell_h * 0.5 - baseline) * sc)
+
+
+func pose_sheet_fall(u: float) -> void:
+	## Capture/QA. Holds the legless crawler at a fall phase.
+	_fall_u = clampf(u, 0.0, 1.0)
+	if _sheet_fall_anim == "":
+		_remember_sheet_fall_frame()
+	_apply_sheet_fall()
+
+
+func _strip_crawl_fringe() -> void:
+	## Build a crawl-only copy with the bright silhouette rim removed.
+	## The shared sheet stays untouched and is restored once the body is flat.
+	if sprite == null or sprite.sprite_frames == null:
+		return
+	if sprite.has_meta("crawl_frames_clean"):
+		return
+	var src: SpriteFrames = sprite.sprite_frames
+	var sf := src.duplicate(true) as SpriteFrames
+	if sf == null:
+		return
+	for anim in ["crawl_right", "crawl_left"]:
+		if not sf.has_animation(anim):
+			continue
+		var count := sf.get_frame_count(anim)
+		for i in range(count):
+			var tex: Texture2D = sf.get_frame_texture(anim, i)
+			var cleaned := _fringe_cleaned_texture(tex)
+			if cleaned == null:
+				continue
+			sf.set_frame(anim, i, cleaned, sf.get_frame_duration(anim, i))
+	sprite.set_meta("crawl_frames_src", src)
+	sprite.set_meta("crawl_frames_clean", sf)
+
+
+func _use_crawl_frames(cleaned: bool) -> void:
+	if sprite == null:
+		return
+	_strip_crawl_fringe()
+	if not sprite.has_meta("crawl_frames_clean"):
+		return
+	var want: SpriteFrames = sprite.get_meta("crawl_frames_clean") if cleaned else sprite.get_meta("crawl_frames_src")
+	if want == null or sprite.sprite_frames == want:
+		return
+	var anim := String(sprite.animation)
+	var frame := sprite.frame
+	sprite.sprite_frames = want
+	if want.has_animation(anim):
+		sprite.animation = anim
+		sprite.frame = mini(frame, want.get_frame_count(anim) - 1)
+
+
+func _fringe_cleaned_texture(tex: Texture2D) -> Texture2D:
+	## The light halo is the tank's outer white rim plus the partial-alpha ring.
+	## Drop the ring, recolor the rim that touches empty, and bleed body color
+	## into the transparent texels a rotation would otherwise sample.
+	if tex == null:
+		return null
+	var img := tex.get_image()
+	if img == null:
+		return null
+	img = img.duplicate()
+	if img.is_compressed():
+		img.decompress()
+	if img.get_format() != Image.FORMAT_RGBA8:
+		img.convert(Image.FORMAT_RGBA8)
+	var w := img.get_width()
+	var h := img.get_height()
+	for y in range(h):
+		for x in range(w):
+			if img.get_pixel(x, y).a < 0.98:
+				img.set_pixel(x, y, Color(0, 0, 0, 0))
+	for _pass in range(2):
+		var rim: Array[Vector2i] = []
+		for y in range(h):
+			for x in range(w):
+				var c := img.get_pixel(x, y)
+				if _is_fringe_light(c) and _pixel_touches_empty(img, x, y):
+					rim.append(Vector2i(x, y))
+		for p in rim:
+			img.set_pixel(p.x, p.y, _nearest_body_color(img, p.x, p.y))
+	_drop_light_specks(img)
+	var dirs: Array[Vector2i] = [Vector2i(-1, 0), Vector2i(1, 0), Vector2i(0, -1), Vector2i(0, 1)]
+	for _bleed in range(2):
+		var nxt := img.duplicate()
+		for y in range(h):
+			for x in range(w):
+				if img.get_pixel(x, y).a > 0.2:
+					continue
+				var sr := 0.0
+				var sg := 0.0
+				var sb := 0.0
+				var n := 0
+				for d in dirs:
+					var xx: int = x + d.x
+					var yy: int = y + d.y
+					if xx < 0 or yy < 0 or xx >= w or yy >= h:
+						continue
+					var s := img.get_pixel(xx, yy)
+					if s.a < 0.85:
+						continue
+					sr += s.r
+					sg += s.g
+					sb += s.b
+					n += 1
+				if n > 0:
+					nxt.set_pixel(x, y, Color(sr / float(n), sg / float(n), sb / float(n), 0.0))
+		img = nxt
+	return ImageTexture.create_from_image(img)
+
+
+func _is_fringe_light(c: Color) -> bool:
+	return c.a > 0.78 and c.r > 0.72 and c.g > 0.66 and c.b > 0.60 and absf(c.r - c.b) < 0.22
+
+
+func _pixel_touches_empty(img: Image, x: int, y: int) -> bool:
+	var w := img.get_width()
+	var h := img.get_height()
+	var dirs: Array[Vector2i] = [Vector2i(-1, 0), Vector2i(1, 0), Vector2i(0, -1), Vector2i(0, 1)]
+	for d in dirs:
+		var xx: int = x + d.x
+		var yy: int = y + d.y
+		if xx < 0 or yy < 0 or xx >= w or yy >= h:
+			return true
+		if img.get_pixel(xx, yy).a < 0.31:
+			return true
+	return false
+
+
+func _nearest_body_color(img: Image, x: int, y: int) -> Color:
+	var w := img.get_width()
+	var h := img.get_height()
+	for rad in range(1, 7):
+		for yy in range(y - rad, y + rad + 1):
+			for xx in range(x - rad, x + rad + 1):
+				if xx < 0 or yy < 0 or xx >= w or yy >= h:
+					continue
+				var c := img.get_pixel(xx, yy)
+				if c.a < 0.78 or _is_fringe_light(c):
+					continue
+				return c
+	var keep := img.get_pixel(x, y)
+	keep.r *= 0.45
+	keep.g *= 0.40
+	keep.b *= 0.38
+	return keep
+
+
+func _drop_light_specks(img: Image) -> void:
+	var w := img.get_width()
+	var h := img.get_height()
+	var seen := {}
+	var dirs: Array[Vector2i] = [Vector2i(-1, 0), Vector2i(1, 0), Vector2i(0, -1), Vector2i(0, 1)]
+	for y in range(h):
+		for x in range(w):
+			var start := Vector2i(x, y)
+			if seen.has(start) or not _is_fringe_light(img.get_pixel(x, y)):
+				continue
+			var stack: Array[Vector2i] = [start]
+			var comp: Array[Vector2i] = []
+			seen[start] = true
+			while stack.size() > 0:
+				var p: Vector2i = stack.pop_back()
+				comp.append(p)
+				for d in dirs:
+					var q := Vector2i(p.x + d.x, p.y + d.y)
+					if q.x < 0 or q.y < 0 or q.x >= w or q.y >= h:
+						continue
+					if seen.has(q) or not _is_fringe_light(img.get_pixel(q.x, q.y)):
+						continue
+					seen[q] = true
+					stack.append(q)
+			if comp.size() <= 6:
+				for speck in comp:
+					img.set_pixel(speck.x, speck.y, Color(0, 0, 0, 0))
+
+
+func _apply_sheet_fall() -> void:
+	if sprite == null or sprite.sprite_frames == null:
+		return
+	if _sheet_fall_anim == "":
+		_remember_sheet_fall_frame()
+	_strip_crawl_fringe()
+	var u := clampf(_fall_u, 0.0, 1.0)
+	## Ease-in around the planted stump: hang, then accelerate onto the chest.
+	var ease := u * u
+	if u > 0.97:
+		ease = 1.0
+	var sign := -1.0 if not _facing_left() else 1.0
+	var rot := sign * SHEET_NOSE_UP * (1.0 - ease)
+	var squash := 0.0
+	if u > 0.82 and u < 1.0:
+		squash = sin((u - 0.82) / 0.18 * PI) * 0.14
+	var sc := world_scale()
+	var sy := sc * (1.0 - squash * 0.65)
+	var sx := sc * (1.0 + squash)
+	var crawl := "crawl_left" if _facing_left() else "crawl_right"
+	## Trimmed cells only while the sprite is turned. Flat crawl stays the sheet.
+	_use_crawl_frames(absf(rot) > 0.02)
+	if sprite.sprite_frames.has_animation(crawl):
+		sprite.animation = crawl
+		sprite.frame = 0
+		sprite.pause()
+	sprite.centered = true
+	var tint := sprite.modulate
+	tint.a = 1.0
+	sprite.modulate = tint
+	sprite.scale = Vector2(sx, sy)
+	sprite.rotation = rot
+	## Linear filtering turns the cell's edge texels into a light halo once rotated.
+	sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST if absf(rot) > 0.02 else CanvasItem.TEXTURE_FILTER_LINEAR
+	var meta := ZombieAnimationLibrary.sheet_meta(sprite_set_id)
+	var cell_h := float(meta.get("cell_height", 128.0))
+	var baseline := float(meta.get("baseline", cell_h - 8.0))
+	var rest := Vector2(0.0, (cell_h * 0.5 - baseline) * sc)
+	var stump_s := Vector2(_stump_off.x * sx, _stump_off.y * sy)
+	## Rotate around the stump, then drop the whole sprite so the solid
+	## bottom — not a one-pixel blood drip — sits on the lane.
+	var pivot := rest + stump_s
+	sprite.position = pivot - stump_s.rotated(rot)
+	var shift := _pin_solid_bottom_to_ground()
+	pivot.y += shift
+	var ghost := get_node_or_null("CrawlFade") as CanvasItem
+	if ghost:
+		ghost.visible = false
+	var burst := _ensure_hit_burst()
+	burst.visible = u < 0.50
+	## Cover the cut where the stump meets the grass.
+	burst.position = Vector2(pivot.x, 0.0)
+	burst.scale = Vector2(sc, sc)
+	var mark := _ensure_impact_mark()
+	mark.visible = u >= 0.86
+	mark.position = Vector2(pivot.x, 0.0)
+	mark.scale = Vector2(sc, sc)
+
+
+func _pin_solid_bottom_to_ground() -> float:
+	## Shift the sprite so the lowest wide row of opaque pixels sits on y=0.
+	## A one-pixel drip does not count, or the hip hangs in the air above it.
+	if sprite == null or sprite.sprite_frames == null:
+		return 0.0
+	var tex: Texture2D = sprite.sprite_frames.get_frame_texture(sprite.animation, sprite.frame)
+	if tex == null:
+		return 0.0
+	var img := tex.get_image()
+	if img == null:
+		return 0.0
+	var center := Vector2(img.get_width(), img.get_height()) * 0.5
+	var rot := sprite.rotation
+	var sc := sprite.scale
+	var bins: Dictionary = {}
+	for y in range(0, img.get_height(), 2):
+		for x in range(0, img.get_width(), 2):
+			if img.get_pixel(x, y).a < 0.4:
+				continue
+			var local := Vector2((float(x) - center.x) * sc.x, (float(y) - center.y) * sc.y)
+			var wy: float = sprite.position.y + local.rotated(rot).y
+			var key := int(floor(wy / 3.0))
+			bins[key] = int(bins.get(key, 0)) + 1
+	if bins.is_empty():
+		return 0.0
+	var keys: Array = bins.keys()
+	keys.sort()
+	## Largest world y is the bottom of the sprite. Skip thin drip bins.
+	var solid := 0.0
+	var found := false
+	for i in range(keys.size() - 1, -1, -1):
+		var k = keys[i]
+		if int(bins[k]) >= 6:
+			solid = float(k) * 3.0 + 3.0
+			found = true
+			break
+	if not found:
+		return 0.0
+	sprite.position.y -= solid
+	return -solid
+
+
+func _measure_sheet_fall(_walk_tex: Texture2D, crawl_tex: Texture2D) -> void:
+	_stump_off = _extreme_offset(crawl_tex, _facing_left(), true)
+
+
+func _extreme_offset(tex: Texture2D, facing_left: bool, _stump: bool) -> Vector2:
+	## Grass contact: lowest pixels of the back half (stump / planted knee).
+	## Not the hip centroid, which sits at walk height and leaves him floating.
+	if tex == null:
+		return Vector2(-30.0, 54.0)
+	var img := tex.get_image()
+	if img == null:
+		return Vector2(-30.0, 54.0)
+	var sz := img.get_size()
+	var min_x := sz.x
+	var max_x := -1
+	for y in range(img.get_height()):
+		for x in range(img.get_width()):
+			if img.get_pixel(x, y).a < 0.35:
+				continue
+			if x < min_x:
+				min_x = x
+			if x > max_x:
+				max_x = x
+	if max_x < min_x:
+		return Vector2(-30.0, 54.0)
+	## Back 30% of the body, not the cell. The hands are the lowest pixels
+	## and sit at the front; pivoting there plants the head and floats the hip.
+	var span := float(max_x - min_x)
+	var back_lo := float(min_x)
+	var back_hi := float(min_x) + span * 0.30
+	if facing_left:
+		back_lo = float(max_x) - span * 0.30
+		back_hi = float(max_x)
+	var max_y := -1
+	var row_n: Array[int] = []
+	row_n.resize(img.get_height())
+	for y in range(img.get_height()):
+		var count := 0
+		for x in range(img.get_width()):
+			if img.get_pixel(x, y).a < 0.35:
+				continue
+			if float(x) < back_lo or float(x) > back_hi:
+				continue
+			count += 1
+		row_n[y] = count
+		if count > 0 and y > max_y:
+			max_y = y
+	if max_y < 4:
+		return Vector2(-30.0, 54.0)
+	## The lowest pixels are a one-pixel blood drip. Step up to the solid stump.
+	var solid_y := max_y
+	while solid_y > 4 and row_n[solid_y] < 8:
+		solid_y -= 1
+	var sum := Vector2.ZERO
+	var n := 0
+	for y in range(maxi(solid_y - 1, 0), solid_y + 1):
+		for x in range(img.get_width()):
+			if img.get_pixel(x, y).a < 0.35:
+				continue
+			if float(x) < back_lo or float(x) > back_hi:
+				continue
+			sum += Vector2(float(x), float(y))
+			n += 1
+	if n < 3:
+		return Vector2(-30.0, 54.0)
+	return sum / float(n) - sz * 0.5
+
+
+func _ensure_hit_burst() -> Node2D:
+	var burst := get_node_or_null("HitBurst") as Node2D
+	if burst:
+		return burst
+	burst = Node2D.new()
+	burst.name = "HitBurst"
+	burst.z_index = 8
+	burst.visible = false
+	add_child(burst)
+	## Mist, blurred and faded at the rim so the cut reads as paint, not a red square.
+	var mist := Sprite2D.new()
+	mist.name = "Mist"
+	mist.centered = true
+	mist.texture = _soft_burst_texture()
+	mist.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	mist.scale = Vector2(0.42, 0.36)
+	mist.position = Vector2(0, -4)
+	burst.add_child(mist)
+	var drop_tex := _soft_droplet_texture()
+	var spots: Array[Vector2] = [
+		Vector2(-16, -12), Vector2(14, -14), Vector2(-10, 8), Vector2(12, 6), Vector2(2, -18),
+	]
+	for i in range(spots.size()):
+		var d := Sprite2D.new()
+		d.name = "Drop%d" % i
+		d.centered = true
+		d.texture = drop_tex
+		d.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+		d.scale = Vector2(0.32, 0.32)
+		d.position = spots[i]
+		d.rotation = float(i) * 0.9
+		d.modulate = Color(0.55, 0.08, 0.06, 0.95)
+		burst.add_child(d)
+	return burst
+
+
+func _soft_burst_texture() -> Texture2D:
+	var mist := SpriteFactory.blood_mist_texture()
+	if mist == null:
+		return mist
+	var src := mist.get_image()
+	if src == null:
+		return mist
+	src = src.duplicate()
+	if src.is_compressed():
+		src.decompress()
+	var canvas := Image.create(80, 80, false, Image.FORMAT_RGBA8)
+	canvas.fill(Color(0, 0, 0, 0))
+	var src_rect := Rect2i(0, 0, src.get_width(), src.get_height())
+	canvas.blend_rect(src, src_rect, Vector2i(22, 22))
+	canvas.blend_rect(src, src_rect, Vector2i(10, 28))
+	canvas.blend_rect(src, src_rect, Vector2i(32, 12))
+	canvas.resize(160, 160, Image.INTERPOLATE_BILINEAR)
+	canvas = _blur_image(canvas, 4)
+	var w := canvas.get_width()
+	var h := canvas.get_height()
+	for y in range(h):
+		for x in range(w):
+			var c := canvas.get_pixel(x, y)
+			var nx := (float(x) + 0.5) / float(w) - 0.5
+			var ny := (float(y) + 0.5) / float(h) - 0.5
+			var d := sqrt(nx * nx * 2.56 + ny * ny * 4.0)
+			var t := clampf((0.48 - d) / 0.34, 0.0, 1.0)
+			var fall := t * t * (3.0 - 2.0 * t)
+			var grain := 0.90 + 0.10 * float((x * 13 + y * 7) % 5) / 5.0
+			var a := minf(0.96, c.a * 1.8 * fall * grain)
+			var core := clampf(1.0 - d / 0.16, 0.0, 1.0)
+			core *= core
+			a = maxf(a, 0.90 * core)
+			var r := c.r
+			var g := c.g
+			var b := c.b
+			if core > 0.2:
+				r = maxf(r, 0.58 * core)
+				g = maxf(g, 0.07 * core)
+				b = maxf(b, 0.06 * core)
+			canvas.set_pixel(x, y, Color(r, g, b, a))
+	return ImageTexture.create_from_image(canvas)
+
+
+func _soft_droplet_texture() -> Texture2D:
+	var drop := SpriteFactory.blood_droplet_texture()
+	if drop == null:
+		return drop
+	var img := drop.get_image()
+	if img == null:
+		return drop
+	img = img.duplicate()
+	if img.is_compressed():
+		img.decompress()
+	img.resize(img.get_width() * 4, img.get_height() * 4, Image.INTERPOLATE_BILINEAR)
+	img = _blur_image(img, 1)
+	var w := img.get_width()
+	var h := img.get_height()
+	for y in range(h):
+		for x in range(w):
+			var c := img.get_pixel(x, y)
+			var nx := (float(x) + 0.5) / float(w) - 0.5
+			var ny := (float(y) + 0.5) / float(h) - 0.5
+			var d := sqrt(nx * nx * 4.0 + ny * ny * 1.96)
+			var t := clampf((1.0 - d) / 0.6, 0.0, 1.0)
+			var fall := t * t * (3.0 - 2.0 * t)
+			img.set_pixel(x, y, Color(c.r * 0.75, c.g * 0.6, c.b * 0.6, minf(1.0, c.a * fall * 1.2)))
+	return ImageTexture.create_from_image(img)
+
+
+func _blur_image(img: Image, radius: int) -> Image:
+	## Separable box blur on premultiplied color so the mist edge fades instead of stepping.
+	var current := img
+	for _axis in range(2):
+		var horizontal := _axis == 0
+		var w := current.get_width()
+		var h := current.get_height()
+		var out := Image.create(w, h, false, Image.FORMAT_RGBA8)
+		for y in range(h):
+			for x in range(w):
+				var sr := 0.0
+				var sg := 0.0
+				var sb := 0.0
+				var sa := 0.0
+				var n := 0
+				for k in range(-radius, radius + 1):
+					var xx: int = x + (k if horizontal else 0)
+					var yy: int = y + (0 if horizontal else k)
+					xx = clampi(xx, 0, w - 1)
+					yy = clampi(yy, 0, h - 1)
+					var c := current.get_pixel(xx, yy)
+					sr += c.r * c.a
+					sg += c.g * c.a
+					sb += c.b * c.a
+					sa += c.a
+					n += 1
+				var a := sa / float(n)
+				if a < 0.004:
+					out.set_pixel(x, y, Color(0, 0, 0, 0))
+				else:
+					out.set_pixel(x, y, Color(sr / sa, sg / sa, sb / sa, a))
+		current = out
+	return current
+
+
+func _ensure_impact_mark() -> Node2D:
+	var mark := get_node_or_null("ImpactMark") as Node2D
+	if mark:
+		return mark
+	mark = Node2D.new()
+	mark.name = "ImpactMark"
+	mark.z_index = 6
+	mark.visible = false
+	add_child(mark)
+	var dust := Sprite2D.new()
+	dust.centered = true
+	dust.texture = SpriteFactory.blast_dust_texture()
+	dust.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	dust.scale = Vector2(1.2, 0.75)
+	dust.position = Vector2(6, -1)
+	mark.add_child(dust)
+	var decal := Sprite2D.new()
+	decal.centered = true
+	decal.texture = SpriteFactory.blood_ground_decal_texture()
+	decal.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	decal.scale = Vector2(0.85, 0.5)
+	mark.add_child(decal)
+	return mark
 
 
 func _enter_crawl() -> void:
@@ -1593,6 +2197,7 @@ func _enter_crawl() -> void:
 		return
 	if posture == CombatResolver.POSTURE_CRAWLING:
 		return
+	_clear_sheet_fall_visual()
 	posture = CombatResolver.POSTURE_CRAWLING
 	is_running = false
 	if anim_sm:
@@ -1602,6 +2207,7 @@ func _enter_crawl() -> void:
 	_apply_posture_hitboxes()
 	_refresh_wounded_sprite()
 	_sync_gore_overlay_flip()
+	_sync_paper_doll()
 	if Net.is_server(self):
 		_broadcast_sync()
 
@@ -1889,6 +2495,42 @@ func _apply_helmet_visuals(_spawn_prop: bool = false) -> void:
 	if anim_sm:
 		anim_sm.bind(sprite)
 	_refresh_wounded_sprite()
+
+
+func _setup_paper_doll() -> void:
+	if not ZombiePaperDoll.should_use(type_id):
+		if paper_doll and is_instance_valid(paper_doll):
+			paper_doll.queue_free()
+		paper_doll = null
+		if sprite:
+			sprite.visible = true
+		return
+	if paper_doll == null or not is_instance_valid(paper_doll):
+		paper_doll = ZombiePaperDoll.new()
+		paper_doll.name = "PaperDoll"
+		add_child(paper_doll)
+	paper_doll.setup(self)
+	paper_doll.set_world_scale(world_scale())
+	_sync_paper_doll()
+
+
+func _sync_paper_doll() -> void:
+	## Sheet sprites while the body is intact or crawling. The cut-out rig
+	## is only the short detach/topple, then the #63 crawl sheet takes over.
+	if paper_doll == null or not is_instance_valid(paper_doll):
+		if sprite:
+			sprite.visible = true
+		return
+	var face_left := anim_sm.facing_left if anim_sm else false
+	paper_doll.set_facing_left(face_left)
+	paper_doll.set_world_scale(world_scale())
+	var rig := is_falling() and paper_doll.has_any_leg_detached()
+	paper_doll.visible = rig
+	if sprite:
+		sprite.visible = not rig
+	if not rig:
+		return
+	paper_doll.pose_at("fall_down", clampf(_fall_u, 0.0, 1.0))
 
 
 func _knock_helmet_off(spawn_prop: bool) -> void:

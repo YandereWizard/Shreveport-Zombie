@@ -33,6 +33,9 @@ var phase: int = Phase.MENU
 var night_index: int = 1
 var location_id: String = "residential"
 var test_mode: bool = false
+## Cut-out rig stays in the project for tests. Gameplay uses the hand-drawn
+## sheet, including the leg-shot fall. Hoodie / heavy / riot / dog are unchanged.
+var use_paper_doll_skinny: bool = false
 var rng := RandomNumberGenerator.new()
 
 var shared_inventory: Dictionary = {}

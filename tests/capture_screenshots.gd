@@ -1,6 +1,10 @@
 extends Node
 
 var out_dir: String = "/opt/cursor/artifacts"
+## Uniform 2x of gameplay pixels for every QA frame (do not per-frame fit-to-300).
+var _qa_scale: float = 2.0
+var _qa_frame_h: int = 300
+var _qa_ground_row: int = 260
 
 
 func capture_pistol_reload(args: PackedStringArray) -> void:
@@ -874,6 +878,9 @@ func run(args: PackedStringArray) -> void:
 		await _shot_agent2_player_weapons_fixed()
 		print("AGENT2 SHEETS written to ", out_dir)
 		get_tree().quit(0)
+		return
+	if "--capture-paper-doll" in args:
+		await capture_paper_doll(args)
 		return
 	if "--skinny-verify" in args:
 		await _shot_leg_crawl_sequence()
@@ -4277,3 +4284,1055 @@ func _shot_scene(path: String, filename: String, select_id: String = "") -> void
 	await _save_shot(filename)
 	n.queue_free()
 	await get_tree().process_frame
+
+
+func capture_sheet_fall(args: PackedStringArray) -> void:
+	var i := args.find("--out")
+	if i >= 0 and i + 1 < args.size():
+		out_dir = args[i + 1]
+	DirAccess.make_dir_recursive_absolute(out_dir)
+	DirAccess.make_dir_recursive_absolute(out_dir.path_join("qa_frames"))
+	GameState.test_mode = true
+	GameState.use_paper_doll_skinny = false
+	var pack := _pd_night()
+	GameState.use_paper_doll_skinny = false
+	var night: Node = pack["night"]
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_hide_night_chrome(night)
+	var lane := 3
+	var y: float = BarricadeSystem.section_center_y(lane)
+	var zx: float = BarricadeSystem.BARRICADE_X - 220.0
+	var player: Node = _pd_player(night)
+	_pd_place(player, BarricadeSystem.DEFENSE_SPAWN_X, y)
+	if player:
+		player.visible = false
+	var z: Node = night.spawn_test_zombie("standard", lane)
+	await get_tree().process_frame
+	_pd_place(z, zx, y)
+	_pd_hide_bars(z)
+	_pd_face_barricade(z)
+	_pd_freeze_zombie(z)
+	if z.sprite and z.sprite.sprite_frames:
+		z.sprite.animation = "walk_right"
+		z.sprite.frame = 2
+		z.sprite.pause()
+		z.sprite.flip_h = false
+	z._remember_sheet_fall_frame()
+	_pd_aim_gameplay_cam(night, z.global_position + Vector2(20.0, -90.0))
+	var origin_s: Vector2 = _pd_world_to_screen(night, z.global_position)
+	## walk, hit, tip, falling, falling, impact, crawl, crawl with the leg on the grass
+	var phases := [0.0, 0.0, 0.25, 0.48, 0.68, 0.86, 1.0, 1.0]
+	var gib: Node = ZombieLegGib.spawn(z, z.global_position + Vector2(-140.0, -40.0), Vector2(-90.0, 20.0), -2.2, y + 2.0, str(z.type_id))
+	if gib:
+		gib.set_process(false)
+	var crops: Array = []
+	for n in range(phases.size()):
+		var u := float(phases[n])
+		if n == 0:
+			z._clear_sheet_fall_visual()
+			z.sprite.animation = "walk_right"
+			z.sprite.frame = 2
+			z.sprite.pause()
+			z.sprite.rotation = 0.0
+			z.sprite.modulate.a = 1.0
+		else:
+			z.pose_sheet_fall(u)
+		if gib:
+			if n < 2:
+				## Hit frame keeps the leg inside the burst. It leaves on the next frame.
+				gib.visible = false
+			else:
+				## Launch clear of the torso and land one body-width behind him.
+				var launch: Vector2 = z.global_position + Vector2(-150.0, -48.0)
+				var land: Vector2 = z.global_position + Vector2(-210.0, 2.0)
+				gib.visible = true
+				var drops: Node = gib.get_node_or_null("BloodBurst")
+				if drops:
+					drops.visible = false
+				if n >= 6:
+					gib.rotation = 0.0
+					gib.global_position = land
+					if gib.has_method("_rest_on_ground"):
+						gib._rest_on_ground()
+					gib.global_position.x = land.x
+				else:
+					var t := clampf(float(n - 1) / 5.0, 0.0, 1.0)
+					var drop := t * t
+					gib.global_position = launch.lerp(land, drop) + Vector2(0.0, -sin(t * PI) * 42.0)
+					gib.rotation = t * 2.4
+		await get_tree().process_frame
+		var img := await _pd_grab()
+		var crop := _sheet_fall_window(img, origin_s)
+		if crop:
+			crop.save_png(out_dir.path_join("qa_frames/sheet_fall_%d.png" % n))
+			print("saved sheet_fall_", n, " ", crop.get_width(), "x", crop.get_height(), " u=", u)
+		crops.append(crop)
+	_pd_stitch(crops, "qa_sheet_fall.png")
+	print("SHEET FALL written to ", out_dir)
+	get_tree().quit(0)
+
+
+func _sheet_fall_window(img: Image, origin_s: Vector2) -> Image:
+	if img == null:
+		return null
+	var x0 := int(round(origin_s.x)) - 320
+	var y0 := int(round(origin_s.y)) - 240
+	var w := 580
+	var h := 300
+	x0 = clampi(x0, 0, img.get_width() - 2)
+	y0 = clampi(y0, 0, img.get_height() - 2)
+	w = mini(w, img.get_width() - x0)
+	h = mini(h, img.get_height() - y0)
+	var region := img.get_region(Rect2i(x0, y0, w, h))
+	region.resize(w * 2, h * 2, Image.INTERPOLATE_NEAREST)
+	return region
+
+
+func capture_paper_doll(args: PackedStringArray) -> void:
+	var i := args.find("--out")
+	if i >= 0 and i + 1 < args.size():
+		out_dir = args[i + 1]
+	DirAccess.make_dir_recursive_absolute(out_dir)
+	GameState.test_mode = true
+	GameState.use_paper_doll_skinny = true
+	await _shot_paper_doll_parts_preview()
+	await _shot_paper_doll_walk_strip()
+	await _shot_paper_doll_leg_sequence()
+	await _shot_paper_doll_crawl_strip()
+	await _shot_paper_doll_qa_contact_sheets()
+	print("PAPER DOLL SCREENSHOTS written to ", out_dir)
+	get_tree().quit(0)
+
+
+func _pd_night() -> Dictionary:
+	GameState.reset_run_economy()
+	GameState.test_mode = true
+	GameState.use_paper_doll_skinny = true
+	GameState.location_id = "residential"
+	GameState.night_index = 1
+	GameState.ensure_player(1, "convict")
+	var night: Node = load("res://scenes/world/night_defense.tscn").instantiate()
+	add_child(night)
+	return {"night": night}
+
+
+func _pd_player(night: Node) -> Node:
+	for n in night.get_tree().get_nodes_in_group("players"):
+		return n
+	return null
+
+
+func _pd_aim_doll(night: Node, z: Node) -> void:
+	var doll = z.get("paper_doll") if z else null
+	if doll == null or not doll.visible or not doll.has_method("visible_aabb_local"):
+		_pd_aim_gameplay_cam(night, z.global_position if z else Vector2.ZERO)
+		return
+	var aabb: Rect2 = doll.visible_aabb_local()
+	if aabb.size.length_squared() < 1.0:
+		_pd_aim_gameplay_cam(night, z.global_position)
+		return
+	_pd_aim_gameplay_cam(night, doll.to_global(aabb.position + aabb.size * 0.5))
+
+
+func _pd_aim_gameplay_cam(night: Node, world_pt: Vector2) -> void:
+	## Gameplay zoom, but slide so a wide crawl cell stays on screen.
+	## Camera2D process is off, so force the scroll or the viewport stays put.
+	_pd_gameplay_cam(night)
+	var cam: Camera2D = night.get_node_or_null("Camera2D")
+	if cam == null:
+		return
+	cam.position_smoothing_enabled = false
+	cam.limit_left = -100000
+	cam.limit_right = 100000
+	cam.limit_top = -100000
+	cam.limit_bottom = 100000
+	cam.global_position = world_pt
+	cam.force_update_scroll()
+	cam.make_current()
+
+
+func _pd_sprite_world_center(z: Node) -> Vector2:
+	var sprite: AnimatedSprite2D = z.get_node_or_null("Sprite")
+	if sprite == null or sprite.sprite_frames == null:
+		return z.global_position
+	var anim := str(sprite.animation)
+	if not sprite.sprite_frames.has_animation(anim):
+		return z.global_position
+	var tex: Texture2D = sprite.sprite_frames.get_frame_texture(anim, sprite.frame)
+	if tex == null:
+		return z.global_position
+	var img := tex.get_image()
+	if img == null:
+		return z.global_position
+	var sz := img.get_size()
+	var min_w := Vector2(99999.0, 99999.0)
+	var max_w := Vector2(-99999.0, -99999.0)
+	var found := false
+	for yy in range(0, img.get_height(), 3):
+		for xx in range(0, img.get_width(), 3):
+			if img.get_pixel(xx, yy).a < 0.25:
+				continue
+			var wp: Vector2 = sprite.to_global(Vector2(xx, yy) - sz * 0.5)
+			min_w = min_w.min(wp)
+			max_w = max_w.max(wp)
+			found = true
+	if not found:
+		return z.global_position
+	return (min_w + max_w) * 0.5
+
+
+func _pd_gameplay_cam(night: Node) -> void:
+	var cam: Camera2D = night.get_node_or_null("Camera2D")
+	if cam == null:
+		return
+	cam.set_process(false)
+	cam.offset = Vector2.ZERO
+	cam.position = BarricadeSystem.CAMERA_CENTER
+	cam.zoom = Vector2(ThreatCamera.BASE_ZOOM, ThreatCamera.BASE_ZOOM)
+	cam.enabled = true
+	cam.make_current()
+
+
+func _pd_close_cam(night: Node, _target: Node, _zoom: float = 2.35, _y_off: float = -70.0) -> void:
+	## Close-ups are crops of the gameplay camera. Never zoom the live cam.
+	_pd_gameplay_cam(night)
+
+
+func _pd_crop_around(img: Image, night: Node, target: Node, half_w: int = 110, half_h: int = 130, y_shift: float = 95.0) -> Image:
+	if img == null or target == null:
+		return img
+	var cam: Camera2D = night.get_node_or_null("Camera2D")
+	var world: Vector2 = (target as Node2D).global_position
+	var sp := world
+	if cam:
+		var vp := get_viewport().get_visible_rect().size
+		sp = (world - cam.get_screen_center_position()) * cam.zoom + vp * 0.5
+	var cx := int(round(sp.x))
+	var cy := int(round(sp.y - y_shift))  ## origin is feet; shift up to include the body
+	var x0 := clampi(cx - half_w, 0, img.get_width() - 1)
+	var y0 := clampi(cy - half_h, 0, img.get_height() - 1)
+	var x1 := clampi(cx + half_w, x0 + 1, img.get_width())
+	var y1 := clampi(cy + half_h, y0 + 1, img.get_height())
+	return img.get_region(Rect2i(x0, y0, x1 - x0, y1 - y0))
+
+
+func _pd_save_close(night: Node, target: Node, filename: String, half_w: int = 110, half_h: int = 130, y_shift: float = 95.0) -> void:
+	_pd_gameplay_cam(night)
+	var img := await _pd_grab()
+	_pd_save_img(_pd_crop_around(img, night, target, half_w, half_h, y_shift), filename)
+
+
+func _pd_face_barricade(z: Node) -> void:
+	## Zombies approach the porch from the left, so gameplay facing is +X.
+	if z and z.get("anim_sm"):
+		z.anim_sm.facing_left = false
+	if z and z.get("paper_doll"):
+		z.paper_doll.set_facing_left(false)
+
+
+func _pd_pose_fall(z: Node, u: float) -> void:
+	if z == null or z.get("paper_doll") == null:
+		return
+	_pd_face_barricade(z)
+	z.paper_doll.pose_at("fall_down", u)
+	_pd_freeze_zombie(z)
+
+
+func _pd_pose_crawl(z: Node, seek_t: float = 0.32) -> void:
+	if z == null or z.get("paper_doll") == null:
+		return
+	var doll = z.paper_doll
+	_pd_face_barricade(z)
+	doll.pose_at("crawl", clampf(seek_t / 1.28, 0.0, 1.0))
+	_pd_freeze_zombie(z)
+	var hip: Node2D = doll.get_node_or_null("Hip")
+	var arm: Node2D = doll.get_node_or_null("Hip/Torso/ShoulderNear/ArmNear")
+	if hip:
+		print(
+			"CRAWL hip=", hip.position,
+			" rot=", hip.rotation,
+			" clip=", doll.current_clip(),
+			" face_left=", doll._facing_left,
+			" scale=", doll.scale,
+			" arm=", arm.rotation if arm else -1.0
+		)
+
+
+func _pd_place(n: Node, x: float, y: float) -> void:
+	if n == null:
+		return
+	n.global_position = Vector2(x, y)
+	if n.get("velocity") != null:
+		n.velocity = Vector2.ZERO
+	if n.has_method("_sync_perspective"):
+		n.set("_last_persp", -1.0)
+		n._sync_perspective()
+
+
+func _pd_hide_bars(n: Node) -> void:
+	if n == null:
+		return
+	for nm in ["NameLabel", "HpBar", "HpBarBg"]:
+		var node: Node = n.get_node_or_null(nm)
+		if node:
+			node.visible = false
+
+
+func _pd_grab() -> Image:
+	## Do not pump extra process frames here — they let the anim_sm overwrite
+	## a posed crawl/idle before the pixels land.
+	for n in get_tree().get_nodes_in_group("zombies"):
+		_pd_hide_bars(n)
+	for n in get_tree().get_nodes_in_group("players"):
+		_pd_hide_bars(n)
+	RenderingServer.force_draw()
+	var tex := get_viewport().get_texture()
+	if tex == null:
+		return null
+	return tex.get_image()
+
+
+func _pd_save_img(img: Image, filename: String) -> void:
+	if img == null:
+		return
+	var dest := out_dir.path_join(filename)
+	img.save_png(dest)
+	print("saved ", dest, " ", img.get_width(), "x", img.get_height())
+
+
+func _pd_save_full(filename: String) -> void:
+	for n in get_tree().get_nodes_in_group("zombies"):
+		_pd_hide_bars(n)
+	for n in get_tree().get_nodes_in_group("players"):
+		_pd_hide_bars(n)
+	RenderingServer.force_draw()
+	var tex := get_viewport().get_texture()
+	if tex:
+		_pd_save_img(tex.get_image(), filename)
+
+
+func _pd_stitch(frames: Array, filename: String) -> void:
+	var usable: Array = []
+	for f in frames:
+		if f is Image:
+			usable.append(f)
+	if usable.is_empty():
+		print("PAPER DOLL stitch skipped (no frames) ", filename)
+		return
+	var w := 0
+	var h := 0
+	for f in usable:
+		var img: Image = f
+		w += img.get_width()
+		h = maxi(h, img.get_height())
+	var out := Image.create(w, h, false, Image.FORMAT_RGBA8)
+	out.fill(Color(0.04, 0.03, 0.04, 1))
+	var x := 0
+	for f2 in usable:
+		var img2: Image = f2
+		out.blit_rect(img2, Rect2i(0, 0, img2.get_width(), img2.get_height()), Vector2i(x, 0))
+		x += img2.get_width()
+	_pd_save_img(out, filename)
+
+
+func _shot_paper_doll_parts_preview() -> void:
+	var names := [
+		"head", "torso", "arm_near", "forearm_near", "arm_far", "forearm_far",
+		"thigh_near", "shin_near", "thigh_far", "shin_far", "leg_near", "leg_flat", "stump_hip"
+	]
+	var col_w := 140
+	var out := Image.create(col_w * names.size() + 16, 280, false, Image.FORMAT_RGBA8)
+	out.fill(Color(199.0 / 255.0, 19.0 / 255.0, 110.0 / 255.0, 1.0))
+	var x := 8
+	for n in names:
+		var img := Image.new()
+		var path := "res://assets/sprites/zombies/paper_doll/%s.png" % n
+		if img.load(path) == OK:
+			img.resize(img.get_width() * 4, img.get_height() * 4, Image.INTERPOLATE_NEAREST)
+			var y := 40 + maxi(0, 200 - img.get_height())
+			out.blit_rect(img, Rect2i(0, 0, img.get_width(), img.get_height()), Vector2i(x, y))
+		x += col_w
+	_pd_save_img(out, "paperdoll_parts_preview.png")
+
+	var pack := _pd_night()
+	var night: Node = pack["night"]
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_hide_night_chrome(night)
+	var lane := 3
+	var y: float = BarricadeSystem.section_center_y(lane)
+	var zx: float = BarricadeSystem.BARRICADE_X - 200.0
+	var player: Node = _pd_player(night)
+	var z: Node = night.spawn_test_zombie("standard", lane)
+	await get_tree().process_frame
+	_pd_place(player, BarricadeSystem.DEFENSE_SPAWN_X, y)
+	_pd_place(z, zx, y)
+	_pd_hide_bars(z)
+	_pd_gameplay_cam(night)
+	if z.get("paper_doll"):
+		_pd_face_barricade(z)
+		z.paper_doll.play_clip("idle", true)
+		z.paper_doll._force_ground_contact()
+	_pd_save_full("paperdoll_idle_gameplay.png")
+	await _pd_save_close(night, z, "paperdoll_idle_close.png", 120, 150, 100.0)
+	night.queue_free()
+	await get_tree().process_frame
+
+
+func _shot_paper_doll_walk_strip() -> void:
+	var pack := _pd_night()
+	var night: Node = pack["night"]
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_hide_night_chrome(night)
+	var lane := 3
+	var y: float = BarricadeSystem.section_center_y(lane)
+	var zx: float = BarricadeSystem.BARRICADE_X - 200.0
+	var player: Node = _pd_player(night)
+	var z: Node = night.spawn_test_zombie("standard", lane)
+	await get_tree().process_frame
+	_pd_place(player, BarricadeSystem.DEFENSE_SPAWN_X, y)
+	_pd_place(z, zx, y)
+	_pd_hide_bars(z)
+	_pd_gameplay_cam(night)
+	if z.get("paper_doll"):
+		_pd_face_barricade(z)
+		z.paper_doll.play_clip("walk", true)
+	if z.get("anim_sm"):
+		z.anim_sm.set_facing_x(1.0)
+		z.anim_sm.set_moving(true)
+		z.anim_sm.set_running(false)
+	var frames: Array = []
+	if z.get("paper_doll") and z.paper_doll.player:
+		z.paper_doll.player.pause()
+	for i in range(6):
+		_pd_place(z, zx, y)
+		if z.get("paper_doll") and z.paper_doll.player:
+			var walk_len := 1.12
+			if z.paper_doll.player.current_animation_length > 0.1:
+				walk_len = z.paper_doll.player.current_animation_length
+			z.paper_doll.player.seek(float(i) / 6.0 * walk_len, true)
+			z.paper_doll._force_ground_contact()
+		_pd_gameplay_cam(night)
+		_pd_hide_bars(z)
+		frames.append(await _pd_grab())
+	_pd_stitch(frames, "paperdoll_walk_cycle_strip.png")
+	## Close-up is a crop of the gameplay camera (no zoom tricks).
+	if z.get("paper_doll") and z.paper_doll.player:
+		z.paper_doll.player.seek(0.24, true)
+		z.paper_doll._force_ground_contact()
+	_pd_place(z, zx, y)
+	_pd_hide_bars(z)
+	_pd_gameplay_cam(night)
+	_pd_save_full("paperdoll_walk_gameplay.png")
+	await _pd_save_close(night, z, "paperdoll_walk_close.png", 120, 150, 100.0)
+	night.queue_free()
+	await get_tree().process_frame
+
+
+func _shot_paper_doll_leg_sequence() -> void:
+	var pack := _pd_night()
+	var night: Node = pack["night"]
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_hide_night_chrome(night)
+	var lane := 3
+	var y: float = BarricadeSystem.section_center_y(lane)
+	var zx: float = BarricadeSystem.BARRICADE_X - 180.0
+	var player: Node = _pd_player(night)
+	var z: Node = night.spawn_test_zombie("standard", lane)
+	await get_tree().process_frame
+	_pd_place(player, BarricadeSystem.DEFENSE_SPAWN_X, y)
+	_pd_place(z, zx, y)
+	_pd_hide_bars(z)
+	_pd_gameplay_cam(night)
+	if z.has_method("_update_anim"):
+		z._update_anim(0.016)
+	_pd_save_full("paperdoll_01_standing.png")
+
+	z.hp = 90.0
+	z.take_hit(Catalog.get_weapon("pistol"), "leg", 1)
+	## One-leg topple: body falls while the matching jeans gib lands.
+	var gibs: Array = get_tree().get_nodes_in_group("zombie_leg_gibs")
+	for g in gibs:
+		g.set_process(false)
+	var spots := [
+		Vector2(zx - 40.0, y - 78.0),
+		Vector2(zx - 62.0, y - 40.0),
+		Vector2(zx - 82.0, y - 14.0),
+		Vector2(zx - 98.0, y + 2.0),
+	]
+	var rots := [-0.35, 0.55, 1.05, 0.0]
+	var fall_u := [0.12, 0.38, 0.68, 0.95]
+	for land_idx in range(1, 5):
+		_pd_pose_fall(z, float(fall_u[land_idx - 1]))
+		for g in gibs:
+			g.ground_y = y + 2.0
+			g.global_position = spots[land_idx - 1]
+			g.rotation = rots[land_idx - 1]
+			if g.get("_blood_root"):
+				g._blood_root.visible = land_idx == 1
+			if land_idx == 4 and g.has_method("_rest_on_ground"):
+				g._rest_on_ground()
+		_pd_place(z, zx, y)
+		_pd_gameplay_cam(night)
+		_pd_hide_bars(z)
+		if land_idx == 1:
+			_pd_save_full("paperdoll_02_leg_detaching.png")
+			await _pd_save_close(night, z, "paperdoll_02_leg_detaching_close.png", 160, 150, 90.0)
+		_pd_save_full("paperdoll_gib_land_%d.png" % land_idx)
+		await _pd_save_close(night, z, "paperdoll_gib_land_%d_close.png" % land_idx, 170, 150, 80.0)
+	_pd_save_full("paperdoll_03_leg_tumbling.png")
+	await _pd_save_close(night, z, "paperdoll_tumbling_close.png", 160, 150, 90.0)
+	z.set_process(true)
+	z.set_physics_process(true)
+	if z.get("paper_doll"):
+		z.paper_doll.set_process(true)
+		if z.paper_doll.player:
+			z.paper_doll.player.speed_scale = 1.0
+	for g2 in gibs:
+		g2.set_process(true)
+
+	for i in range(90):
+		await get_tree().process_frame
+		_pd_place(z, zx, y)
+		_pd_gameplay_cam(night)
+		_pd_hide_bars(z)
+		if z.is_crawling():
+			var all_down := true
+			var any_gib := false
+			for g in get_tree().get_nodes_in_group("zombie_leg_gibs"):
+				any_gib = true
+				if not bool(g.get("grounded")):
+					all_down = false
+			if any_gib and all_down:
+				break
+	_pd_place(z, zx, y)
+	z.velocity = Vector2.ZERO
+	if z.has_method("_update_anim"):
+		z._update_anim(0.016)
+	_pd_pose_crawl(z, 0.32)
+	for g in get_tree().get_nodes_in_group("zombie_leg_gibs"):
+		g.ground_y = y + 2.0
+		if g.has_method("_rest_on_ground"):
+			g._rest_on_ground()
+	_pd_hide_bars(z)
+	_pd_gameplay_cam(night)
+	if z.get("paper_doll"):
+		z.paper_doll._force_ground_contact()
+		z.paper_doll._apply_clip_visibility()
+	_pd_save_full("paperdoll_04_leg_resting_beside_crawler.png")
+	await _pd_save_close(night, z, "paperdoll_crawler_close.png", 160, 120, 70.0)
+	_pd_gameplay_cam(night)
+
+	z.hp = 1.0
+	z.take_hit(Catalog.get_weapon("pistol"), "body", 1)
+	_pd_place(z, zx, y)
+	for i in range(18):
+		await get_tree().process_frame
+		_pd_place(z, zx, y)
+		if z.get("paper_doll"):
+			z.paper_doll._force_ground_contact()
+			z.paper_doll._apply_clip_visibility()
+		_pd_gameplay_cam(night)
+		_pd_hide_bars(z)
+	if z.get("paper_doll"):
+		z.paper_doll.pose_at("crawl_death", 1.0)
+		_pd_freeze_zombie(z)
+	_pd_save_full("paperdoll_06_crawl_death.png")
+	night.queue_free()
+	await get_tree().process_frame
+
+
+func _shot_paper_doll_crawl_strip() -> void:
+	var pack := _pd_night()
+	var night: Node = pack["night"]
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_hide_night_chrome(night)
+	var lane := 3
+	var y: float = BarricadeSystem.section_center_y(lane)
+	var zx: float = BarricadeSystem.BARRICADE_X - 180.0
+	var player: Node = _pd_player(night)
+	var z: Node = night.spawn_test_zombie("standard", lane)
+	await get_tree().process_frame
+	_pd_place(player, BarricadeSystem.DEFENSE_SPAWN_X, y)
+	_pd_place(z, zx, y)
+	z.hp = 90.0
+	z.take_hit(Catalog.get_weapon("pistol"), "leg", 1)
+	for i in range(110):
+		await get_tree().process_frame
+		_pd_place(z, zx, y)
+		if z.is_crawling():
+			break
+	_pd_place(z, zx, y)
+	_pd_hide_bars(z)
+	_pd_gameplay_cam(night)
+	_pd_pose_crawl(z, 0.0)
+	var frames: Array = []
+	for i in range(6):
+		_pd_place(z, zx, y)
+		if z.get("paper_doll") and z.paper_doll.player:
+			var crawl_len := 1.28
+			if z.paper_doll.player.current_animation_length > 0.1:
+				crawl_len = z.paper_doll.player.current_animation_length
+			z.paper_doll.player.seek(float(i) / 6.0 * crawl_len, true)
+			z.paper_doll._apply_clip_visibility()
+			z.paper_doll._force_ground_contact()
+			z.paper_doll._apply_clip_visibility()
+		_pd_gameplay_cam(night)
+		_pd_hide_bars(z)
+		frames.append(await _pd_grab())
+	_pd_stitch(frames, "paperdoll_05_crawl_cycle_strip.png")
+	_pd_pose_crawl(z, 0.32)
+	_pd_place(z, zx, y)
+	_pd_hide_bars(z)
+	_pd_gameplay_cam(night)
+	_pd_save_full("paperdoll_crawler_gameplay.png")
+	await _pd_save_close(night, z, "paperdoll_crawler_cycle_close.png", 160, 120, 70.0)
+	night.queue_free()
+	await get_tree().process_frame
+
+
+func _pd_magenta_count(img: Image) -> int:
+	if img == null:
+		return 0
+	var n := 0
+	for yy in range(img.get_height()):
+		for xx in range(img.get_width()):
+			var c := img.get_pixel(xx, yy)
+			if c.a < 0.25:
+				continue
+			if c.r > 0.65 and c.g < 0.28 and c.b > 0.28 and (c.r - c.g) > 0.35:
+				n += 1
+	return n
+
+
+func _pd_freeze_zombie(z: Node) -> void:
+	if z == null:
+		return
+	z.set_process(false)
+	z.set_physics_process(false)
+	if z.get("paper_doll"):
+		z.paper_doll.lock_pose(true)
+
+
+func _pd_world_to_screen(night: Node, world: Vector2) -> Vector2:
+	var cam: Camera2D = night.get_node_or_null("Camera2D")
+	var vp := get_viewport().get_visible_rect().size
+	if cam == null:
+		return world
+	return (world - cam.get_screen_center_position()) * cam.zoom + vp * 0.5
+
+
+func _pd_use_sheet(z: Node) -> void:
+	if z.get("paper_doll"):
+		z.paper_doll.visible = false
+	if z.sprite:
+		z.sprite.visible = true
+
+
+func _pd_use_rig(z: Node) -> void:
+	if z.sprite:
+		z.sprite.visible = false
+	if z.get("paper_doll"):
+		z.paper_doll.visible = true
+
+
+func _pd_sprite_screen_aabb(night: Node, z: Node) -> Rect2:
+	var sprite: AnimatedSprite2D = z.get_node_or_null("Sprite")
+	if sprite == null or sprite.sprite_frames == null:
+		return Rect2()
+	var anim := str(sprite.animation)
+	if not sprite.sprite_frames.has_animation(anim):
+		return Rect2()
+	var tex: Texture2D = sprite.sprite_frames.get_frame_texture(anim, sprite.frame)
+	if tex == null:
+		return Rect2()
+	var img := tex.get_image()
+	if img == null:
+		return Rect2()
+	var sz := img.get_size()
+	var min_w := Vector2(99999.0, 99999.0)
+	var max_w := Vector2(-99999.0, -99999.0)
+	var found := false
+	var step := 2
+	for yy in range(0, img.get_height(), step):
+		for xx in range(0, img.get_width(), step):
+			if img.get_pixel(xx, yy).a < 0.25:
+				continue
+			var wp: Vector2 = sprite.to_global(Vector2(xx, yy) - sz * 0.5)
+			min_w.x = minf(min_w.x, wp.x)
+			min_w.y = minf(min_w.y, wp.y)
+			max_w.x = maxf(max_w.x, wp.x)
+			max_w.y = maxf(max_w.y, wp.y)
+			found = true
+	if not found:
+		return Rect2()
+	var origin: Vector2 = z.global_position
+	min_w.y = minf(min_w.y, origin.y - 2.0)
+	max_w.y = maxf(max_w.y, origin.y + 6.0)
+	var min_s := _pd_world_to_screen(night, min_w)
+	var max_s := _pd_world_to_screen(night, max_w)
+	return Rect2(min_s, max_s - min_s)
+
+
+func _pd_qa_screen_aabb(night: Node, z: Node) -> Rect2:
+	var doll = z.get("paper_doll")
+	if doll == null or not doll.visible or not doll.has_method("visible_aabb_local"):
+		return _pd_sprite_screen_aabb(night, z)
+	var aabb: Rect2 = doll.visible_aabb_local()
+	var min_s := Vector2(99999.0, 99999.0)
+	var max_s := Vector2(-99999.0, -99999.0)
+	for lp in [
+		aabb.position,
+		aabb.position + Vector2(aabb.size.x, 0.0),
+		aabb.position + Vector2(0.0, aabb.size.y),
+		aabb.end,
+	]:
+		var sp: Vector2 = _pd_world_to_screen(night, doll.to_global(lp))
+		min_s.x = minf(min_s.x, sp.x)
+		min_s.y = minf(min_s.y, sp.y)
+		max_s.x = maxf(max_s.x, sp.x)
+		max_s.y = maxf(max_s.y, sp.y)
+	var origin: Vector2 = _pd_world_to_screen(night, z.global_position)
+	min_s.y = minf(min_s.y, origin.y - 4.0)
+	max_s.y = maxf(max_s.y, origin.y + 8.0)
+	return Rect2(min_s, max_s - min_s)
+
+
+func _pd_qa_init_scale(night: Node, z: Node) -> void:
+	## Lock 2x gameplay scale from the idle figure so later prone frames
+	## are not independently stretched to 300px tall.
+	_qa_scale = 2.0
+	var aabb := _pd_qa_screen_aabb(night, z)
+	var origin: Vector2 = _pd_world_to_screen(night, z.global_position)
+	_qa_ground_row = maxi(int(round((origin.y - aabb.position.y) * _qa_scale)), 40)
+	_qa_frame_h = maxi(int(round(aabb.size.y * _qa_scale)) + 16, _qa_ground_row + 24)
+	_qa_frame_h = maxi(_qa_frame_h, 280)
+	print("QA scale=", _qa_scale, " frame_h=", _qa_frame_h, " ground_row=", _qa_ground_row)
+
+
+func _pd_qa_tight_frame(img: Image, night: Node, z: Node) -> Image:
+	if img == null or z == null:
+		return img
+	var aabb := _pd_qa_screen_aabb(night, z)
+	var origin: Vector2 = _pd_world_to_screen(night, z.global_position)
+	var x0 := clampi(int(floor(aabb.position.x)) - 6, 0, img.get_width() - 2)
+	var y0 := clampi(int(floor(aabb.position.y)) - 6, 0, img.get_height() - 2)
+	var x1 := clampi(int(ceil(aabb.end.x)) + 6, x0 + 2, img.get_width())
+	var y1 := clampi(int(ceil(aabb.end.y)) + 6, y0 + 2, img.get_height())
+	var region := img.get_region(Rect2i(x0, y0, x1 - x0, y1 - y0))
+	var nw := maxi(int(round(float(region.get_width()) * _qa_scale)), 2)
+	var nh := maxi(int(round(float(region.get_height()) * _qa_scale)), 2)
+	region.resize(nw, nh, Image.INTERPOLATE_NEAREST)
+	var canvas := Image.create(nw, _qa_frame_h, false, Image.FORMAT_RGBA8)
+	canvas.fill(Color(0.04, 0.03, 0.04, 1))
+	var origin_in := (origin.y - float(y0)) * _qa_scale
+	## Keep the ground line at _qa_ground_row even when the crop is taller
+	## than the canvas: clip the sky, never slide the origin.
+	var dest_y := _qa_ground_row - int(round(origin_in))
+	var src_y := 0
+	var blit_h := nh
+	if dest_y < 0:
+		src_y = -dest_y
+		blit_h -= src_y
+		dest_y = 0
+	if dest_y + blit_h > _qa_frame_h:
+		blit_h = _qa_frame_h - dest_y
+	if blit_h > 0 and nw > 0:
+		canvas.blit_rect(region, Rect2i(0, src_y, nw, blit_h), Vector2i(0, dest_y))
+	return canvas
+
+
+func _pd_qa_crop(night: Node, z: Node, _prone: bool) -> Image:
+	## Tight AABB around the posed doll, including the ground line, then
+	## nearest-scale so each frame is ~300px tall. Do not re-place — that
+	## calls _sync_paper_doll and resets the clip.
+	_pd_face_barricade(z)
+	_pd_hide_bars(z)
+	## Gibs sit at the origin and inflate the crawl/topple crop into a
+	## disconnected-jeans read. Hide them for the posed clip sheets.
+	for g in get_tree().get_nodes_in_group("zombie_leg_gibs"):
+		if g is CanvasItem:
+			(g as CanvasItem).visible = false
+	var img := await _pd_grab()
+	return _pd_qa_tight_frame(img, night, z)
+
+
+func _pd_pixel_diff(a: Image, b: Image) -> int:
+	if a == null or b == null:
+		return 1 << 30
+	if a.get_width() != b.get_width() or a.get_height() != b.get_height():
+		return 1 << 29
+	var n := 0
+	var step := 2
+	for yy in range(0, a.get_height(), step):
+		for xx in range(0, a.get_width(), step):
+			if a.get_pixel(xx, yy) != b.get_pixel(xx, yy):
+				n += 1
+	return n
+
+
+func _pd_qa_sprite_sheet(night: Node, z: Node, anim: String, frames: int, filename: String) -> Dictionary:
+	## Hand-drawn sheet clip. Same 2x scale and ground row as the rig sheets.
+	_pd_use_sheet(z)
+	_pd_freeze_zombie(z)
+	var crops: Array = []
+	var mag := 0
+	var nframes := maxi(frames, 2)
+	var count := 1
+	if z.sprite and z.sprite.sprite_frames and z.sprite.sprite_frames.has_animation(anim):
+		count = maxi(z.sprite.sprite_frames.get_frame_count(anim), 1)
+	else:
+		push_error("missing sheet anim " + anim)
+	for i in range(nframes):
+		var frame := i
+		if count < nframes:
+			frame = int(round(float(i) * float(count - 1) / float(nframes - 1)))
+		frame = clampi(frame, 0, count - 1)
+		z.sprite.play(anim)
+		z.sprite.frame = frame
+		z.sprite.pause()
+		## Directional rows are already authored facing +X.
+		z.sprite.flip_h = false
+		await get_tree().process_frame
+		_pd_aim_gameplay_cam(night, _pd_sprite_world_center(z))
+		var crop := await _pd_qa_crop(night, z, false)
+		if crop:
+			var base := filename.get_basename()
+			crop.save_png(out_dir.path_join("qa_frames/%s_%d.png" % [base, i]))
+			print("saved ", out_dir.path_join("qa_frames/%s_%d.png" % [base, i]), " ", crop.get_width(), "x", crop.get_height(), " frame=", frame)
+		mag += _pd_magenta_count(crop)
+		crops.append(crop)
+	_pd_stitch(crops, filename)
+	return {
+		"clip": anim,
+		"file": filename,
+		"gap": 0.0,
+		"pair": "sheet",
+		"magenta": mag,
+		"intra": 0,
+		"pass": mag == 0,
+	}
+
+
+func _pd_qa_landing_sheet(night: Node, z: Node, filename: String) -> Dictionary:
+	## Last third of the rig topple, then the first three #63 crawl frames.
+	var crops: Array = []
+	var mag := 0
+	var doll = z.get("paper_doll")
+	var fall_u := [0.55, 0.78, 1.0]
+	for i in range(fall_u.size()):
+		_pd_use_rig(z)
+		if doll:
+			doll.pose_at("fall_down", float(fall_u[i]))
+			doll._hide_detached_parts()
+		_pd_aim_doll(night, z)
+		var crop := await _pd_qa_crop(night, z, true)
+		if crop:
+			crop.save_png(out_dir.path_join("qa_frames/qa_landing_%d.png" % i))
+		mag += _pd_magenta_count(crop)
+		crops.append(crop)
+	_pd_use_sheet(z)
+	_pd_freeze_zombie(z)
+	for j in range(3):
+		if z.sprite and z.sprite.sprite_frames and z.sprite.sprite_frames.has_animation("crawl_right"):
+			z.sprite.animation = "crawl_right"
+			z.sprite.frame = mini(j, z.sprite.sprite_frames.get_frame_count("crawl_right") - 1)
+			z.sprite.pause()
+		await get_tree().process_frame
+		_pd_aim_gameplay_cam(night, _pd_sprite_world_center(z))
+		var crop2 := await _pd_qa_crop(night, z, true)
+		if crop2:
+			crop2.save_png(out_dir.path_join("qa_frames/qa_landing_%d.png" % (j + 3)))
+		mag += _pd_magenta_count(crop2)
+		crops.append(crop2)
+	_pd_stitch(crops, filename)
+	return {
+		"clip": "landing",
+		"file": filename,
+		"gap": 0.0,
+		"pair": "handoff",
+		"magenta": mag,
+		"intra": 0,
+		"pass": mag == 0,
+	}
+
+
+func _pd_qa_sheet(night: Node, z: Node, clip: String, frames: int, filename: String, prone: bool) -> Dictionary:
+	var doll = z.get("paper_doll")
+	var crops: Array = []
+	var max_gap := 0.0
+	var worst_pair := ""
+	var mag := 0
+	var nframes := maxi(frames, 2)
+	var intra := 0
+	_pd_use_rig(z)
+	_pd_gameplay_cam(night)
+	for i in range(nframes):
+		## Looping clips: skip u=1 (same pose as u=0). One-shots include the end.
+		## Crawl samples are offset so we hit each plant/pull peak, not the
+		## both-arms-hanging midpoint at u=0 and u=0.5.
+		var looping := clip in ["idle", "walk", "crawl", "one_leg"]
+		var u: float
+		if clip == "crawl":
+			var crawl_u := [0.10, 0.22, 0.32, 0.58, 0.72, 0.88]
+			u = float(crawl_u[mini(i, crawl_u.size() - 1)])
+		elif looping:
+			u = float(i) / float(nframes)
+		else:
+			u = float(i) / float(nframes - 1)
+		if doll:
+			doll.pose_at(clip, u)
+			_pd_freeze_zombie(z)
+			if doll.has_method("_hide_detached_parts"):
+				doll._hide_detached_parts()
+			var hip: Node2D = doll.get_node_or_null("Hip")
+			if hip and (i == 0 or i == nframes - 1 or clip in ["crawl", "crawl_attack", "fall_down", "one_leg", "death"]):
+				print(
+					"QA ", clip, " u=", snapped(u, 0.01),
+					" hip=", hip.position, " rot=", snapped(hip.rotation, 0.01),
+					" near_vis=", doll.get_node_or_null("Hip/ThighNear") != null and (doll.get_node_or_null("Hip/ThighNear") as CanvasItem).visible,
+					" far_vis=", doll.get_node_or_null("Hip/ThighFar") != null and (doll.get_node_or_null("Hip/ThighFar") as CanvasItem).visible,
+					" stumpN=", doll.get_node_or_null("Hip/StumpNear") != null and (doll.get_node_or_null("Hip/StumpNear") as CanvasItem).visible
+				)
+			var w: Dictionary = doll.worst_joint_gap()
+			var gap := float(w.get("gap", 0.0))
+			if gap >= max_gap:
+				max_gap = gap
+				worst_pair = str(w.get("pair", ""))
+		if prone or clip == "fall_down":
+			_pd_aim_doll(night, z)
+		var crop := await _pd_qa_crop(night, z, prone)
+		mag += _pd_magenta_count(crop)
+		if i > 0:
+			intra = maxi(intra, _pd_pixel_diff(crops[i - 1], crop))
+		_pd_save_img(crop, "qa_frames/%s_%d.png" % [filename.get_basename(), i])
+		crops.append(crop)
+	_pd_stitch(crops, filename)
+	return {
+		"clip": clip,
+		"file": filename,
+		"gap": max_gap,
+		"pair": worst_pair,
+		"magenta": mag,
+		"intra": intra,
+		"pass": max_gap <= 6.0 and mag == 0,
+	}
+
+
+func _shot_paper_doll_qa_contact_sheets() -> void:
+	var pack := _pd_night()
+	var night: Node = pack["night"]
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_hide_night_chrome(night)
+	var lane := 3
+	var y: float = BarricadeSystem.section_center_y(lane)
+	var zx: float = BarricadeSystem.BARRICADE_X - 180.0
+	var player: Node = _pd_player(night)
+	var z: Node = night.spawn_test_zombie("standard", lane)
+	await get_tree().process_frame
+	_pd_place(player, BarricadeSystem.DEFENSE_SPAWN_X, y)
+	if player:
+		player.visible = false
+	_pd_place(z, zx, y)
+	_pd_hide_bars(z)
+	_pd_gameplay_cam(night)
+	_pd_face_barricade(z)
+	DirAccess.make_dir_recursive_absolute(out_dir.path_join("qa_frames"))
+	## Scale lock comes from the hand-drawn walk, which is what gameplay shows
+	## while the zombie is intact.
+	_pd_use_sheet(z)
+	_pd_freeze_zombie(z)
+	if z.sprite and z.sprite.sprite_frames:
+		z.sprite.animation = "walk_right"
+		z.sprite.frame = 0
+		z.sprite.pause()
+	_pd_qa_init_scale(night, z)
+
+	var reports: Array = []
+	reports.append(await _pd_qa_sprite_sheet(night, z, "walk_right", 6, "qa_walk.png"))
+
+	## Detach: paper-doll only for the topple. Then the sheet crawl takes over.
+	if z.get("paper_doll"):
+		var gib_n = z.paper_doll.detach_part("leg_near", Vector2(-90, -30), 2.4, y + 2.0)
+		print("DETACH near gib=", gib_n != null, " detached=", z.paper_doll.detached)
+		z.paper_doll._hide_detached_parts()
+	for g in get_tree().get_nodes_in_group("zombie_leg_gibs"):
+		g.set_process(false)
+		g.ground_y = y + 2.0
+		if g.has_method("_rest_on_ground"):
+			g._rest_on_ground()
+	reports.append(await _pd_qa_sheet(night, z, "fall_down", 6, "qa_topple_near.png", true))
+	reports.append(await _pd_qa_landing_sheet(night, z, "qa_landing.png"))
+	reports.append(await _pd_qa_sprite_sheet(night, z, "crawl_right", 6, "qa_crawl.png"))
+	reports.append(await _pd_qa_sprite_sheet(night, z, "crawl_attack_right", 6, "qa_crawl_attack.png"))
+
+	z.queue_free()
+	for g2 in get_tree().get_nodes_in_group("zombie_leg_gibs"):
+		g2.queue_free()
+	await get_tree().process_frame
+
+	## Far-leg (away from camera) removed: the other one-leg topple.
+	var z2: Node = night.spawn_test_zombie("standard", lane)
+	await get_tree().process_frame
+	_pd_place(z2, zx, y)
+	_pd_hide_bars(z2)
+	_pd_face_barricade(z2)
+	if z2.get("paper_doll"):
+		z2.paper_doll.detach_part("leg_far", Vector2(-90, -30), 2.4, y + 2.0)
+		z2.paper_doll._hide_detached_parts()
+	for g3 in get_tree().get_nodes_in_group("zombie_leg_gibs"):
+		g3.set_process(false)
+		g3.ground_y = y + 2.0
+		if g3.has_method("_rest_on_ground"):
+			g3._rest_on_ground()
+	reports.append(await _pd_qa_sheet(night, z2, "one_leg", 6, "qa_one_leg_far.png", false))
+	reports.append(await _pd_qa_sheet(night, z2, "fall_down", 6, "qa_topple_far.png", true))
+
+	var lines: PackedStringArray = PackedStringArray()
+	lines.append("Paper-doll QA checklist (uniform 2x gameplay crops)")
+	lines.append("Joint gap limit: 6px local. Magenta pixels must be 0. Sheets must not be byte-identical.")
+	lines.append("")
+	var images: Dictionary = {}
+	for r in reports:
+		var d: Dictionary = r
+		var fpath := out_dir.path_join(str(d.get("file", "")))
+		var img := Image.new()
+		if img.load(fpath) == OK:
+			images[str(d.get("file", ""))] = img
+		var dup := ""
+		for other_name in images.keys():
+			if other_name == str(d.get("file", "")):
+				continue
+			var other: Image = images[other_name]
+			if img.get_data() == other.get_data():
+				dup = other_name
+				break
+		var status := "PASS" if bool(d.get("pass", false)) and dup == "" else "FAIL"
+		if dup != "":
+			status = "FAIL"
+		lines.append(
+			"%s  %s  gap=%.2f (%s)  magenta=%s  intra=%s  dup=%s  file=%s" % [
+				status,
+				str(d.get("clip", "")),
+				float(d.get("gap", 0.0)),
+				str(d.get("pair", "")),
+				str(d.get("magenta", 0)),
+				str(d.get("intra", 0)),
+				dup if dup != "" else "-",
+				str(d.get("file", "")),
+			]
+		)
+	var report := "\n".join(lines) + "\n"
+	var rf := FileAccess.open(out_dir.path_join("qa_checklist.txt"), FileAccess.WRITE)
+	if rf:
+		rf.store_string(report)
+		rf.close()
+	print(report)
+	night.queue_free()
+	await get_tree().process_frame
+
