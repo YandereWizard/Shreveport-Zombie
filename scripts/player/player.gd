@@ -52,6 +52,7 @@ var ground_shadow: Sprite2D
 @onready var sprite: AnimatedSprite2D = $Sprite
 @onready var shoulder_pivot: Node2D = $ShoulderPivot
 @onready var arm_sprite: Sprite2D = $ShoulderPivot/Arm
+var arm_clip: Polygon2D
 @onready var support_shoulder_pivot: Node2D = get_node_or_null("SupportShoulderPivot")
 @onready var support_arm_sprite: Sprite2D = get_node_or_null("SupportShoulderPivot/Arm")
 @onready var muzzle: Marker2D = $Muzzle
@@ -948,7 +949,7 @@ func _orient_weapon() -> void:
 		if buzzing:
 			buzz_phase += 0.55
 			weapon_sprite.position = Vector2(sin(buzz_phase * 9.0) * 0.6, cos(buzz_phase * 13.0) * 0.4)
-		weapon_sprite.z_index = 5 if melee else 4
+		weapon_sprite.z_index = 5 if melee else WeaponGrip.weapon_overlay_z(wid)
 		## Hurt / death hide the overlay sleeve — the gun must go with it.
 		if anim_sm and (anim_sm.locked or not anim_sm.uses_aim_arms()):
 			weapon_sprite.visible = false
@@ -1302,15 +1303,59 @@ func _apply_muzzle() -> void:
 	_orient_weapon()
 
 
+func _ensure_arm_clip() -> void:
+	if arm_clip == null:
+		arm_clip = get_node_or_null("ArmClip") as Polygon2D
+	if arm_clip == null:
+		arm_clip = Polygon2D.new()
+		arm_clip.name = "ArmClip"
+		arm_clip.z_as_relative = true
+		arm_clip.position = Vector2.ZERO
+		arm_clip.scale = Vector2.ONE
+		add_child(arm_clip)
+	arm_clip.clip_children = CanvasItem.CLIP_CHILDREN_ONLY
+	arm_clip.color = Color(1, 1, 1, 1)
+	arm_clip.visible = true
+	if shoulder_pivot and shoulder_pivot.get_parent() != arm_clip:
+		shoulder_pivot.reparent(arm_clip)
+
+
+func _update_arm_clip(facing_left: bool) -> void:
+	if arm_clip == null:
+		return
+	## Identity transform so child arm positions stay player-local. The
+	## polygon cuts the tucked sleeve before it paints out the back.
+	arm_clip.position = Vector2.ZERO
+	arm_clip.scale = Vector2.ONE
+	var back := 14.0
+	if facing_left:
+		arm_clip.polygon = PackedVector2Array([
+			Vector2(-280.0, -260.0),
+			Vector2(back, -260.0),
+			Vector2(back, 50.0),
+			Vector2(-280.0, 50.0),
+		])
+	else:
+		arm_clip.polygon = PackedVector2Array([
+			Vector2(-back, -260.0),
+			Vector2(280.0, -260.0),
+			Vector2(280.0, 50.0),
+			Vector2(-back, 50.0),
+		])
+
+
 func _ensure_arm_nodes() -> void:
 	if shoulder_pivot == null:
 		shoulder_pivot = get_node_or_null("ShoulderPivot")
+		if shoulder_pivot == null and arm_clip:
+			shoulder_pivot = arm_clip.get_node_or_null("ShoulderPivot")
 	if shoulder_pivot == null:
 		shoulder_pivot = Node2D.new()
 		shoulder_pivot.name = "ShoulderPivot"
-		shoulder_pivot.z_index = 2
+		shoulder_pivot.z_index = WeaponGrip.FIRING_ARM_Z
 		shoulder_pivot.z_as_relative = true
 		add_child(shoulder_pivot)
+	_ensure_arm_clip()
 	if arm_sprite == null:
 		arm_sprite = shoulder_pivot.get_node_or_null("Arm")
 	if arm_sprite == null:
@@ -1496,12 +1541,16 @@ func _apply_aim_arms() -> void:
 	arm_sprite.offset = SurvivorAnimationLibrary.arm_sprite_offset()
 	arm_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	var s := _arm_scale()
-	shoulder_pivot.position = _shoulder_local()
 	var pose := current_weapon_pose()
 	var left := ShootingFeel.aiming_left(aim_angle)
 	var ang := WeaponGrip.weapon_angle(pose, visual_aim_angle(), left, reload_progress(), _reload_frame_index(), equipped_weapon_id())
+	_update_arm_clip(left)
+	if arm_clip:
+		arm_clip.z_index = WeaponGrip.firing_arm_z(equipped_weapon_id())
+	shoulder_pivot.position = _shoulder_local() + WeaponGrip.firing_arm_pivot_nudge(ang, _palm_scale(), equipped_weapon_id())
 	shoulder_pivot.rotation = SurvivorAnimationLibrary.arm_rotation_for_aim(ang)
 	shoulder_pivot.scale = Vector2(s, s)
+	shoulder_pivot.z_index = 0
 	arm_sprite.scale = WeaponGrip.firing_arm_overlay_scale(equipped_weapon_id())
 	arm_sprite.flip_h = false
 	arm_sprite.flip_v = false
@@ -1540,7 +1589,7 @@ func _apply_support_arm() -> void:
 	support_shoulder_pivot.rotation = WeaponGrip.arm_rotation_to_palm(shoulder, target, palm_scale * stretch)
 	support_shoulder_pivot.scale = Vector2(actor, actor)
 	support_arm_sprite.scale = Vector2(overlay * stretch, overlay * stretch)
-	support_shoulder_pivot.z_index = WeaponGrip.SUPPORT_ARM_Z
+	support_shoulder_pivot.z_index = WeaponGrip.support_arm_z(equipped_weapon_id())
 
 
 func _maybe_sync_pose() -> void:

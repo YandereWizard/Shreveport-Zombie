@@ -30,6 +30,11 @@ func capture_two_arms(args: PackedStringArray) -> void:
 	DirAccess.make_dir_recursive_absolute(out_dir)
 	GameState.test_mode = true
 	await _capture_owner_grip_review()
+	if "--owner-grips-only" in args:
+		print("OWNER GRIPS ONLY written to ", out_dir)
+		if "--capture-two-arms" in args:
+			get_tree().quit(0)
+		return
 	for weapon_id in ["pistol", "assault_rifle", "shotgun"]:
 		await _shot_two_arm(weapon_id, "level", 0.0, "")
 		## Godot 2D Y-down: facing left, PI + positive aims up, PI - positive aims down.
@@ -56,7 +61,8 @@ func weapon_has_pistol_reload() -> bool:
 
 
 func _capture_owner_grip_review() -> void:
-	## Close-up of the Convict at ThreatCamera.BASE_ZOOM (gameplay camera).
+	## Actual gameplay camera (CAMERA_CENTER + location zoom). Convict stays
+	## on the porch spawn — no debug follow/offset.
 	GameState.reset_run_economy()
 	GameState.test_mode = true
 	GameState.location_id = "residential"
@@ -83,15 +89,11 @@ func _capture_owner_grip_review() -> void:
 		player._setup_animation()
 	if player.name_label:
 		player.name_label.visible = false
-	player.global_position = Vector2(BarricadeSystem.DEFENSE_SPAWN_X - 18.0, BarricadeSystem.section_center_y(1))
+	player.global_position = BarricadeSystem.player_spawn(0)
 	player.set_process(false)
 	player.set_physics_process(false)
 	var cam: Camera2D = night.get_node_or_null("Camera2D")
-	if cam:
-		cam.set_process(false)
-		cam.zoom = Vector2(2.55, 2.55)
-		cam.enabled = true
-		cam.make_current()
+	_lock_gameplay_camera(cam)
 	var shots: Array = [
 		["pistol", "idle", "", 0.0],
 		["pistol", "aim", "", 0.0],
@@ -119,9 +121,49 @@ func _capture_owner_grip_review() -> void:
 		await _owner_grip_pose(player, cam, str(row[0]), str(row[2]), float(row[3]))
 		await get_tree().process_frame
 		await _save_shot("convict_grip_%s_%s.png" % [str(row[0]), str(row[1])])
+		await _save_hand_crop(player, "convict_grip_%s_%s_hands.png" % [str(row[0]), str(row[1])])
 	night.queue_free()
 	await get_tree().process_frame
 	print("OWNER GRIP REVIEW written to ", out_dir)
+
+
+func _lock_gameplay_camera(cam: Camera2D) -> void:
+	if cam == null:
+		return
+	cam.set_process(false)
+	cam.offset = Vector2.ZERO
+	cam.position = BarricadeSystem.CAMERA_CENTER
+	var z := ThreatCamera.BASE_ZOOM
+	var loc: LocationData = Catalog.get_location(GameState.location_id) if Catalog else null
+	if loc and loc.camera_zoom > 0.01:
+		z = loc.camera_zoom
+	cam.zoom = Vector2(z, z)
+	cam.enabled = true
+	cam.make_current()
+
+
+func _save_hand_crop(player: Node, filename: String) -> void:
+	if player == null:
+		return
+	var img: Image = get_viewport().get_texture().get_image()
+	if img == null:
+		return
+	var grip: Vector2 = player.to_global(player.grip_hand_local())
+	var support: Vector2 = grip
+	if player.uses_support_arm():
+		support = player.to_global(player.support_palm_local())
+	var world_mid: Vector2 = (grip + support) * 0.5
+	var screen: Vector2 = player.get_viewport_transform() * world_mid
+	var half := Vector2(120.0, 90.0)
+	var x := clampi(int(screen.x - half.x), 0, img.get_width() - 1)
+	var y := clampi(int(screen.y - half.y), 0, img.get_height() - 1)
+	var w := clampi(int(half.x * 2.0), 8, img.get_width() - x)
+	var h := clampi(int(half.y * 2.0), 8, img.get_height() - y)
+	var crop := img.get_region(Rect2i(x, y, w, h))
+	crop.resize(w * 2, h * 2, Image.INTERPOLATE_NEAREST)
+	var dest := out_dir.path_join(filename)
+	crop.save_png(dest)
+	print("saved ", dest, " ", crop.get_width(), "x", crop.get_height())
 
 
 func _owner_grip_pose(player: Node, cam: Camera2D, weapon_id: String, mode: String, reload_progress: float) -> void:
@@ -155,13 +197,7 @@ func _owner_grip_pose(player: Node, cam: Camera2D, weapon_id: String, mode: Stri
 		player._sync_weapon_category()
 	player._update_anim(0.0)
 	player._orient_weapon()
-	if cam:
-		## Gameplay Camera2D, tight on the Convict so the two-arm grip is readable.
-		var long_gun := WeaponGrip.support_style(weapon_id) == "forend"
-		cam.position = player.global_position + Vector2(-22.0, -72.0) + Vector2(-70.0 if long_gun else -46.0, 0.0)
-		cam.zoom = Vector2(2.55, 2.55)
-		cam.enabled = true
-		cam.make_current()
+	_lock_gameplay_camera(cam)
 	await get_tree().process_frame
 
 

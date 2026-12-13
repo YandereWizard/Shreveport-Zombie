@@ -31,24 +31,33 @@ const RELOAD_FRAME_DIP := [0.22, 0.48, 0.72, 0.36]
 ## Pistol mag-swap: tilt back (release), dip (mag out), slap in, rack to aim.
 const PISTOL_RELOAD_FRAME_DIP := [0.40, 0.58, 0.46, 0.16]
 const WALK_BOB_PX := 7.0
-## Convict support-arm overlay sits behind the body (far socket).
+## Pistol wrap sits behind the gun so the support fist cups the grip.
 const SUPPORT_ARM_Z := -1
+## Long-gun hands draw on top of the weapon so the trigger fist and
+## support palm are visible wrapping the grip / forend.
+const FIRING_ARM_Z := 2
+## Trigger hand in front of the support forearm so both fists stay visible:
+## support palm on the forend, firing fist on the pistol grip.
+const FIRING_ARM_FOREND_Z := 6
+const SUPPORT_FOREND_Z := 5
+const WEAPON_OVERLAY_Z := 4
+const WEAPON_FOREND_Z := 0
 ## One-handed holds — support sleeve stays hidden (pocket pistols, spray SMG, nade).
 const SUPPORT_NONE_IDS := ["grenade", "luger_p08", "revolver", "uzi"]
-## Rest pose (actor_scale 1): x along the barrel from the firing palm, y below.
-## Shared forend pose; `_forend_offset` slides it per weapon so the palm
-## lands on that gun's handguard instead of floating in the same spot.
-const SUPPORT_FOREND := Vector2(9.0, 3.4)
+## Rest pose (actor_scale 1): x along the barrel from the firing palm, y toward
+## the barrel. `_forend_offset` lands the palm on that gun's handguard/pump.
+const SUPPORT_FOREND := Vector2(18.0, 0.0)
 const SUPPORT_WRAP := Vector2(1.6, 4.6)
 ## Bat: second hand further along the grip.
 const SUPPORT_MELEE := Vector2(7.0, 2.2)
 const SUPPORT_STRETCH_MIN := 0.58
 const SUPPORT_STRETCH_MAX := 1.42
-const SUPPORT_FOREND_X_MIN := 10.0
-const SUPPORT_FOREND_X_MAX := 38.0
-## Long-gun firing arm is foreshortened (bent elbow): fist stays near the
-## chest so the stock can sit in the shoulder instead of floating mid-arm.
-const LONG_GUN_FIRING_REACH := 0.36
+const SUPPORT_FOREND_X_MIN := 12.0
+const SUPPORT_FOREND_X_MAX := 32.0
+## Long-gun palm sits closer to the chest (bent elbow / stock in the
+## shoulder). The overlay sprite stays full-size; `firing_arm_pivot_nudge`
+## slides the pivot back so the fist still lands on that tucked palm.
+const LONG_GUN_FIRING_REACH := 0.60
 ## Pistol reload: mag-release, mag-out, mag-in, slide-rack (y below; negative = slide).
 const PISTOL_RELOAD_SUPPORT := [
 	Vector2(1.2, 8.5),
@@ -86,17 +95,40 @@ static func firing_arm_reach_frac(weapon_id: String) -> float:
 	return 1.0
 
 
-static func firing_arm_overlay_scale(weapon_id: String) -> Vector2:
+static func firing_arm_overlay_scale(_weapon_id: String) -> Vector2:
 	var overlay := SurvivorAnimationLibrary.ARM_OVERLAY_SCALE
-	return Vector2(overlay * firing_arm_reach_frac(weapon_id), overlay)
+	return Vector2(overlay, overlay)
+
+
+static func firing_arm_pivot_nudge(aim_angle: float, scale: float, weapon_id: String) -> Vector2:
+	## Full-size overlay palm minus tucked palm. Added to the shoulder pivot
+	## so the illustrated fist stays full-size on the pistol grip.
+	if firing_arm_reach_frac(weapon_id) >= 0.99:
+		return Vector2.ZERO
+	return palm_local(aim_angle, scale, weapon_id) - palm_local(aim_angle, scale, "")
+
+
+static func firing_arm_z(weapon_id: String) -> int:
+	if support_style(weapon_id) == "forend":
+		return FIRING_ARM_FOREND_Z
+	return FIRING_ARM_Z
+
+
+static func support_arm_z(weapon_id: String) -> int:
+	if support_style(weapon_id) == "forend":
+		return SUPPORT_FOREND_Z
+	return SUPPORT_ARM_Z
+
+
+static func weapon_overlay_z(weapon_id: String) -> int:
+	if support_style(weapon_id) == "forend":
+		return WEAPON_FOREND_Z
+	return WEAPON_OVERLAY_Z
 
 
 static func palm_local(aim_angle: float, scale: float, weapon_id: String = "") -> Vector2:
 	var reach := firing_arm_reach_frac(weapon_id)
-	var rest := Vector2(
-		(ARM_PALM_PX.x - SurvivorAnimationLibrary.ARM_PIVOT_PX.x) * scale * reach,
-		(ARM_PALM_PX.y - SurvivorAnimationLibrary.ARM_PIVOT_PX.y) * scale
-	)
+	var rest := (ARM_PALM_PX - SurvivorAnimationLibrary.ARM_PIVOT_PX) * scale * reach
 	return rest.rotated(SurvivorAnimationLibrary.arm_rotation_for_aim(aim_angle))
 
 
@@ -221,29 +253,39 @@ static func support_rest_offset(weapon_id: String) -> Vector2:
 			return Vector2.ZERO
 
 
+static func _forend_hold_px(weapon_id: String, grip: Vector2, tip: Vector2) -> Vector2:
+	## Texture pixel the support palm should overlap (handguard / pump).
+	match weapon_id.to_lower():
+		"assault_rifle":
+			return Vector2(64.0, 12.0)
+		"shotgun":
+			return Vector2(56.0, 20.0)
+		"double_barrel", "double_barrel_reload":
+			return Vector2(48.0, 20.0)
+		"mp5":
+			return grip.lerp(tip, 0.42)
+		"crossbow":
+			return grip.lerp(tip, 0.40)
+		"m14", "mosin_nagant", "hunting_rifle":
+			return grip.lerp(tip, 0.50)
+		"chainsaw", "chainsaw_buzz":
+			return grip.lerp(tip, 0.45)
+		_:
+			return grip.lerp(tip, 0.48)
+
+
 static func _forend_offset(weapon_id: String) -> Vector2:
-	## Same support-arm pose for every long gun; only the landing point moves.
+	## Palm lands on that gun's handguard/pump, not past the muzzle or under it.
 	var spec := SpriteFactory.weapon_spec(weapon_id)
 	var grip: Vector2 = spec.get("grip", Vector2(22, 22))
 	var tip: Vector2 = spec.get("barrel_tip", Vector2(92, 11))
 	var sz: Vector2i = spec.get("size", Vector2i(96, 30))
 	var on_screen := float(spec.get("on_screen_length", 38.0))
-	var along := absf(tip.x - grip.x) / maxf(float(sz.x), 1.0) * on_screen
-	var frac := 0.34
-	match weapon_id.to_lower():
-		"shotgun", "double_barrel", "double_barrel_reload":
-			frac = 0.48
-		"mp5":
-			frac = 0.38
-		"crossbow":
-			frac = 0.36
-		"m14", "mosin_nagant", "hunting_rifle":
-			frac = 0.44
-		"assault_rifle":
-			frac = 0.46
-		"chainsaw", "chainsaw_buzz":
-			frac = 0.42
-	return Vector2(clampf(along * frac, SUPPORT_FOREND_X_MIN, SUPPORT_FOREND_X_MAX), SUPPORT_FOREND.y)
+	var vis := on_screen / maxf(float(sz.x), 1.0)
+	var hold := _forend_hold_px(weapon_id, grip, tip)
+	var along := (hold.x - grip.x) * vis
+	var across := (hold.y - grip.y) * vis
+	return Vector2(clampf(along, SUPPORT_FOREND_X_MIN, SUPPORT_FOREND_X_MAX), across)
 
 
 static func support_muzzle_local(

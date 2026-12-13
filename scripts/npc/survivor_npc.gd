@@ -682,10 +682,10 @@ func _apply_aim_arms() -> void:
 	arm_sprite.offset = SurvivorAnimationLibrary.arm_sprite_offset()
 	arm_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	var s := _arm_scale()
-	shoulder_pivot.position = _shoulder_local()
 	var pose := current_weapon_pose()
 	var left := ShootingFeel.aiming_left(aim_angle)
 	var ang := WeaponGrip.weapon_angle(pose, visual_aim_angle(), left, reload_progress(), _reload_frame_index(), equipped_weapon_id())
+	shoulder_pivot.position = _shoulder_local() + WeaponGrip.firing_arm_pivot_nudge(ang, _palm_scale(), equipped_weapon_id())
 	shoulder_pivot.rotation = SurvivorAnimationLibrary.arm_rotation_for_aim(ang)
 	shoulder_pivot.scale = Vector2(s, s)
 	arm_sprite.scale = WeaponGrip.firing_arm_overlay_scale(equipped_weapon_id())
