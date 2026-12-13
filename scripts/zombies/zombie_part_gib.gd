@@ -179,7 +179,9 @@ func _rest_on_ground() -> void:
 			continue
 		(c as Sprite2D).rotation = 0.0
 	rotation = _rest_rot
-	## Plant the lowest pixel of the posed sprite on the lane.
+	## Drop origin to the lane first so a bad AABB cannot leave the limb
+	## hovering at hip height, then nudge the lowest pixel onto ground_y.
+	global_position.y = ground_y
 	var bottom := _global_max_y()
 	global_position.y += ground_y - bottom
 	_rest_y = global_position.y

@@ -202,31 +202,8 @@ def pivot_neck(img: np.ndarray) -> list[float]:
 
 
 def write_import(path: Path) -> None:
-    rel = "res://" + str(path.relative_to(ROOT)).replace("\\", "/")
-    path.with_suffix(path.suffix + ".import").write_text(
-        f"""[remap]
-
-importer="texture"
-type="CompressedTexture2D"
-path="res://.godot/imported/{path.name}-paperdoll.ctex"
-metadata={{
-"vram_texture": false
-}}
-
-[deps]
-
-source_file="{rel}"
-dest_files=["res://.godot/imported/{path.name}-paperdoll.ctex"]
-
-[params]
-
-compress/mode=0
-mipmaps/generate=false
-process/fix_alpha_border=true
-process/premult_alpha=false
-detect_3d/compress_to=1
-"""
-    )
+    ## Godot owns .import (hashed ctex path + uid). Do not clobber it.
+    _ = path
 
 
 def pick_ccs(ccs: list[tuple]) -> dict:
