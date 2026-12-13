@@ -89,7 +89,11 @@ func _capture_owner_grip_review() -> void:
 		player._setup_animation()
 	if player.name_label:
 		player.name_label.visible = false
-	player.global_position = BarricadeSystem.player_spawn(0)
+	## player_spawn Y is the yard midline, below the painted porch boards
+	## (the deck pixels sit near y=470). Plant the shoes on that deck.
+	var deck := BarricadeSystem.player_spawn(0)
+	deck.y = 464.0
+	player.global_position = deck
 	player.set_process(false)
 	player.set_physics_process(false)
 	var cam: Camera2D = night.get_node_or_null("Camera2D")
@@ -105,6 +109,7 @@ func _capture_owner_grip_review() -> void:
 		["assault_rifle", "idle", "", 0.0],
 		["assault_rifle", "aim", "", 0.0],
 		["assault_rifle", "fire", "fire", 0.0],
+		["assault_rifle", "walk", "walk", 0.0],
 		["assault_rifle", "reload_mag_out", "reload", 0.32],
 		["assault_rifle", "reload_mag_in", "reload", 0.62],
 		["assault_rifle", "reload_slide_rack", "reload", 0.88],
@@ -112,6 +117,7 @@ func _capture_owner_grip_review() -> void:
 		["shotgun", "idle", "", 0.0],
 		["shotgun", "aim", "", 0.0],
 		["shotgun", "fire", "fire", 0.0],
+		["shotgun", "walk", "walk", 0.0],
 		["shotgun", "reload_mag_out", "reload", 0.32],
 		["shotgun", "reload_mag_in", "reload", 0.62],
 		["shotgun", "reload_slide_rack", "reload", 0.88],
@@ -131,6 +137,22 @@ func _capture_owner_grip_review() -> void:
 	night.queue_free()
 	await get_tree().process_frame
 	print("OWNER GRIP REVIEW written to ", out_dir)
+
+
+func _lock_pose_camera(cam: Camera2D, player: Node) -> void:
+	## 2× the gameplay zoom, framed on the Convict while he stays on the porch.
+	if cam == null or player == null:
+		return
+	cam.set_process(false)
+	cam.offset = Vector2.ZERO
+	cam.position = player.global_position + Vector2(0.0, -52.0)
+	var z := ThreatCamera.BASE_ZOOM * 2.0
+	var loc: LocationData = Catalog.get_location(GameState.location_id) if Catalog else null
+	if loc and loc.camera_zoom > 0.01:
+		z = loc.camera_zoom * 2.0
+	cam.zoom = Vector2(z, z)
+	cam.enabled = true
+	cam.make_current()
 
 
 func _lock_gameplay_camera(cam: Camera2D) -> void:
@@ -199,11 +221,17 @@ func _owner_grip_pose(player: Node, cam: Camera2D, weapon_id: String, mode: Stri
 		player.reload_left = dur * (1.0 - reload_progress)
 		if player.anim_sm:
 			player.anim_sm.notify_reload()
+	elif mode == "walk":
+		player.velocity = Vector2(-70.0, 0.0)
+		player.walk_frame = 2.2
+		if player.anim_sm:
+			player.anim_sm.moving = true
+			player.anim_sm.set_moving(true)
 	if player.has_method("_sync_weapon_category"):
 		player._sync_weapon_category()
-	player._update_anim(0.0)
+	player._update_anim(0.016)
 	player._orient_weapon()
-	_lock_gameplay_camera(cam)
+	_lock_pose_camera(cam, player)
 	await get_tree().process_frame
 
 

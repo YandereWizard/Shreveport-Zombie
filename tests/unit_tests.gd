@@ -1511,7 +1511,6 @@ func _test_convict_support_arm() -> void:
 		and WeaponGrip.firing_arm_reach_frac("mp5") <= 0.62
 		and WeaponGrip.firing_arm_reach_frac("mosin_nagant") <= 0.62
 		and WeaponGrip.firing_arm_reach_frac("double_barrel") <= 0.62
-		and WeaponGrip.firing_arm_reach_frac("chainsaw") <= 0.62
 	)
 	_ok("pistol_full_firing_reach", WeaponGrip.firing_arm_reach_frac("pistol") > 0.95)
 	_ok("support_arm_z_behind_body", WeaponGrip.support_arm_z("pistol") < 0)
@@ -1530,9 +1529,12 @@ func _test_convict_support_arm() -> void:
 	_ok("segmented_forend_mp5", WeaponGrip.uses_segmented_arms("mp5"))
 	_ok("segmented_forend_crossbow", WeaponGrip.uses_segmented_arms("crossbow"))
 	_ok("segmented_not_pistol", not WeaponGrip.uses_segmented_arms("pistol"))
+	_ok("segmented_not_chainsaw", not WeaponGrip.uses_segmented_arms("chainsaw"))
 	_ok("segment_upper_exists", ResourceLoader.exists(WeaponGrip.ARM_UPPER_PATH))
 	_ok("segment_forearm_exists", ResourceLoader.exists(WeaponGrip.ARM_FOREARM_PATH))
 	_ok("segment_hand_exists", ResourceLoader.exists(WeaponGrip.ARM_HAND_PATH))
+	_ok("trigger_hand_exists", ResourceLoader.exists(WeaponGrip.HAND_TRIGGER_PATH))
+	_ok("support_hand_exists", ResourceLoader.exists(WeaponGrip.HAND_SUPPORT_PATH))
 	_ok(
 		"long_gun_support_mid_barrel",
 		WeaponGrip.long_gun_support_frac("assault_rifle") >= 0.55
@@ -1547,7 +1549,7 @@ func _test_convict_support_arm() -> void:
 	var ar_hold: Vector2 = WeaponGrip.support_rest_offset("assault_rifle")
 	var sg_hold: Vector2 = WeaponGrip.support_rest_offset("shotgun")
 	_ok("ar_support_on_handguard", ar_hold.x > 14.0 and ar_hold.x < 30.0 and absf(ar_hold.y) < 8.0, "ar=%s" % ar_hold)
-	_ok("sg_support_on_pump", sg_hold.x > 12.0 and sg_hold.x < 28.0 and absf(sg_hold.y) < 6.0, "sg=%s" % sg_hold)
+	_ok("sg_support_on_pump", sg_hold.x > 12.0 and sg_hold.x < 28.0 and absf(sg_hold.y) < 8.0, "sg=%s" % sg_hold)
 	var mag_out: Vector2 = WeaponGrip.support_muzzle_local("pistol", false, 1.0, WeaponGrip.POSE_RELOAD, 0.32, 1)
 	var mag_in: Vector2 = WeaponGrip.support_muzzle_local("pistol", false, 1.0, WeaponGrip.POSE_RELOAD, 0.62, 2)
 	var rack: Vector2 = WeaponGrip.support_muzzle_local("pistol", false, 1.0, WeaponGrip.POSE_RELOAD, 0.88, 3)
@@ -1673,11 +1675,22 @@ func _test_convict_support_arm() -> void:
 		and (p.arm_sprite == null or not p.arm_sprite.visible)
 	)
 	var ar_elbow: Vector2 = p.firing_forearm.position if p.firing_forearm else Vector2.ZERO
-	var ar_sh: Vector2 = p._shoulder_local()
+	var ar_sh: Vector2 = p.firing_upper.position if p.firing_upper else p._shoulder_local()
+	var wing: Vector2 = ar_elbow - ar_sh
 	_ok(
-		"convict_ar_elbow_below",
-		ar_elbow.y > ar_sh.y + 6.0 and ar_elbow.y > ar_grip.y,
-		"elbow=%s shoulder=%s grip=%s" % [ar_elbow, ar_sh, ar_grip]
+		"convict_ar_elbow_raised",
+		wing.y < -4.0 and wing.dot(Vector2.from_angle(PI)) < -2.0,
+		"elbow=%s shoulder=%s grip=%s wing=%s" % [ar_elbow, ar_sh, ar_grip, wing]
+	)
+	_ok(
+		"convict_ar_chicken_wing",
+		absf(angle_difference(wing.angle(), -PI * 0.25)) < 0.45,
+		"ang=%s" % wing.angle()
+	)
+	_ok(
+		"convict_ar_bore_at_cheek",
+		ar_grip.y < p._shoulder_local().y - 2.0,
+		"grip=%s shoulder=%s" % [ar_grip, p._shoulder_local()]
 	)
 	GameState.equip_weapon(1, "pistol")
 	p.refresh_weapon_visual()
@@ -11343,7 +11356,7 @@ func _test_gun_to_hand_all_states() -> void:
 					and absf(angle_difference(p.shoulder_pivot.rotation, SurvivorAnimationLibrary.arm_rotation_for_aim(p.muzzle.rotation))) < 0.08,
 					"arm=%s gun=%s" % [p.shoulder_pivot.rotation if p.shoulder_pivot else 0.0, p.muzzle.rotation if p.muzzle else 0.0]
 				)
-				var glued: Vector2 = p._shoulder_local() + WeaponGrip.palm_local(p.muzzle.rotation, p._palm_scale(), str(wid))
+				var glued: Vector2 = (p._shoulder_local() + WeaponGrip.palm_local(p.muzzle.rotation, p._palm_scale(), str(wid))).rotated(p._rifle_lean())
 				_ok(
 					"reload_glued_to_palm_p%s_%s" % [str(int(step * 100.0)), wid],
 					p.muzzle != null and p.muzzle.position.distance_to(glued) < 3.5,
@@ -11358,7 +11371,7 @@ func _test_gun_to_hand_all_states() -> void:
 			p.reload_left = dur * 0.45
 			p._update_anim(0.0)
 			p._orient_weapon()
-			var glued_r: Vector2 = p._shoulder_local() + WeaponGrip.palm_local(p.muzzle.rotation, p._palm_scale(), str(wid))
+			var glued_r: Vector2 = (p._shoulder_local() + WeaponGrip.palm_local(p.muzzle.rotation, p._palm_scale(), str(wid))).rotated(p._rifle_lean())
 			_ok(
 				"reload_glued_right_%s" % wid,
 				p.muzzle != null and p.muzzle.position.distance_to(glued_r) < 3.5,
@@ -12368,6 +12381,12 @@ func _test_one_handed_uzi() -> void:
 			player.aim_angle = ShootingFeel.mouse_aim(player.muzzle.global_position if player.muzzle else player.global_position, player.test_aim_point)
 			player._orient_weapon()
 			await get_tree().physics_frame
+			## The cheek weld moves the palm when the aim settles. Seat the
+			## body on the ray that will actually be fired.
+			origin_now = player.combat_origin_global() if player.has_method("combat_origin_global") else (player.muzzle.global_position if player.muzzle else player.global_position)
+			body_pt = _zone_shape_global(close_z, "Body")
+			body_off = body_pt - close_z.global_position
+			close_z.global_position = Vector2(origin_now.x - 80.0, origin_now.y) - body_off
 			var close_hp: float = float(close_z.hp)
 			var sg: WeaponData = Catalog.get_weapon("shotgun")
 			var spr0: float = sg.spread_degrees if sg else 0.0

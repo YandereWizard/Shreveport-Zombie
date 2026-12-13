@@ -68,12 +68,22 @@ const SEG_FIRE_LOWER_PX := 32.0
 const SEG_UPPER_PIVOT := Vector2(36, 27)
 const SEG_FOREARM_PIVOT := Vector2(44, 27)
 const SEG_HAND_PALM := Vector2(8, 16)
-const SEG_UPPER_Z := -1
-const SEG_FOREARM_Z := 1
+const SEG_UPPER_Z := 1
+const SEG_FOREARM_Z := 2
+## Butt nudged into the front of the shoulder, bore lifted toward the jaw.
+const RIFLE_POCKET_IN := 0.0
+const RIFLE_CHEEK_LIFT := 14.0
+## Trigger elbow is raised up and back at 45° (chicken wing), not dropped
+## down the torso. Negative screen Y is up.
+const RIFLE_WING_RAD := 0.785
 const LONG_GUN_SUPPORT_FRAC := 0.60
 const ARM_UPPER_PATH := "res://assets/sprites/survivors/caleb_arm_upper.png"
 const ARM_FOREARM_PATH := "res://assets/sprites/survivors/caleb_arm_forearm.png"
 const ARM_HAND_PATH := "res://assets/sprites/survivors/caleb_arm_hand.png"
+const HAND_TRIGGER_PATH := "res://assets/sprites/survivors/caleb_hand_trigger.png"
+const HAND_SUPPORT_PATH := "res://assets/sprites/survivors/caleb_hand_support.png"
+const HAND_TRIGGER_PIVOT := Vector2(12, 11)
+const HAND_SUPPORT_PIVOT := Vector2(14, 9)
 ## Pistol reload: mag-release, mag-out, mag-in, slide-rack (y below; negative = slide).
 const PISTOL_RELOAD_SUPPORT := [
 	Vector2(1.2, 8.5),
@@ -106,7 +116,12 @@ static func hand_reach_px() -> float:
 
 
 static func uses_segmented_arms(weapon_id: String) -> bool:
-	return support_style(weapon_id) == "forend"
+	## Chainsaw stays a forend overlay. A cheek-welded rifle stance on a saw
+	## puts the bar through the face.
+	var id := weapon_id.to_lower()
+	if id == "chainsaw" or id == "chainsaw_buzz":
+		return false
+	return support_style(id) == "forend"
 
 
 static func long_gun_stock_along(weapon_id: String) -> float:
@@ -210,10 +225,36 @@ static func weapon_overlay_z(weapon_id: String) -> int:
 static func palm_local(aim_angle: float, scale: float, weapon_id: String = "") -> Vector2:
 	if uses_segmented_arms(weapon_id):
 		var actor := scale / maxf(SurvivorAnimationLibrary.ARM_OVERLAY_SCALE, 0.001)
-		var along := long_gun_stock_along(weapon_id) * actor
-		return Vector2(-along, 0.0).rotated(SurvivorAnimationLibrary.arm_rotation_for_aim(aim_angle))
+		## Stock butt sits in the shoulder pocket; the pistol grip is a
+		## hand's width forward and the bore is lifted toward the cheek.
+		var along := (long_gun_stock_along(weapon_id) + RIFLE_POCKET_IN) * actor
+		## Full cheek lift only while the bore is level. A reload dip drops
+		## the stock off the cheek so the gun comes down to the chest.
+		var level := 1.0 - clampf(absf(sin(aim_angle)) * 3.0, 0.0, 1.0)
+		var lift := RIFLE_CHEEK_LIFT * actor * level
+		var along_v := Vector2(-along, 0.0).rotated(SurvivorAnimationLibrary.arm_rotation_for_aim(aim_angle))
+		return along_v + Vector2(0.0, -lift)
 	var rest := (ARM_PALM_PX - SurvivorAnimationLibrary.ARM_PIVOT_PX) * scale
 	return rest.rotated(SurvivorAnimationLibrary.arm_rotation_for_aim(aim_angle))
+
+
+static func rifle_firing_elbow(shoulder: Vector2, aim_angle: float, palm_scale: float) -> Vector2:
+	## Upper arm leaves the shoulder backward and down at ~45°.
+	var back := Vector2.from_angle(aim_angle + PI)
+	## Rotate the rearward axis upward. Flip the sign so both facings rise.
+	var wing := back.rotated(-RIFLE_WING_RAD)
+	if wing.y > 0.0:
+		wing = back.rotated(RIFLE_WING_RAD)
+	return shoulder + wing * SEG_UPPER_PX * maxf(palm_scale, 0.001) * 1.15
+
+
+static func rifle_support_elbow(shoulder: Vector2, hand: Vector2, aim_angle: float, drop: float) -> Vector2:
+	## Elbow bends under the handguard, between the shoulder and the support palm.
+	var mid := shoulder.lerp(hand, 0.42)
+	var down := Vector2.from_angle(aim_angle).rotated(PI * 0.5)
+	if down.y < 0.0:
+		down = -down
+	return mid + down * maxf(drop, 0.0)
 
 
 static func reload_hand(facing_left: bool, scale: float, shoulder: Vector2 = Vector2.ZERO, weapon_id: String = "") -> Vector2:
@@ -366,7 +407,8 @@ static func _forend_offset(weapon_id: String) -> Vector2:
 	var vis := on_screen / maxf(float(sz.x), 1.0)
 	var hold := _forend_hold_px(weapon_id, grip, spec.get("barrel_tip", Vector2(92, 11)))
 	var along := (hold.x - grip.x) * vis
-	return Vector2(clampf(along, SUPPORT_FOREND_X_MIN, SUPPORT_FOREND_X_MAX), 2.6)
+	## Negative Y lifts the support palm onto the handguard, above the pistol grip.
+	return Vector2(clampf(along, SUPPORT_FOREND_X_MIN, SUPPORT_FOREND_X_MAX), -6.2)
 
 
 static func support_muzzle_local(
