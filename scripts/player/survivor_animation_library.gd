@@ -356,6 +356,11 @@ const ARM_TEXTURES := {
 	LARGE_WEAPON: "res://assets/sprites/survivors/caleb_arm_large.png",
 	MELEE_WEAPON: "res://assets/sprites/survivors/caleb_arm_melee.png",
 }
+const ARM_SEGMENT_TEXTURES := {
+	"upper": "res://assets/sprites/survivors/caleb_arm_upper.png",
+	"forearm": "res://assets/sprites/survivors/caleb_arm_forearm.png",
+	"hand": "res://assets/sprites/survivors/caleb_arm_hand.png",
+}
 const ARM_PIVOT_PX := Vector2(90, 27)
 const ARM_TEX_SIZE := Vector2(96, 56)
 const ARM_PALM_PX := Vector2(8, 28)
@@ -475,6 +480,17 @@ static func arm_texture_path(category: String, character_id: String = "") -> Str
 static func arm_texture(category: String, character_id: String = "") -> Texture2D:
 	var path := arm_texture_path(category, character_id)
 	if ResourceLoader.exists(path):
+		return load(path) as Texture2D
+	return null
+
+
+static func arm_segment_path(part: String) -> String:
+	return str(ARM_SEGMENT_TEXTURES.get(part, ""))
+
+
+static func arm_segment_texture(part: String) -> Texture2D:
+	var path := arm_segment_path(part)
+	if path != "" and ResourceLoader.exists(path):
 		return load(path) as Texture2D
 	return null
 

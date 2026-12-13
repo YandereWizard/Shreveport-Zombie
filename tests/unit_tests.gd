@@ -1521,10 +1521,28 @@ func _test_convict_support_arm() -> void:
 		"forend_full_size_overlay",
 		WeaponGrip.firing_arm_overlay_scale("assault_rifle") == WeaponGrip.firing_arm_overlay_scale("pistol")
 	)
+	_ok("segmented_forend_ar", WeaponGrip.uses_segmented_arms("assault_rifle"))
+	_ok("segmented_forend_sg", WeaponGrip.uses_segmented_arms("shotgun"))
+	_ok("segmented_forend_m14", WeaponGrip.uses_segmented_arms("m14"))
+	_ok("segmented_forend_mosin", WeaponGrip.uses_segmented_arms("mosin_nagant"))
+	_ok("segmented_forend_hunting", WeaponGrip.uses_segmented_arms("hunting_rifle"))
+	_ok("segmented_forend_db", WeaponGrip.uses_segmented_arms("double_barrel"))
+	_ok("segmented_forend_mp5", WeaponGrip.uses_segmented_arms("mp5"))
+	_ok("segmented_forend_crossbow", WeaponGrip.uses_segmented_arms("crossbow"))
+	_ok("segmented_not_pistol", not WeaponGrip.uses_segmented_arms("pistol"))
+	_ok("segment_upper_exists", ResourceLoader.exists(WeaponGrip.ARM_UPPER_PATH))
+	_ok("segment_forearm_exists", ResourceLoader.exists(WeaponGrip.ARM_FOREARM_PATH))
+	_ok("segment_hand_exists", ResourceLoader.exists(WeaponGrip.ARM_HAND_PATH))
 	_ok(
-		"forend_pivot_nudge",
-		WeaponGrip.firing_arm_pivot_nudge(PI, 1.0, "assault_rifle").length() > 8.0
-		and WeaponGrip.firing_arm_pivot_nudge(PI, 1.0, "pistol").length() < 0.01
+		"long_gun_support_mid_barrel",
+		WeaponGrip.long_gun_support_frac("assault_rifle") >= 0.55
+		and WeaponGrip.long_gun_support_frac("assault_rifle") <= 0.65
+		and WeaponGrip.long_gun_support_frac("shotgun") >= 0.55
+		and WeaponGrip.long_gun_support_frac("mosin_nagant") >= 0.55
+	)
+	_ok(
+		"pistol_no_pivot_nudge",
+		WeaponGrip.firing_arm_pivot_nudge(PI, 1.0, "pistol").length() < 0.01
 	)
 	var ar_hold: Vector2 = WeaponGrip.support_rest_offset("assault_rifle")
 	var sg_hold: Vector2 = WeaponGrip.support_rest_offset("shotgun")
@@ -1638,12 +1656,28 @@ func _test_convict_support_arm() -> void:
 	var ar_grip: Vector2 = p.grip_hand_local()
 	_ok("convict_ar_hand_forward", ar_grip.distance_to(ar_hand) > 8.0, "d=%s" % ar_grip.distance_to(ar_hand))
 	var ar_reach: float = ar_grip.distance_to(p._shoulder_local())
-	var fire_z: int = p.arm_clip.z_index if p.arm_clip else p.shoulder_pivot.z_index
+	var fire_z: int = p.firing_hand.z_index if p.firing_hand else (p.arm_clip.z_index if p.arm_clip else p.shoulder_pivot.z_index)
 	_ok(
 		"convict_ar_hands_in_front",
 		p.support_shoulder_pivot.z_index > p.weapon_sprite.z_index
 		and fire_z > p.weapon_sprite.z_index,
 		"sup=%s fire=%s gun=%s" % [p.support_shoulder_pivot.z_index, fire_z, p.weapon_sprite.z_index]
+	)
+	_ok(
+		"convict_ar_segmented",
+		p.uses_segmented_arms()
+		and p.firing_hand != null
+		and p.firing_hand.visible
+		and p.support_hand != null
+		and p.support_hand.visible
+		and (p.arm_sprite == null or not p.arm_sprite.visible)
+	)
+	var ar_elbow: Vector2 = p.firing_forearm.position if p.firing_forearm else Vector2.ZERO
+	var ar_sh: Vector2 = p._shoulder_local()
+	_ok(
+		"convict_ar_elbow_below",
+		ar_elbow.y > ar_sh.y + 6.0 and ar_elbow.y > ar_grip.y,
+		"elbow=%s shoulder=%s grip=%s" % [ar_elbow, ar_sh, ar_grip]
 	)
 	GameState.equip_weapon(1, "pistol")
 	p.refresh_weapon_visual()
@@ -1651,6 +1685,13 @@ func _test_convict_support_arm() -> void:
 	p._orient_weapon()
 	var pistol_reach: float = p.grip_hand_local().distance_to(p._shoulder_local())
 	_ok("convict_ar_grip_tucked", ar_reach < pistol_reach * 0.70, "ar=%s pistol=%s" % [ar_reach, pistol_reach])
+	_ok(
+		"convict_pistol_straight_overlay",
+		not p.uses_segmented_arms()
+		and p.arm_sprite != null
+		and p.arm_sprite.visible
+		and (p.firing_hand == null or not p.firing_hand.visible)
+	)
 	GameState.unlock_weapon("assault_rifle")
 	GameState.equip_weapon(1, "assault_rifle")
 	p.refresh_weapon_visual()

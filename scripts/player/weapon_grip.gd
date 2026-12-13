@@ -53,11 +53,27 @@ const SUPPORT_MELEE := Vector2(7.0, 2.2)
 const SUPPORT_STRETCH_MIN := 0.58
 const SUPPORT_STRETCH_MAX := 1.42
 const SUPPORT_FOREND_X_MIN := 12.0
-const SUPPORT_FOREND_X_MAX := 32.0
-## Long-gun palm sits closer to the chest (bent elbow / stock in the
-## shoulder). The overlay sprite stays full-size; `firing_arm_pivot_nudge`
-## slides the pivot back so the fist still lands on that tucked palm.
-const LONG_GUN_FIRING_REACH := 0.60
+const SUPPORT_FOREND_X_MAX := 36.0
+## Cut from caleb_arm_large.png (96×56, left-pointing). Shoulder (90,27),
+## elbow (58,27), wrist (16,28), palm (8,28). Long guns use these bones;
+## the pistol keeps the straight overlay.
+const SEG_UPPER_PX := 32.0
+const SEG_FOREARM_PX := 42.0
+const SEG_HAND_PX := 8.0
+const SEG_LOWER_PX := 50.0
+## Compact trigger fold so the elbow sits under the gun instead of a
+## full-length overlay arm punching out the back of the torso.
+const SEG_FIRE_UPPER_PX := 20.0
+const SEG_FIRE_LOWER_PX := 32.0
+const SEG_UPPER_PIVOT := Vector2(36, 27)
+const SEG_FOREARM_PIVOT := Vector2(44, 27)
+const SEG_HAND_PALM := Vector2(8, 16)
+const SEG_UPPER_Z := -1
+const SEG_FOREARM_Z := 1
+const LONG_GUN_SUPPORT_FRAC := 0.60
+const ARM_UPPER_PATH := "res://assets/sprites/survivors/caleb_arm_upper.png"
+const ARM_FOREARM_PATH := "res://assets/sprites/survivors/caleb_arm_forearm.png"
+const ARM_HAND_PATH := "res://assets/sprites/survivors/caleb_arm_hand.png"
 ## Pistol reload: mag-release, mag-out, mag-in, slide-rack (y below; negative = slide).
 const PISTOL_RELOAD_SUPPORT := [
 	Vector2(1.2, 8.5),
@@ -89,9 +105,33 @@ static func hand_reach_px() -> float:
 	return ARM_HAND_REACH_PX
 
 
+static func uses_segmented_arms(weapon_id: String) -> bool:
+	return support_style(weapon_id) == "forend"
+
+
+static func long_gun_stock_along(weapon_id: String) -> float:
+	## Actor-scale 1: butt-to-pistol-grip along the drawn gun. The stock
+	## butt sits on the shoulder, so the trigger hand is this far out.
+	var spec := SpriteFactory.weapon_spec(weapon_id)
+	var grip: Vector2 = spec.get("grip", Vector2(22, 22))
+	var sz: Vector2i = spec.get("size", Vector2i(96, 30))
+	var on_screen := float(spec.get("on_screen_length", 38.0))
+	return (grip.x / maxf(float(sz.x), 1.0)) * on_screen
+
+
+static func long_gun_support_frac(weapon_id: String) -> float:
+	match weapon_id.to_lower():
+		"double_barrel", "double_barrel_reload":
+			return 0.55
+		"shotgun", "mp5", "crossbow":
+			return 0.58
+		_:
+			return LONG_GUN_SUPPORT_FRAC
+
+
 static func firing_arm_reach_frac(weapon_id: String) -> float:
-	if support_style(weapon_id) == "forend":
-		return LONG_GUN_FIRING_REACH
+	if uses_segmented_arms(weapon_id):
+		return clampf(long_gun_stock_along(weapon_id) / ARM_HAND_REACH_PX, 0.12, 0.50)
 	return 1.0
 
 
@@ -101,11 +141,52 @@ static func firing_arm_overlay_scale(_weapon_id: String) -> Vector2:
 
 
 static func firing_arm_pivot_nudge(aim_angle: float, scale: float, weapon_id: String) -> Vector2:
-	## Full-size overlay palm minus tucked palm. Added to the shoulder pivot
-	## so the illustrated fist stays full-size on the pistol grip.
+	## NPCs still use the straight overlay: slide the pivot so that fist
+	## sits on the tucked long-gun grip. The Convict hides this overlay
+	## and draws segmented bones instead.
 	if firing_arm_reach_frac(weapon_id) >= 0.99:
 		return Vector2.ZERO
 	return palm_local(aim_angle, scale, weapon_id) - palm_local(aim_angle, scale, "")
+
+
+static func segment_upper_len(palm_scale: float) -> float:
+	return SEG_UPPER_PX * maxf(palm_scale, 0.001)
+
+
+static func segment_lower_len(palm_scale: float) -> float:
+	return SEG_LOWER_PX * maxf(palm_scale, 0.001)
+
+
+static func segment_fire_upper_len(palm_scale: float) -> float:
+	return SEG_FIRE_UPPER_PX * maxf(palm_scale, 0.001)
+
+
+static func segment_fire_lower_len(palm_scale: float) -> float:
+	return SEG_FIRE_LOWER_PX * maxf(palm_scale, 0.001)
+
+
+static func ik_elbow(
+	shoulder: Vector2,
+	hand: Vector2,
+	upper_len: float,
+	lower_len: float,
+	prefer_down: bool = true
+) -> Vector2:
+	var delta := hand - shoulder
+	var dist := delta.length()
+	if dist < 0.001:
+		delta = Vector2(-1.0, 0.0)
+		dist = 0.001
+	var min_d := absf(upper_len - lower_len) + 0.5
+	var max_d := upper_len + lower_len - 0.5
+	var clamped := clampf(dist, min_d, max_d)
+	var dir := delta / dist
+	var a := (upper_len * upper_len - lower_len * lower_len + clamped * clamped) / (2.0 * clamped)
+	var h := sqrt(maxf(upper_len * upper_len - a * a, 0.0))
+	var perp := Vector2(-dir.y, dir.x)
+	if prefer_down and perp.y < 0.0:
+		perp = -perp
+	return shoulder + dir * a + perp * h
 
 
 static func firing_arm_z(weapon_id: String) -> int:
@@ -127,8 +208,11 @@ static func weapon_overlay_z(weapon_id: String) -> int:
 
 
 static func palm_local(aim_angle: float, scale: float, weapon_id: String = "") -> Vector2:
-	var reach := firing_arm_reach_frac(weapon_id)
-	var rest := (ARM_PALM_PX - SurvivorAnimationLibrary.ARM_PIVOT_PX) * scale * reach
+	if uses_segmented_arms(weapon_id):
+		var actor := scale / maxf(SurvivorAnimationLibrary.ARM_OVERLAY_SCALE, 0.001)
+		var along := long_gun_stock_along(weapon_id) * actor
+		return Vector2(-along, 0.0).rotated(SurvivorAnimationLibrary.arm_rotation_for_aim(aim_angle))
+	var rest := (ARM_PALM_PX - SurvivorAnimationLibrary.ARM_PIVOT_PX) * scale
 	return rest.rotated(SurvivorAnimationLibrary.arm_rotation_for_aim(aim_angle))
 
 
@@ -254,38 +338,35 @@ static func support_rest_offset(weapon_id: String) -> Vector2:
 
 
 static func _forend_hold_px(weapon_id: String, grip: Vector2, tip: Vector2) -> Vector2:
-	## Texture pixel the support palm should overlap (handguard / pump).
+	## 55–65% of the way along the gun from the butt, palm under the barrel.
+	var spec := SpriteFactory.weapon_spec(weapon_id)
+	var sz: Vector2i = spec.get("size", Vector2i(96, 30))
+	var frac := long_gun_support_frac(weapon_id)
+	var x := float(sz.x) * frac
+	var y := maxf(grip.y, tip.y) + 4.0
 	match weapon_id.to_lower():
-		"assault_rifle":
-			return Vector2(64.0, 12.0)
-		"shotgun":
-			return Vector2(56.0, 20.0)
-		"double_barrel", "double_barrel_reload":
-			return Vector2(48.0, 20.0)
-		"mp5":
-			return grip.lerp(tip, 0.42)
-		"crossbow":
-			return grip.lerp(tip, 0.40)
-		"m14", "mosin_nagant", "hunting_rifle":
-			return grip.lerp(tip, 0.50)
-		"chainsaw", "chainsaw_buzz":
-			return grip.lerp(tip, 0.45)
+		"shotgun", "double_barrel", "double_barrel_reload":
+			y = 22.0
+		"assault_rifle", "m14", "hunting_rifle", "mosin_nagant":
+			y = grip.y + 2.0
+		"mp5", "crossbow":
+			y = grip.y + 1.0
 		_:
-			return grip.lerp(tip, 0.48)
+			y = grip.lerp(tip, frac).y + 3.0
+	return Vector2(x, y)
 
 
 static func _forend_offset(weapon_id: String) -> Vector2:
-	## Palm lands on that gun's handguard/pump, not past the muzzle or under it.
+	## Along the muzzle from the tucked trigger grip to the support palm.
+	## Positive Y sits the palm slightly under the barrel (fingers over).
 	var spec := SpriteFactory.weapon_spec(weapon_id)
 	var grip: Vector2 = spec.get("grip", Vector2(22, 22))
-	var tip: Vector2 = spec.get("barrel_tip", Vector2(92, 11))
 	var sz: Vector2i = spec.get("size", Vector2i(96, 30))
 	var on_screen := float(spec.get("on_screen_length", 38.0))
 	var vis := on_screen / maxf(float(sz.x), 1.0)
-	var hold := _forend_hold_px(weapon_id, grip, tip)
+	var hold := _forend_hold_px(weapon_id, grip, spec.get("barrel_tip", Vector2(92, 11)))
 	var along := (hold.x - grip.x) * vis
-	var across := (hold.y - grip.y) * vis
-	return Vector2(clampf(along, SUPPORT_FOREND_X_MIN, SUPPORT_FOREND_X_MAX), across)
+	return Vector2(clampf(along, SUPPORT_FOREND_X_MIN, SUPPORT_FOREND_X_MAX), 2.6)
 
 
 static func support_muzzle_local(

@@ -68,7 +68,7 @@ func _capture_owner_grip_review() -> void:
 	GameState.location_id = "residential"
 	GameState.night_index = 1
 	GameState.ensure_player(1, "convict")
-	for wid in ["pistol", "assault_rifle", "shotgun"]:
+	for wid in ["pistol", "assault_rifle", "shotgun", "hunting_rifle", "m14", "mosin_nagant", "double_barrel", "mp5", "crossbow"]:
 		GameState.unlock_weapon(wid)
 	GameState.equip_weapon(1, "pistol")
 	var night: Node = load("res://scenes/world/night_defense.tscn").instantiate()
@@ -116,6 +116,12 @@ func _capture_owner_grip_review() -> void:
 		["shotgun", "reload_mag_in", "reload", 0.62],
 		["shotgun", "reload_slide_rack", "reload", 0.88],
 		["pistol", "swap", "", 0.0],
+		["hunting_rifle", "aim", "", 0.0],
+		["m14", "aim", "", 0.0],
+		["mosin_nagant", "aim", "", 0.0],
+		["double_barrel", "aim", "", 0.0],
+		["mp5", "aim", "", 0.0],
+		["crossbow", "aim", "", 0.0],
 	]
 	for row in shots:
 		await _owner_grip_pose(player, cam, str(row[0]), str(row[2]), float(row[3]))
