@@ -7,5 +7,7 @@
     "grass_field_far",
     "grass_field_ground"
   ],
-  "notes": "Sandbox scaling map: plain dusk grass, no buildings or props."
+  "horizon_y": 318,
+  "grass_y": 360,
+  "notes": "Sandbox scaling map: dusk sky, low tree-line, back fence, turf. No collision."
 }

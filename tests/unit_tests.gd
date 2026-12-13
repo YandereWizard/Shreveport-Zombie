@@ -9923,13 +9923,15 @@ func _test_grass_field_map() -> void:
 	_ok("grass_field_landmine_mul", loc != null and loc.trap_scale_mul("landmine") > 2.0)
 	_ok("grass_field_overlay_scale", loc != null and loc.overlay_scale > 1.15 and loc.overlay_scale < 1.6)
 	_ok("grass_field_gib_scale", loc != null and loc.gib_scale > 0.55 and loc.gib_scale < 0.9)
-	_ok("grass_field_camera_zoom", loc != null and absf(loc.camera_zoom - 1.42) < 0.001, "z=%s" % (loc.camera_zoom if loc else -1))
-	_ok("grass_field_camera_wide", loc != null and absf(loc.camera_wide_zoom - 1.32) < 0.001)
+	_ok("grass_field_camera_zoom", loc != null and absf(loc.camera_zoom - 1.35) < 0.001, "z=%s" % (loc.camera_zoom if loc else -1))
+	_ok("grass_field_camera_wide", loc != null and absf(loc.camera_wide_zoom - 1.24) < 0.001)
 	_ok(
 		"grass_field_camera_center",
-		loc != null and absf(loc.camera_center.x - 816.0) < 0.5 and absf(loc.camera_center.y - 492.0) < 0.5,
+		loc != null and absf(loc.camera_center.x - 816.0) < 0.5 and absf(loc.camera_center.y - 415.0) < 0.5,
 		str(loc.camera_center if loc else Vector2.ZERO)
 	)
+	_ok("grass_field_barrier_scale", loc != null and loc.barrier_scale > 1.25 and loc.barrier_scale < 1.65, "s=%s" % (loc.barrier_scale if loc else -1))
+	_ok("grass_field_barbed_wire_mul", loc != null and loc.trap_scale_mul("barbed_wire") > 1.30)
 	_ok("grass_field_weave_36", loc != null and is_equal_approx(loc.weave_amp, 36.0))
 	_ok("grass_field_spawn_jitter", loc != null and is_equal_approx(loc.spawn_jitter.x, 48.0) and is_equal_approx(loc.spawn_jitter.y, 16.0))
 	_ok("grass_field_wall_stagger_12", loc != null and is_equal_approx(loc.wall_stagger_px, 12.0))
@@ -9941,7 +9943,7 @@ func _test_grass_field_map() -> void:
 	_ok("residential_weave_untouched", res != null and is_equal_approx(res.resolved_weave_amp(), 22.0))
 	_ok("residential_not_sandbox", res != null and not res.sandbox)
 	_ok("residential_actor_scale_identity", res != null and is_equal_approx(res.survivor_scale, 1.0) and is_equal_approx(res.zombie_scale, 1.0) and is_equal_approx(res.dog_scale, 1.0))
-	_ok("residential_overlay_identity", res != null and is_equal_approx(res.overlay_scale, 1.0) and is_equal_approx(res.gib_scale, 1.0) and is_equal_approx(res.fx_scale, 1.0))
+	_ok("residential_overlay_identity", res != null and is_equal_approx(res.overlay_scale, 1.0) and is_equal_approx(res.gib_scale, 1.0) and is_equal_approx(res.fx_scale, 1.0) and is_equal_approx(res.barrier_scale, 1.0))
 	_ok("residential_trap_hud_stays", res != null and not res.hide_trap_hud_at_night)
 	_ok(
 		"residential_trap_origin_default",
@@ -9953,6 +9955,10 @@ func _test_grass_field_map() -> void:
 		TrapSystem.origin_for("grass_field") == Vector2(400.0, 396.0)
 	)
 	var saved_loc := GameState.location_id
+	GameState.location_id = "grass_field"
+	_ok("grass_field_barrier_mul", loc != null and absf(PerspectiveScale.barrier_mul() - loc.barrier_scale) < 0.001)
+	GameState.location_id = "residential"
+	_ok("residential_barrier_mul_identity", is_equal_approx(PerspectiveScale.barrier_mul(), 1.0))
 	GameState.location_id = "grass_field"
 	_ok("grass_field_trap_cell0_in_view", TrapSystem.cell_center(0).x >= 400.0 and TrapSystem.cell_center(0).x < 500.0)
 	_ok("grass_field_trap_grid_left_of_wall", TrapSystem.grid_bounds().position.x + TrapSystem.grid_bounds().size.x < BarricadeSystem.BARRICADE_X)
@@ -9983,12 +9989,12 @@ func _test_grass_field_map() -> void:
 	var screen_h := world_h * loc.camera_zoom
 	_ok(
 		"grass_field_human_screen_px",
-		screen_h >= 360.0 and screen_h <= 410.0,
+		screen_h >= 330.0 and screen_h <= 390.0,
 		"px=%s world=%s persp=%s y=%s" % [screen_h, world_h, persp, y_mid]
 	)
 	_ok(
 		"grass_field_human_screen_frac",
-		screen_h / 720.0 >= 0.50 and screen_h / 720.0 <= 0.58,
+		screen_h / 720.0 >= 0.46 and screen_h / 720.0 <= 0.55,
 		"frac=%s" % (screen_h / 720.0)
 	)
 	var skinny_h := ModelScale.HUMAN_STANDING_PX * loc.character_scale * persp * loc.zombie_scale
@@ -10045,14 +10051,14 @@ func _test_grass_field_map() -> void:
 	_ok("grass_field_cam_script", cam != null and cam is ThreatCamera)
 	if cam is ThreatCamera:
 		var tc: ThreatCamera = cam
-		_ok("grass_field_cam_base", absf(tc.base_zoom - 1.42) < 0.001, "z=%s" % tc.base_zoom)
-		_ok("grass_field_cam_wide", absf(tc.wide_zoom - 1.32) < 0.001, "z=%s" % tc.wide_zoom)
+		_ok("grass_field_cam_base", absf(tc.base_zoom - 1.35) < 0.001, "z=%s" % tc.base_zoom)
+		_ok("grass_field_cam_wide", absf(tc.wide_zoom - 1.24) < 0.001, "z=%s" % tc.wide_zoom)
 		_ok(
 			"grass_field_cam_pos",
-			absf(tc.position.x - 816.0) < 1.0 and absf(tc.position.y - 492.0) < 1.0,
+			absf(tc.position.x - 816.0) < 1.0 and absf(tc.position.y - 415.0) < 1.0,
 			str(tc.position)
 		)
-		_ok("grass_field_cam_idle_rest", absf(tc.current_target_zoom() - 1.42) < 0.02, "z=%s" % tc.current_target_zoom())
+		_ok("grass_field_cam_idle_rest", absf(tc.current_target_zoom() - 1.35) < 0.02, "z=%s" % tc.current_target_zoom())
 	var z: Node = night.spawn_test_zombie("standard", 2)
 	await get_tree().process_frame
 	_ok("grass_field_zombie_spawned", z != null)

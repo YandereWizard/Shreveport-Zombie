@@ -191,15 +191,26 @@ func _apply_section_sprite(spr: Sprite2D, index: int, stage: int) -> void:
 	## composite as a single unbroken illustration.
 	var line_span := section_h * float(BarricadeSystem.SECTION_COUNT)
 	var wall_center_y := line_top + line_span * 0.5
-	var s := line_span / th
-	s *= PerspectiveScale.at_y(wall_center_y)
+	var s0 := line_span / th
+	s0 *= PerspectiveScale.at_y(wall_center_y)
+	var barrier_mul := PerspectiveScale.barrier_mul()
+	var s := s0 * barrier_mul
 	var dir := approach_dir if absf(approach_dir) > 0.01 else 1.0
 	spr.scale = Vector2(-s if dir < 0.0 else s, s)
 	spr.position.x = BarricadeSystem.front_offset_x(tw, s, kit, dir)
 	var holder := spr.get_parent() as Node2D
-	spr.position.y = wall_center_y - holder.position.y if holder else 0.0
+	## Masked bays share one transform. Grow uniformly around the original
+	## south edge so the receding palisade stays a single wall (Airline
+	## identity when mul == 1).
+	var center_y := wall_center_y
+	if absf(barrier_mul - 1.0) > 0.001:
+		var south_at_1 := wall_center_y + th * 0.5 * s0
+		center_y = south_at_1 - th * 0.5 * s
+	spr.position.y = center_y - holder.position.y if holder else 0.0
 	spr.z_index = -1 if stage <= 0 else 0
 	spr.modulate = Color(1, 1, 1, 1)
+	if index == 0:
+		_ensure_ground_shadow()
 
 
 func _apply_per_bay_sprite(spr: Sprite2D, index: int, stage: int, kit: BarricadeKit, tex: Texture2D, tw: float, th: float) -> void:
@@ -236,6 +247,37 @@ func _apply_per_bay_sprite(spr: Sprite2D, index: int, stage: int, kit: Barricade
 	spr.z_index = -1 if stage <= 0 else 0
 	spr.modulate = Color(1, 1, 1, 1)
 	spr.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+
+
+func _ensure_ground_shadow() -> void:
+	var sh: Sprite2D = get_node_or_null("GroundShadow") as Sprite2D
+	var mul := PerspectiveScale.barrier_mul()
+	if mul <= 1.001:
+		if sh:
+			sh.visible = false
+		return
+	if sh == null:
+		sh = Sprite2D.new()
+		sh.name = "GroundShadow"
+		sh.centered = true
+		sh.z_index = -2
+		sh.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+		var img := Image.create(80, 28, false, Image.FORMAT_RGBA8)
+		img.fill(Color(0, 0, 0, 0))
+		for y in range(28):
+			for x in range(80):
+				var nx := (float(x) - 40.0) / 36.0
+				var ny := (float(y) - 16.0) / 10.0
+				var d := nx * nx + ny * ny
+				if d < 1.0:
+					img.set_pixel(x, y, Color(0.04, 0.03, 0.02, 0.50 * (1.0 - d)))
+		sh.texture = ImageTexture.create_from_image(img)
+		add_child(sh)
+	var line_span := section_h * float(BarricadeSystem.SECTION_COUNT)
+	sh.position = Vector2(4.0, line_top + line_span - 4.0)
+	sh.scale = Vector2(3.2 * mul, 1.45 * mul)
+	sh.visible = true
+	sh.modulate = Color(1, 1, 1, 1)
 
 
 func _texture_opaque_rect(tex: Texture2D) -> Rect2:

@@ -88,6 +88,8 @@ extends Resource
 @export var overlay_scale: float = 1.0
 ## Leg/arm gib draw extra on top of actor_mul. 1.0 leaves PR #65 art as-is.
 @export var gib_scale: float = 1.0
+## Uniform illustrated-wall extra. 1.0 leaves Airline Dr. / casino kits alone.
+@export var barrier_scale: float = 1.0
 ## Collapse the trap placement strip during NIGHT (it is locked anyway).
 @export var hide_trap_hud_at_night: bool = false
 
@@ -194,6 +196,10 @@ func overlay_scale_mul() -> float:
 
 func gib_scale_mul() -> float:
 	return gib_scale if gib_scale > 0.01 else 1.0
+
+
+func barrier_scale_mul() -> float:
+	return barrier_scale if barrier_scale > 0.01 else 1.0
 
 
 func walkable_contains(pos: Vector2, pad: float = 0.0) -> bool:

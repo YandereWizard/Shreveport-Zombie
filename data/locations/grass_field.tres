@@ -6,7 +6,7 @@
 script = ExtResource("1")
 id = "grass_field"
 display_name = "Grass Field"
-description = "Empty dusk grass. Sandbox for camera zoom, character scale, weave, and trap framing — no buildings."
+description = "Dusk grass sandbox for camera zoom, character scale, weave, and trap framing — no buildings."
 barricade_ids = PackedStringArray("front")
 lane_count = 6
 ground_y = 656.0
@@ -32,9 +32,9 @@ ground_path = "res://assets/sprites/world/grass_field_ground.png"
 structure_path = ""
 sandbox = true
 native_plate = true
-camera_zoom = 1.42
-camera_wide_zoom = 1.32
-camera_center = Vector2(816, 492)
+camera_zoom = 1.35
+camera_wide_zoom = 1.24
+camera_center = Vector2(816, 415)
 weave_amp = 36.0
 spawn_jitter = Vector2(48, 16)
 wall_stagger_px = 12.0
@@ -58,10 +58,11 @@ weapon_scale = {
 }
 trap_scale = {
 "bear_trap": 0.95,
-"barbed_wire": 1.18,
+"barbed_wire": 1.42,
 "landmine": 2.2
 }
 fx_scale = 1.7
 overlay_scale = 1.28
 gib_scale = 0.78
+barrier_scale = 1.4
 hide_trap_hud_at_night = true

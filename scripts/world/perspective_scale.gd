@@ -95,6 +95,13 @@ static func gib_mul(location_id: String = "") -> float:
 	return loc.gib_scale_mul()
 
 
+static func barrier_mul(location_id: String = "") -> float:
+	var loc := current_location(location_id)
+	if loc == null:
+		return 1.0
+	return loc.barrier_scale_mul()
+
+
 static func map_character_scale(location_id: String = "") -> float:
 	## Shared rig scale only — never touches animation PNG sheets.
 	var loc_id := location_id

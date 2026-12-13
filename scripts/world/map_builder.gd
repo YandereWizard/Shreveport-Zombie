@@ -196,8 +196,8 @@ static func _sky(parent: Node2D, location_id: String) -> void:
 		if location_id == "residential" or location_id == "test_lanes":
 			fill.color = Color(0.041, 0.054, 0.084, 1)
 		elif location_id == "grass_field":
-			## Match the dusk turf so zoom margins do not flash night-blue.
-			fill.color = Color(0.25, 0.39, 0.14, 1)
+			## Dusk navy so zoom margins match the painted sky, not turf.
+			fill.color = Color(0.09, 0.11, 0.20, 1)
 		else:
 			fill.color = Color(0.0, 0.02, 0.067, 1)
 		fill.z_index = MapDepth.FAR_SKY

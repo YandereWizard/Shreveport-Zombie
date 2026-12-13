@@ -4287,6 +4287,7 @@ func capture_grass_field_shots(args: PackedStringArray) -> void:
 	GameState.test_mode = true
 	await _shot_grass_field_lineup()
 	await _shot_grass_field_wide_wave()
+	await _shot_grass_field_barrier()
 	await _shot_grass_field_convict_weapon("pistol", "grass_field_convict_pistol_closeup.png")
 	await _shot_grass_field_convict_weapon("hunting_rifle", "grass_field_convict_rifle_closeup.png")
 	await _shot_grass_field_convict_weapon("shotgun", "grass_field_convict_shotgun_closeup.png")
@@ -4508,6 +4509,31 @@ func _shot_grass_field_wide_wave() -> void:
 	await get_tree().process_frame
 
 
+func _shot_grass_field_barrier() -> void:
+	var night: Node = _grass_field_night()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_hide_night_chrome(night)
+	var hud: Node = night.get_node_or_null("HUD")
+	if hud:
+		hud.visible = false
+	var loc: LocationData = Catalog.get_location("grass_field")
+	var lay: Dictionary = BarricadeSystem.layout_for("grass_field", "front")
+	var y: float = BarricadeSystem.section_center_y(2, float(lay.top), float(lay.section_h))
+	var player: Node = _grass_field_player(night)
+	_grass_field_pose_player(player, "pistol", Vector2(loc.defense_spawn_x() - 8.0, y))
+	var z: Node = _grass_field_place_zombie(night, "standard", 2, Vector2(BarricadeSystem.BARRICADE_X - 58.0, y))
+	if z:
+		z.velocity = Vector2.ZERO
+	## Gameplay camera — not a closeup pan — so the wall reads at rest zoom.
+	_grass_field_apply_cam(night)
+	await get_tree().process_frame
+	await get_tree().create_timer(0.16).timeout
+	await _save_shot("grass_field_barrier_after.png")
+	night.queue_free()
+	await get_tree().process_frame
+
+
 func _shot_grass_field_convict_weapon(weapon_id: String, filename: String) -> void:
 	var night: Node = _grass_field_night()
 	await get_tree().process_frame
@@ -4649,6 +4675,7 @@ func _write_grass_field_metrics() -> void:
 		"fx_scale": loc.fx_scale,
 		"overlay_scale": loc.overlay_scale,
 		"gib_scale": loc.gib_scale,
+		"barrier_scale": loc.barrier_scale,
 		"weave_amp": loc.weave_amp,
 		"spawn_jitter": [loc.spawn_jitter.x, loc.spawn_jitter.y],
 		"wall_stagger_px": loc.wall_stagger_px,

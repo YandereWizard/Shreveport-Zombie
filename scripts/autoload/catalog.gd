@@ -43,7 +43,7 @@ func _ensure_map_depth(loc: LocationData) -> void:
 		or not loc.barricade_ids.has("right")
 	)
 	var grass_stale := loc.id == "grass_field" and (
-		loc.camera_zoom < 1.2
+		absf(loc.camera_zoom - 1.35) > 0.01
 		or not str(loc.ground_path).contains("grass_field")
 		or loc.weave_amp < 30.0
 		or loc.survivor_scale < 1.05
@@ -54,6 +54,7 @@ func _ensure_map_depth(loc: LocationData) -> void:
 		or loc.gib_scale > 0.9
 		or loc.trap_scale_mul("landmine") < 2.0
 		or loc.weapon_scale_mul("pistol") < 1.25
+		or loc.barrier_scale < 1.12
 	)
 	if missing_paths or missing_walk or casino_stale or residential_stale or test_lanes_stale or grass_stale:
 		_apply_map_depth_defaults(loc)
@@ -670,10 +671,11 @@ func _apply_map_depth_defaults(l: LocationData) -> void:
 			l.barricade_x = BarricadeSystem.BARRICADE_X
 			l.wall_top = 388.0
 			l.wall_section_h = 44.0
-			l.camera_zoom = 1.42
-			l.camera_wide_zoom = 1.32
-			## 492 (not the proposed 430) keeps south-lane feet above the loadout bar.
-			l.camera_center = Vector2(816.0, 492.0)
+			l.camera_zoom = 1.35
+			l.camera_wide_zoom = 1.24
+			## 415 at 1.35 zoom keeps north heads under the title chip and
+			## south feet above the loadout bar.
+			l.camera_center = Vector2(816.0, 415.0)
 			l.weave_amp = 36.0
 			l.spawn_jitter = Vector2(48.0, 16.0)
 			l.wall_stagger_px = 12.0
@@ -695,12 +697,13 @@ func _apply_map_depth_defaults(l: LocationData) -> void:
 			}
 			l.trap_scale = {
 				"bear_trap": 0.95,
-				"barbed_wire": 1.18,
+				"barbed_wire": 1.42,
 				"landmine": 2.20,
 			}
 			l.fx_scale = 1.70
 			l.overlay_scale = 1.28
 			l.gib_scale = 0.78
+			l.barrier_scale = 1.40
 			l.hide_trap_hud_at_night = true
 			l.far_bg_path = "res://assets/sprites/world/grass_field_far.png"
 			l.ground_path = "res://assets/sprites/world/grass_field_ground.png"
