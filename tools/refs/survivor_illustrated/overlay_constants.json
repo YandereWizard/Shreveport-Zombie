@@ -1,7 +1,21 @@
 {
   "shoulder_anchor_px": [
-    87,
-    46
+    96,
+    43
+  ],
+  "idle_shoulder_anchor_px": [
+    [96, 43],
+    [97, 43],
+    [96, 43],
+    [96, 43]
+  ],
+  "walk_shoulder_anchor_px": [
+    [96, 43],
+    [94, 43],
+    [91, 43],
+    [92, 43],
+    [94, 43],
+    [97, 43]
   ],
   "arm_pivot_px": [
     90,
@@ -11,5 +25,6 @@
     8,
     28
   ],
-  "arm_hand_reach_px": 82
+  "arm_hand_reach_px": 82,
+  "arm_overlay_scale": 0.64
 }

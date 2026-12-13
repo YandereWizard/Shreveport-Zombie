@@ -308,6 +308,12 @@ def _finish_cell(cell: np.ndarray) -> np.ndarray:
     cell = strip_outer_white_halo(cell)
     cell = _fill_true_interior_holes(cell)
     cell = _fill_dark_outline_notches(cell)
+    # White tee/sock/sneaker 1px notches are 4-connected but high-luma, so
+    # the dark-outline pass skips them. Fill those clothing pinholes last.
+    cell = _fill_clothing_pinholes(cell)
+    # Godot clip audit floods alpha<250 from the border (4-connected) and
+    # flags leftover sneaker notches even when they 8-touch the exterior.
+    cell = _fill_enclosed_alpha_holes(cell)
     return cell
 
 
@@ -340,6 +346,64 @@ def _fill_dark_outline_notches(img: np.ndarray) -> np.ndarray:
     return out
 
 
+def _fill_enclosed_alpha_holes(img: np.ndarray, opaque_cut: int = 250) -> np.ndarray:
+    """Fill every 4-connected enclosed pixel with alpha < opaque_cut.
+
+    Matches tests/unit_tests.gd `_count_enclosed_alpha_holes` so sneaker
+    notches that diagonally touch the background still count as holes.
+    """
+    enc = enclosed_transparent_mask(img, opaque_cut)
+    if not enc.any():
+        return img
+    out = img.copy()
+    h, w = enc.shape
+    ys, xs = np.where(enc)
+    for y, x in zip(ys.tolist(), xs.tolist()):
+        acc = np.zeros(3, dtype=np.float64)
+        cnt = 0
+        for dy in range(-2, 3):
+            for dx in range(-2, 3):
+                if dy == 0 and dx == 0:
+                    continue
+                ny, nx = y + dy, x + dx
+                if 0 <= ny < h and 0 <= nx < w and out[ny, nx, 3] >= opaque_cut:
+                    acc += out[ny, nx, :3]
+                    cnt += 1
+        if cnt:
+            out[y, x, :3] = np.clip(acc / cnt, 0, 255).astype(np.uint8)
+            out[y, x, 3] = 255
+    return out
+
+
+def _fill_clothing_pinholes(img: np.ndarray) -> np.ndarray:
+    """Fill 4-connected 1px holes in clothing (tee, socks, sneakers) too.
+
+    Unlike the dark-outline pass this keeps high-luma neighbor averages, so
+    a 1px sneaker notch does not stay as a clip-audit hole.
+    """
+    out = img.copy()
+    a = out[:, :, 3]
+    h, w = a.shape
+    for y in range(1, h - 1):
+        for x in range(1, w - 1):
+            if a[y, x] > 24:
+                continue
+            neigh = (out[y - 1, x], out[y + 1, x], out[y, x - 1], out[y, x + 1])
+            if any(int(px[3]) <= 24 for px in neigh):
+                continue
+            acc = np.zeros(3, dtype=np.float64)
+            cnt = 0
+            for px in neigh:
+                if int(px[3]) >= 80:
+                    acc += px[:3]
+                    cnt += 1
+            if cnt < 4:
+                continue
+            out[y, x, :3] = np.clip(acc / cnt, 0, 255).astype(np.uint8)
+            out[y, x, 3] = 255
+    return out
+
+
 def _fill_weak_pinholes(img: np.ndarray) -> np.ndarray:
     """Fill 1px holes whose neighbors are body, including weak-AA (alpha 18–24)."""
     out = img.copy()
@@ -365,16 +429,311 @@ def _fill_weak_pinholes(img: np.ndarray) -> np.ndarray:
     return out
 
 
+def _is_gold_chain(r: int, g: int, b: int) -> bool:
+    return r >= 140 and r > g + 12 and g > 70 and b < g + 10
+
+
+def _is_skin_tone(r: int, g: int, b: int) -> bool:
+    return r > 70 and r < 200 and g < r and b < g and (r - b) > 30 and g > 30
+
+
+def _luma(r: float, g: float, b: float) -> float:
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+
+def _sample_tee_cream(cell: np.ndarray, y: int, left: int, right: int) -> np.ndarray | None:
+    """Median cream at this row, just left of the hanging-sleeve box."""
+    h, w = cell.shape[:2]
+    x0 = max(left + 12, right - 42)
+    x1 = max(x0 + 1, right - 26)
+    acc: list[np.ndarray] = []
+    for x in range(x0, min(x1, w)):
+        r, g, b, a = map(int, cell[y, x])
+        if a < 80 or _is_gold_chain(r, g, b) or _is_skin_tone(r, g, b):
+            continue
+        lu = _luma(r, g, b)
+        # Mid-tone tee, not the brightest highlight — a 248 fill reads as a
+        # bright rectangle in the shape of the old sleeve box.
+        if 198 <= lu <= 230:
+            acc.append(cell[y, x, :3].astype(np.float64))
+    if len(acc) >= 3:
+        return np.median(np.stack(acc), axis=0)
+    # Fallback: nearby rows.
+    for dy in (-3, -2, -1, 1, 2, 3):
+        ny = y + dy
+        if 0 <= ny < h:
+            got = _sample_tee_cream_row(cell, ny, left, right)
+            if got is not None:
+                return got
+    return None
+
+
+def _sample_tee_cream_row(cell: np.ndarray, y: int, left: int, right: int) -> np.ndarray | None:
+    h, w = cell.shape[:2]
+    x0 = max(left + 12, right - 42)
+    x1 = max(x0 + 1, right - 26)
+    acc: list[np.ndarray] = []
+    for x in range(x0, min(x1, w)):
+        r, g, b, a = map(int, cell[y, x])
+        if a < 80 or _is_gold_chain(r, g, b) or _is_skin_tone(r, g, b):
+            continue
+        lu = _luma(r, g, b)
+        if 198 <= lu <= 230:
+            acc.append(cell[y, x, :3].astype(np.float64))
+    if len(acc) >= 3:
+        return np.median(np.stack(acc), axis=0)
+    return None
+
+
+def erase_empty_sleeve(cell: np.ndarray) -> np.ndarray:
+    """Wipe the leftover hanging-sleeve L-box off the armless tee.
+
+    The overlay owns the near-side sleeve. Idle/walk/run still carry an
+    illustrated short-sleeve: a vertical front edge plus a horizontal cuff
+    inside the white t-shirt. Flatten that whole box to surrounding tee
+    cream so nothing peeks when the overlay rotates. Keep the outer shirt
+    silhouette, gold chain, skin, and death-fall frames.
+    """
+    out = cell.copy()
+    h, w = out.shape[:2]
+    a0 = out[:, :, 3]
+    # Global cream fallback from the torso core.
+    cream_px: list[np.ndarray] = []
+    for y in range(48, 78):
+        hit = np.where(a0[y] > 80)[0]
+        if len(hit) < 10:
+            continue
+        left, right = int(hit[0]), int(hit[-1])
+        for x in range(left + 14, max(left + 15, right - 28)):
+            r, g, b, al = map(int, out[y, x])
+            if al < 80 or _is_gold_chain(r, g, b) or _is_skin_tone(r, g, b):
+                continue
+            if 198 <= _luma(r, g, b) <= 230:
+                cream_px.append(out[y, x, :3].astype(np.float64))
+    global_cream = np.median(np.stack(cream_px), axis=0) if cream_px else np.array([232.0, 213.0, 203.0])
+
+    for _pass in range(8):
+        cur = out.copy()
+        changed = 0
+        a = cur[:, :, 3]
+        for y in range(32, 84):
+            hit = np.where(a[y] > 80)[0]
+            if len(hit) < 10:
+                continue
+            left, right = int(hit[0]), int(hit[-1])
+            cream = _sample_tee_cream(cur, y, left, right)
+            if cream is None:
+                cream = global_cream
+            # Hanging-sleeve box: right ~30px of the torso, inside the outline.
+            x0 = max(left + 10, right - 30)
+            x1 = right - 2
+            for x in range(x0, x1 + 1):
+                r, g, b, al = map(int, cur[y, x])
+                if al < 80:
+                    continue
+                # Neck/face only. Brown cuff / vertical sleeve-edge false-positive
+                # as skin and as gold (warm grey). Real chain is yellow: g>>b.
+                if _is_skin_tone(r, g, b) and y < 38:
+                    continue
+                if r >= 145 and (r - b) > 50 and (g - b) > 18 and b < 120 and x < left + 16:
+                    continue
+                # Keep the 1px outer ink silhouette.
+                if x >= right - 1:
+                    continue
+                lu = _luma(r, g, b)
+                cream_lu = _luma(*cream)
+                # Flatten the L-box AND any leftover highlight rectangle from a
+                # previous pass so the hanging-sleeve region matches local tee.
+                if abs(lu - cream_lu) <= 6 and lu >= 198:
+                    continue
+                out[y, x, :3] = np.clip(cream, 0, 255).astype(np.uint8)
+                out[y, x, 3] = 255
+                changed += 1
+        if changed == 0:
+            break
+
+    # Second pass: any remaining dark L-strokes (luma < 195) in a slightly
+    # wider band, inpainted from cream neighbours so a 1px leftover line dies.
+    for _pass in range(4):
+        cur = out.copy()
+        changed = 0
+        a = cur[:, :, 3]
+        for y in range(34, 80):
+            hit = np.where(a[y] > 80)[0]
+            if len(hit) < 10:
+                continue
+            left, right = int(hit[0]), int(hit[-1])
+            for x in range(max(left + 10, right - 32), right - 1):
+                r, g, b, al = map(int, cur[y, x])
+                if al < 80:
+                    continue
+                if _is_skin_tone(r, g, b) and y < 38:
+                    continue
+                if r >= 145 and (r - b) > 50 and (g - b) > 18 and b < 120 and x < left + 16:
+                    continue
+                if _luma(r, g, b) >= 220:
+                    continue
+                acc = np.zeros(3, dtype=np.float64)
+                cnt = 0
+                for dy in range(-2, 3):
+                    for dx in range(-2, 3):
+                        ny, nx = y + dy, x + dx
+                        if 0 <= ny < h and 0 <= nx < w:
+                            rr, gg, bb, aa = map(int, cur[ny, nx])
+                            if aa < 80 or _is_gold_chain(rr, gg, bb) or _is_skin_tone(rr, gg, bb):
+                                continue
+                            if _luma(rr, gg, bb) >= 205:
+                                acc += (rr, gg, bb)
+                                cnt += 1
+                if cnt >= 2:
+                    out[y, x, :3] = np.clip(acc / cnt, 0, 255).astype(np.uint8)
+                    out[y, x, 3] = 255
+                    changed += 1
+        if changed == 0:
+            break
+    return out
+
+
+def torso_tee_cream_rgb(cell: np.ndarray) -> tuple[float, float, float]:
+    """Highlight/mid cream of the idle t-shirt (for overlay colour match)."""
+    a = cell[:, :, 3]
+    acc: list[np.ndarray] = []
+    for y in range(50, 76):
+        hit = np.where(a[y] > 80)[0]
+        if len(hit) < 10:
+            continue
+        left, right = int(hit[0]), int(hit[-1])
+        for x in range(left + 14, max(left + 15, right - 28)):
+            r, g, b, al = map(int, cell[y, x])
+            if al < 80 or _is_gold_chain(r, g, b) or _is_skin_tone(r, g, b):
+                continue
+            if 198 <= _luma(r, g, b) <= 230:
+                acc.append(cell[y, x, :3].astype(np.float64))
+    if not acc:
+        return (236.0, 216.0, 206.0)
+    med = np.median(np.stack(acc), axis=0)
+    return float(med[0]), float(med[1]), float(med[2])
+
+
+def polish_overlay_sleeve(arm: np.ndarray, cream: tuple[float, float, float]) -> np.ndarray:
+    """Match sleeve cream to the torso tee and melt the shoulder-socket cap.
+
+    Recolours the white short-sleeve to the body's cream. On the right
+    (torso-overlapping) end only: drop the hard dark outline, round the
+    square cut, and feather alpha ~4px so the sleeve melts into the tee.
+    Top/bottom sleeve edges and the tattooed forearm stay crisp.
+    """
+    out = arm.copy()
+    h, w = out.shape[:2]
+    a = out[:, :, 3]
+    luma = 0.2126 * out[:, :, 0] + 0.7152 * out[:, :, 1] + 0.0722 * out[:, :, 2]
+    cr, cg, cb = cream
+
+    # Sleeve fabric: right cylinder, not fist skin, not near-black ink.
+    sleeve = np.zeros((h, w), dtype=bool)
+    for y in range(h):
+        for x in range(62, w):
+            r, g, b, al = map(int, out[y, x])
+            if al < 40 or _is_skin_tone(r, g, b):
+                continue
+            lu = _luma(r, g, b)
+            if lu < 70:
+                continue
+            sleeve[y, x] = True
+    if not sleeve.any():
+        return out
+
+    src_rgb = out[:, :, :3][sleeve].astype(np.float64)
+    src_mean = src_rgb.mean(axis=0)
+    src_mean = np.maximum(src_mean, 1.0)
+    gain = np.array([cr, cg, cb], dtype=np.float64) / src_mean
+    # Keep a little of the original shading; lift toward the tee.
+    gain = 0.82 * gain + 0.18 * 1.0
+
+    ys, xs = np.where(sleeve)
+    for y, x in zip(ys.tolist(), xs.tolist()):
+        rgb = out[y, x, :3].astype(np.float64) * gain
+        # Extra lift on dim greys so they don't read as a seam.
+        lu = _luma(*out[y, x, :3])
+        if lu < 190:
+            t = (190.0 - lu) / 190.0
+            rgb = rgb * (1.0 - 0.55 * t) + np.array([cr, cg, cb]) * (0.55 * t)
+        out[y, x, :3] = np.clip(rgb, 0, 255).astype(np.uint8)
+
+    # Right-end socket: replace leftover dark outline with cream.
+    x_max = int(np.where(a.max(0) > 40)[0].max()) if (a > 40).any() else w - 1
+    for y in range(h):
+        for x in range(max(0, x_max - 8), w):
+            r, g, b, al = map(int, out[y, x])
+            if al < 20 or _is_skin_tone(r, g, b):
+                continue
+            lu = _luma(r, g, b)
+            if lu < 150:
+                out[y, x, :3] = np.clip([cr, cg, cb], 0, 255).astype(np.uint8)
+
+    # Round the square shoulder cap (right-end corners only).
+    opaque = out[:, :, 3] > 40
+    rows = np.where(opaque.any(axis=1))[0]
+    if len(rows):
+        y0, y1 = int(rows.min()), int(rows.max())
+        # Only round the sleeve band (right half), not the fist.
+        cap_y0, cap_y1 = y0, y1
+        sleeve_rows = np.where(sleeve.any(axis=1))[0]
+        if len(sleeve_rows):
+            cap_y0, cap_y1 = int(sleeve_rows.min()), int(sleeve_rows.max())
+        cy = 0.5 * (cap_y0 + cap_y1)
+        rad = 0.5 * (cap_y1 - cap_y0) + 0.6
+        for y in range(cap_y0, cap_y1 + 1):
+            # How far the right edge may extend at this y (ellipse cap).
+            dy = (y - cy) / max(rad, 1.0)
+            if abs(dy) >= 1.0:
+                max_x = x_max - 3
+            else:
+                max_x = int(round(x_max - 0.5 - (1.0 - np.sqrt(max(0.0, 1.0 - dy * dy))) * 3.2))
+            for x in range(max_x + 1, w):
+                if out[y, x, 3] > 0 and x >= 70:
+                    out[y, x, 3] = 0
+
+    # Feather alpha on the torso-overlapping (right) edge only. Keep the
+    # top/bottom rows of the sleeve fully opaque so the outline stays crisp.
+    a = out[:, :, 3]
+    opaque = a > 40
+    sleeve_rows = np.where((opaque[:, 62:]).any(axis=1))[0]
+    if len(sleeve_rows):
+        cap_y0, cap_y1 = int(sleeve_rows.min()), int(sleeve_rows.max())
+        inner_y0 = cap_y0 + 2
+        inner_y1 = cap_y1 - 2
+        for y in range(inner_y0, inner_y1 + 1):
+            hit = np.where(a[y] > 20)[0]
+            if len(hit) == 0:
+                continue
+            right = int(hit[-1])
+            if right < 70:
+                continue
+            # ~4px source fade ≈ 3px on-screen at 0.64 overlay scale.
+            fades = (0.18, 0.40, 0.62, 0.82, 0.94)
+            for i, fade in enumerate(fades):
+                x = right - i
+                if x < 70:
+                    break
+                if _is_skin_tone(*map(int, out[y, x, :3])):
+                    continue
+                out[y, x, 3] = np.clip(int(round(out[y, x, 3] * fade)), 0, 255).astype(np.uint8)
+                if out[y, x, 3] > 0 and _luma(*out[y, x, :3]) < 180:
+                    out[y, x, :3] = np.clip([cr, cg, cb], 0, 255).astype(np.uint8)
+    # Feather can leave a 1px alpha<250 pocket; Godot's hole flood flags it.
+    return _fill_enclosed_alpha_holes(out)
+
+
 def pack_sheet(body: dict[str, list[np.ndarray]]) -> tuple[np.ndarray, dict]:
     idle = [place_standing(f) for f in body["idle"]]
     walk = [place_standing(f) for f in body["walk"]]
     run = [place_standing(f) for f in body["run"]]
     death = [place_death(f) for f in body["death"]]
-    # Keep the illustrated body intact — no limb-erase hacks. Overlay arms
-    # seat on the measured shoulder; hurt / death hide the overlay.
-    idle = [_finish_cell(c) for c in idle]
-    walk = [_finish_cell(c) for c in walk]
-    run = [_finish_cell(c) for c in run]
+    # Overlay owns the near-side sleeve. Death keeps both illustrated arms.
+    idle = [erase_empty_sleeve(_finish_cell(c)) for c in idle]
+    walk = [erase_empty_sleeve(_finish_cell(c)) for c in walk]
+    run = [erase_empty_sleeve(_finish_cell(c)) for c in run]
     death = [_finish_cell(c) for c in death]
     # Fire / melee-attack are planted gunless idle poses — the overlay owns
     # the aim twitch / swing. Reload is a walk cycle so f1≠f2.
@@ -408,33 +767,36 @@ def pack_sheet(body: dict[str, list[np.ndarray]]) -> tuple[np.ndarray, dict]:
         if len(fl) < n:
             raise SystemExit(f"{name}: packed {len(fl)} frames, need {n}")
         for i in range(n):
-            cell = _fill_true_interior_holes(strip_outer_white_halo(fl[i]))
+            cell = _fill_enclosed_alpha_holes(
+                _fill_clothing_pinholes(_fill_true_interior_holes(strip_outer_white_halo(fl[i])))
+            )
             fl[i] = cell
             sheet[r * CH : (r + 1) * CH, i * CW : (i + 1) * CW] = cell
     return sheet, packed
 
 
 def measure_shoulder(idle: np.ndarray) -> tuple[int, int]:
-    """Left-facing cream-shirt shoulder (socket for the overlay)."""
-    h, w = idle.shape[:2]
-    shirt = np.zeros((h, w), dtype=bool)
-    for y in range(h):
-        for x in range(w):
-            r, g, b, a = map(int, idle[y, x])
-            if _is_shirt(r, g, b, a):
-                shirt[y, x] = True
-    if not shirt.any():
-        return 86, 54
-    ys, xs = np.where(shirt)
-    y_lo = int(np.percentile(ys, 8))
-    y_hi = int(np.percentile(ys, 28))
-    band = shirt[y_lo : y_hi + 1]
-    if not band.any():
-        return int(xs.min()) + 6, int(ys.min()) + 8
-    bys, bxs = np.where(band)
-    sx = int(np.percentile(bxs, 12))
-    sy = y_lo + int(np.percentile(bys, 40))
-    return sx, sy
+    """Near-side (right) shoulder socket on a left-facing torso.
+
+    The overlay arm is the camera-facing sleeve. Pivot sits inside the
+    right-hand shirt outline so the overlay sleeve cap is flush with the
+    back/top of the near-side shoulder, not the chest/gold-chain front.
+    Walk frames re-measure X because the torso leans while feet stay at FOOT_X.
+    """
+    al = idle[:, :, 3] > 40
+    rights: list[int] = []
+    for y in range(40, 50):
+        hit = np.where(al[y])[0]
+        if len(hit):
+            rights.append(int(hit.max()))
+    if not rights:
+        return 96, 43
+    sx = int(round(float(np.median(rights)))) - 8
+    return sx, 43
+
+
+def measure_shoulders(frames: list[np.ndarray]) -> list[list[int]]:
+    return [[int(x), int(y)] for x, y in (measure_shoulder(f) for f in frames)]
 
 
 def pack_arm(src: np.ndarray, kind: str) -> tuple[np.ndarray, tuple[int, int], tuple[int, int]]:
@@ -587,7 +949,13 @@ def write_contact_sheets(sheet: np.ndarray, packed: dict, arms: dict[str, np.nda
     print("wrote", dest3)
 
 
-def write_meta(shoulder: tuple[int, int], pivot: tuple[int, int], palm: tuple[int, int]) -> dict:
+def write_meta(
+    shoulder: tuple[int, int],
+    pivot: tuple[int, int],
+    palm: tuple[int, int],
+    idle_shoulders: list[list[int]] | None = None,
+    walk_shoulders: list[list[int]] | None = None,
+) -> dict:
     meta = {
         "name": "survivor_base",
         "cell_width": CW,
@@ -631,6 +999,8 @@ def write_meta(shoulder: tuple[int, int], pivot: tuple[int, int], palm: tuple[in
         "small_shoulder_anchor_px": [shoulder[0], shoulder[1]],
         "large_shoulder_anchor_px": [shoulder[0], shoulder[1]],
         "melee_shoulder_anchor_px": [shoulder[0], shoulder[1]],
+        "idle_shoulder_anchor_px": idle_shoulders or [[shoulder[0], shoulder[1]]],
+        "walk_shoulder_anchor_px": walk_shoulders or [[shoulder[0], shoulder[1]]],
         "arm_reach_px": abs(palm[0] - pivot[0]),
         "arm_pivot_px": {
             "small_weapon": [pivot[0], pivot[1]],
@@ -786,8 +1156,11 @@ def main() -> int:
     arms: dict[str, np.ndarray] = {}
     pivots = []
     palms = []
+    cream = torso_tee_cream_rgb(packed["idle"][0])
+    print("torso tee cream", tuple(round(c) for c in cream))
     for src, kind in zip(arm_src, kinds):
         arr, pivot, palm = pack_arm(src, kind)
+        arr = polish_overlay_sleeve(arr, cream)
         arms[kind] = arr
         pivots.append(pivot)
         palms.append(palm)
@@ -803,11 +1176,13 @@ def main() -> int:
         int(round(float(np.median([p[0] for p in palms])))),
         int(round(float(np.median([p[1] for p in palms])))),
     )
-    shoulder = measure_shoulder(packed["idle"][0])
-    print("shoulder", shoulder, "shared pivot", pivot, "shared palm", palm)
+    idle_shoulders = measure_shoulders(packed["idle"])
+    walk_shoulders = measure_shoulders(packed["walk"])
+    shoulder = tuple(idle_shoulders[0])
+    print("shoulder", shoulder, "idle", idle_shoulders, "walk", walk_shoulders, "shared pivot", pivot, "shared palm", palm)
     Image.fromarray(sheet, "RGBA").save(OUT_SHEET)
     print("wrote", OUT_SHEET, sheet.shape[1], "x", sheet.shape[0])
-    write_meta(shoulder, pivot, palm)
+    write_meta(shoulder, pivot, palm, idle_shoulders, walk_shoulders)
     copy_inherited_template(OUT_SHEET, arms)
     write_contact_sheets(sheet, packed, arms)
     assert_no_white_key_holes(sheet, packed)
@@ -817,9 +1192,12 @@ def main() -> int:
         json.dumps(
             {
                 "shoulder_anchor_px": list(shoulder),
+                "idle_shoulder_anchor_px": idle_shoulders,
+                "walk_shoulder_anchor_px": walk_shoulders,
                 "arm_pivot_px": list(pivot),
                 "arm_palm_px": list(palm),
                 "arm_hand_reach_px": abs(palm[0] - pivot[0]),
+                "arm_overlay_scale": 0.64,
             },
             indent=2,
         )

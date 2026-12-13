@@ -230,14 +230,12 @@ func apply_remote(anim: String, p_moving: bool, p_running: bool, category: Strin
 			reloading = false
 			one_shot = ""
 			if logical == SurvivorAnimationLibrary.FOLLOWING:
-				if moving:
-					state = SurvivorAnimationLibrary.RUN if running else SurvivorAnimationLibrary.WALK
-				else:
-					state = SurvivorAnimationLibrary.IDLE
+				state = _locomotion_state()
 				_play(state)
 			else:
-				state = logical
-				_play(logical)
+				var play := SurvivorAnimationLibrary.WALK if logical == SurvivorAnimationLibrary.RUN else logical
+				state = play
+				_play(play)
 
 
 func tick(delta: float) -> void:
@@ -289,10 +287,16 @@ func sprite_offset() -> Vector2:
 	return SurvivorAnimationLibrary.ground_offset(profile_id, facing_left, _scale())
 
 
-func _resume_locomotion() -> void:
-	var next := SurvivorAnimationLibrary.IDLE
+func _locomotion_state() -> String:
+	## Playable survivors only have a walk cycle. Sprint changes move speed,
+	## never the clip — run aliases to walk in the library.
 	if moving:
-		next = SurvivorAnimationLibrary.RUN if running else SurvivorAnimationLibrary.WALK
+		return SurvivorAnimationLibrary.WALK
+	return SurvivorAnimationLibrary.IDLE
+
+
+func _resume_locomotion() -> void:
+	var next := _locomotion_state()
 	var resume := _locomotion_frame
 	var prev := state
 	if next != state:

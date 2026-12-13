@@ -557,7 +557,12 @@ func _palm_scale() -> float:
 func _shoulder_local() -> Vector2:
 	var cat := anim_sm.weapon_category if anim_sm else SurvivorAnimationLibrary.SMALL_WEAPON
 	var left := ShootingFeel.aiming_left(aim_angle)
-	return SurvivorAnimationLibrary.shoulder_offset(profile_id, left, _arm_scale(), cat)
+	var clip := ""
+	var frame := 0
+	if sprite:
+		clip = str(sprite.animation)
+		frame = int(sprite.frame)
+	return SurvivorAnimationLibrary.shoulder_offset(profile_id, left, _arm_scale(), cat, clip, frame)
 
 
 func grip_hand_local() -> Vector2:

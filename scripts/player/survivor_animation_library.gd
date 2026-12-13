@@ -41,6 +41,7 @@ const ALIASES := {
 	FIRE: ATTACK,
 	HURT: HIT,
 	RESCUED: FOLLOWING,
+	RUN: WALK,
 }
 
 ## Preferred clips: large_idle / large_attack / large_reload, small_*, melee_*,
@@ -52,10 +53,12 @@ const CLIP_SPEC := {
 	"large_walk": {"frames": 6, "fps": 10.0, "loop": true, "row": 1, "logical": WALK, "category": LARGE_WEAPON, "source": "walk"},
 	"small_walk": {"frames": 6, "fps": 10.0, "loop": true, "row": 1, "logical": WALK, "category": SMALL_WEAPON, "source": "walk"},
 	"melee_walk": {"frames": 6, "fps": 10.0, "loop": true, "row": 1, "logical": WALK, "category": MELEE_WEAPON, "source": "walk"},
-	"run": {"frames": 6, "fps": 14.0, "loop": true, "row": 2, "logical": RUN, "shared": true},
-	"large_run": {"frames": 6, "fps": 14.0, "loop": true, "row": 2, "logical": RUN, "category": LARGE_WEAPON, "source": "run"},
-	"small_run": {"frames": 6, "fps": 14.0, "loop": true, "row": 2, "logical": RUN, "category": SMALL_WEAPON, "source": "run"},
-	"melee_run": {"frames": 6, "fps": 14.0, "loop": true, "row": 2, "logical": RUN, "category": MELEE_WEAPON, "source": "run"},
+	## Playable characters have no separate run clip — sprint still moves
+	## faster, but locomotion always plays the walk frames.
+	"run": {"frames": 6, "fps": 10.0, "loop": true, "row": 1, "logical": WALK, "shared": true, "source": "walk"},
+	"large_run": {"frames": 6, "fps": 10.0, "loop": true, "row": 1, "logical": WALK, "category": LARGE_WEAPON, "source": "walk"},
+	"small_run": {"frames": 6, "fps": 10.0, "loop": true, "row": 1, "logical": WALK, "category": SMALL_WEAPON, "source": "walk"},
+	"melee_run": {"frames": 6, "fps": 10.0, "loop": true, "row": 1, "logical": WALK, "category": MELEE_WEAPON, "source": "walk"},
 	"large_attack": {"frames": 4, "fps": 14.0, "loop": false, "one_shot": true, "row": 3, "logical": ATTACK, "category": LARGE_WEAPON},
 	"fire": {"frames": 4, "fps": 14.0, "loop": false, "one_shot": true, "row": 3, "logical": ATTACK, "category": LARGE_WEAPON, "source": "large_attack"},
 	"attack": {"frames": 4, "fps": 14.0, "loop": false, "one_shot": true, "row": 3, "logical": ATTACK, "category": LARGE_WEAPON, "source": "large_attack"},
@@ -363,7 +366,7 @@ const ARM_PALM_PX := Vector2(8, 28)
 ## swap the 6×12 sheet + three 96×56 arm PNGs; same pivot / palm. The
 ## illustrated left-pointing arm fills the 96×56 (sleeve on the right at
 ## the pivot, fist on the left at the palm).
-const ARM_OVERLAY_SCALE := 0.60
+const ARM_OVERLAY_SCALE := 0.64
 const ARM_OVERLAY_SCALE_MIN := 0.56
 const ARM_OVERLAY_SCALE_MAX := 0.65
 
@@ -379,24 +382,46 @@ static func uses_aim_arms(logical: String) -> bool:
 	return state == IDLE or state == WALK or state == RUN or state == ATTACK or state == RELOAD or state == FOLLOWING
 
 
-static func shoulder_px(character_id: String, category: String = SMALL_WEAPON) -> Vector2:
+static func shoulder_px(character_id: String, category: String = SMALL_WEAPON, clip: String = "", frame: int = 0) -> Vector2:
 	var meta := sheet_meta(character_id)
 	var cat := resolve_category(category)
 	var key := "%s_shoulder_anchor_px" % category_prefix(cat)
-	var raw: Variant = meta.get(key, meta.get("shoulder_anchor_px", [88, 44]))
+	var fallback := _pair_to_vec2(meta.get(key, meta.get("shoulder_anchor_px", [96, 43])), Vector2(96, 43))
+	if clip == "":
+		return fallback
+	var list_key := "walk_shoulder_anchor_px" if _clip_uses_walk_shoulder(clip) else "idle_shoulder_anchor_px"
+	return _frame_shoulder(meta.get(list_key, []), frame, fallback)
+
+
+static func _pair_to_vec2(raw: Variant, fallback: Vector2) -> Vector2:
 	if typeof(raw) == TYPE_VECTOR2:
 		return raw
 	if typeof(raw) == TYPE_ARRAY and (raw as Array).size() >= 2:
 		return Vector2(float(raw[0]), float(raw[1]))
-	return Vector2(88, 44)
+	return fallback
 
 
-static func shoulder_offset(character_id: String, facing_left: bool = true, scale: float = -1.0, category: String = SMALL_WEAPON) -> Vector2:
+static func _frame_shoulder(list: Variant, frame: int, fallback: Vector2) -> Vector2:
+	if typeof(list) != TYPE_ARRAY:
+		return fallback
+	var arr: Array = list
+	if arr.is_empty():
+		return fallback
+	var i := clampi(frame, 0, arr.size() - 1)
+	return _pair_to_vec2(arr[i], fallback)
+
+
+static func _clip_uses_walk_shoulder(clip: String) -> bool:
+	var n := clip.to_lower()
+	return n.contains("walk") or n.contains("run") or n.contains("reload")
+
+
+static func shoulder_offset(character_id: String, facing_left: bool = true, scale: float = -1.0, category: String = SMALL_WEAPON, clip: String = "", frame: int = 0) -> Vector2:
 	var meta := sheet_meta(character_id)
 	var s := scale if scale > 0.0 else world_scale_for(character_id)
 	var cw := float(meta.get("cell_width", 160))
 	var ch := float(meta.get("cell_height", 160))
-	var shoulder := shoulder_px(character_id, category)
+	var shoulder := shoulder_px(character_id, category, clip, frame)
 	var foot_x := float(meta.get("foot_anchor_x_px", 90.0))
 	var ground_y := float(meta.get("ground_y_px", 148.0))
 	var mx := (shoulder.x - foot_x) * s

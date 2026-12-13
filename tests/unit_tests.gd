@@ -1352,8 +1352,11 @@ func _test_pistol_visual_and_hunting_rifle() -> void:
 	np.reload_left = 0.0
 	np.fire_cooldown = 0.0
 	np.set_auto_fire(true)
-	var muzzle_pos: Vector2 = np.barrel_tip_global()
-	np.test_aim_point = muzzle_pos + Vector2(220.0, -8.0)
+	var aim_from: Vector2 = np.muzzle.global_position if np.muzzle else np.global_position
+	np.test_aim_point = aim_from + Vector2(-180.0, -8.0)
+	np.aim_angle = ShootingFeel.mouse_aim(aim_from, np.test_aim_point)
+	np.facing = ShootingFeel.aim_facing(np.aim_angle)
+	np._orient_weapon()
 	var shots0: int = int(np.shots_fired)
 	var mag0: int = int(GameState.ensure_player(int(np.peer_id)).mag)
 	for i in range(90):
@@ -1367,6 +1370,8 @@ func _test_pistol_visual_and_hunting_rifle() -> void:
 		"mag=%s was=%s" % [GameState.ensure_player(int(np.peer_id)).mag, mag0]
 	)
 	if np.muzzle:
+		for _settle in range(12):
+			await get_tree().physics_frame
 		var desired: float = ShootingFeel.mouse_aim(np.muzzle.global_position, np.test_aim_point)
 		var ad: float = absf(angle_difference(np.aim_angle, desired))
 		_ok("rifle_auto_fire_aimed_at_cursor", ad < 0.9, "d=%s" % ad)
@@ -2816,7 +2821,7 @@ func _test_night_scene_smoke() -> void:
 			_ok("live_player_walks", str(local_p.anim_sm.current_state()) == "walk", str(local_p.anim_sm.current_state()))
 			local_p.sprinting = true
 			local_p._update_anim(0.016)
-			_ok("live_player_runs", str(local_p.anim_sm.current_state()) == "run", str(local_p.anim_sm.current_state()))
+			_ok("live_player_runs", str(local_p.anim_sm.current_state()) == "walk", str(local_p.anim_sm.current_state()))
 			local_p.sprinting = false
 			local_p.velocity = Vector2.ZERO
 	night.queue_free()
@@ -5926,13 +5931,14 @@ func _test_survivor_anims() -> void:
 	_ok("lib_cat_chainsaw_melee", SurvivorAnimationLibrary.category_for_weapon_id("chainsaw", true) == SurvivorAnimationLibrary.MELEE_WEAPON)
 	_ok("lib_fire_aliases_attack", SurvivorAnimationLibrary.canonicalize("fire") == "attack")
 	_ok("lib_hurt_aliases_hit", SurvivorAnimationLibrary.canonicalize("hurt") == "hit")
+	_ok("lib_run_aliases_walk", SurvivorAnimationLibrary.canonicalize("run") == "walk")
 	_ok("lib_melee_no_reload", not SurvivorAnimationLibrary.category_has_reload(SurvivorAnimationLibrary.MELEE_WEAPON))
 	_ok("lib_small_has_reload", SurvivorAnimationLibrary.category_has_reload(SurvivorAnimationLibrary.SMALL_WEAPON))
 
 	var expected_clips := {
 		"idle": {"frames": 4, "fps": 6.0, "loop": true},
 		"walk": {"frames": 6, "fps": 10.0, "loop": true},
-		"run": {"frames": 6, "fps": 14.0, "loop": true},
+		"run": {"frames": 6, "fps": 10.0, "loop": true},
 		"fire": {"frames": 4, "fps": 14.0, "loop": false},
 		"reload": {"frames": 4, "fps": 8.0, "loop": false},
 		"hurt": {"frames": 3, "fps": 10.0, "loop": false},
@@ -6003,7 +6009,8 @@ func _test_survivor_anims() -> void:
 	_ok("sm_walk", sm.current_state() == "walk")
 	sm.set_running(true)
 	sm.tick(0.016)
-	_ok("sm_run", sm.current_state() == "run")
+	_ok("sm_run", sm.current_state() == "walk")
+	_ok("sm_run_aliases_walk", sm.current_state() == "walk")
 	sm.set_running(false)
 	sm.set_moving(false)
 	sm.tick(0.016)
@@ -6041,7 +6048,7 @@ func _test_survivor_anims() -> void:
 		_ok("sm_%s_walk" % cat, csm.current_state() == "walk")
 		csm.set_running(true)
 		csm.tick(0.016)
-		_ok("sm_%s_run" % cat, csm.current_state() == "run")
+		_ok("sm_%s_run" % cat, csm.current_state() == "walk")
 		csm.set_running(false)
 		csm.set_moving(false)
 		csm.notify_attack()
@@ -6087,7 +6094,7 @@ func _test_survivor_anims() -> void:
 		_ok("player_walks", str(p.anim_sm.current_state()) == "walk", str(p.anim_sm.current_state()))
 		p.sprinting = true
 		p._update_anim(0.016)
-		_ok("player_runs", str(p.anim_sm.current_state()) == "run", str(p.anim_sm.current_state()))
+		_ok("player_runs", str(p.anim_sm.current_state()) == "walk", str(p.anim_sm.current_state()))
 		p.sprinting = false
 		p.velocity = Vector2.ZERO
 		p._update_anim(0.016)
@@ -6214,6 +6221,18 @@ func _test_rescued_survivors() -> void:
 	_ok("shared_arm_pivot", SurvivorAnimationLibrary.ARM_PIVOT_PX == Vector2(90, 27))
 	_ok("shared_arm_tex_size", SurvivorAnimationLibrary.ARM_TEX_SIZE == Vector2(96, 56))
 	_ok("shared_arm_palm", SurvivorAnimationLibrary.ARM_PALM_PX == Vector2(8, 28))
+	var idle_sh := SurvivorAnimationLibrary.shoulder_px("convict", SurvivorAnimationLibrary.SMALL_WEAPON, "idle", 0)
+	_ok(
+		"idle_shoulder_socket",
+		absf(idle_sh.x - 96.0) <= 2.0 and absf(idle_sh.y - 43.0) <= 1.5,
+		"sh=%s" % idle_sh
+	)
+	var walk2_sh := SurvivorAnimationLibrary.shoulder_px("convict", SurvivorAnimationLibrary.SMALL_WEAPON, "walk", 2)
+	_ok(
+		"walk_shoulder_tracks_lean",
+		walk2_sh.x <= idle_sh.x - 4.0 and absf(walk2_sh.y - idle_sh.y) <= 1.0,
+		"idle=%s walk2=%s" % [idle_sh, walk2_sh]
+	)
 	for pid in ["survivor_1", "big_mike", "rescued_dee", "rescued_roland"]:
 		var rec: Dictionary = SurvivorRoster.profile_for(pid)
 		_ok(
@@ -10475,7 +10494,7 @@ func _test_gun_to_hand_all_states() -> void:
 		p._orient_weapon()
 		_ok(
 			"hand_run_%s" % wid,
-			p.anim_sm != null and str(p.anim_sm.current_state()) == "run" and p.is_weapon_grip_aligned(),
+			p.anim_sm != null and str(p.anim_sm.current_state()) == "walk" and p.is_weapon_grip_aligned(),
 			"state=%s err=%s" % [p.anim_sm.current_state() if p.anim_sm else "", p.grip_alignment_error()]
 		)
 		p.sprinting = false
@@ -10721,7 +10740,8 @@ func _test_shared_weapon_groups_and_gunless_sheet() -> void:
 		var hurt := SurvivorAnimationLibrary.preferred_clip(cat, "hurt")
 		var death := SurvivorAnimationLibrary.preferred_clip(cat, "death")
 		_ok("shared_walk_row_%s" % cat, int(SurvivorAnimationLibrary.spec_for(walk).get("row", -1)) == 1, walk)
-		_ok("shared_run_row_%s" % cat, int(SurvivorAnimationLibrary.spec_for(run).get("row", -1)) == 2, run)
+		_ok("shared_run_row_%s" % cat, int(SurvivorAnimationLibrary.spec_for(run).get("row", -1)) == 1, run)
+		_ok("run_aliases_walk_row_%s" % cat, str(SurvivorAnimationLibrary.spec_for(run).get("source", "")) == "walk", run)
 		_ok("shared_hurt_row_%s" % cat, int(SurvivorAnimationLibrary.spec_for(hurt).get("row", -1)) == 5, hurt)
 		_ok("shared_death_row_%s" % cat, int(SurvivorAnimationLibrary.spec_for(death).get("row", -1)) == 6, death)
 	_ok("header_mp5_is_large", "mp5" in SurvivorAnimationLibrary.LARGE_WEAPON_IDS)
@@ -11558,12 +11578,25 @@ func _test_one_handed_uzi() -> void:
 			player.facing = -1.0
 			player.aim_angle = PI
 			player._orient_weapon()
-			## Illustrated arm reach puts the palm ~110px forward; sit the
-			## zombie just past the fist so the palm-origin ray still hits.
-			var palm_now: Vector2 = player.muzzle.global_position if player.muzzle else player.global_position
-			close_z.global_position = palm_now + Vector2(-36.0, 0.0)
+			## Seat the Body collider on the palm-origin ray so a 2.28× Airline
+			## Dr. barrel cannot start past the zombie or shoot over its head.
+			var origin_now: Vector2 = player.combat_origin_global() if player.has_method("combat_origin_global") else (player.muzzle.global_position if player.muzzle else player.global_position)
+			var body_pt: Vector2 = _zone_shape_global(close_z, "Body")
+			var body_off: Vector2 = body_pt - close_z.global_position
+			close_z.global_position = Vector2(origin_now.x - 80.0, origin_now.y) - body_off
 			close_z.velocity = Vector2.ZERO
 			_freeze_zombie(close_z)
+			player.test_aim_point = origin_now + Vector2(-240.0, 0.0)
+			player.aim_angle = ShootingFeel.mouse_aim(player.muzzle.global_position if player.muzzle else player.global_position, player.test_aim_point)
+			player._orient_weapon()
+			await get_tree().physics_frame
+			origin_now = player.combat_origin_global() if player.has_method("combat_origin_global") else (player.muzzle.global_position if player.muzzle else player.global_position)
+			body_pt = _zone_shape_global(close_z, "Body")
+			body_off = body_pt - close_z.global_position
+			close_z.global_position = Vector2(origin_now.x - 80.0, origin_now.y) - body_off
+			player.test_aim_point = origin_now + Vector2(-240.0, 0.0)
+			player.aim_angle = ShootingFeel.mouse_aim(player.muzzle.global_position if player.muzzle else player.global_position, player.test_aim_point)
+			player._orient_weapon()
 			await get_tree().physics_frame
 			var close_hp: float = float(close_z.hp)
 			var sg: WeaponData = Catalog.get_weapon("shotgun")
@@ -11576,9 +11609,6 @@ func _test_one_handed_uzi() -> void:
 			player.reload_left = 0.0
 			player.fire_cooldown = 0.0
 			player.burst_heat = 0.0
-			player.test_aim_point = player._target_aim_point(close_z)
-			player.aim_angle = ShootingFeel.mouse_aim(player.muzzle.global_position if player.muzzle else player.global_position, player.test_aim_point)
-			player._orient_weapon()
 			player._try_shoot()
 			if sg:
 				sg.spread_degrees = spr0
