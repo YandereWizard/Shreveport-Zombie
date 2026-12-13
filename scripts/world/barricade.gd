@@ -12,6 +12,16 @@ extends Node2D
 const SIDE_HIP_FRAC := 0.50
 ## Bag width vs that hip height. Wide and flat, not a tall loaf.
 const SIDE_BAG_W_FRAC := 1.02
+## Extra width so neighboring level bags overlap and grass does not show in the step.
+const SIDE_BAG_X_MUL := 1.70
+const SAND_BAG_PATHS: Array[String] = [
+	"res://assets/sprites/barricade/sandbag_0.png",
+	"res://assets/sprites/barricade/sandbag_1.png",
+	"res://assets/sprites/barricade/sandbag_2.png",
+	"res://assets/sprites/barricade/sandbag_3.png",
+	"res://assets/sprites/barricade/sandbag_4.png",
+	"res://assets/sprites/barricade/sandbag_5.png",
+]
 
 var visual: String = "intact"
 var pct: float = 100.0
@@ -283,30 +293,73 @@ func _apply_continuous_wall() -> void:
 
 
 func _draw_sandbag_courses(root: Node2D, stage: int) -> void:
-	var span := _wall_span()
-	var x0: float = span.x
-	var x1: float = span.y
-	var length := maxf(32.0, x1 - x0)
-	## Short pillows, three to four across each old slab, brick-staggered.
-	var bottom_n := 8
-	var overlap := 0.55
-	var bag_w := length / ((float(bottom_n) - 1.0) * overlap + 1.0)
-	var step := bag_w * overlap
+	## Level painted bags on the old diagonal. Two courses, no shear.
+	var n := BarricadeSystem.SECTION_COUNT
 	var draw_top := stage > 0 and stage != 3
-	for i in range(bottom_n):
+	for i in range(n):
 		if stage <= 0 and i % 2 == 1:
 			continue
-		var x: float = x0 + float(i) * step
-		_draw_pillow(root, x, bag_w, 0.0, i, stage, "Sand%s" % i, 1.0)
-	if draw_top:
-		var top_n := 7
-		for i in range(top_n):
-			if stage == 2 and i % 3 == 1:
-				continue
-			var x: float = x0 + step * 0.5 + float(i) * step
-			_draw_pillow(root, x, bag_w, 0.36, 10 + i, stage, "SandT%s" % i, 1.0)
+		var rows := 2
+		if not draw_top or (stage == 2 and i % 3 == 1):
+			rows = 1
+		_place_level_stack(root, i, rows)
 	if stage == 3:
-		_draw_pillow(root, x1 - bag_w * 0.15, bag_w * 0.85, 0.0, 20, 3, "SandFallen", 0.36)
+		_place_level_bag(root, n - 1, 0, 5, 0.42, side_bag_width(n - 1) * 0.55)
+
+
+func _sand_texture(index: int) -> Texture2D:
+	return load(SAND_BAG_PATHS[posmod(index, SAND_BAG_PATHS.size())]) as Texture2D
+
+
+func _place_level_stack(root: Node2D, index: int, rows: int) -> void:
+	var ground := side_stack_ground_y(index)
+	var course := side_stack_height(index) * 0.5
+	var face := _side_face_local(index)
+	var z := int(round(ground)) + 8
+	var tex0 := _sand_texture(index)
+	var s0 := course / maxf(1.0, tex0.get_height())
+	var vis_w := tex0.get_width() * s0 * SIDE_BAG_X_MUL
+	_add_poly(root, _contact_shadow(face, ground, vis_w), Color(0.10, 0.12, 0.05, 1.0), z - 1, "SandShadow%d" % index)
+	for row in range(rows):
+		var slide := vis_w * 0.08 if row == 1 else 0.0
+		_place_level_bag(root, index, row, index + row * 3, 1.0, slide)
+
+
+func _place_level_bag(root: Node2D, index: int, row: int, tex_i: int, height_mul: float, slide: float) -> void:
+	var tex := _sand_texture(tex_i)
+	var ground := side_stack_ground_y(index)
+	var course := side_stack_height(index) * 0.5 * height_mul
+	var s := course / maxf(1.0, tex.get_height())
+	var vis_w := tex.get_width() * s * SIDE_BAG_X_MUL
+	var spr := Sprite2D.new()
+	spr.name = "SandBag%d_%d" % [index, row]
+	spr.texture = tex
+	spr.centered = true
+	spr.rotation = 0.0
+	spr.flip_h = posmod(index + row, 2) == 1
+	spr.scale = Vector2(s * SIDE_BAG_X_MUL, s)
+	spr.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	var y := ground - course * 0.5
+	if row > 0:
+		## Crown stays on the hip line. The top bag hangs into the course below.
+		var hip := side_stack_height(index)
+		var overlap := course * 0.22
+		var top := ground - hip
+		var bottom := ground - hip * 0.5 + overlap
+		y = (top + bottom) * 0.5
+	spr.position = Vector2(_side_face_local(index) + slide + vis_w * 0.5, y)
+	spr.z_as_relative = false
+	spr.z_index = int(round(ground)) + 8
+	root.add_child(spr)
+
+
+func _contact_shadow(face: float, ground: float, bag_w: float) -> PackedVector2Array:
+	var y := ground - 3.0
+	var inset := bag_w * 0.30
+	return PackedVector2Array([
+		Vector2(face + inset, y), Vector2(face + bag_w - inset, y),
+		Vector2(face + bag_w - inset, y + 3.0), Vector2(face + inset, y + 3.0),
+	])
 
 
 func _wall_span() -> Vector2:

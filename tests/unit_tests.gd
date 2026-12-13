@@ -10104,6 +10104,13 @@ func _test_grass_field_map() -> void:
 		_ok("grass_field_side_wall", wall != null and wall.get_child_count() > 8, "n=%s" % (wall.get_child_count() if wall else 0))
 		var poly: Polygon2D = wall.get_child(0) as Polygon2D if wall and wall.get_child_count() > 0 else null
 		_ok("grass_field_side_opaque", poly != null and poly.color.a > 0.99, "a=%s" % (poly.color.a if poly else -1))
+		var level := false
+		if wall:
+			for child in wall.get_children():
+				if child is Sprite2D and absf((child as Sprite2D).rotation) < 0.001 and (child as Sprite2D).texture != null:
+					level = true
+					break
+		_ok("grass_field_side_level_sprites", level)
 		var h5: float = bars[0].side_stack_height(5)
 		var y5: float = bars[0].side_stack_ground_y(5)
 		var stand: float = ModelScale.HUMAN_STANDING_PX * loc.character_scale * PerspectiveScale.at_y(y5) * loc.survivor_scale
