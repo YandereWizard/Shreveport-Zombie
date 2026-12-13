@@ -1,0 +1,18 @@
+{
+  "size": [
+    648,
+    625
+  ],
+  "grip": [
+    145.0,
+    228.0
+  ],
+  "barrel_tip": [
+    615.0,
+    92.0
+  ],
+  "on_screen_length": 30.0,
+  "reload_frames": 4,
+  "illustrated": true,
+  "filter": "linear"
+}

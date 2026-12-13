@@ -581,7 +581,9 @@ func grip_hand_local() -> Vector2:
 		_shoulder_local(),
 		visual_aim_angle(),
 		reload_progress(),
-		_reload_frame_index()
+		_reload_frame_index(),
+		0.0,
+		equipped_weapon_id()
 	)
 
 
@@ -680,16 +682,13 @@ func _apply_aim_arms() -> void:
 	arm_sprite.offset = SurvivorAnimationLibrary.arm_sprite_offset()
 	arm_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	var s := _arm_scale()
-	shoulder_pivot.position = _shoulder_local()
 	var pose := current_weapon_pose()
 	var left := ShootingFeel.aiming_left(aim_angle)
-	var ang := WeaponGrip.weapon_angle(pose, visual_aim_angle(), left, reload_progress(), _reload_frame_index())
+	var ang := WeaponGrip.weapon_angle(pose, visual_aim_angle(), left, reload_progress(), _reload_frame_index(), equipped_weapon_id())
+	shoulder_pivot.position = _shoulder_local() + WeaponGrip.firing_arm_pivot_nudge(ang, _palm_scale(), equipped_weapon_id())
 	shoulder_pivot.rotation = SurvivorAnimationLibrary.arm_rotation_for_aim(ang)
 	shoulder_pivot.scale = Vector2(s, s)
-	arm_sprite.scale = Vector2(
-		SurvivorAnimationLibrary.ARM_OVERLAY_SCALE,
-		SurvivorAnimationLibrary.ARM_OVERLAY_SCALE
-	)
+	arm_sprite.scale = WeaponGrip.firing_arm_overlay_scale(equipped_weapon_id())
 	arm_sprite.flip_h = false
 	arm_sprite.flip_v = false
 
@@ -711,10 +710,13 @@ func _orient_weapon() -> void:
 	var vis := visual_aim_angle()
 	_apply_aim_arms()
 	_suppress_baked_reload_body()
-	muzzle.rotation = WeaponGrip.weapon_angle(pose, vis, left, progress, _reload_frame_index())
+	muzzle.rotation = WeaponGrip.weapon_angle(pose, vis, left, progress, _reload_frame_index(), wid)
 	muzzle.position = grip_hand_local()
 	if weapon_sprite:
-		weapon_sprite.texture = SpriteFactory.weapon_texture(SpriteFactory.illustrated_visual_id(wid, pose))
+		if SpriteFactory.weapon_has_reload_frames(wid) and reload_left > 0.0:
+			weapon_sprite.texture = SpriteFactory.weapon_texture(wid, false, progress)
+		else:
+			weapon_sprite.texture = SpriteFactory.weapon_texture(SpriteFactory.illustrated_visual_id(wid, pose))
 		weapon_sprite.texture_filter = SpriteFactory.weapon_filter(wid)
 		WeaponGrip.seat_overlay(weapon_sprite, wid, left, 0.0, _arm_scale())
 		weapon_sprite.texture_filter = (

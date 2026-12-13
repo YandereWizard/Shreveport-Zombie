@@ -115,21 +115,22 @@ static var _fx_cache: Dictionary = {}
 static var _luger_img = null
 static var _luger_img_tried: bool = false
 static var _luger_spec_cache: Dictionary = {}
+static var _pistol_spec_cache: Dictionary = {}
 
 ## Grip is the hand attach point in texture pixels. Barrel tip is the muzzle.
 ## `on_screen_length` is the drawn width in world pixels next to Caleb.
-const PISTOL_ON_SCREEN_MIN := 16.0
-const PISTOL_ON_SCREEN_MAX := 22.0
-const RIFLE_ON_SCREEN_MIN := 36.0
-const RIFLE_ON_SCREEN_MAX := 46.0
+const PISTOL_ON_SCREEN_MIN := 26.0
+const PISTOL_ON_SCREEN_MAX := 34.0
+const RIFLE_ON_SCREEN_MIN := 50.0
+const RIFLE_ON_SCREEN_MAX := 58.0
 const BAT_ON_SCREEN_MIN := 32.0
 const BAT_ON_SCREEN_MAX := 38.0
-const SHOTGUN_ON_SCREEN_MIN := 38.0
-const SHOTGUN_ON_SCREEN_MAX := 42.0
-const DOUBLE_BARREL_ON_SCREEN_MIN := 76.0
-const DOUBLE_BARREL_ON_SCREEN_MAX := 88.0
-const MP5_ON_SCREEN_MIN := 32.0
-const MP5_ON_SCREEN_MAX := 36.0
+const SHOTGUN_ON_SCREEN_MIN := 52.0
+const SHOTGUN_ON_SCREEN_MAX := 60.0
+const DOUBLE_BARREL_ON_SCREEN_MIN := 86.0
+const DOUBLE_BARREL_ON_SCREEN_MAX := 100.0
+const MP5_ON_SCREEN_MIN := 44.0
+const MP5_ON_SCREEN_MAX := 50.0
 const UZI_ON_SCREEN_MIN := 48.0
 const UZI_ON_SCREEN_MAX := 52.0
 const REVOLVER_ON_SCREEN_MIN := 20.0
@@ -138,48 +139,50 @@ const LUGER_ON_SCREEN_MIN := 32.0
 const LUGER_ON_SCREEN_MAX := 40.0
 const LUGER_ILLUSTRATED_PATH := "res://assets/sprites/weapons/luger_p08.png"
 const LUGER_SPEC_PATH := "res://assets/sprites/weapons/luger_p08_spec.json"
-const CHAINSAW_ON_SCREEN_MIN := 36.0
-const CHAINSAW_ON_SCREEN_MAX := 40.0
-const AR_ON_SCREEN_MIN := 36.0
-const AR_ON_SCREEN_MAX := 42.0
-const CROSSBOW_ON_SCREEN_MIN := 48.0
-const CROSSBOW_ON_SCREEN_MAX := 60.0
-const MOSIN_ON_SCREEN_MIN := 70.0
-const MOSIN_ON_SCREEN_MAX := 88.0
+const PISTOL_ILLUSTRATED_PATH := "res://assets/sprites/weapons/pistol.png"
+const PISTOL_SPEC_PATH := "res://assets/sprites/weapons/pistol_spec.json"
+const CHAINSAW_ON_SCREEN_MIN := 48.0
+const CHAINSAW_ON_SCREEN_MAX := 56.0
+const AR_ON_SCREEN_MIN := 50.0
+const AR_ON_SCREEN_MAX := 58.0
+const CROSSBOW_ON_SCREEN_MIN := 58.0
+const CROSSBOW_ON_SCREEN_MAX := 70.0
+const MOSIN_ON_SCREEN_MIN := 76.0
+const MOSIN_ON_SCREEN_MAX := 92.0
 const MOSIN_ILLUSTRATED_PATH := "res://assets/sprites/weapons/mosin_nagant.png"
-const M14_ON_SCREEN_MIN := 48.0
-const M14_ON_SCREEN_MAX := 58.0
+const M14_ON_SCREEN_MIN := 60.0
+const M14_ON_SCREEN_MAX := 72.0
 const GRENADE_ON_SCREEN_MIN := 24.0
 const GRENADE_ON_SCREEN_MAX := 30.0
 
 const WEAPON_SPEC := {
-	"pistol": {"size": Vector2i(56, 28), "grip": Vector2(12, 20), "barrel_tip": Vector2(54, 10), "on_screen_length": 19.0},
+	"pistol": {"size": Vector2i(56, 28), "grip": Vector2(12, 20), "barrel_tip": Vector2(54, 10), "on_screen_length": 30.0},
 	"luger_p08": {"size": Vector2i(487, 269), "grip": Vector2(94.0, 154.0), "barrel_tip": Vector2(480.0, 44.0), "on_screen_length": 36.0},
-	"hunting_rifle": {"size": Vector2i(108, 32), "grip": Vector2(22, 22), "barrel_tip": Vector2(104, 12), "on_screen_length": 41.0},
+	"hunting_rifle": {"size": Vector2i(108, 32), "grip": Vector2(22, 22), "barrel_tip": Vector2(104, 12), "on_screen_length": 56.0},
 	"mosin_nagant": {
 		"size": Vector2i(1218, 177),
 		"grip": Vector2(322, 108),
 		"barrel_tip": Vector2(1215, 49),
-		"on_screen_length": 78.0,
+		"on_screen_length": 82.0,
 		"match_actor_scale": true,
 		"filter": "linear",
 		"illustrated_path": MOSIN_ILLUSTRATED_PATH,
 	},
 	"revolver": {"size": Vector2i(58, 30), "grip": Vector2(10, 21), "barrel_tip": Vector2(54, 11), "on_screen_length": 21.0},
-	"shotgun": {"size": Vector2i(108, 32), "grip": Vector2(24, 22), "barrel_tip": Vector2(104, 12), "on_screen_length": 40.0},
-	"double_barrel": {"size": Vector2i(950, 361), "grip": Vector2(242, 135), "barrel_tip": Vector2(946, 33), "on_screen_length": 84.0},
-	"double_barrel_reload": {"size": Vector2i(950, 361), "grip": Vector2(242, 135), "barrel_tip": Vector2(946, 33), "on_screen_length": 84.0},
-	"mp5": {"size": Vector2i(84, 28), "grip": Vector2(22, 22), "barrel_tip": Vector2(80, 10), "on_screen_length": 34.0},
+	"shotgun": {"size": Vector2i(108, 32), "grip": Vector2(24, 22), "barrel_tip": Vector2(104, 12), "on_screen_length": 56.0},
+	"double_barrel": {"size": Vector2i(950, 361), "grip": Vector2(242, 135), "barrel_tip": Vector2(946, 33), "on_screen_length": 92.0},
+	"double_barrel_reload": {"size": Vector2i(950, 361), "grip": Vector2(242, 135), "barrel_tip": Vector2(946, 33), "on_screen_length": 92.0},
+	"mp5": {"size": Vector2i(84, 28), "grip": Vector2(22, 22), "barrel_tip": Vector2(80, 10), "on_screen_length": 46.0},
 	## High-res chroma-keyed plate (tools/extract_uzi_sprite.py). Grip sits on
 	## the pistol-grip panel; mag hangs below the palm. Drawn ~1.45× the MP5
 	## so the compact SMG has real presence in Caleb's fist at Airline Dr.
 	"uzi": {"size": Vector2i(717, 559), "grip": Vector2(197, 270), "barrel_tip": Vector2(710, 109), "on_screen_length": 50.0},
-	"assault_rifle": {"size": Vector2i(96, 30), "grip": Vector2(22, 22), "barrel_tip": Vector2(92, 11), "on_screen_length": 38.0},
-	"m14": {"size": Vector2i(1198, 230), "grip": Vector2(254, 148), "barrel_tip": Vector2(1194, 56), "on_screen_length": 54.0, "illustrated": true},
+	"assault_rifle": {"size": Vector2i(96, 30), "grip": Vector2(22, 22), "barrel_tip": Vector2(92, 11), "on_screen_length": 54.0},
+	"m14": {"size": Vector2i(1198, 230), "grip": Vector2(254, 148), "barrel_tip": Vector2(1194, 56), "on_screen_length": 64.0, "illustrated": true},
 	"baseball_bat": {"size": Vector2i(84, 24), "grip": Vector2(16, 12), "barrel_tip": Vector2(80, 12), "on_screen_length": 35.0},
-	"chainsaw": {"size": Vector2i(92, 34), "grip": Vector2(10, 22), "barrel_tip": Vector2(88, 14), "on_screen_length": 38.0},
-	"chainsaw_buzz": {"size": Vector2i(92, 34), "grip": Vector2(10, 22), "barrel_tip": Vector2(88, 14), "on_screen_length": 38.0},
-	"crossbow": {"size": Vector2i(754, 216), "grip": Vector2(252, 175), "barrel_tip": Vector2(745, 73), "on_screen_length": 56.0},
+	"chainsaw": {"size": Vector2i(92, 34), "grip": Vector2(10, 22), "barrel_tip": Vector2(88, 14), "on_screen_length": 52.0},
+	"chainsaw_buzz": {"size": Vector2i(92, 34), "grip": Vector2(10, 22), "barrel_tip": Vector2(88, 14), "on_screen_length": 52.0},
+	"crossbow": {"size": Vector2i(754, 216), "grip": Vector2(252, 175), "barrel_tip": Vector2(745, 73), "on_screen_length": 62.0},
 	"grenade": {"size": Vector2i(64, 80), "grip": Vector2(32, 58), "barrel_tip": Vector2(32, 10), "on_screen_length": 26.0},
 }
 
@@ -195,6 +198,10 @@ static func weapon_spec(id: String) -> Dictionary:
 		return WEAPON_SPEC["chainsaw"]
 	if id.begins_with("crossbow"):
 		return WEAPON_SPEC["crossbow"]
+	if id == "pistol" or id.begins_with("pistol_reload"):
+		var pistol_illustrated := _pistol_illustrated_spec()
+		if not pistol_illustrated.is_empty():
+			return pistol_illustrated
 	if id == "luger_p08":
 		var illustrated := _luger_illustrated_spec()
 		if not illustrated.is_empty():
@@ -228,6 +235,31 @@ static func _luger_illustrated_spec() -> Dictionary:
 	if img:
 		spec["size"] = Vector2i(img.get_width(), img.get_height())
 	_luger_spec_cache = spec
+	return spec
+
+
+static func pistol_is_illustrated() -> bool:
+	return FileAccess.file_exists(PISTOL_ILLUSTRATED_PATH) or ResourceLoader.exists(PISTOL_ILLUSTRATED_PATH)
+
+
+static func _pistol_illustrated_spec() -> Dictionary:
+	if not _pistol_spec_cache.is_empty():
+		return _pistol_spec_cache
+	if not pistol_is_illustrated():
+		return {}
+	var spec: Dictionary = WEAPON_SPEC["pistol"].duplicate()
+	if FileAccess.file_exists(PISTOL_SPEC_PATH):
+		var parsed = JSON.parse_string(FileAccess.get_file_as_string(PISTOL_SPEC_PATH))
+		if parsed is Dictionary:
+			var sz = parsed.get("size", [56, 28])
+			spec["size"] = Vector2i(int(sz[0]), int(sz[1]))
+			var g = parsed.get("grip", [12.0, 20.0])
+			spec["grip"] = Vector2(float(g[0]), float(g[1]))
+			var tip = parsed.get("barrel_tip", [54.0, 10.0])
+			spec["barrel_tip"] = Vector2(float(tip[0]), float(tip[1]))
+			spec["on_screen_length"] = float(parsed.get("on_screen_length", 30.0))
+	spec["illustrated"] = true
+	_pistol_spec_cache = spec
 	return spec
 
 
@@ -301,6 +333,8 @@ static func illustrated_weapon_path(id: String) -> String:
 		return "res://assets/sprites/weapons/%s.png" % id
 	if id == "crossbow" or id.begins_with("crossbow"):
 		return "res://assets/sprites/weapons/%s.png" % id
+	if id == "pistol" or id.begins_with("pistol_reload"):
+		return "res://assets/sprites/weapons/%s.png" % id
 	if id == "grenade":
 		return "res://assets/sprites/weapons/grenade.png"
 	return ""
@@ -345,12 +379,37 @@ static func illustrated_visual_id(weapon_id: String, pose: String) -> String:
 	return weapon_id
 
 
+static func weapon_has_reload_frames(id: String) -> bool:
+	return id == "crossbow" or id == "pistol"
+
+
+static func reload_frame_count(id: String) -> int:
+	if id == "crossbow" or id == "pistol":
+		return 4
+	return 0
+
+
+static func reload_frame_index(id: String, progress: float) -> int:
+	var n := reload_frame_count(id)
+	if n <= 0:
+		return 0
+	return clampi(int(floor(clampf(progress, 0.0, 0.999) * float(n))), 0, n - 1)
+
+
 static func crossbow_reload_frame(progress: float) -> int:
-	return clampi(int(floor(clampf(progress, 0.0, 0.999) * 4.0)), 0, 3)
+	return reload_frame_index("crossbow", progress)
 
 
 static func crossbow_reload_frame_count() -> int:
-	return 4
+	return reload_frame_count("crossbow")
+
+
+static func pistol_reload_frame(progress: float) -> int:
+	return reload_frame_index("pistol", progress)
+
+
+static func pistol_reload_frame_count() -> int:
+	return reload_frame_count("pistol")
 
 
 static func _load_png(path: String) -> Texture2D:
@@ -370,9 +429,9 @@ static func weapon_texture(id: String, buzzing: bool = false, reload_progress: f
 	if buzzing and (id == "chainsaw" or id == "chainsaw_buzz"):
 		key = "chainsaw_buzz"
 	var reload_frame := -1
-	if id == "crossbow" and reload_progress >= 0.0:
-		reload_frame = crossbow_reload_frame(reload_progress)
-		key = "crossbow_reload_%d" % reload_frame
+	if weapon_has_reload_frames(id) and reload_progress >= 0.0:
+		reload_frame = reload_frame_index(id, reload_progress)
+		key = "%s_reload_%d" % [id, reload_frame]
 	if _weapon_cache.has(key):
 		return _weapon_cache[key]
 	var illustrated_path := illustrated_weapon_path(key)
@@ -431,6 +490,8 @@ static func weapon_texture(id: String, buzzing: bool = false, reload_progress: f
 				var t: float = crank[clampi(reload_frame, 0, crank.size() - 1)]
 				var nock := reload_frame >= 3
 				_draw_crossbow(img, t, nock, reload_frame)
+			elif key.begins_with("pistol_reload_"):
+				_draw_pistol(img, clampi(reload_frame, 0, 3))
 			else:
 				_draw_pistol(img)
 	var tex := ImageTexture.create_from_image(img)
@@ -1548,7 +1609,7 @@ static func _draw_luger(img: Image) -> void:
 	_rect(img, 26, 10, 6, 3, Color(0.08, 0.08, 0.09, 1))
 
 
-static func _draw_pistol(img: Image) -> void:
+static func _draw_pistol(img: Image, reload_frame: int = -1) -> void:
 	var outline := Color(0.07, 0.06, 0.05, 1)
 	var steel := Color(0.42, 0.44, 0.48, 1)
 	var steel_d := Color(0.22, 0.23, 0.26, 1)
@@ -1557,25 +1618,30 @@ static func _draw_pistol(img: Image) -> void:
 	var grip := Color(0.32, 0.2, 0.12, 1)
 	var grip_h := Color(0.46, 0.3, 0.16, 1)
 	var guard := Color(0.16, 0.16, 0.18, 1)
+	var slide_dx := 0
+	if reload_frame == 3:
+		slide_dx = -8
 	# Outline silhouette.
-	_rect(img, 9, 3, 38, 12, outline)
+	_rect(img, 9 + slide_dx, 3, 38, 12, outline)
 	_rect(img, 44, 6, 11, 8, outline)
 	_rect(img, 3, 11, 16, 16, outline)
 	_rect(img, 13, 12, 14, 12, outline)
 	# Metallic slide with rear serrations and top highlight.
-	_rect(img, 10, 4, 36, 10, slide)
-	_rect(img, 10, 4, 36, 3, steel_h)
-	_rect(img, 10, 12, 36, 2, steel_d)
+	_rect(img, 10 + slide_dx, 4, 36, 10, slide)
+	_rect(img, 10 + slide_dx, 4, 36, 3, steel_h)
+	_rect(img, 10 + slide_dx, 12, 36, 2, steel_d)
 	for i in range(6):
-		_rect(img, 12 + i * 2, 6, 1, 6, steel_d)
+		_rect(img, 12 + slide_dx + i * 2, 6, 1, 6, steel_d)
 	# Barrel + front sight.
 	_rect(img, 45, 7, 9, 6, steel_d)
 	_rect(img, 45, 7, 9, 2, steel)
 	_rect(img, 51, 5, 3, 3, steel_h)
 	_rect(img, 52, 8, 2, 3, Color(0.1, 0.1, 0.12, 1))
+	if reload_frame == 3:
+		_rect(img, 38, 8, 8, 4, steel_h)
 	# Rear sight.
-	_rect(img, 12, 3, 5, 3, steel_d)
-	_rect(img, 13, 3, 3, 2, steel_h)
+	_rect(img, 12 + slide_dx, 3, 5, 3, steel_d)
+	_rect(img, 13 + slide_dx, 3, 3, 2, steel_h)
 	# Frame / trigger guard / trigger.
 	_rect(img, 16, 13, 16, 3, steel)
 	_rect(img, 15, 14, 13, 9, outline)
@@ -1589,6 +1655,16 @@ static func _draw_pistol(img: Image) -> void:
 	_rect(img, 7, 21, 10, 5, grip.darkened(0.16))
 	_rect(img, 6, 14, 2, 11, grip_h)
 	_rect(img, 8, 24, 8, 2, outline)
+	# Reload beats: empty well, dropping mag, inserting mag.
+	if reload_frame == 0 or reload_frame == 1:
+		_rect(img, 7, 16, 8, 10, Color(0.08, 0.06, 0.05, 1))
+		var mag_y := 22 if reload_frame == 0 else 26
+		var mag_x := 6 if reload_frame == 0 else 10
+		_rect(img, mag_x, mag_y, 6, 8, steel_d)
+		_rect(img, mag_x + 1, mag_y + 6, 4, 2, steel)
+	elif reload_frame == 2:
+		_rect(img, 6, 20, 7, 8, steel_d)
+		_rect(img, 7, 26, 5, 2, steel_h)
 
 
 static func _draw_mosin_nagant(img: Image) -> void:

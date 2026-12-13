@@ -52,6 +52,15 @@ var ground_shadow: Sprite2D
 @onready var sprite: AnimatedSprite2D = $Sprite
 @onready var shoulder_pivot: Node2D = $ShoulderPivot
 @onready var arm_sprite: Sprite2D = $ShoulderPivot/Arm
+var arm_clip: Polygon2D
+@onready var support_shoulder_pivot: Node2D = get_node_or_null("SupportShoulderPivot")
+@onready var support_arm_sprite: Sprite2D = get_node_or_null("SupportShoulderPivot/Arm")
+var firing_upper: Sprite2D
+var firing_forearm: Sprite2D
+var firing_hand: Sprite2D
+var support_upper: Sprite2D
+var support_forearm: Sprite2D
+var support_hand: Sprite2D
 @onready var muzzle: Marker2D = $Muzzle
 @onready var weapon_sprite: Sprite2D = $Muzzle/WeaponSprite
 @onready var flash: Sprite2D = $Muzzle/WeaponSprite/Flash
@@ -171,6 +180,11 @@ func visual_aim_angle() -> float:
 
 func _reload_frame_index() -> int:
 	var from_progress := clampi(int(floor(reload_progress() * 4.0)), 0, 3)
+	## Overlay reload plates (pistol mag-swap / slide-rack) follow the ammo
+	## clock, not the body clip — otherwise the support hand stays on mag-out
+	## while the gun is already racking.
+	if SpriteFactory.weapon_has_reload_frames(equipped_weapon_id()):
+		return from_progress
 	if sprite == null or sprite.sprite_frames == null:
 		return from_progress
 	var clip := str(sprite.animation)
@@ -215,7 +229,8 @@ func grip_hand_local() -> Vector2:
 		vis,
 		reload_progress(),
 		_reload_frame_index(),
-		_walk_phase() if pose == WeaponGrip.POSE_AIM else 0.0
+		_walk_phase() if pose == WeaponGrip.POSE_AIM else 0.0,
+		equipped_weapon_id()
 	)
 
 
@@ -233,6 +248,69 @@ func is_weapon_grip_aligned() -> bool:
 	if weapon_sprite == null or not weapon_sprite.visible or weapon_sprite.modulate.a < 0.5:
 		return false
 	return WeaponGrip.aligned(grip_hand_local(), weapon_grip_local())
+
+
+func uses_support_arm() -> bool:
+	return is_convict() and WeaponGrip.uses_support_arm(equipped_weapon_id())
+
+
+func uses_segmented_arms() -> bool:
+	return is_convict() and WeaponGrip.uses_segmented_arms(equipped_weapon_id())
+
+
+func _far_shoulder_local() -> Vector2:
+	if anim_sm == null:
+		return _shoulder_local() + Vector2(8.0, 6.0)
+	var clip := ""
+	var frame := 0
+	if sprite:
+		clip = str(sprite.animation)
+		frame = int(sprite.frame)
+	return SurvivorAnimationLibrary.far_shoulder_offset(
+		anim_sm.profile_id,
+		anim_sm.facing_left,
+		_arm_scale(),
+		anim_sm.weapon_category,
+		clip,
+		frame
+	)
+
+
+func support_palm_local() -> Vector2:
+	var pose := current_weapon_pose()
+	var left := ShootingFeel.aiming_left(aim_angle)
+	var ang := WeaponGrip.weapon_angle(
+		pose, visual_aim_angle(), left, reload_progress(), _reload_frame_index(), equipped_weapon_id()
+	)
+	return WeaponGrip.support_palm_local(
+		grip_hand_local(),
+		equipped_weapon_id(),
+		left,
+		_arm_scale(),
+		ang,
+		pose,
+		reload_progress(),
+		_reload_frame_index()
+	)
+
+
+func support_alignment_error() -> float:
+	if uses_segmented_arms() and support_hand != null and support_hand.visible:
+		return support_hand.position.distance_to(support_palm_local())
+	if support_shoulder_pivot == null or support_arm_sprite == null:
+		return 999.0
+	var palm_scale := _palm_scale() * (support_arm_sprite.scale.x / maxf(SurvivorAnimationLibrary.ARM_OVERLAY_SCALE, 0.001))
+	var rest: Vector2 = (WeaponGrip.ARM_PALM_PX - SurvivorAnimationLibrary.ARM_PIVOT_PX) * palm_scale
+	var hand: Vector2 = support_shoulder_pivot.position + rest.rotated(support_shoulder_pivot.rotation)
+	return hand.distance_to(support_palm_local())
+
+
+func is_support_arm_aligned() -> bool:
+	if not uses_support_arm():
+		return true
+	if support_shoulder_pivot == null or not support_shoulder_pivot.visible:
+		return false
+	return support_alignment_error() <= WeaponGrip.GRIP_TOLERANCE_PX
 
 
 func is_ankle_light_on() -> bool:
@@ -801,10 +879,13 @@ func refresh_weapon_visual() -> void:
 	if not is_continuous_melee_equipped():
 		set_holding_attack(false)
 	if weapon_sprite:
-		if wid == "crossbow" and reload_left > 0.0:
+		if SpriteFactory.weapon_has_reload_frames(wid) and reload_left > 0.0:
 			weapon_sprite.texture = SpriteFactory.weapon_texture(wid, false, reload_progress())
 		else:
-			weapon_sprite.texture = SpriteFactory.weapon_texture(wid, holding_attack and wid == "chainsaw")
+			weapon_sprite.texture = SpriteFactory.weapon_texture(
+				SpriteFactory.illustrated_visual_id(wid, current_weapon_pose()),
+				holding_attack and wid == "chainsaw"
+			)
 		weapon_sprite.texture_filter = SpriteFactory.weapon_texture_filter(wid)
 	if flash and flash.texture == null:
 		flash.texture = SpriteFactory.muzzle_flash_texture()
@@ -857,7 +938,7 @@ func _orient_weapon() -> void:
 	var progress := reload_progress()
 	_weapon_tucked = reload_left > 0.0 and SurvivorAnimationLibrary.reload_weapon_hidden(progress)
 	var pose := current_weapon_pose()
-	var pose_angle := WeaponGrip.weapon_angle(pose, visual_aim_angle(), left, progress, _reload_frame_index())
+	var pose_angle := WeaponGrip.weapon_angle(pose, visual_aim_angle(), left, progress, _reload_frame_index(), wid)
 	_apply_aim_arms()
 	if muzzle:
 		muzzle.rotation = pose_angle
@@ -868,17 +949,19 @@ func _orient_weapon() -> void:
 		var buzzing := holding_attack and is_continuous_melee_equipped()
 		if wid == "chainsaw" or wid == "chainsaw_buzz":
 			weapon_sprite.texture = SpriteFactory.weapon_texture("chainsaw", buzzing)
-		elif wid == "crossbow":
-			if reload_left > 0.0:
-				weapon_sprite.texture = SpriteFactory.weapon_texture("crossbow", false, progress)
-			else:
-				weapon_sprite.texture = SpriteFactory.weapon_texture("crossbow")
+		elif SpriteFactory.weapon_has_reload_frames(wid):
+			var rp := progress if reload_left > 0.0 else -1.0
+			weapon_sprite.texture = SpriteFactory.weapon_texture(wid, false, rp)
+		else:
+			weapon_sprite.texture = SpriteFactory.weapon_texture(
+				SpriteFactory.illustrated_visual_id(wid, pose), buzzing
+			)
 		weapon_sprite.texture_filter = SpriteFactory.weapon_texture_filter(wid)
 		WeaponGrip.seat_overlay(weapon_sprite, wid, left, melee_swing_rotation() if melee else 0.0, _arm_scale())
 		if buzzing:
 			buzz_phase += 0.55
 			weapon_sprite.position = Vector2(sin(buzz_phase * 9.0) * 0.6, cos(buzz_phase * 13.0) * 0.4)
-		weapon_sprite.z_index = 5 if melee else 4
+		weapon_sprite.z_index = 5 if melee else WeaponGrip.weapon_overlay_z(wid)
 		## Hurt / death hide the overlay sleeve — the gun must go with it.
 		if anim_sm and (anim_sm.locked or not anim_sm.uses_aim_arms()):
 			weapon_sprite.visible = false
@@ -1232,15 +1315,66 @@ func _apply_muzzle() -> void:
 	_orient_weapon()
 
 
+func _ensure_arm_clip() -> void:
+	if uses_segmented_arms():
+		if arm_clip:
+			arm_clip.clip_children = CanvasItem.CLIP_CHILDREN_DISABLED
+			arm_clip.visible = false
+		if shoulder_pivot and shoulder_pivot.get_parent() != self:
+			shoulder_pivot.reparent(self)
+		return
+	if arm_clip == null:
+		arm_clip = get_node_or_null("ArmClip") as Polygon2D
+	if arm_clip == null:
+		arm_clip = Polygon2D.new()
+		arm_clip.name = "ArmClip"
+		arm_clip.z_as_relative = true
+		arm_clip.position = Vector2.ZERO
+		arm_clip.scale = Vector2.ONE
+		add_child(arm_clip)
+	arm_clip.clip_children = CanvasItem.CLIP_CHILDREN_ONLY
+	arm_clip.color = Color(1, 1, 1, 1)
+	arm_clip.visible = true
+	if shoulder_pivot and shoulder_pivot.get_parent() != arm_clip:
+		shoulder_pivot.reparent(arm_clip)
+
+
+func _update_arm_clip(facing_left: bool) -> void:
+	if arm_clip == null:
+		return
+	## Identity transform so child arm positions stay player-local. The
+	## polygon cuts the tucked sleeve before it paints out the back.
+	arm_clip.position = Vector2.ZERO
+	arm_clip.scale = Vector2.ONE
+	var back := 14.0
+	if facing_left:
+		arm_clip.polygon = PackedVector2Array([
+			Vector2(-280.0, -260.0),
+			Vector2(back, -260.0),
+			Vector2(back, 50.0),
+			Vector2(-280.0, 50.0),
+		])
+	else:
+		arm_clip.polygon = PackedVector2Array([
+			Vector2(-back, -260.0),
+			Vector2(280.0, -260.0),
+			Vector2(280.0, 50.0),
+			Vector2(-back, 50.0),
+		])
+
+
 func _ensure_arm_nodes() -> void:
 	if shoulder_pivot == null:
 		shoulder_pivot = get_node_or_null("ShoulderPivot")
+		if shoulder_pivot == null and arm_clip:
+			shoulder_pivot = arm_clip.get_node_or_null("ShoulderPivot")
 	if shoulder_pivot == null:
 		shoulder_pivot = Node2D.new()
 		shoulder_pivot.name = "ShoulderPivot"
-		shoulder_pivot.z_index = 2
+		shoulder_pivot.z_index = WeaponGrip.FIRING_ARM_Z
 		shoulder_pivot.z_as_relative = true
 		add_child(shoulder_pivot)
+	_ensure_arm_clip()
 	if arm_sprite == null:
 		arm_sprite = shoulder_pivot.get_node_or_null("Arm")
 	if arm_sprite == null:
@@ -1249,6 +1383,23 @@ func _ensure_arm_nodes() -> void:
 		arm_sprite.centered = true
 		arm_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 		shoulder_pivot.add_child(arm_sprite)
+	if support_shoulder_pivot == null:
+		support_shoulder_pivot = get_node_or_null("SupportShoulderPivot")
+	if support_shoulder_pivot == null:
+		support_shoulder_pivot = Node2D.new()
+		support_shoulder_pivot.name = "SupportShoulderPivot"
+		support_shoulder_pivot.z_index = WeaponGrip.SUPPORT_ARM_Z
+		support_shoulder_pivot.z_as_relative = true
+		add_child(support_shoulder_pivot)
+		move_child(support_shoulder_pivot, 0)
+	if support_arm_sprite == null:
+		support_arm_sprite = support_shoulder_pivot.get_node_or_null("Arm")
+	if support_arm_sprite == null:
+		support_arm_sprite = Sprite2D.new()
+		support_arm_sprite.name = "Arm"
+		support_arm_sprite.centered = true
+		support_arm_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		support_shoulder_pivot.add_child(support_arm_sprite)
 
 
 func _arm_scale() -> float:
@@ -1393,33 +1544,188 @@ func _refresh_ankle_visual() -> void:
 		ankle_glow.scale = Vector2(1.6, 1.6) if blink_on else Vector2(1.0, 1.0)
 
 
+func _ensure_segment_sprite(existing: Sprite2D, node_name: String, z: int) -> Sprite2D:
+	var spr := existing
+	if spr == null:
+		spr = get_node_or_null(node_name) as Sprite2D
+	if spr == null:
+		spr = Sprite2D.new()
+		spr.name = node_name
+		spr.centered = true
+		spr.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		spr.z_as_relative = true
+		add_child(spr)
+	spr.z_index = z
+	return spr
+
+
+func _ensure_segment_nodes() -> void:
+	firing_upper = _ensure_segment_sprite(firing_upper, "FiringUpper", WeaponGrip.SEG_UPPER_Z)
+	firing_forearm = _ensure_segment_sprite(firing_forearm, "FiringForearm", WeaponGrip.SEG_FOREARM_Z)
+	firing_hand = _ensure_segment_sprite(firing_hand, "FiringHand", WeaponGrip.FIRING_ARM_FOREND_Z)
+	support_upper = _ensure_segment_sprite(support_upper, "SupportUpper", WeaponGrip.SEG_UPPER_Z)
+	support_forearm = _ensure_segment_sprite(support_forearm, "SupportForearm", WeaponGrip.SEG_FOREARM_Z)
+	support_hand = _ensure_segment_sprite(support_hand, "SupportHand", WeaponGrip.SUPPORT_FOREND_Z)
+
+
+func _set_segment_visible(show: bool) -> void:
+	for spr in [firing_upper, firing_forearm, firing_hand, support_upper, support_forearm, support_hand]:
+		if spr:
+			spr.visible = show
+
+
+func _seat_arm_bone(
+	spr: Sprite2D,
+	tex: Texture2D,
+	pivot_world: Vector2,
+	tip_world: Vector2,
+	pivot_px: Vector2,
+	z: int,
+	rest_bone_px: float = 0.0,
+	uniform: bool = false
+) -> void:
+	if spr == null or tex == null:
+		return
+	spr.texture = tex
+	spr.centered = true
+	spr.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	spr.visible = true
+	spr.z_index = z
+	spr.flip_h = false
+	spr.flip_v = false
+	var sz := tex.get_size()
+	spr.offset = sz * 0.5 - pivot_px
+	spr.position = pivot_world
+	var delta := tip_world - pivot_world
+	if delta.length_squared() > 0.01:
+		spr.rotation = delta.angle() - PI
+	else:
+		spr.rotation = 0.0
+	var sc := _palm_scale()
+	if uniform or rest_bone_px <= 0.001:
+		spr.scale = Vector2(sc, sc)
+	else:
+		spr.scale = Vector2(delta.length() / rest_bone_px, sc)
+
+
+func _apply_segmented_arms(aim_ang: float, show: bool) -> void:
+	_ensure_segment_nodes()
+	if not show or not uses_segmented_arms():
+		_set_segment_visible(false)
+		return
+	var palm_s := _palm_scale()
+	var fire_upper_len := WeaponGrip.segment_fire_upper_len(palm_s)
+	var fire_lower_len := WeaponGrip.segment_fire_lower_len(palm_s)
+	var support_upper_len := WeaponGrip.segment_upper_len(palm_s)
+	var support_lower_len := WeaponGrip.segment_lower_len(palm_s)
+	var hand_len := WeaponGrip.SEG_HAND_PX * palm_s
+	var fire_shoulder := _shoulder_local()
+	var fire_palm := grip_hand_local()
+	var fire_elbow := WeaponGrip.ik_elbow(fire_shoulder, fire_palm, fire_upper_len, fire_lower_len, true)
+	var to_fire := fire_elbow - fire_palm
+	var fire_wrist := fire_palm + (to_fire.normalized() if to_fire.length_squared() > 0.01 else Vector2(1, 0)) * hand_len
+	var support_shoulder := _far_shoulder_local()
+	var support_palm := support_palm_local()
+	var support_elbow := WeaponGrip.ik_elbow(support_shoulder, support_palm, support_upper_len, support_lower_len, true)
+	var to_sup := support_elbow - support_palm
+	var support_wrist := support_palm + (to_sup.normalized() if to_sup.length_squared() > 0.01 else Vector2(1, 0)) * hand_len
+	var muzzle_tip := fire_palm + Vector2.from_angle(aim_ang) * 10.0
+	var upper_tex := SurvivorAnimationLibrary.arm_segment_texture("upper")
+	var forearm_tex := SurvivorAnimationLibrary.arm_segment_texture("forearm")
+	var hand_tex := SurvivorAnimationLibrary.arm_segment_texture("hand")
+	_seat_arm_bone(firing_upper, upper_tex, fire_shoulder, fire_elbow, WeaponGrip.SEG_UPPER_PIVOT, WeaponGrip.SEG_UPPER_Z, WeaponGrip.SEG_UPPER_PX)
+	_seat_arm_bone(firing_forearm, forearm_tex, fire_elbow, fire_wrist, WeaponGrip.SEG_FOREARM_PIVOT, WeaponGrip.SEG_FOREARM_Z, WeaponGrip.SEG_FOREARM_PX)
+	_seat_arm_bone(firing_hand, hand_tex, fire_palm, muzzle_tip, WeaponGrip.SEG_HAND_PALM, WeaponGrip.FIRING_ARM_FOREND_Z, 0.0, true)
+	_seat_arm_bone(support_upper, upper_tex, support_shoulder, support_elbow, WeaponGrip.SEG_UPPER_PIVOT, WeaponGrip.SEG_UPPER_Z, WeaponGrip.SEG_UPPER_PX)
+	_seat_arm_bone(support_forearm, forearm_tex, support_elbow, support_wrist, WeaponGrip.SEG_FOREARM_PIVOT, WeaponGrip.SEG_FOREARM_Z, WeaponGrip.SEG_FOREARM_PX)
+	_seat_arm_bone(support_hand, hand_tex, support_palm, muzzle_tip, WeaponGrip.SEG_HAND_PALM, WeaponGrip.SUPPORT_FOREND_Z, 0.0, true)
+
+
 func _apply_aim_arms() -> void:
 	_ensure_arm_nodes()
 	if shoulder_pivot == null or arm_sprite == null:
 		return
 	var show := anim_sm != null and anim_sm.uses_aim_arms()
-	shoulder_pivot.visible = show
-	if not show:
-		return
-	var cat := anim_sm.weapon_category
+	var segmented := uses_segmented_arms()
+	var pose := current_weapon_pose()
+	var left := ShootingFeel.aiming_left(aim_angle)
+	var ang := WeaponGrip.weapon_angle(pose, visual_aim_angle(), left, reload_progress(), _reload_frame_index(), equipped_weapon_id())
+	_ensure_arm_clip()
+	_update_arm_clip(left)
+	if arm_clip:
+		arm_clip.z_index = WeaponGrip.firing_arm_z(equipped_weapon_id())
+		if segmented:
+			arm_clip.clip_children = CanvasItem.CLIP_CHILDREN_DISABLED
+			arm_clip.visible = false
+	var cat := anim_sm.weapon_category if anim_sm else ""
 	var tex := SurvivorAnimationLibrary.arm_texture(cat, anim_sm.profile_id if anim_sm else character_id)
 	if tex:
 		arm_sprite.texture = tex
 	arm_sprite.offset = SurvivorAnimationLibrary.arm_sprite_offset()
 	arm_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	var s := _arm_scale()
-	shoulder_pivot.position = _shoulder_local()
-	var pose := current_weapon_pose()
-	var left := ShootingFeel.aiming_left(aim_angle)
-	var ang := WeaponGrip.weapon_angle(pose, visual_aim_angle(), left, reload_progress(), _reload_frame_index())
+	## Ghost pivot always tracks the gun so recoil/reload tests stay valid.
+	## Segmented long guns hide the straight overlay and draw bones instead.
+	shoulder_pivot.visible = show
+	shoulder_pivot.position = _shoulder_local() + (
+		Vector2.ZERO if segmented else WeaponGrip.firing_arm_pivot_nudge(ang, _palm_scale(), equipped_weapon_id())
+	)
 	shoulder_pivot.rotation = SurvivorAnimationLibrary.arm_rotation_for_aim(ang)
 	shoulder_pivot.scale = Vector2(s, s)
-	arm_sprite.scale = Vector2(
-		SurvivorAnimationLibrary.ARM_OVERLAY_SCALE,
-		SurvivorAnimationLibrary.ARM_OVERLAY_SCALE
-	)
+	shoulder_pivot.z_index = 0
+	arm_sprite.scale = WeaponGrip.firing_arm_overlay_scale(equipped_weapon_id())
 	arm_sprite.flip_h = false
 	arm_sprite.flip_v = false
+	arm_sprite.visible = show and not segmented
+	if segmented:
+		_apply_segmented_arms(ang, show)
+		_apply_support_arm()
+		return
+	_apply_segmented_arms(ang, false)
+	if not show:
+		_apply_support_arm()
+		return
+	_apply_support_arm()
+
+
+func _apply_support_arm() -> void:
+	_ensure_arm_nodes()
+	if support_shoulder_pivot == null or support_arm_sprite == null:
+		return
+	var show := uses_support_arm() and anim_sm != null and anim_sm.uses_aim_arms()
+	var segmented := uses_segmented_arms()
+	support_shoulder_pivot.visible = show
+	if support_arm_sprite:
+		support_arm_sprite.visible = show and not segmented
+	if not show:
+		return
+	var actor := _arm_scale()
+	var overlay := SurvivorAnimationLibrary.ARM_OVERLAY_SCALE
+	var palm_scale := overlay * maxf(actor, 0.01)
+	var rest_len := WeaponGrip.ARM_HAND_REACH_PX * palm_scale
+	var shoulder := _far_shoulder_local()
+	var target := support_palm_local()
+	var dist := shoulder.distance_to(target)
+	var stretch := clampf(
+		dist / maxf(rest_len, 0.001),
+		WeaponGrip.SUPPORT_STRETCH_MIN,
+		WeaponGrip.SUPPORT_STRETCH_MAX
+	)
+	support_shoulder_pivot.position = shoulder
+	support_shoulder_pivot.rotation = WeaponGrip.arm_rotation_to_palm(shoulder, target, palm_scale * stretch)
+	support_shoulder_pivot.scale = Vector2(actor, actor)
+	support_shoulder_pivot.z_index = WeaponGrip.support_arm_z(equipped_weapon_id())
+	if segmented:
+		return
+	var cat := anim_sm.weapon_category
+	var tex := SurvivorAnimationLibrary.arm_texture(cat, anim_sm.profile_id if anim_sm else character_id)
+	if tex:
+		support_arm_sprite.texture = tex
+	support_arm_sprite.offset = SurvivorAnimationLibrary.arm_sprite_offset()
+	support_arm_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	support_arm_sprite.flip_h = false
+	support_arm_sprite.flip_v = false
+	support_arm_sprite.scale = Vector2(overlay * stretch, overlay * stretch)
 
 
 func _maybe_sync_pose() -> void:

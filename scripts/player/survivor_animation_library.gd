@@ -356,9 +356,18 @@ const ARM_TEXTURES := {
 	LARGE_WEAPON: "res://assets/sprites/survivors/caleb_arm_large.png",
 	MELEE_WEAPON: "res://assets/sprites/survivors/caleb_arm_melee.png",
 }
+const ARM_SEGMENT_TEXTURES := {
+	"upper": "res://assets/sprites/survivors/caleb_arm_upper.png",
+	"forearm": "res://assets/sprites/survivors/caleb_arm_forearm.png",
+	"hand": "res://assets/sprites/survivors/caleb_arm_hand.png",
+}
 const ARM_PIVOT_PX := Vector2(90, 27)
 const ARM_TEX_SIZE := Vector2(96, 56)
 const ARM_PALM_PX := Vector2(8, 28)
+## Far (off) socket relative to the near shoulder in left-facing cell space.
+## Positive X is toward the back of the tank top. Kept modest so the
+## support palm can still IK onto a rifle forend without a rubber-arm stretch.
+const FAR_SHOULDER_DELTA_PX := Vector2(5, 5)
 ## Human-arm thickness relative to the 160px body cell. ShoulderPivot still
 ## carries the actor world scale (~2.28× on Airline Dr.). Weapons are a
 ## sibling of the overlay and use actor_scale only — never this factor —
@@ -431,6 +440,23 @@ static func shoulder_offset(character_id: String, facing_left: bool = true, scal
 	return Vector2(-mx, my)
 
 
+static func far_shoulder_px(character_id: String, category: String = SMALL_WEAPON, clip: String = "", frame: int = 0) -> Vector2:
+	return shoulder_px(character_id, category, clip, frame) + FAR_SHOULDER_DELTA_PX
+
+
+static func far_shoulder_offset(character_id: String, facing_left: bool = true, scale: float = -1.0, category: String = SMALL_WEAPON, clip: String = "", frame: int = 0) -> Vector2:
+	var meta := sheet_meta(character_id)
+	var s := scale if scale > 0.0 else world_scale_for(character_id)
+	var far := far_shoulder_px(character_id, category, clip, frame)
+	var foot_x := float(meta.get("foot_anchor_x_px", 90.0))
+	var ground_y := float(meta.get("ground_y_px", 148.0))
+	var mx := (far.x - foot_x) * s
+	var my := (far.y - ground_y) * s
+	if facing_left:
+		return Vector2(mx, my)
+	return Vector2(-mx, my)
+
+
 static func arm_reach_px(character_id: String) -> float:
 	var meta := sheet_meta(character_id)
 	return float(meta.get("arm_reach_px", 46.0))
@@ -454,6 +480,17 @@ static func arm_texture_path(category: String, character_id: String = "") -> Str
 static func arm_texture(category: String, character_id: String = "") -> Texture2D:
 	var path := arm_texture_path(category, character_id)
 	if ResourceLoader.exists(path):
+		return load(path) as Texture2D
+	return null
+
+
+static func arm_segment_path(part: String) -> String:
+	return str(ARM_SEGMENT_TEXTURES.get(part, ""))
+
+
+static func arm_segment_texture(part: String) -> Texture2D:
+	var path := arm_segment_path(part)
+	if path != "" and ResourceLoader.exists(path):
 		return load(path) as Texture2D
 	return null
 

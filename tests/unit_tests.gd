@@ -23,6 +23,7 @@ func run(args: PackedStringArray) -> void:
 	_test_shooting_feel()
 	await _test_weapon_tracers_and_silent_falloff()
 	await _test_pistol_visual_and_hunting_rifle()
+	await _test_convict_support_arm()
 	await _test_shots_pass_intact_barricade()
 	await _test_wave_zombies_use_updated_sheet()
 	_test_barricade_states()
@@ -1083,15 +1084,42 @@ func _test_pistol_visual_and_hunting_rifle() -> void:
 	)
 	_ok(
 		"rifle_model_longer_than_pistol",
-		rifle_tex != null and pistol_tex != null and rifle_tex.get_width() > pistol_tex.get_width() + 20,
-		"pistol=%s rifle=%s" % [pistol_tex.get_width() if pistol_tex else 0, rifle_tex.get_width() if rifle_tex else 0]
+		rifle_tex != null and pistol_tex != null
+		and SpriteFactory.weapon_on_screen_length("hunting_rifle")
+		> SpriteFactory.weapon_on_screen_length("pistol") + 8.0,
+		"pistol=%s rifle=%s" % [
+			SpriteFactory.weapon_on_screen_length("pistol"),
+			SpriteFactory.weapon_on_screen_length("hunting_rifle"),
+		]
 	)
 	var pistol_stats := _weapon_tex_stats(pistol_tex)
 	var rifle_stats := _weapon_tex_stats(rifle_tex)
 	_ok("pistol_has_crisp_detail", int(pistol_stats.get("colors", 0)) >= 8, str(pistol_stats))
 	_ok("pistol_has_outline", bool(pistol_stats.get("dark", false)))
 	_ok("pistol_has_metal", bool(pistol_stats.get("metal", false)))
-	_ok("pistol_points_right", float(pistol_stats.get("cx", 0.0)) > float(pistol_tex.get_width()) * 0.42, str(pistol_stats))
+	_ok("pistol_is_illustrated", SpriteFactory.pistol_is_illustrated())
+	_ok("pistol_linear_filter_spec", SpriteFactory.weapon_texture_filter("pistol") == CanvasItem.TEXTURE_FILTER_LINEAR)
+	_ok("pistol_reload_frames", SpriteFactory.pistol_reload_frame_count() == 4)
+	_ok("pistol_has_reload_frames_flag", SpriteFactory.weapon_has_reload_frames("pistol"))
+	var pistol_idle: Texture2D = SpriteFactory.weapon_texture("pistol")
+	var pistol_mag_out: Texture2D = SpriteFactory.weapon_texture("pistol", false, 0.12)
+	var pistol_mag_in: Texture2D = SpriteFactory.weapon_texture("pistol", false, 0.62)
+	var pistol_rack: Texture2D = SpriteFactory.weapon_texture("pistol", false, 0.88)
+	_ok("pistol_reload_visual_distinct", pistol_mag_out != pistol_idle and pistol_mag_out != pistol_mag_in and pistol_mag_in != pistol_rack)
+	_ok(
+		"pistol_reload_illustrated_res",
+		pistol_mag_out != null and pistol_mag_out.get_width() >= 400 and pistol_rack != null and pistol_rack.get_width() >= 400,
+		"w0=%s w3=%s" % [pistol_mag_out.get_width() if pistol_mag_out else 0, pistol_rack.get_width() if pistol_rack else 0]
+	)
+	_ok("pistol_reload_zero_green_fringe", pistol_idle != null and _image_has_no_green_fringe(pistol_idle.get_image()))
+	_ok("pistol_reload_stream_id", AudioDirector.reload_stream_id("pistol") == "reload_pistol")
+	_ok(
+		"pistol_points_right",
+		SpriteFactory.weapon_spec("pistol")["barrel_tip"].x
+		> SpriteFactory.weapon_spec("pistol")["grip"].x + 200.0
+		and float(pistol_stats.get("cx", 0.0)) > SpriteFactory.weapon_spec("pistol")["grip"].x,
+		str(pistol_stats)
+	)
 	_ok("rifle_has_wood", bool(rifle_stats.get("wood", false)), str(rifle_stats))
 	_ok("rifle_has_metal", bool(rifle_stats.get("metal", false)))
 	_ok(
@@ -1109,7 +1137,12 @@ func _test_pistol_visual_and_hunting_rifle() -> void:
 	)
 	_ok(
 		"rifle_barrel_long",
-		SpriteFactory.weapon_barrel_length("hunting_rifle") > SpriteFactory.weapon_barrel_length("pistol") + 20.0
+		SpriteFactory.weapon_on_screen_length("hunting_rifle")
+		> SpriteFactory.weapon_on_screen_length("pistol") + 8.0,
+		"rifle=%s pistol=%s" % [
+			SpriteFactory.weapon_on_screen_length("hunting_rifle"),
+			SpriteFactory.weapon_on_screen_length("pistol"),
+		]
 	)
 
 	GameState.reset_run_economy()
@@ -1139,7 +1172,7 @@ func _test_pistol_visual_and_hunting_rifle() -> void:
 	)
 	_ok(
 		"pistol_not_half_caleb",
-		pistol_px < caleb_h * 0.40 and pistol_px < 28.0,
+		pistol_px < caleb_h * 0.45 and pistol_px <= SpriteFactory.PISTOL_ON_SCREEN_MAX,
 		"px=%s caleb=%s" % [pistol_px, caleb_h]
 	)
 	_ok(
@@ -1180,7 +1213,7 @@ func _test_pistol_visual_and_hunting_rifle() -> void:
 	)
 	_ok(
 		"rifle_display_scale_down",
-		SpriteFactory.weapon_display_scale("hunting_rifle") < 0.50,
+		SpriteFactory.weapon_display_scale("hunting_rifle") <= 0.55,
 		"scale=%s" % SpriteFactory.weapon_display_scale("hunting_rifle")
 	)
 	_ok("rifle_aim_right_upright", player.weapon_sprite.scale.y > 0.0)
@@ -1190,7 +1223,7 @@ func _test_pistol_visual_and_hunting_rifle() -> void:
 	for other_id in ["revolver", "shotgun", "mp5", "uzi", "assault_rifle", "baseball_bat", "chainsaw"]:
 		var drawn: Vector2 = SpriteFactory.weapon_drawn_size(other_id)
 		var min_w := SpriteFactory.UZI_ON_SCREEN_MIN if other_id == "uzi" else 16.0
-		var max_w := SpriteFactory.UZI_ON_SCREEN_MAX if other_id == "uzi" else 46.0
+		var max_w := SpriteFactory.UZI_ON_SCREEN_MAX if other_id == "uzi" else 60.0
 		_ok(
 			"weapon_proportional:" + other_id,
 			drawn.x >= min_w and drawn.x <= max_w and drawn.x < caleb_h * 0.70,
@@ -1215,6 +1248,46 @@ func _test_pistol_visual_and_hunting_rifle() -> void:
 	_ok("pistol_fires_for_kick", player._try_shoot())
 	_ok("pistol_recoil_kickback", player.recoil_kick > kick0, "kick=%s" % player.recoil_kick)
 	_ok("pistol_flash_on_fire", player.muzzle_flash > 0.0 and player.flash != null and player.flash.visible)
+	GameState.ensure_player(1).mag = 0
+	player.reload_left = 0.0
+	AudioDirector.last_played_id = "sentinel"
+	_ok("pistol_reload_starts", player.request_reload())
+	_ok("pistol_reload_sfx", AudioDirector.last_played_id == "reload_pistol", "played=%s" % AudioDirector.last_played_id)
+	player._update_anim(0.016)
+	player._orient_weapon()
+	_ok("pistol_reload_state", player.anim_sm != null and str(player.anim_sm.current_state()) == "reload")
+	var pistol_w: WeaponData = Catalog.get_weapon("pistol")
+	player.reload_left = pistol_w.reload_seconds * (1.0 - 0.12)
+	player._orient_weapon()
+	_ok(
+		"pistol_reload_mag_out_visual",
+		player.weapon_sprite != null and player.weapon_sprite.texture == SpriteFactory.weapon_texture("pistol", false, 0.12)
+	)
+	player.reload_left = pistol_w.reload_seconds * (1.0 - 0.62)
+	player._orient_weapon()
+	_ok(
+		"pistol_reload_mag_in_visual",
+		player.weapon_sprite != null and player.weapon_sprite.texture == SpriteFactory.weapon_texture("pistol", false, 0.62)
+	)
+	player.reload_left = pistol_w.reload_seconds * (1.0 - 0.88)
+	player._orient_weapon()
+	_ok(
+		"pistol_reload_slide_rack_visual",
+		player.weapon_sprite != null and player.weapon_sprite.texture == SpriteFactory.weapon_texture("pistol", false, 0.88)
+	)
+	_ok("pistol_reload_grip_aligned", player.is_weapon_grip_aligned(), "err=%s" % player.grip_alignment_error())
+	_ok(
+		"pistol_reload_linear",
+		player.weapon_sprite != null and player.weapon_sprite.texture_filter == CanvasItem.TEXTURE_FILTER_LINEAR
+	)
+	player.abort_reload()
+	player.reload_left = 0.0
+	player._orient_weapon()
+	_ok(
+		"pistol_reload_returns_to_aim",
+		player.weapon_sprite != null and player.weapon_sprite.texture == SpriteFactory.weapon_texture("pistol")
+	)
+	_ok("pistol_support_arm_flag", WeaponGrip.uses_support_arm("pistol") and WeaponGrip.support_style("pistol") == "wrap")
 	player.queue_free()
 	await get_tree().process_frame
 
@@ -1410,6 +1483,263 @@ func _test_pistol_visual_and_hunting_rifle() -> void:
 	await get_tree().process_frame
 
 
+func _test_convict_support_arm() -> void:
+	_ok("support_none_grenade", not WeaponGrip.uses_support_arm("grenade") and WeaponGrip.support_style("grenade") == "none")
+	_ok("support_none_uzi", not WeaponGrip.uses_support_arm("uzi"))
+	_ok("support_none_luger", not WeaponGrip.uses_support_arm("luger_p08"))
+	_ok("support_none_revolver", not WeaponGrip.uses_support_arm("revolver"))
+	_ok("support_pistol_wrap", WeaponGrip.uses_support_arm("pistol") and WeaponGrip.support_style("pistol") == "wrap")
+	_ok("support_ar_forend", WeaponGrip.uses_support_arm("assault_rifle") and WeaponGrip.support_style("assault_rifle") == "forend")
+	_ok("support_shotgun_forend", WeaponGrip.uses_support_arm("shotgun") and WeaponGrip.support_style("shotgun") == "forend")
+	var wrap_off: Vector2 = WeaponGrip.support_rest_offset("pistol")
+	var ar_off: Vector2 = WeaponGrip.support_rest_offset("assault_rifle")
+	var sg_off: Vector2 = WeaponGrip.support_rest_offset("shotgun")
+	var mp5_off: Vector2 = WeaponGrip.support_rest_offset("mp5")
+	_ok("support_wrap_cups_grip", wrap_off.x < 3.0 and wrap_off.y > ar_off.y)
+	_ok("support_ar_hand_on_forend", ar_off.x > wrap_off.x + 4.0, "ar=%s wrap=%s" % [ar_off, wrap_off])
+	_ok("support_sg_hand_on_forend", sg_off.x > wrap_off.x + 4.0, "sg=%s" % sg_off)
+	_ok("support_forend_per_weapon", absf(ar_off.x - mp5_off.x) > 0.4 or absf(sg_off.x - ar_off.x) > 0.2, "ar=%s sg=%s mp5=%s" % [ar_off, sg_off, mp5_off])
+	_ok("support_rifle_forend", WeaponGrip.uses_support_arm("hunting_rifle") and WeaponGrip.support_style("hunting_rifle") == "forend")
+	_ok("support_mp5_forend", WeaponGrip.uses_support_arm("mp5") and WeaponGrip.support_style("mp5") == "forend")
+	_ok("support_bat_melee", WeaponGrip.uses_support_arm("baseball_bat") and WeaponGrip.support_style("baseball_bat") == "melee")
+	_ok("support_chainsaw_forend", WeaponGrip.uses_support_arm("chainsaw") and WeaponGrip.support_style("chainsaw") == "forend")
+	_ok(
+		"long_gun_tucked_reach",
+		WeaponGrip.firing_arm_reach_frac("assault_rifle") <= 0.62
+		and WeaponGrip.firing_arm_reach_frac("shotgun") <= 0.62
+		and WeaponGrip.firing_arm_reach_frac("m14") <= 0.62
+		and WeaponGrip.firing_arm_reach_frac("mp5") <= 0.62
+		and WeaponGrip.firing_arm_reach_frac("mosin_nagant") <= 0.62
+		and WeaponGrip.firing_arm_reach_frac("double_barrel") <= 0.62
+		and WeaponGrip.firing_arm_reach_frac("chainsaw") <= 0.62
+	)
+	_ok("pistol_full_firing_reach", WeaponGrip.firing_arm_reach_frac("pistol") > 0.95)
+	_ok("support_arm_z_behind_body", WeaponGrip.support_arm_z("pistol") < 0)
+	_ok("forend_support_in_front", WeaponGrip.support_arm_z("assault_rifle") > WeaponGrip.weapon_overlay_z("assault_rifle"))
+	_ok("forend_firing_in_front", WeaponGrip.firing_arm_z("assault_rifle") > WeaponGrip.weapon_overlay_z("assault_rifle"))
+	_ok(
+		"forend_full_size_overlay",
+		WeaponGrip.firing_arm_overlay_scale("assault_rifle") == WeaponGrip.firing_arm_overlay_scale("pistol")
+	)
+	_ok("segmented_forend_ar", WeaponGrip.uses_segmented_arms("assault_rifle"))
+	_ok("segmented_forend_sg", WeaponGrip.uses_segmented_arms("shotgun"))
+	_ok("segmented_forend_m14", WeaponGrip.uses_segmented_arms("m14"))
+	_ok("segmented_forend_mosin", WeaponGrip.uses_segmented_arms("mosin_nagant"))
+	_ok("segmented_forend_hunting", WeaponGrip.uses_segmented_arms("hunting_rifle"))
+	_ok("segmented_forend_db", WeaponGrip.uses_segmented_arms("double_barrel"))
+	_ok("segmented_forend_mp5", WeaponGrip.uses_segmented_arms("mp5"))
+	_ok("segmented_forend_crossbow", WeaponGrip.uses_segmented_arms("crossbow"))
+	_ok("segmented_not_pistol", not WeaponGrip.uses_segmented_arms("pistol"))
+	_ok("segment_upper_exists", ResourceLoader.exists(WeaponGrip.ARM_UPPER_PATH))
+	_ok("segment_forearm_exists", ResourceLoader.exists(WeaponGrip.ARM_FOREARM_PATH))
+	_ok("segment_hand_exists", ResourceLoader.exists(WeaponGrip.ARM_HAND_PATH))
+	_ok(
+		"long_gun_support_mid_barrel",
+		WeaponGrip.long_gun_support_frac("assault_rifle") >= 0.55
+		and WeaponGrip.long_gun_support_frac("assault_rifle") <= 0.65
+		and WeaponGrip.long_gun_support_frac("shotgun") >= 0.55
+		and WeaponGrip.long_gun_support_frac("mosin_nagant") >= 0.55
+	)
+	_ok(
+		"pistol_no_pivot_nudge",
+		WeaponGrip.firing_arm_pivot_nudge(PI, 1.0, "pistol").length() < 0.01
+	)
+	var ar_hold: Vector2 = WeaponGrip.support_rest_offset("assault_rifle")
+	var sg_hold: Vector2 = WeaponGrip.support_rest_offset("shotgun")
+	_ok("ar_support_on_handguard", ar_hold.x > 14.0 and ar_hold.x < 30.0 and absf(ar_hold.y) < 8.0, "ar=%s" % ar_hold)
+	_ok("sg_support_on_pump", sg_hold.x > 12.0 and sg_hold.x < 28.0 and absf(sg_hold.y) < 6.0, "sg=%s" % sg_hold)
+	var mag_out: Vector2 = WeaponGrip.support_muzzle_local("pistol", false, 1.0, WeaponGrip.POSE_RELOAD, 0.32, 1)
+	var mag_in: Vector2 = WeaponGrip.support_muzzle_local("pistol", false, 1.0, WeaponGrip.POSE_RELOAD, 0.62, 2)
+	var rack: Vector2 = WeaponGrip.support_muzzle_local("pistol", false, 1.0, WeaponGrip.POSE_RELOAD, 0.88, 3)
+	_ok("support_pistol_reload_mag_drops", mag_out.y > mag_in.y + 2.0, "out=%s in=%s" % [mag_out, mag_in])
+	_ok("support_pistol_reload_rack_forward", rack.x > mag_in.x + 6.0, "rack=%s in=%s" % [rack, mag_in])
+
+	GameState.reset_run_economy()
+	GameState.ensure_player(1, "convict")
+	GameState.equip_weapon(1, "pistol")
+	var player_scn: PackedScene = load("res://scenes/entities/player.tscn")
+	var p: Node = player_scn.instantiate()
+	p.name = "1"
+	p.character_id = "convict"
+	add_child(p)
+	await get_tree().process_frame
+	if p.has_method("_setup_animation"):
+		p._setup_animation()
+	p.refresh_weapon_visual()
+	p.aim_angle = PI
+	p.facing = -1.0
+	p.reload_left = 0.0
+	p._orient_weapon()
+	_ok("convict_uses_support", p.uses_support_arm())
+	_ok("convict_support_nodes", p.support_shoulder_pivot != null and p.support_arm_sprite != null)
+	_ok("convict_support_visible", p.support_shoulder_pivot.visible)
+	_ok("convict_support_behind_near", p.support_shoulder_pivot.z_index < p.shoulder_pivot.z_index)
+	_ok("convict_support_same_tex", p.support_arm_sprite.texture == p.arm_sprite.texture)
+	_ok("convict_support_no_flip", p.support_arm_sprite.flip_h == false and p.support_arm_sprite.flip_v == false)
+	_ok("convict_support_aligned", p.is_support_arm_aligned(), "err=%s" % p.support_alignment_error())
+	var idle_rot: float = p.support_shoulder_pivot.rotation
+	var idle_pos: Vector2 = p.support_shoulder_pivot.position
+	p.anim_sm.moving = true
+	if p.sprite and p.sprite.sprite_frames:
+		p.sprite.frame = 0
+	p._orient_weapon()
+	var bob0: Vector2 = p.support_palm_local()
+	if p.sprite and p.sprite.sprite_frames:
+		var n: int = p.sprite.sprite_frames.get_frame_count(p.sprite.animation)
+		p.sprite.frame = 1 if n > 1 else 0
+	p._orient_weapon()
+	_ok(
+		"convict_support_walk_bob",
+		p.support_palm_local().distance_to(bob0) > 0.2
+		or p.support_shoulder_pivot.position.distance_to(idle_pos) > 0.2,
+		"d=%s" % p.support_palm_local().distance_to(bob0)
+	)
+	_ok("convict_support_aligned_walk", p.is_support_arm_aligned(), "err=%s" % p.support_alignment_error())
+	p.anim_sm.moving = false
+	if p.sprite:
+		p.sprite.frame = 0
+	p._orient_weapon()
+	idle_rot = p.support_shoulder_pivot.rotation
+	idle_pos = p.support_shoulder_pivot.position
+	p.aim_angle = PI - 0.55
+	p._orient_weapon()
+	_ok(
+		"convict_support_tracks_aim_up",
+		absf(angle_difference(p.support_shoulder_pivot.rotation, idle_rot)) > 0.12,
+		"d=%s" % angle_difference(p.support_shoulder_pivot.rotation, idle_rot)
+	)
+	_ok("convict_support_aligned_aim_up", p.is_support_arm_aligned(), "err=%s" % p.support_alignment_error())
+	p.aim_angle = PI + 0.50
+	p._orient_weapon()
+	_ok(
+		"convict_support_tracks_aim_down",
+		absf(angle_difference(p.support_shoulder_pivot.rotation, idle_rot)) > 0.12,
+		"d=%s" % angle_difference(p.support_shoulder_pivot.rotation, idle_rot)
+	)
+	_ok("convict_support_aligned_aim_down", p.is_support_arm_aligned(), "err=%s" % p.support_alignment_error())
+	p.aim_angle = PI
+	p.recoil_kick = 18.0
+	p.muzzle_flash = 0.4
+	p._orient_weapon()
+	_ok("convict_support_aligned_recoil", p.is_support_arm_aligned(), "err=%s" % p.support_alignment_error())
+	_ok(
+		"convict_support_recoil_moves",
+		absf(angle_difference(p.support_shoulder_pivot.rotation, idle_rot)) > 0.04
+		or p.support_shoulder_pivot.position.distance_to(idle_pos) > 0.4,
+		"rot=%s pos=%s" % [angle_difference(p.support_shoulder_pivot.rotation, idle_rot), p.support_shoulder_pivot.position.distance_to(idle_pos)]
+	)
+	p.recoil_kick = 0.0
+	p.muzzle_flash = 0.0
+	p.reload_left = 0.0
+	GameState.ensure_player(1).mag = 0
+	p.request_reload()
+	var pw: WeaponData = Catalog.get_weapon("pistol")
+	p.reload_left = pw.reload_seconds * (1.0 - 0.32)
+	p._orient_weapon()
+	var mag_hand: Vector2 = p.support_palm_local()
+	_ok("convict_support_reload_visible", p.support_shoulder_pivot.visible)
+	_ok("convict_support_aligned_reload", p.is_support_arm_aligned(), "err=%s" % p.support_alignment_error())
+	p.reload_left = pw.reload_seconds * (1.0 - 0.88)
+	p._orient_weapon()
+	var rack_hand: Vector2 = p.support_palm_local()
+	_ok("convict_support_reload_rack_shifts", mag_hand.distance_to(rack_hand) > 6.0, "d=%s" % mag_hand.distance_to(rack_hand))
+	p.abort_reload()
+	p.reload_left = 0.0
+	GameState.unlock_weapon("assault_rifle")
+	GameState.equip_weapon(1, "assault_rifle")
+	p.refresh_weapon_visual()
+	p.aim_angle = PI
+	p._orient_weapon()
+	_ok("convict_ar_support", p.uses_support_arm() and p.support_shoulder_pivot.visible)
+	_ok("convict_ar_support_aligned", p.is_support_arm_aligned(), "err=%s" % p.support_alignment_error())
+	var ar_hand: Vector2 = p.support_palm_local()
+	var ar_grip: Vector2 = p.grip_hand_local()
+	_ok("convict_ar_hand_forward", ar_grip.distance_to(ar_hand) > 8.0, "d=%s" % ar_grip.distance_to(ar_hand))
+	var ar_reach: float = ar_grip.distance_to(p._shoulder_local())
+	var fire_z: int = p.firing_hand.z_index if p.firing_hand else (p.arm_clip.z_index if p.arm_clip else p.shoulder_pivot.z_index)
+	_ok(
+		"convict_ar_hands_in_front",
+		p.support_shoulder_pivot.z_index > p.weapon_sprite.z_index
+		and fire_z > p.weapon_sprite.z_index,
+		"sup=%s fire=%s gun=%s" % [p.support_shoulder_pivot.z_index, fire_z, p.weapon_sprite.z_index]
+	)
+	_ok(
+		"convict_ar_segmented",
+		p.uses_segmented_arms()
+		and p.firing_hand != null
+		and p.firing_hand.visible
+		and p.support_hand != null
+		and p.support_hand.visible
+		and (p.arm_sprite == null or not p.arm_sprite.visible)
+	)
+	var ar_elbow: Vector2 = p.firing_forearm.position if p.firing_forearm else Vector2.ZERO
+	var ar_sh: Vector2 = p._shoulder_local()
+	_ok(
+		"convict_ar_elbow_below",
+		ar_elbow.y > ar_sh.y + 6.0 and ar_elbow.y > ar_grip.y,
+		"elbow=%s shoulder=%s grip=%s" % [ar_elbow, ar_sh, ar_grip]
+	)
+	GameState.equip_weapon(1, "pistol")
+	p.refresh_weapon_visual()
+	p.aim_angle = PI
+	p._orient_weapon()
+	var pistol_reach: float = p.grip_hand_local().distance_to(p._shoulder_local())
+	_ok("convict_ar_grip_tucked", ar_reach < pistol_reach * 0.70, "ar=%s pistol=%s" % [ar_reach, pistol_reach])
+	_ok(
+		"convict_pistol_straight_overlay",
+		not p.uses_segmented_arms()
+		and p.arm_sprite != null
+		and p.arm_sprite.visible
+		and (p.firing_hand == null or not p.firing_hand.visible)
+	)
+	GameState.unlock_weapon("assault_rifle")
+	GameState.equip_weapon(1, "assault_rifle")
+	p.refresh_weapon_visual()
+	p.aim_angle = PI
+	p._orient_weapon()
+	GameState.unlock_weapon("shotgun")
+	GameState.equip_weapon(1, "shotgun")
+	p.refresh_weapon_visual()
+	p._orient_weapon()
+	_ok("convict_sg_support", p.uses_support_arm() and p.is_support_arm_aligned(), "err=%s" % p.support_alignment_error())
+	GameState.unlock_weapon("uzi")
+	GameState.equip_weapon(1, "uzi")
+	p.refresh_weapon_visual()
+	p._orient_weapon()
+	_ok("convict_uzi_one_hand", not p.uses_support_arm() and (p.support_shoulder_pivot == null or not p.support_shoulder_pivot.visible))
+	GameState.unlock_weapon("grenade")
+	GameState.equip_weapon(1, "grenade")
+	p.refresh_weapon_visual()
+	p._orient_weapon()
+	_ok("convict_grenade_one_hand", not p.uses_support_arm())
+	GameState.unlock_weapon("baseball_bat")
+	GameState.equip_weapon(1, "baseball_bat")
+	p.refresh_weapon_visual()
+	p._orient_weapon()
+	_ok("convict_bat_two_hand", p.uses_support_arm() and p.is_support_arm_aligned(), "err=%s" % p.support_alignment_error())
+	p.queue_free()
+	await get_tree().process_frame
+
+	GameState.ensure_player(1, "big_mike")
+	var mike: Node = player_scn.instantiate()
+	mike.name = "1"
+	mike.character_id = "big_mike"
+	add_child(mike)
+	await get_tree().process_frame
+	if mike.has_method("_setup_animation"):
+		mike._setup_animation()
+	GameState.equip_weapon(1, "pistol")
+	mike.refresh_weapon_visual()
+	mike.aim_angle = PI
+	mike._orient_weapon()
+	_ok("mike_no_support_arm", not mike.uses_support_arm())
+	_ok("mike_support_hidden", mike.support_shoulder_pivot == null or not mike.support_shoulder_pivot.visible)
+	mike.queue_free()
+	await get_tree().process_frame
+	GameState.ensure_player(1, "convict")
+	GameState.equip_weapon(1, "pistol")
+
+
 func _test_shots_pass_intact_barricade() -> void:
 	_ok(
 		"firearm_mask_skips_barricade",
@@ -1492,7 +1822,15 @@ func _test_shots_pass_intact_barricade() -> void:
 		if z == null:
 			_ok("far_shot_zombie:" + id, false, "missing zombie")
 			continue
-		z.global_position = Vector2(BarricadeSystem.BARRICADE_X - 140.0, lane_y)
+		## Stay past the intact wall, but inside this gun's max_range so a
+		## short porch 12-gauge is not asked to snipe from the back lawn.
+		var past_wall := 140.0
+		var want_x: float = BarricadeSystem.BARRICADE_X - past_wall
+		var origin_x: float = player.global_position.x
+		if origin_x - want_x > w.max_range * 0.98:
+			want_x = origin_x - w.max_range * 0.98
+		want_x = minf(want_x, BarricadeSystem.BARRICADE_X - 48.0)
+		z.global_position = Vector2(want_x, lane_y)
 		z.velocity = Vector2.ZERO
 		z.hp = 400.0
 		z.helmet_hp = 0.0
@@ -8036,7 +8374,8 @@ func _test_crossbow() -> void:
 	)
 	_ok(
 		"crossbow_two_hand_px",
-		player.weapon_on_screen_length() >= 48.0 and player.weapon_on_screen_length() <= 62.0,
+		player.weapon_on_screen_length() >= SpriteFactory.CROSSBOW_ON_SCREEN_MIN
+		and player.weapon_on_screen_length() <= SpriteFactory.CROSSBOW_ON_SCREEN_MAX,
 		"px=%s" % player.weapon_on_screen_length()
 	)
 	var lay: Dictionary = BarricadeSystem.layout_for("residential", "front")
@@ -10854,7 +11193,16 @@ func _test_gun_to_hand_all_states() -> void:
 	)
 	var ar_tex: Texture2D = SpriteFactory.weapon_texture("assault_rifle")
 	var pistol_tex: Texture2D = SpriteFactory.weapon_texture("pistol")
-	_ok("ar_not_pistol_canvas", ar_tex != null and pistol_tex != null and ar_tex.get_width() > pistol_tex.get_width() + 20)
+	_ok(
+		"ar_not_pistol_canvas",
+		ar_tex != null and pistol_tex != null
+		and SpriteFactory.weapon_on_screen_length("assault_rifle")
+		> SpriteFactory.weapon_on_screen_length("pistol"),
+		"ar=%s pistol=%s" % [
+			SpriteFactory.weapon_on_screen_length("assault_rifle"),
+			SpriteFactory.weapon_on_screen_length("pistol"),
+		]
+	)
 	_ok(
 		"ar_on_screen_band",
 		SpriteFactory.weapon_on_screen_length("assault_rifle") >= SpriteFactory.AR_ON_SCREEN_MIN
@@ -10995,7 +11343,7 @@ func _test_gun_to_hand_all_states() -> void:
 					and absf(angle_difference(p.shoulder_pivot.rotation, SurvivorAnimationLibrary.arm_rotation_for_aim(p.muzzle.rotation))) < 0.08,
 					"arm=%s gun=%s" % [p.shoulder_pivot.rotation if p.shoulder_pivot else 0.0, p.muzzle.rotation if p.muzzle else 0.0]
 				)
-				var glued: Vector2 = p._shoulder_local() + WeaponGrip.palm_local(p.muzzle.rotation, p._palm_scale())
+				var glued: Vector2 = p._shoulder_local() + WeaponGrip.palm_local(p.muzzle.rotation, p._palm_scale(), str(wid))
 				_ok(
 					"reload_glued_to_palm_p%s_%s" % [str(int(step * 100.0)), wid],
 					p.muzzle != null and p.muzzle.position.distance_to(glued) < 3.5,
@@ -11010,7 +11358,7 @@ func _test_gun_to_hand_all_states() -> void:
 			p.reload_left = dur * 0.45
 			p._update_anim(0.0)
 			p._orient_weapon()
-			var glued_r: Vector2 = p._shoulder_local() + WeaponGrip.palm_local(p.muzzle.rotation, p._palm_scale())
+			var glued_r: Vector2 = p._shoulder_local() + WeaponGrip.palm_local(p.muzzle.rotation, p._palm_scale(), str(wid))
 			_ok(
 				"reload_glued_right_%s" % wid,
 				p.muzzle != null and p.muzzle.position.distance_to(glued_r) < 3.5,

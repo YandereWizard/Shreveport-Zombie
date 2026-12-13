@@ -3,6 +3,398 @@ extends Node
 var out_dir: String = "/opt/cursor/artifacts"
 
 
+func capture_pistol_reload(args: PackedStringArray) -> void:
+	var i := args.find("--out")
+	if i >= 0 and i + 1 < args.size():
+		out_dir = args[i + 1]
+	DirAccess.make_dir_recursive_absolute(out_dir)
+	GameState.test_mode = true
+	await _shot_character_porch_closeup("convict", "convict_holding_pistol.png", "pistol", "The Convict", 3.8, Vector2(-36.0, -42.0))
+	await _shot_caleb_weapon("pistol", "caleb_holding_pistol.png", false)
+	await _shot_caleb_weapon("luger_p08", "caleb_holding_luger_vs_pistol.png", false)
+	await _shot_weapon_scale("pistol_scale_vs_character.png")
+	await _shot_pistol_reload_frame(0.32, "pistol_reload_mag_out.png")
+	await _shot_pistol_reload_frame(0.62, "pistol_reload_mag_in.png")
+	await _shot_pistol_reload_frame(0.88, "pistol_reload_slide_rack.png")
+	await _shot_grip_pose("pistol", WeaponGrip.POSE_AIM, "caleb_pistol_grip_idle.png")
+	await _shot_grip_pose("pistol", WeaponGrip.POSE_RELOAD, "caleb_pistol_grip_reload.png")
+	if "--capture-pistol-reload" in args:
+		print("PISTOL RELOAD SCREENSHOTS written to ", out_dir)
+		get_tree().quit(0)
+
+
+func capture_two_arms(args: PackedStringArray) -> void:
+	var i := args.find("--out")
+	if i >= 0 and i + 1 < args.size():
+		out_dir = args[i + 1]
+	DirAccess.make_dir_recursive_absolute(out_dir)
+	GameState.test_mode = true
+	await _capture_owner_grip_review()
+	if "--owner-grips-only" in args:
+		print("OWNER GRIPS ONLY written to ", out_dir)
+		if "--capture-two-arms" in args:
+			get_tree().quit(0)
+		return
+	for weapon_id in ["pistol", "assault_rifle", "shotgun"]:
+		await _shot_two_arm(weapon_id, "level", 0.0, "")
+		## Godot 2D Y-down: facing left, PI + positive aims up, PI - positive aims down.
+		await _shot_two_arm(weapon_id, "aim_up", 0.58, "")
+		await _shot_two_arm(weapon_id, "aim_down", -0.52, "")
+		await _shot_two_arm(weapon_id, "fire", 0.0, "fire")
+		await _shot_two_arm(weapon_id, "reload", 0.0, "reload")
+		if weapon_id != "pistol":
+			await _shot_two_arm(weapon_id, "walk", 0.0, "walk")
+	if weapon_has_pistol_reload():
+		await _shot_two_arm("pistol", "reload_mag_out", 0.0, "reload", 0.32)
+		await _shot_two_arm("pistol", "reload_mag_in", 0.0, "reload", 0.62)
+		await _shot_two_arm("pistol", "reload_slide_rack", 0.0, "reload", 0.88)
+	for extra_id in ["hunting_rifle", "mp5", "m14", "mosin_nagant", "double_barrel", "chainsaw", "crossbow"]:
+		await _shot_two_arm(extra_id, "level", 0.0, "")
+	await _shot_long_gun_lineup()
+	print("TWO-ARM SCREENSHOTS written to ", out_dir)
+	if "--capture-two-arms" in args:
+		get_tree().quit(0)
+
+
+func weapon_has_pistol_reload() -> bool:
+	return SpriteFactory.weapon_has_reload_frames("pistol")
+
+
+func _capture_owner_grip_review() -> void:
+	## Actual gameplay camera (CAMERA_CENTER + location zoom). Convict stays
+	## on the porch spawn — no debug follow/offset.
+	GameState.reset_run_economy()
+	GameState.test_mode = true
+	GameState.location_id = "residential"
+	GameState.night_index = 1
+	GameState.ensure_player(1, "convict")
+	for wid in ["pistol", "assault_rifle", "shotgun", "hunting_rifle", "m14", "mosin_nagant", "double_barrel", "mp5", "crossbow"]:
+		GameState.unlock_weapon(wid)
+	GameState.equip_weapon(1, "pistol")
+	var night: Node = load("res://scenes/world/night_defense.tscn").instantiate()
+	add_child(night)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_hide_night_chrome(night)
+	var player: Node = null
+	for n in night.get_tree().get_nodes_in_group("players"):
+		player = n
+		break
+	if player == null:
+		night.queue_free()
+		await get_tree().process_frame
+		return
+	player.character_id = "convict"
+	if player.has_method("_setup_animation"):
+		player._setup_animation()
+	if player.name_label:
+		player.name_label.visible = false
+	player.global_position = BarricadeSystem.player_spawn(0)
+	player.set_process(false)
+	player.set_physics_process(false)
+	var cam: Camera2D = night.get_node_or_null("Camera2D")
+	_lock_gameplay_camera(cam)
+	var shots: Array = [
+		["pistol", "idle", "", 0.0],
+		["pistol", "aim", "", 0.0],
+		["pistol", "fire", "fire", 0.0],
+		["pistol", "reload_mag_out", "reload", 0.32],
+		["pistol", "reload_mag_in", "reload", 0.62],
+		["pistol", "reload_slide_rack", "reload", 0.88],
+		["assault_rifle", "swap", "", 0.0],
+		["assault_rifle", "idle", "", 0.0],
+		["assault_rifle", "aim", "", 0.0],
+		["assault_rifle", "fire", "fire", 0.0],
+		["assault_rifle", "reload_mag_out", "reload", 0.32],
+		["assault_rifle", "reload_mag_in", "reload", 0.62],
+		["assault_rifle", "reload_slide_rack", "reload", 0.88],
+		["shotgun", "swap", "", 0.0],
+		["shotgun", "idle", "", 0.0],
+		["shotgun", "aim", "", 0.0],
+		["shotgun", "fire", "fire", 0.0],
+		["shotgun", "reload_mag_out", "reload", 0.32],
+		["shotgun", "reload_mag_in", "reload", 0.62],
+		["shotgun", "reload_slide_rack", "reload", 0.88],
+		["pistol", "swap", "", 0.0],
+		["hunting_rifle", "aim", "", 0.0],
+		["m14", "aim", "", 0.0],
+		["mosin_nagant", "aim", "", 0.0],
+		["double_barrel", "aim", "", 0.0],
+		["mp5", "aim", "", 0.0],
+		["crossbow", "aim", "", 0.0],
+	]
+	for row in shots:
+		await _owner_grip_pose(player, cam, str(row[0]), str(row[2]), float(row[3]))
+		await get_tree().process_frame
+		await _save_shot("convict_grip_%s_%s.png" % [str(row[0]), str(row[1])])
+		await _save_hand_crop(player, "convict_grip_%s_%s_hands.png" % [str(row[0]), str(row[1])])
+	night.queue_free()
+	await get_tree().process_frame
+	print("OWNER GRIP REVIEW written to ", out_dir)
+
+
+func _lock_gameplay_camera(cam: Camera2D) -> void:
+	if cam == null:
+		return
+	cam.set_process(false)
+	cam.offset = Vector2.ZERO
+	cam.position = BarricadeSystem.CAMERA_CENTER
+	var z := ThreatCamera.BASE_ZOOM
+	var loc: LocationData = Catalog.get_location(GameState.location_id) if Catalog else null
+	if loc and loc.camera_zoom > 0.01:
+		z = loc.camera_zoom
+	cam.zoom = Vector2(z, z)
+	cam.enabled = true
+	cam.make_current()
+
+
+func _save_hand_crop(player: Node, filename: String) -> void:
+	if player == null:
+		return
+	var img: Image = get_viewport().get_texture().get_image()
+	if img == null:
+		return
+	var grip: Vector2 = player.to_global(player.grip_hand_local())
+	var support: Vector2 = grip
+	if player.uses_support_arm():
+		support = player.to_global(player.support_palm_local())
+	var world_mid: Vector2 = (grip + support) * 0.5
+	var screen: Vector2 = player.get_viewport_transform() * world_mid
+	var half := Vector2(120.0, 90.0)
+	var x := clampi(int(screen.x - half.x), 0, img.get_width() - 1)
+	var y := clampi(int(screen.y - half.y), 0, img.get_height() - 1)
+	var w := clampi(int(half.x * 2.0), 8, img.get_width() - x)
+	var h := clampi(int(half.y * 2.0), 8, img.get_height() - y)
+	var crop := img.get_region(Rect2i(x, y, w, h))
+	crop.resize(w * 2, h * 2, Image.INTERPOLATE_NEAREST)
+	var dest := out_dir.path_join(filename)
+	crop.save_png(dest)
+	print("saved ", dest, " ", crop.get_width(), "x", crop.get_height())
+
+
+func _owner_grip_pose(player: Node, cam: Camera2D, weapon_id: String, mode: String, reload_progress: float) -> void:
+	GameState.unlock_weapon(weapon_id)
+	GameState.equip_weapon(int(player.peer_id), weapon_id)
+	player.abort_reload()
+	player.refresh_weapon_visual()
+	player.aim_angle = PI
+	player.facing = -1.0
+	player.test_aim_point = player.global_position + Vector2(-90.0, 0.0)
+	player.reload_left = 0.0
+	player.recoil_kick = 0.0
+	player.muzzle_flash = 0.0
+	player.test_force_pose = ""
+	player.velocity = Vector2.ZERO
+	if mode == "fire":
+		player.test_force_pose = WeaponGrip.POSE_FIRE
+		player.muzzle_flash = 0.55
+		player.recoil_kick = 14.0
+		if player.anim_sm:
+			player.anim_sm.notify_attack()
+	elif mode == "reload":
+		GameState.ensure_player(int(player.peer_id)).mag = 0
+		player.request_reload()
+		var w: WeaponData = Catalog.get_weapon(weapon_id)
+		var dur: float = w.reload_seconds if w and w.reload_seconds > 0.001 else 1.0
+		player.reload_left = dur * (1.0 - reload_progress)
+		if player.anim_sm:
+			player.anim_sm.notify_reload()
+	if player.has_method("_sync_weapon_category"):
+		player._sync_weapon_category()
+	player._update_anim(0.0)
+	player._orient_weapon()
+	_lock_gameplay_camera(cam)
+	await get_tree().process_frame
+
+
+func _shot_two_arm(weapon_id: String, tag: String, aim_delta: float, mode: String, reload_progress: float = 0.45) -> void:
+	GameState.reset_run_economy()
+	GameState.test_mode = true
+	GameState.location_id = "residential"
+	GameState.night_index = 1
+	GameState.ensure_player(1, "convict")
+	GameState.unlock_weapon(weapon_id)
+	GameState.equip_weapon(1, weapon_id)
+	var night: Node = load("res://scenes/world/night_defense.tscn").instantiate()
+	add_child(night)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_hide_night_chrome(night)
+	var player: Node = null
+	for n in night.get_tree().get_nodes_in_group("players"):
+		player = n
+		break
+	if player:
+		player.character_id = "convict"
+		if player.has_method("_setup_animation"):
+			player._setup_animation()
+		if player.name_label:
+			player.name_label.visible = false
+		player.global_position = Vector2(BarricadeSystem.DEFENSE_SPAWN_X - 18.0, BarricadeSystem.section_center_y(1))
+		GameState.equip_weapon(int(player.peer_id), weapon_id)
+		player.refresh_weapon_visual()
+		player.aim_angle = PI + aim_delta
+		player.facing = -1.0
+		player.test_aim_point = player.global_position + Vector2.from_angle(PI + aim_delta) * 90.0
+		player.reload_left = 0.0
+		player.recoil_kick = 0.0
+		player.muzzle_flash = 0.0
+		player.test_force_pose = ""
+		if mode == "fire":
+			player.test_force_pose = WeaponGrip.POSE_FIRE
+			player.muzzle_flash = 0.55
+			player.recoil_kick = 14.0
+			if player.anim_sm:
+				player.anim_sm.notify_attack()
+		elif mode == "reload":
+			GameState.ensure_player(int(player.peer_id)).mag = 0
+			player.request_reload()
+			var w: WeaponData = Catalog.get_weapon(weapon_id)
+			var dur: float = w.reload_seconds if w and w.reload_seconds > 0.001 else 1.0
+			player.reload_left = dur * (1.0 - reload_progress)
+			if player.anim_sm:
+				player.anim_sm.notify_reload()
+		elif mode == "walk":
+			player.velocity = Vector2(-90.0, 0.0)
+			player.walk_frame = 2.4
+			if player.anim_sm:
+				player.anim_sm.moving = true
+				if player.anim_sm.has_method("set_moving"):
+					player.anim_sm.set_moving(true)
+		if player.has_method("_sync_weapon_category"):
+			player._sync_weapon_category()
+		player._update_anim(0.016)
+		player._orient_weapon()
+		var cam: Camera2D = night.get_node_or_null("Camera2D")
+		if cam:
+			cam.set_process(false)
+			cam.zoom = Vector2(3.5, 3.5)
+			cam.enabled = true
+			cam.make_current()
+	await get_tree().process_frame
+	await get_tree().create_timer(0.10).timeout
+	if player:
+		player.aim_angle = PI + aim_delta
+		player.facing = -1.0
+		if mode == "fire":
+			player.test_force_pose = WeaponGrip.POSE_FIRE
+			player.muzzle_flash = 0.55
+			player.recoil_kick = 14.0
+		elif mode == "reload":
+			var w2: WeaponData = Catalog.get_weapon(weapon_id)
+			var dur2: float = w2.reload_seconds if w2 and w2.reload_seconds > 0.001 else 1.0
+			player.reload_left = dur2 * (1.0 - reload_progress)
+		elif mode == "walk":
+			player.velocity = Vector2(-90.0, 0.0)
+			player.walk_frame = 2.4
+			if player.anim_sm:
+				player.anim_sm.moving = true
+				if player.anim_sm.has_method("set_moving"):
+					player.anim_sm.set_moving(true)
+		player._update_anim(0.08 if mode == "walk" else 0.0)
+		player._orient_weapon()
+		if mode == "walk" and player.sprite and player.sprite.sprite_frames:
+			var nwalk: int = player.sprite.sprite_frames.get_frame_count(player.sprite.animation)
+			if nwalk > 2:
+				player.sprite.frame = 2
+			player._orient_weapon()
+		player.set_process(false)
+		player.set_physics_process(false)
+		if player.sprite:
+			player.sprite.pause()
+		var cam2: Camera2D = night.get_node_or_null("Camera2D")
+		if cam2:
+			cam2.set_process(false)
+			var aim := PI + aim_delta
+			var long_gun := WeaponGrip.support_style(weapon_id) == "forend"
+			var cam_off := Vector2(-24.0, -100.0) + Vector2.from_angle(aim) * (72.0 if long_gun else 46.0)
+			cam2.position = player.global_position + cam_off
+			cam2.zoom = Vector2(2.7, 2.7) if long_gun else Vector2(3.05, 3.05)
+			cam2.enabled = true
+			cam2.make_current()
+	await get_tree().process_frame
+	await _save_shot("convict_twoarm_%s_%s.png" % [weapon_id, tag])
+	night.queue_free()
+	await get_tree().process_frame
+
+
+func _shot_long_gun_lineup() -> void:
+	GameState.reset_run_economy()
+	GameState.test_mode = true
+	GameState.location_id = "residential"
+	GameState.night_index = 1
+	GameState.ensure_player(1, "convict")
+	GameState.unlock_weapon("pistol")
+	GameState.equip_weapon(1, "pistol")
+	var night: Node = load("res://scenes/world/night_defense.tscn").instantiate()
+	add_child(night)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_hide_night_chrome(night)
+	var player: Node = null
+	for n in night.get_tree().get_nodes_in_group("players"):
+		player = n
+		break
+	if player:
+		player.character_id = "convict"
+		if player.has_method("_setup_animation"):
+			player._setup_animation()
+		if player.name_label:
+			player.name_label.visible = false
+		player.global_position = Vector2(BarricadeSystem.DEFENSE_SPAWN_X + 80.0, BarricadeSystem.section_center_y(1))
+		GameState.equip_weapon(int(player.peer_id), "pistol")
+		player.refresh_weapon_visual()
+		player.aim_angle = PI
+		player.facing = -1.0
+		player.test_aim_point = player.global_position + Vector2(-90.0, 0.0)
+		player.reload_left = 0.0
+		player.recoil_kick = 0.0
+		player.muzzle_flash = 0.0
+		if player.has_method("_sync_weapon_category"):
+			player._sync_weapon_category()
+		player._update_anim(0.016)
+		player._orient_weapon()
+		var actor: float = player._arm_scale() if player.has_method("_arm_scale") else 2.28
+		var guns := PackedStringArray([
+			"assault_rifle", "shotgun", "hunting_rifle",
+			"mp5", "m14", "mosin_nagant",
+			"double_barrel", "chainsaw", "crossbow",
+		])
+		for i in range(guns.size()):
+			var wid := str(guns[i])
+			var spr := Sprite2D.new()
+			spr.name = "Lineup_%s" % wid
+			spr.texture = SpriteFactory.weapon_texture(wid)
+			spr.texture_filter = SpriteFactory.weapon_texture_filter(wid)
+			spr.centered = true
+			var vis := SpriteFactory.weapon_overlay_scale(wid, actor)
+			spr.scale = Vector2(vis, vis)
+			spr.z_index = 20
+			night.add_child(spr)
+			var col := i % 2
+			var row := int(i / 2)
+			spr.global_position = player.global_position + Vector2(-430.0 + float(col) * 210.0, -105.0 + float(row) * 50.0)
+		var cam: Camera2D = night.get_node_or_null("Camera2D")
+		if cam:
+			cam.set_process(false)
+			cam.zoom = Vector2(1.62, 1.62)
+			cam.position = player.global_position + Vector2(-155.0, -8.0)
+			cam.enabled = true
+			cam.make_current()
+	await get_tree().process_frame
+	await get_tree().create_timer(0.10).timeout
+	if player:
+		player.set_process(false)
+		player.set_physics_process(false)
+		if player.sprite:
+			player.sprite.pause()
+		player._orient_weapon()
+	await get_tree().process_frame
+	await _save_shot("convict_twoarm_long_guns_lineup.png")
+	night.queue_free()
+	await get_tree().process_frame
+
+
 func capture_grenade_blast(args: PackedStringArray) -> void:
 	var i := args.find("--out")
 	if i >= 0 and i + 1 < args.size():
@@ -557,6 +949,10 @@ func run(args: PackedStringArray) -> void:
 	await _shot_caleb_weapon("chainsaw", "caleb_chainsaw_buzz.png", true)
 	await _shot_caleb_weapon("crossbow", "caleb_holding_crossbow.png", false)
 	await _shot_caleb_weapon("crossbow", "caleb_firing_crossbow.png", true)
+	await _shot_caleb_weapon("pistol", "caleb_holding_pistol.png", false)
+	await _shot_pistol_reload_frame(0.32, "pistol_reload_mag_out.png")
+	await _shot_pistol_reload_frame(0.62, "pistol_reload_mag_in.png")
+	await _shot_pistol_reload_frame(0.88, "pistol_reload_slide_rack.png")
 	await _shot_crossbow_reload("caleb_reloading_crossbow.png")
 	await _shot_leg_crawl_sequence()
 	await _shot_weapon_grip_proof()
@@ -1307,6 +1703,72 @@ func _shot_uzi_hold_or_fire(filename: String, firing: bool) -> void:
 	await _save_shot(filename)
 	night.queue_free()
 	await get_tree().process_frame
+
+func _shot_pistol_reload_frame(progress: float, filename: String) -> void:
+	GameState.reset_run_economy()
+	GameState.test_mode = true
+	GameState.location_id = "residential"
+	GameState.night_index = 1
+	GameState.ensure_player(1, "convict")
+	GameState.equip_weapon(1, "pistol")
+	var night: Node = load("res://scenes/world/night_defense.tscn").instantiate()
+	add_child(night)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var hud: Node = night.get_node_or_null("HUD")
+	if hud:
+		hud.visible = false
+	var player: Node = null
+	for n in night.get_tree().get_nodes_in_group("players"):
+		player = n
+		break
+	if player:
+		player.global_position = Vector2(BarricadeSystem.DEFENSE_SPAWN_X - 18.0, BarricadeSystem.section_center_y(1))
+		GameState.equip_weapon(int(player.peer_id), "pistol")
+		player.refresh_weapon_visual()
+		player.aim_angle = PI
+		player.facing = -1.0
+		GameState.ensure_player(int(player.peer_id)).mag = 0
+		player.reload_left = 0.0
+		player.request_reload()
+		var pistol: WeaponData = Catalog.get_weapon("pistol")
+		## `progress` is 0→1 through the reload, so remaining time is (1 - progress).
+		player.reload_left = pistol.reload_seconds * (1.0 - progress) if pistol else 0.4
+		if player.anim_sm:
+			player.anim_sm.notify_reload()
+		player._update_anim(0.016)
+		player._orient_weapon()
+		var cam: Camera2D = night.get_node_or_null("Camera2D")
+		if cam:
+			cam.set_process(false)
+			cam.zoom = Vector2(3.6, 3.6)
+			cam.enabled = true
+			cam.make_current()
+	await get_tree().process_frame
+	await get_tree().create_timer(0.10).timeout
+	if player:
+		player.aim_angle = PI
+		player.facing = -1.0
+		var pistol_w: WeaponData = Catalog.get_weapon("pistol")
+		player.reload_left = pistol_w.reload_seconds * (1.0 - progress) if pistol_w else 0.4
+		player._update_anim(0.0)
+		player._orient_weapon()
+		player.set_process(false)
+		player.set_physics_process(false)
+		var cam2: Camera2D = night.get_node_or_null("Camera2D")
+		if cam2:
+			cam2.set_process(false)
+			## Origin sits at the feet; pull the camera up to the gun/torso
+			## and leave room under the fist for the falling mag.
+			cam2.position = player.global_position + Vector2(-32.0, -96.0)
+			cam2.zoom = Vector2(3.5, 3.5)
+			cam2.enabled = true
+			cam2.make_current()
+	await get_tree().process_frame
+	await _save_shot(filename)
+	night.queue_free()
+	await get_tree().process_frame
+
 
 func _shot_crossbow_reload(filename: String) -> void:
 	GameState.reset_run_economy()
