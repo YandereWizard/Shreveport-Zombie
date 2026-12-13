@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 import os
 import random
+import sys
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
@@ -282,6 +283,28 @@ def draw_mp5_icon() -> Image.Image:
     return img
 
 
+def draw_m14_icon() -> Image.Image:
+    img = Image.new("RGBA", (104, 34), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    # Wood stock + pistol-grip wrist.
+    d.rectangle([2, 13, 22, 32], fill=(128, 76, 32, 255))
+    d.rectangle([2, 13, 7, 32], fill=(42, 22, 14, 255))
+    d.rectangle([14, 21, 26, 33], fill=(82, 44, 18, 255))
+    # Steel receiver.
+    d.rectangle([22, 8, 56, 20], fill=(76, 80, 82, 255))
+    d.rectangle([22, 8, 56, 11], fill=(148, 152, 152, 255))
+    # Box magazine.
+    d.rectangle([36, 18, 52, 33], fill=(40, 40, 38, 255))
+    d.rectangle([38, 20, 50, 22], fill=(72, 74, 70, 255))
+    # Wood handguard + gas cylinder.
+    d.rectangle([54, 14, 84, 24], fill=(128, 76, 36, 255))
+    d.rectangle([54, 6, 82, 12], fill=(70, 74, 76, 255))
+    # Barrel + birdcage.
+    d.rectangle([80, 9, 100, 15], fill=(36, 38, 40, 255))
+    d.rectangle([96, 7, 103, 16], fill=(56, 58, 58, 255))
+    return img
+
+
 def draw_chainsaw_icon() -> Image.Image:
     img = Image.new("RGBA", (92, 34), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
@@ -319,6 +342,15 @@ def main() -> None:
     save(draw_pistol_icon((70, 74, 68), long_barrel=True), "weapons/assault_rifle.png")
     save(draw_bat_icon(), "weapons/baseball_bat.png")
     save(draw_mp5_icon(), "weapons/mp5.png")
+    try:
+        tools_dir = os.path.dirname(os.path.abspath(__file__))
+        if tools_dir not in sys.path:
+            sys.path.insert(0, tools_dir)
+        from extract_m14_sprite import extract as extract_m14
+        extract_m14()
+    except Exception as exc:
+        print("m14 illustrated extract failed, falling back to icon:", exc)
+        save(draw_m14_icon(), "weapons/m14.png")
     save(draw_chainsaw_icon(), "weapons/chainsaw.png")
 
 

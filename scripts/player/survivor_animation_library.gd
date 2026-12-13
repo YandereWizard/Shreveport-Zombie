@@ -134,7 +134,7 @@ static func resolve_category(category: String) -> String:
 	if category in CATEGORIES:
 		return category
 	match category:
-		"large", "rifle", "shotgun", "carbine", "mp5":
+		"large", "rifle", "shotgun", "carbine", "mp5", "m14":
 			return LARGE_WEAPON
 		"small", "pistol", "handgun", "uzi":
 			return SMALL_WEAPON

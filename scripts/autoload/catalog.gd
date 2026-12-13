@@ -99,6 +99,15 @@ func hotkey_weapon_ids() -> PackedStringArray:
 	])
 
 
+func live_weapon(id: String) -> WeaponData:
+	var base: WeaponData = get_weapon(id)
+	if base == null:
+		return null
+	if Engine.get_main_loop() == null or GameState == null:
+		return base
+	return WeaponUpgrades.apply(base, GameState.weapon_upgrade_ranks(id))
+
+
 func all_weapon_ids() -> PackedStringArray:
 	var ids: PackedStringArray = PackedStringArray()
 	for k in weapons.keys():
@@ -168,6 +177,7 @@ func _build_defaults() -> void:
 	weapons["mp5"] = _wpn("mp5", "MP5", "Tight 9mm burst. Thirty in the mag, none of them polite.", 12, 1.9, 800, 30, 1.55, 1.8, 1, false, 0, 720, "ammo_pistol", Color(1.0, 0.86, 0.42), 0.9)
 	weapons["uzi"] = _wpn("uzi", "One-Handed Uzi", "Open-bolt 9mm, one hand, no manners. Empties the stick before the muzzle comes back down.", 10, 1.85, 1250, 25, 0.55, 8.0, 1, false, 0, 540, "ammo_pistol", Color(1.0, 0.92, 0.55), 0.75)
 	weapons["assault_rifle"] = _wpn("assault_rifle", "Assault Rifle", "Full auto. Sounds like hope until the mag runs dry.", 16, 1.85, 620, 30, 1.85, 4.2, 1, false, 0, 900, "ammo_assault", Color(1.0, 0.78, 0.32), 1.1)
+	weapons["m14"] = _wpn("m14", "M14", "Wood-and-steel 7.62 battle rifle. Semi-auto, twenty in the box, none of them polite.", 28, 2.35, 360, 20, 2.05, 0.85, 1, false, 0, 1100, "ammo_rifle", Color(1.0, 0.78, 0.38, 0.95), 1.35)
 	weapons["baseball_bat"] = _wpn("baseball_bat", "Baseball Bat", "Emergency swing. When the cylinder clicks empty.", 38, 1.15, 0, 1, 0.0, 0.0, 1, true, 92, 92, "", Color(0.85, 0.8, 0.7), 0.2)
 	weapons["chainsaw"] = _wpn("chainsaw", "Chainsaw", "Hold the trigger. The bar does the talking.", 11, 1.05, 0, 1, 0.0, 0.0, 1, true, 78, 78, "", Color(0.95, 0.55, 0.18), 0.15)
 	weapons["crossbow"] = _wpn("crossbow", "Crossbow", "Crank the string, loose a bolt. It does not stop for meat or ligament — line two up and both drop.", 46, 2.6, 72, 1, 3.4, 0.35, 1, false, 0, 1100, "ammo_bolt", Color(0.78, 0.48, 0.22, 0.98), 0.55)
@@ -222,6 +232,11 @@ func _build_defaults() -> void:
 	weapons["assault_rifle"].projectile_speed = 1100.0
 	weapons["assault_rifle"].falloff_start = 520.0
 	weapons["assault_rifle"].min_damage_factor = 0.80
+	weapons["m14"].recoil_degrees = 3.4
+	weapons["m14"].automatic = false
+	weapons["m14"].projectile_speed = 1600.0
+	weapons["m14"].falloff_start = 680.0
+	weapons["m14"].min_damage_factor = 0.78
 	weapons["baseball_bat"].recoil_degrees = 0.0
 	weapons["baseball_bat"].projectile_speed = 0.0
 	weapons["baseball_bat"].min_damage_factor = 1.0
@@ -310,7 +325,7 @@ func _build_defaults() -> void:
 	})
 	buildings["firehouse"] = _bldg("firehouse", "Firehouse Annex", "The engines rolled and never came back. Lockers, axes, a radio.", 3, 0.17, {
 		"food": 1.2, "meds": 2.0, "materials": 2.2, "ammo_pistol": 1.0, "weapon": 0.4
-	}, PackedStringArray(["shotgun", "baseball_bat", "chainsaw"]), Vector2(412, 210), {
+	}, PackedStringArray(["shotgun", "baseball_bat", "chainsaw", "m14"]), Vector2(412, 210), {
 		"hour_cost": 2, "building_type": "Civic", "loot_hint": "Axes, med kits, turnout gear, mines",
 		"gun_chance": 0.18, "supplies_min": 8, "supplies_max": 16,
 		"trap_chance": 0.40,

@@ -23,6 +23,7 @@ const FIRE_STREAM := {
 	"mp5": "gun_mp5",
 	"uzi": "gun_uzi",
 	"assault_rifle": "gun_ar",
+	"m14": "gun_m14",
 	"baseball_bat": "bat_swing",
 	"chainsaw": "chainsaw_buzz",
 	"crossbow": "gun_crossbow",

@@ -203,6 +203,8 @@ static func apply_hit(zombie: Dictionary, weapon: WeaponData, zone: String, dist
 		"helmet_hp": float(zombie.get("helmet_hp", 0.0)),
 		"distance": distance,
 		"damage_factor": 1.0,
+		"crit": false,
+		"stagger_seconds": 0.0,
 	}
 	if weapon == null:
 		return result
@@ -265,6 +267,14 @@ static func apply_hit(zombie: Dictionary, weapon: WeaponData, zone: String, dist
 	elif zone == LEG_ZONE:
 		## Leg shots deal body damage (no headshot multiplier) and can knockdown.
 		pass
+	var crit := _roll_crit(weapon)
+	if crit:
+		var mult := float(weapon.crit_multiplier) if "crit_multiplier" in weapon else 1.75
+		base *= maxf(mult, 1.0)
+		result["crit"] = true
+		var stagger := float(weapon.stagger_seconds) if "stagger_seconds" in weapon else 0.0
+		if stagger > 0.0:
+			result["stagger_seconds"] = stagger
 	result["damage"] = base
 	if "burn_damage" in weapon and float(weapon.burn_damage) > 0.0:
 		var burn := float(weapon.burn_damage)
@@ -281,6 +291,19 @@ static func apply_hit(zombie: Dictionary, weapon: WeaponData, zone: String, dist
 	zombie["has_helmet"] = bool(result["has_helmet"]) and float(result["helmet_hp"]) > 0.0
 	result["has_helmet"] = bool(zombie["has_helmet"])
 	return result
+
+
+static func _roll_crit(weapon: WeaponData) -> bool:
+	if weapon == null:
+		return false
+	var chance := float(weapon.crit_chance) if "crit_chance" in weapon else 0.0
+	if chance <= 0.0:
+		return false
+	if chance >= 1.0:
+		return true
+	if Engine.get_main_loop() != null and GameState != null:
+		return GameState.rng.randf() < chance
+	return randf() < chance
 
 
 static func should_leg_knockdown(zone: String, posture: String) -> bool:

@@ -101,6 +101,7 @@ def annotate_player_grid() -> None:
         "revolver",
         "shotgun",
         "mp5",
+        "m14",
         "baseball_bat",
         "chainsaw",
         "luger_p08",

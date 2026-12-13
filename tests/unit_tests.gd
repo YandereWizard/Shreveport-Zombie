@@ -102,6 +102,35 @@ func _ok(name: String, cond: bool, detail: String = "") -> void:
 		print("FAIL  ", name, "  ", detail)
 
 
+func _m14_green_fringe_count(img: Image) -> int:
+	if img == null:
+		return -1
+	var n := 0
+	for y in range(img.get_height()):
+		for x in range(img.get_width()):
+			var c: Color = img.get_pixel(x, y)
+			if c.a > 0.02 and c.g > 0.627 and c.g > c.r + 0.078 and c.g > c.b + 0.078 and c.r < 0.353 and c.b < 0.353:
+				n += 1
+	return n
+
+
+func _m14_vent_hole_count(img: Image) -> int:
+	if img == null:
+		return 0
+	var w := img.get_width()
+	var h := img.get_height()
+	var x0 := int(float(w) * 0.48)
+	var x1 := int(float(w) * 0.80)
+	var y0 := int(float(h) * 0.10)
+	var y1 := int(float(h) * 0.50)
+	var n := 0
+	for y in range(y0, y1):
+		for x in range(x0, x1):
+			if img.get_pixel(x, y).a < 0.18:
+				n += 1
+	return n
+
+
 func _image_has_no_green_fringe(img: Image) -> bool:
 	if img == null:
 		return false
@@ -503,6 +532,7 @@ func _test_weapons_and_combat() -> void:
 	_ok("starts_with_luger_p08", GameState.has_weapon("luger_p08"))
 	_ok("not_all_unlocked_at_start", GameState.unlocked_weapons.size() == GameState.STARTER_WEAPONS.size())
 	_ok("assault_rifle_still_loot_only", not GameState.has_weapon("assault_rifle"))
+	_ok("m14_still_loot_only", not GameState.has_weapon("m14"))
 	for id in ids:
 		_ok("weapon_obtainable:" + id, GameState.weapon_in_any_loot_table(id))
 	var pistol: WeaponData = Catalog.get_weapon("pistol")
@@ -3006,6 +3036,7 @@ func _test_automatic_reload_all_weapons() -> void:
 	GameState.reset_run_economy()
 	GameState.ensure_player(1, "convict")
 	GameState.unlock_weapon("assault_rifle")
+	GameState.unlock_weapon("m14")
 	var hud: CanvasLayer = load("res://scenes/ui/hud.tscn").instantiate()
 	add_child(hud)
 	await get_tree().process_frame
@@ -3022,6 +3053,7 @@ func _test_automatic_reload_all_weapons() -> void:
 	GameState.reset_run_economy()
 	GameState.ensure_player(1, "convict")
 	GameState.unlock_weapon("assault_rifle")
+	GameState.unlock_weapon("m14")
 	var night: Node = load("res://scenes/world/night_defense.tscn").instantiate()
 	add_child(night)
 	await get_tree().process_frame
