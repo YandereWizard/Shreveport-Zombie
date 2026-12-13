@@ -21,6 +21,7 @@ var revolver_button: Button
 var shotgun_button: Button
 var mp5_button: Button
 var chainsaw_button: Button
+var grenade_button: Button
 var auto_fire_fallback: bool = false
 var _auto_fire_button_lit: int = -1
 
@@ -44,11 +45,14 @@ func bind() -> void:
 	ammo_label.name = "AmmoLabel"
 	## Flavor sits well above the ammo readout so it never collides with
 	## "Pistol 12 | ∞" on any map.
-	weapon_label = ThemeUtil.label(root, "", Vector2(24, 572), 13, ThemeUtil.DIM)
+	weapon_label = ThemeUtil.label(root, "", Vector2(24, 560), 13, ThemeUtil.DIM)
 	weapon_label.name = "WeaponFlavorLabel"
 	weapon_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	weapon_label.custom_minimum_size = Vector2(320, 48)
-	weapon_label.size = Vector2(320, 48)
+	weapon_label.max_lines_visible = 2
+	weapon_label.clip_text = true
+	weapon_label.clip_contents = true
+	weapon_label.custom_minimum_size = Vector2(320, 40)
+	weapon_label.size = Vector2(320, 40)
 	bar_label = ThemeUtil.label(root, "Barricade 100%", Vector2(500, 656), 18, ThemeUtil.TEXT)
 	bar_label.name = "BarricadeLabel"
 	night_label = ThemeUtil.label(root, "Night 1  •  Highland", Vector2(24, 16), 16, ThemeUtil.AMBER)
@@ -72,6 +76,7 @@ func bind() -> void:
 	mp5_button = _equip_btn(root, "5  MP5", "EquipMp5Button", Vector2(400, 688), "mp5")
 	bat_button = _equip_btn(root, "6  BAT", "EquipBatButton", Vector2(494, 688), "baseball_bat")
 	chainsaw_button = _equip_btn(root, "7  SAW", "EquipChainsawButton", Vector2(588, 688), "chainsaw")
+	grenade_button = _equip_btn(root, "8  NADE", "EquipGrenadeButton", Vector2(682, 688), "grenade")
 	mag_bar_bg = ColorRect.new()
 	mag_bar_bg.name = "MagBarBg"
 	mag_bar_bg.position = Vector2(24, 662)
@@ -135,6 +140,16 @@ func _process(_d: float) -> void:
 func ammo_readout(w: WeaponData, rt: Dictionary) -> String:
 	if w == null:
 		return ""
+	if w.is_throwable_weapon():
+		var mag: int = int(rt.get("mag", 0))
+		var extra := ""
+		var p := _local_player()
+		if p and p.has_method("is_reloading") and p.is_reloading():
+			var pct := 0
+			if p.has_method("reload_progress"):
+				pct = int(round(float(p.reload_progress()) * 100.0))
+			extra = "  COOK %d%%" % pct
+		return "%s  %d | %d%s" % [w.display_name, mag, GameState.ammo_for(w.id), extra]
 	if w.is_melee:
 		if w.is_continuous_melee():
 			var buzzing := false

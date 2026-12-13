@@ -3,6 +3,222 @@ extends Node
 var out_dir: String = "/opt/cursor/artifacts"
 
 
+func capture_grenade_blast(args: PackedStringArray) -> void:
+	var i := args.find("--out")
+	if i >= 0 and i + 1 < args.size():
+		out_dir = args[i + 1]
+	DirAccess.make_dir_recursive_absolute(out_dir)
+	GameState.test_mode = true
+	await _shot_grenade_in_hand("grenade_in_hand.png")
+	await _shot_grenade_throwing("grenade_throwing.png")
+	await _shot_grenade_explosion("grenade_explosion_airline_dr.png")
+	await _shot_grenade_ragdoll("grenade_blast_ragdoll_airborne.png", false)
+	await _shot_grenade_ragdoll("grenade_blast_ragdoll_settled.png", true)
+	if "--capture-grenade" in args:
+		print("GRENADE SCREENSHOTS written to ", out_dir)
+		get_tree().quit(0)
+
+
+func _shot_grenade_in_hand(filename: String) -> void:
+	var pack := _grenade_night()
+	var night: Node = pack["night"]
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_hide_night_chrome(night)
+	var hud: Node = night.get_node_or_null("HUD")
+	if hud:
+		hud.visible = true
+		if hud.has_method("bind"):
+			hud.bind()
+	var player: Node = _grenade_player(night)
+	var lane_y: float = BarricadeSystem.section_center_y(2)
+	if player:
+		player.global_position = Vector2(BarricadeSystem.DEFENSE_MIN_X + 20.0, lane_y)
+		GameState.equip_weapon(int(player.peer_id), "grenade")
+		player.refresh_weapon_visual()
+		player.aim_angle = PI
+		player.facing = -1.0
+		player.test_aim_point = player.global_position + Vector2(-90.0, 0.0)
+		if player.anim_sm:
+			player.anim_sm.notify_attack()
+		player._orient_weapon()
+		if player.weapon_sprite:
+			player.weapon_sprite.visible = true
+		if player.has_method("_update_anim"):
+			player._update_anim(0.0)
+		player._orient_weapon()
+		player._update_throw_arc()
+		_lock_grenade_cam(night, player.global_position + Vector2(-32.0, -18.0), 3.35)
+	await get_tree().process_frame
+	await get_tree().create_timer(0.12).timeout
+	await _save_shot(filename)
+	night.queue_free()
+	await get_tree().process_frame
+
+
+func _grenade_night() -> Dictionary:
+	GameState.reset_run_economy()
+	GameState.test_mode = true
+	GameState.location_id = "residential"
+	GameState.night_index = 1
+	GameState.ensure_player(1, "convict")
+	GameState.equip_weapon(1, "grenade")
+	var night: Node = load("res://scenes/world/night_defense.tscn").instantiate()
+	add_child(night)
+	return {"night": night}
+
+
+func _grenade_player(night: Node) -> Node:
+	for n in night.get_tree().get_nodes_in_group("players"):
+		return n
+	return null
+
+
+func _lock_grenade_cam(night: Node, look: Vector2, zoom: float = 2.4) -> void:
+	var cam: Camera2D = night.get_node_or_null("Camera2D")
+	if cam == null:
+		return
+	cam.set_process(false)
+	cam.position = look
+	cam.zoom = Vector2(zoom, zoom)
+	cam.enabled = true
+	cam.make_current()
+	cam.offset = Vector2.ZERO
+
+
+func _shot_grenade_throwing(filename: String) -> void:
+	var pack := _grenade_night()
+	var night: Node = pack["night"]
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_hide_night_chrome(night)
+	var hud: Node = night.get_node_or_null("HUD")
+	if hud:
+		hud.visible = true
+		if hud.has_method("bind"):
+			hud.bind()
+	var player: Node = _grenade_player(night)
+	var lane_y: float = BarricadeSystem.section_center_y(2)
+	if player:
+		player.global_position = Vector2(BarricadeSystem.DEFENSE_MIN_X + 20.0, lane_y)
+		GameState.equip_weapon(int(player.peer_id), "grenade")
+		player.refresh_weapon_visual()
+		player.aim_angle = PI
+		player.facing = -1.0
+		player.test_aim_point = Vector2(BarricadeSystem.BARRICADE_X - 90.0, lane_y)
+		player._orient_weapon()
+		player._update_throw_arc()
+		if player.anim_sm:
+			player.anim_sm.notify_attack()
+			player._orient_weapon()
+		player.fire_cooldown = 0.0
+		player.reload_left = 0.0
+		GameState.ensure_player(int(player.peer_id)).mag = 1
+		player._try_shoot()
+		player._update_throw_arc()
+		if player.arc_preview:
+			player.arc_preview.visible = true
+		_lock_grenade_cam(night, player.global_position + Vector2(-70.0, -28.0), 2.8)
+	await get_tree().process_frame
+	await get_tree().create_timer(0.12).timeout
+	await _save_shot(filename)
+	night.queue_free()
+	await get_tree().process_frame
+
+
+func _spawn_blast_cluster(night: Node, origin: Vector2) -> Array:
+	var types: Array = ["standard", "standard", "armed", "fat", "heavy"]
+	var out: Array = []
+	for i in range(types.size()):
+		var z: Node = night.spawn_test_zombie(str(types[i]), 2)
+		if z == null:
+			continue
+		var ang := -0.55 + 0.28 * float(i)
+		z.global_position = origin + Vector2(cos(ang), sin(ang) * 0.35) * (28.0 + float(i) * 14.0)
+		z.hp = 80.0 if str(types[i]) == "standard" or str(types[i]) == "runner" else 160.0
+		z.velocity = Vector2.ZERO
+		out.append(z)
+	return out
+
+
+func _detonate_at(night: Node, player: Node, origin: Vector2) -> void:
+	if player:
+		player.global_position = Vector2(BarricadeSystem.DEFENSE_MIN_X + 16.0, origin.y)
+		GameState.equip_weapon(int(player.peer_id), "grenade")
+		player.refresh_weapon_visual()
+		player.aim_angle = PI
+		player.facing = -1.0
+		player.test_aim_point = origin
+		player.fire_cooldown = 0.0
+		player.reload_left = 0.0
+		GameState.ensure_player(int(player.peer_id)).mag = 1
+		player._try_shoot()
+		var nade: Node = player.last_thrown_grenade
+		if nade and nade.has_method("detonate"):
+			nade.global_position = origin
+			nade.height = 4.0
+			nade.fuse_left = 0.0
+			nade.min_air_left = 0.0
+			nade.detonate()
+		else:
+			BlastSystem.apply_explosion(night.get_tree(), origin, 140.0, 180.0, 420.0, true, true)
+
+
+func _shot_grenade_explosion(filename: String) -> void:
+	var pack := _grenade_night()
+	var night: Node = pack["night"]
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_hide_night_chrome(night)
+	var hud: Node = night.get_node_or_null("HUD")
+	if hud:
+		hud.visible = true
+	var origin := Vector2(BarricadeSystem.BARRICADE_X - 120.0, BarricadeSystem.section_center_y(2))
+	_spawn_blast_cluster(night, origin)
+	var player: Node = _grenade_player(night)
+	_detonate_at(night, player, origin)
+	_lock_grenade_cam(night, origin + Vector2(40.0, -20.0), 1.55)
+	await get_tree().process_frame
+	await get_tree().create_timer(0.10).timeout
+	await _save_shot(filename)
+	night.queue_free()
+	await get_tree().process_frame
+
+
+func _shot_grenade_ragdoll(filename: String, settled: bool) -> void:
+	var pack := _grenade_night()
+	var night: Node = pack["night"]
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_hide_night_chrome(night)
+	var origin := Vector2(BarricadeSystem.BARRICADE_X - 110.0, BarricadeSystem.section_center_y(2))
+	var zs: Array = _spawn_blast_cluster(night, origin)
+	var player: Node = _grenade_player(night)
+	_detonate_at(night, player, origin)
+	if settled:
+		for _i in range(220):
+			for z in zs:
+				if z and is_instance_valid(z) and z.has_method("_tick_blast_ragdoll"):
+					z._tick_blast_ragdoll(0.016)
+		for z in zs:
+			if z == null or not is_instance_valid(z):
+				continue
+			if z.has_method("_settle_blast_ragdoll") and not bool(z.get("blast_settled")):
+				z._settle_blast_ragdoll()
+			for _j in range(24):
+				if z.has_method("_apply_blast_sprite_pose"):
+					z._apply_blast_sprite_pose(0.016)
+		await get_tree().process_frame
+		await get_tree().create_timer(0.08).timeout
+	else:
+		await get_tree().create_timer(0.22).timeout
+	_lock_grenade_cam(night, origin + Vector2(10.0, -24.0), 1.85)
+	await get_tree().process_frame
+	await _save_shot(filename)
+	night.queue_free()
+	await get_tree().process_frame
+
+
 func capture_depth_shots(args: PackedStringArray) -> void:
 	var i := args.find("--out")
 	if i >= 0 and i + 1 < args.size():
@@ -299,6 +515,7 @@ func run(args: PackedStringArray) -> void:
 	await _shot_caleb_weapon("revolver", "caleb_firing_revolver.png", true)
 	await _shot_caleb_weapon("chainsaw", "caleb_holding_chainsaw.png", false)
 	await _shot_caleb_weapon("chainsaw", "caleb_chainsaw_buzz.png", true)
+	await capture_grenade_blast(args)
 	await _shot_leg_crawl_sequence()
 	await _shot_weapon_grip_proof()
 	await _shot_player_guns_reload_check()

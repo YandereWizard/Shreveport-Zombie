@@ -50,6 +50,12 @@ The swishes were recorded by swinging sticks of wood in front of a camcorder mic
 | --- | --- | --- |
 | `chainsaw_buzz.wav` | Loop cut from [Chainsaw 3.ogg](https://commons.wikimedia.org/wiki/File:Chainsaw_3.ogg) and [Chainsaw 6.ogg](https://commons.wikimedia.org/wiki/File:Chainsaw_6.ogg) by ezwa, originally from pdsounds.org (PDSounds 650 / 653), transferred to Wikimedia Commons by Fæ | **Public domain** |
 
+## Grenade (procedural, public-domain synthesis)
+
+`grenade_pin.wav`, `grenade_bounce.wav`, and `grenade_explode.wav` are generated
+by `tools/gen_audio.py` (no third-party samples). They play on the **Weapons**
+bus: pin-pull on throw, iron bounce on pavement, punchy blast on detonation.
+
 ## Mix notes
 
 - Music bus default **−6 dB**; SFX bus **0 dB**; Weapons bus **−2.5 dB** sending into SFX so the SFX slider still owns guns.

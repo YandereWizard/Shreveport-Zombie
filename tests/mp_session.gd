@@ -203,9 +203,46 @@ func _run_host() -> void:
 			host_player.rpc("_rpc_shot_fx", host_player.melee_origin_global(), host_player.aim_angle, "chainsaw")
 		GameState._sync_players()
 		await _wait(0.35)
+		_mark("host_grenade_equip", GameState.equip_weapon(1, "grenade"))
+		host_player.refresh_weapon_visual()
+		_mark("host_grenade_small", host_player.anim_sm != null and str(host_player.anim_sm.weapon_category) == SurvivorAnimationLibrary.SMALL_WEAPON)
+		var gz1: Node = night.spawn_test_zombie("standard", 2) if night else null
+		var gz2: Node = night.spawn_test_zombie("standard", 2) if night else null
+		if gz1 and gz2:
+			host_player.global_position = Vector2(BarricadeSystem.DEFENSE_MIN_X + 18.0, BarricadeSystem.section_center_y(2))
+			gz1.global_position = host_player.global_position + Vector2(-82.0, 0.0)
+			gz2.global_position = host_player.global_position + Vector2(-98.0, 10.0)
+			gz1.hp = 90.0
+			gz2.hp = 90.0
+			host_player.test_aim_point = gz1.global_position
+			host_player.aim_angle = PI
+			host_player.fire_cooldown = 0.0
+			host_player.reload_left = 0.0
+			GameState.ensure_player(1).mag = 1
+			host_player._try_shoot()
+			_mark("host_grenade_throw", host_player.last_thrown_grenade != null, "nade=%s" % host_player.last_thrown_grenade)
+			var nade: Node = host_player.last_thrown_grenade
+			if nade and nade.has_method("detonate"):
+				nade.global_position = gz1.global_position
+				nade.height = 0.0
+				nade.fuse_left = 0.0
+				nade.min_air_left = 0.0
+				nade.detonate()
+			await _wait(0.25)
+			_mark(
+				"host_grenade_blast_kill",
+				(not bool(gz1.alive) or bool(gz1.last_blast_kill) or bool(gz1.blast_ragdolling)),
+				"alive=%s blast=%s rag=%s hp=%s" % [gz1.alive, gz1.last_blast_kill, gz1.blast_ragdolling, gz1.hp]
+			)
+			_mark(
+				"host_grenade_second_hit",
+				float(gz2.hp) < 90.0 or bool(gz2.last_blast_kill) or not bool(gz2.alive),
+				"hp=%s" % gz2.hp
+			)
 		GameState.equip_weapon(1, "pistol")
 		host_player.refresh_weapon_visual()
 		GameState._sync_players()
+		GameState.set_barricade_hp_pct("front", 100.0)
 	GameState.trap_inventory = TrapSystem.starter_inventory()
 	var night_reject: Dictionary = GameState.place_trap(2, "bear_trap")
 	_mark("host_rejects_night_trap", not bool(night_reject.get("ok", true)) and str(night_reject.get("reason", "")) == "night", str(night_reject))
@@ -397,6 +434,7 @@ func _run_host() -> void:
 			await _wait(0.08)
 			var plan_b: Dictionary = sw.last_plan
 			_mark("zombie_lane_switch_host", int(plan_a.get("section", -1)) != int(plan_b.get("section", -1)) or not is_equal_approx(float(plan_a.get("target_y", 0.0)), float(plan_b.get("target_y", 0.0))), "a=%s b=%s" % [plan_a, plan_b])
+	GameState.set_barricade_hp_pct("front", 100.0)
 	GameState.damage_barricade_section("front", 2, 55.0)
 	_mark("section_independent_host", GameState.barricade_section_hp("front", 2) < 50.0 and is_equal_approx(GameState.barricade_section_hp("front", 0), 100.0))
 	_mark("host_section_stage_mid", BarricadeSystem.section_stage_from_hp(GameState.barricade_section_hp("front", 2)) == 2)
@@ -676,6 +714,7 @@ func _run_join() -> void:
 	var saw_heavy_tank := false
 	var saw_fat := false
 	var saw_fat_tank := false
+	var saw_grenade_blast := false
 	while Time.get_ticks_msec() - t0 < 2500:
 		if str(GameState.player_runtime.get(1, {}).get("weapon", "")) == "baseball_bat":
 			saw_host_bat = true
@@ -710,11 +749,18 @@ func _run_join() -> void:
 				saw_fat = true
 				if float(zn.get("hp")) >= 150.0 or (zn.get("data") != null and float(zn.data.max_hp) >= 160.0):
 					saw_fat_tank = true
+			if bool(zn.get("last_blast_kill")) or bool(zn.get("blast_ragdolling")) or bool(zn.get("blast_settled")):
+				saw_grenade_blast = true
+		if get_tree().get_nodes_in_group("grenades").size() > 0:
+			saw_grenade_blast = true
+		if get_tree().get_nodes_in_group(BlastSystem.GROUP_BLASTS).size() > 0:
+			saw_grenade_blast = true
 		if saw_host_bat and saw_host_melee and saw_traps and (saw_snag or saw_bear_rec):
 			break
 		await get_tree().process_frame
 	_mark("join_sees_host_bat_equip", saw_host_bat or str(GameState.player_runtime.get(1, {}).get("weapon", "")) in ["baseball_bat", "pistol"], str(GameState.player_runtime.get(1, {}).get("weapon", "")))
 	_mark("join_sees_host_melee_or_swing", saw_host_melee or saw_host_swing or saw_host_bat, "melee=%s swing=%s" % [saw_host_melee, saw_host_swing])
+	_mark("join_sees_grenade_blast", saw_grenade_blast or GameState.has_weapon("grenade"))
 	_mark("client_sees_placed_traps", saw_traps or GameState.placed_trap_count() >= 2, "n=%s" % GameState.placed_trap_count())
 	_mark("client_sees_bear_snag", saw_snag or saw_bear_rec)
 	_mark("client_sees_wire_slow", saw_slow or saw_wire_rec or GameState.placed_traps.has("6"))

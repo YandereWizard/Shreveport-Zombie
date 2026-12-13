@@ -22,6 +22,7 @@ const FIRE_STREAM := {
 	"assault_rifle": "gun_ar",
 	"baseball_bat": "bat_swing",
 	"chainsaw": "chainsaw_buzz",
+	"grenade": "grenade_pin",
 }
 
 const RELOAD_STREAM := {
@@ -55,6 +56,9 @@ const STREAM_GAIN_DB := {
 	"groan_fat": -5.0,
 	"scream": -3.0,
 	"bang": -6.0,
+	"grenade_pin": -4.5,
+	"grenade_bounce": -7.0,
+	"grenade_explode": 1.5,
 }
 
 
@@ -163,7 +167,7 @@ func play_weapon(weapon_id: String) -> void:
 func play_reload(weapon_id: String = "") -> void:
 	## Auto-reload (PR #46) calls this; per-weapon recordings (PR #44) live
 	## on the Weapons bus. Melee has no magazine, so skip the click.
-	if weapon_id == "baseball_bat" or weapon_id == "chainsaw":
+	if weapon_id == "baseball_bat" or weapon_id == "chainsaw" or weapon_id == "grenade":
 		return
 	var stream_id := reload_stream_id(weapon_id)
 	play(stream_id, _weapons_bus_name())
@@ -206,7 +210,7 @@ func weapons_bus_has_limiter() -> bool:
 func _is_weapon_stream(id: String) -> bool:
 	if id.begins_with("gun_") or id.begins_with("reload"):
 		return true
-	return id in ["bat_swing", "chainsaw_buzz"]
+	return id in ["bat_swing", "chainsaw_buzz", "grenade_pin", "grenade_bounce", "grenade_explode"]
 
 
 func _play_weapon_voice(id: String, stream: AudioStream) -> void:
@@ -246,6 +250,7 @@ func _load_streams() -> void:
 		"chainsaw_buzz", "reload", "reload_pistol", "reload_revolver", "reload_shotgun", "reload_rifle",
 		"reload_ar", "reload_mp5", "groan", "groan_fat", "scream", "bang", "pager", "radio_static", "hit_body", "hit_head",
 		"headshot", "helmet_break", "vest_ricochet", "breach", "night_ambience", "reel_spin",
+		"grenade_pin", "grenade_bounce", "grenade_explode",
 	]
 	for n in names:
 		var path := "res://audio/sfx/%s.wav" % n
@@ -325,6 +330,15 @@ func _tone_fallback(id: String) -> AudioStreamWAV:
 			ms = 800
 		"reel_spin":
 			hz = 420.0
+			ms = 280
+		"grenade_pin":
+			hz = 1400.0
+			ms = 90
+		"grenade_bounce":
+			hz = 520.0
+			ms = 70
+		"grenade_explode":
+			hz = 42.0
 			ms = 280
 	return _make_tone(hz, ms)
 

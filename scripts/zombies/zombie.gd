@@ -22,6 +22,10 @@ var _death_started: bool = false
 var _corpse_linger: float = -1.0
 const CORPSE_LINGER := 0.45
 const HEADSHOT_CORPSE_LINGER := 2.0
+const BLAST_CORPSE_LINGER := 2.35
+const BLAST_GRAVITY := 1180.0
+const BLAST_BOUNCE := 0.42
+const BLAST_SKID := 380.0
 @export var starts_running: bool = false
 @export var is_sprinter: bool = false
 var is_running: bool = false
@@ -65,6 +69,18 @@ var snag_timer: float = 0.0
 var trap_slow_mult: float = 1.0
 var trap_slow_timer: float = 0.0
 var ground_shadow: Sprite2D
+var last_blast_kill: bool = false
+var blast_ragdolling: bool = false
+var blast_staggering: bool = false
+var blast_settled: bool = false
+var blast_height: float = 0.0
+var blast_height_vel: float = 0.0
+var blast_spin: float = 0.0
+var blast_vel: Vector2 = Vector2.ZERO
+var blast_bounces: int = 0
+var blast_origin: Vector2 = Vector2.ZERO
+var _sprite_rest_y: float = -40.0
+var _blast_blood_cool: float = 0.0
 
 
 func _ready() -> void:
@@ -231,6 +247,10 @@ func _physics_process(delta: float) -> void:
 		return
 	DepthSort.apply(self)
 	_sync_perspective()
+	if blast_ragdolling and not dying:
+		_tick_blast_ragdoll(delta)
+		if blast_ragdolling:
+			return
 	if dying or not alive:
 		_tick_death(delta)
 		return
@@ -410,6 +430,63 @@ func apply_trap_damage(amount: float) -> void:
 		anim_sm.notify_hit("body")
 	if Net.is_server(self):
 		_broadcast_sync()
+
+
+func apply_blast(origin: Vector2, amount: float, impulse: Vector2, height_vel: float, spin: float) -> bool:
+	if dying or (not alive and not blast_ragdolling):
+		return false
+	if Net.has_peer(self) and not Net.is_server(self) and not GameState.test_mode:
+		return false
+	blast_origin = origin
+	last_hit_dir = (global_position - origin)
+	if last_hit_dir.length_squared() < 0.0001:
+		last_hit_dir = Vector2(-1.0, 0.0)
+	else:
+		last_hit_dir = last_hit_dir.normalized()
+	hp = maxf(0.0, hp - amount)
+	_update_hp_bar()
+	var lethal := hp <= 0.0
+	var heavy := data != null and amount >= data.max_hp * BlastSystem.HEAVY_STAGGER_HP_FRAC
+	if lethal:
+		last_blast_kill = true
+		last_headshot_kill = false
+		_die()
+		_begin_blast_ragdoll(impulse, height_vel, spin, true)
+	elif heavy:
+		_begin_blast_ragdoll(impulse * 0.55, height_vel * 0.42, spin * 0.45, false)
+	else:
+		apply_knockback(impulse.normalized() if impulse.length_squared() > 0.001 else last_hit_dir, impulse.length() * 0.18)
+		if anim_sm:
+			anim_sm.notify_hit("body")
+	if Net.is_server(self):
+		rpc("_net_blast_ragdoll", impulse.x, impulse.y, height_vel, spin, lethal, impulse.length() >= 260.0)
+		_broadcast_sync()
+	return lethal
+
+
+func preview_blast(origin: Vector2, amount: float, impulse: Vector2, height_vel: float, spin: float) -> void:
+	## Client-only visual; host already applied HP.
+	if Net.is_server(self) and not GameState.test_mode:
+		return
+	blast_origin = origin
+	last_hit_dir = (global_position - origin).normalized() if (global_position - origin).length_squared() > 0.0001 else Vector2(-1, 0)
+	var lethal := amount >= hp or not alive or dying
+	if lethal or dying or not alive:
+		last_blast_kill = true
+		if not _death_started:
+			alive = false
+			_begin_death()
+		_begin_blast_ragdoll(impulse, height_vel, spin, true)
+	elif amount >= (data.max_hp if data else 90.0) * BlastSystem.HEAVY_STAGGER_HP_FRAC:
+		_begin_blast_ragdoll(impulse * 0.55, height_vel * 0.42, spin * 0.45, false)
+
+
+func is_blast_ragdolling() -> bool:
+	return blast_ragdolling
+
+
+func is_blast_settled() -> bool:
+	return blast_settled
 
 
 func _tick_trap_status(delta: float) -> void:
@@ -690,6 +767,164 @@ func apply_knockback(dir: Vector2, force: float) -> void:
 	global_position += d * clampf(force * 0.14, 6.0, 22.0)
 
 
+func _begin_blast_ragdoll(impulse: Vector2, height_vel: float, spin: float, lethal: bool) -> void:
+	blast_ragdolling = true
+	blast_staggering = not lethal
+	blast_settled = false
+	blast_vel = impulse
+	blast_height = maxf(blast_height, 8.0)
+	blast_height_vel = maxf(height_vel, 140.0)
+	blast_spin = spin
+	blast_bounces = 0
+	_blast_blood_cool = 0.0
+	_corpse_linger = -1.0
+	if sprite:
+		_sprite_rest_y = sprite.position.y
+		sprite.pause()
+	if lethal:
+		last_blast_kill = true
+		collision_layer = 0
+		collision_mask = 0
+		_spawn_blast_gibs(impulse)
+	_spawn_blast_impact(true)
+
+
+func _tick_blast_ragdoll(delta: float) -> void:
+	if blast_settled:
+		_apply_blast_sprite_pose()
+		return
+	_blast_blood_cool = maxf(0.0, _blast_blood_cool - delta)
+	blast_height_vel -= BLAST_GRAVITY * delta
+	blast_height += blast_height_vel * delta
+	global_position += blast_vel * delta
+	_clamp_blast_to_walkable()
+	if blast_height <= 0.0:
+		blast_height = 0.0
+		if absf(blast_height_vel) > 90.0 and blast_bounces < 3:
+			blast_height_vel = -blast_height_vel * BLAST_BOUNCE
+			blast_vel *= 0.62
+			blast_spin *= 0.55
+			blast_bounces += 1
+			_spawn_blast_impact(false)
+		else:
+			blast_height_vel = 0.0
+			blast_vel.x = move_toward(blast_vel.x, 0.0, BLAST_SKID * delta)
+			blast_vel.y = move_toward(blast_vel.y, 0.0, BLAST_SKID * delta)
+			blast_spin = move_toward(blast_spin, 0.0, 10.0 * delta)
+			if blast_vel.length() < 18.0 and absf(blast_spin) < 0.4:
+				_settle_blast_ragdoll()
+	_apply_blast_sprite_pose(delta)
+	if ground_shadow:
+		ground_shadow.position = Vector2(0.0, 2.0)
+		ground_shadow.modulate.a = clampf(0.38 - blast_height / 280.0, 0.12, 0.4)
+
+
+func _apply_blast_sprite_pose(delta: float = 0.016) -> void:
+	if sprite == null:
+		return
+	sprite.position.y = _sprite_rest_y - blast_height
+	if not blast_settled:
+		sprite.rotation += blast_spin * delta
+		return
+	var side := 1.0 if last_hit_dir.x >= 0.0 else -1.0
+	sprite.rotation = move_toward(sprite.rotation, side * PI * 0.52, 10.0 * delta)
+	sprite.position.y = move_toward(sprite.position.y, 10.0 * world_scale(), 90.0 * delta)
+
+
+func _settle_blast_ragdoll() -> void:
+	blast_vel = Vector2.ZERO
+	blast_height = 0.0
+	blast_height_vel = 0.0
+	if blast_staggering and alive and not dying:
+		blast_ragdolling = false
+		blast_staggering = false
+		blast_settled = false
+		if sprite:
+			sprite.rotation = 0.0
+			sprite.position.y = _sprite_rest_y
+			if anim_sm:
+				anim_sm.locked = false
+				anim_sm.notify_hit("body")
+		return
+	blast_settled = true
+	blast_spin = 0.0
+	if anim_sm:
+		anim_sm.death_done = true
+	_spawn_blast_impact(false)
+
+
+func _clamp_blast_to_walkable() -> void:
+	var loc: LocationData = Catalog.get_location(GameState.location_id)
+	if loc == null:
+		return
+	global_position.x = clampf(global_position.x, loc.walkable_min_x, loc.walkable_max_x)
+	global_position.y = clampf(global_position.y, loc.walkable_min_y, loc.walkable_max_y)
+
+
+func _spawn_blast_gibs(impulse: Vector2) -> void:
+	if GameState.test_mode and impulse.length() < 200.0:
+		return
+	var gy := global_position.y + 2.0
+	var sc := world_scale()
+	if impulse.length() >= 240.0:
+		ZombieArmGib.spawn(self, global_position + Vector2(0.0, -52.0 * sc), impulse.rotated(0.4) * 0.55 + Vector2(0, -80), blast_spin * 1.4, gy, type_id)
+		ZombieLegGib.spawn(self, global_position + Vector2(0.0, -18.0 * sc), impulse.rotated(-0.35) * 0.48 + Vector2(0, -40), blast_spin * 0.6, gy, type_id)
+	for i in range(3 if GameState.test_mode else 5):
+		ZombieGoreChunk.spawn(self, global_position + Vector2(0.0, -40.0 * sc), impulse.rotated(randf_range(-0.7, 0.7)) * randf_range(0.3, 0.7) + Vector2(0, -60), 8.0, "body", gy)
+
+
+func _spawn_blast_impact(airborne: bool) -> void:
+	if not is_inside_tree():
+		return
+	if _blast_blood_cool > 0.0 and not airborne:
+		return
+	_blast_blood_cool = 0.12
+	var parent: Node = get_parent()
+	if parent == null:
+		return
+	var dust := Sprite2D.new()
+	dust.texture = SpriteFactory.blast_dust_texture()
+	dust.centered = true
+	dust.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	dust.global_position = global_position + Vector2(0.0, 2.0)
+	dust.z_index = 22
+	dust.modulate = Color(0.52, 0.44, 0.30, 0.8)
+	parent.add_child(dust)
+	var tw := dust.create_tween()
+	tw.tween_property(dust, "modulate:a", 0.0, 0.32)
+	tw.parallel().tween_property(dust, "scale", Vector2(2.0, 1.15), 0.32)
+	tw.finished.connect(dust.queue_free)
+	for i in range(4 if last_blast_kill else 2):
+		var b := Sprite2D.new()
+		b.texture = SpriteFactory.blast_blood_spray_texture()
+		b.centered = true
+		b.global_position = global_position + Vector2(randf_range(-10.0, 10.0), randf_range(-18.0, -4.0))
+		b.rotation = randf_range(-0.8, 0.8)
+		b.z_index = 56
+		parent.add_child(b)
+		var btw := b.create_tween()
+		btw.tween_property(b, "modulate:a", 0.0, 0.4)
+		btw.parallel().tween_property(b, "position", b.position + Vector2(randf_range(-16, 16), randf_range(6, 18)), 0.4)
+		btw.finished.connect(b.queue_free)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _net_blast_ragdoll(ix: float, iy: float, height_vel: float, spin: float, lethal: bool, dismember: bool) -> void:
+	if not is_inside_tree():
+		return
+	var impulse := Vector2(ix, iy)
+	if lethal:
+		last_blast_kill = true
+		if not _death_started:
+			alive = false
+			_begin_death()
+		_begin_blast_ragdoll(impulse, height_vel, spin, true)
+		if not dismember:
+			return
+	elif not dying:
+		_begin_blast_ragdoll(impulse * 0.55, height_vel * 0.42, spin * 0.45, false)
+
+
 func take_hit(weapon: WeaponData, zone: String, _from_peer: int = 1, hit_dir: Vector2 = Vector2.ZERO, distance: float = 0.0) -> void:
 	if not alive or dying:
 		return
@@ -793,6 +1028,10 @@ func _die() -> void:
 	log_event_death()
 	_begin_death()
 	if Net.is_server(self):
+		if last_blast_kill:
+			## Blast deaths ride `_net_blast_ragdoll` so the join peer never
+			## starts a normal death clip from an earlier `_sync_z`.
+			return
 		rpc("_net_death", last_headshot_kill, last_headshot_obliterate)
 		_broadcast_sync()
 
@@ -834,7 +1073,10 @@ func _begin_death() -> void:
 	set_physics_process(true)
 	_refresh_wounded_sprite()
 	if anim_sm:
-		anim_sm.notify_death(last_headshot_kill, last_headshot_obliterate)
+		if last_blast_kill:
+			anim_sm.notify_blast_death()
+		else:
+			anim_sm.notify_death(last_headshot_kill, last_headshot_obliterate)
 	else:
 		_corpse_linger = HEADSHOT_CORPSE_LINGER if last_headshot_kill else CORPSE_LINGER
 
@@ -870,6 +1112,16 @@ func _refresh_ground_shadow() -> void:
 
 
 func _tick_death(delta: float) -> void:
+	if blast_ragdolling:
+		_tick_blast_ragdoll(delta)
+		_refresh_ground_shadow()
+		if blast_settled:
+			if _corpse_linger < 0.0:
+				_corpse_linger = BLAST_CORPSE_LINGER if last_blast_kill else CORPSE_LINGER
+			_corpse_linger -= delta
+			if _corpse_linger <= 0.0:
+				queue_free()
+		return
 	if anim_sm:
 		anim_sm.tick(delta)
 	_refresh_ground_shadow()
@@ -1294,7 +1546,7 @@ func _sync_z(
 		last_headshot_kill = true
 		last_hit_was_headshot = true
 		last_headshot_obliterate = p_high_overkill
-	if dying or _death_started:
+	if dying or _death_started or blast_ragdolling:
 		if p_headless and anim_sm:
 			_retarget_headshot_death(p_high_overkill)
 		return

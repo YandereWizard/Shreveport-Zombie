@@ -123,6 +123,8 @@ const CHAINSAW_ON_SCREEN_MIN := 36.0
 const CHAINSAW_ON_SCREEN_MAX := 40.0
 const AR_ON_SCREEN_MIN := 36.0
 const AR_ON_SCREEN_MAX := 42.0
+const GRENADE_ON_SCREEN_MIN := 24.0
+const GRENADE_ON_SCREEN_MAX := 30.0
 
 const WEAPON_SPEC := {
 	"pistol": {"size": Vector2i(56, 28), "grip": Vector2(12, 20), "barrel_tip": Vector2(54, 10), "on_screen_length": 19.0},
@@ -134,6 +136,7 @@ const WEAPON_SPEC := {
 	"baseball_bat": {"size": Vector2i(84, 24), "grip": Vector2(16, 12), "barrel_tip": Vector2(80, 12), "on_screen_length": 35.0},
 	"chainsaw": {"size": Vector2i(92, 34), "grip": Vector2(10, 22), "barrel_tip": Vector2(88, 14), "on_screen_length": 38.0},
 	"chainsaw_buzz": {"size": Vector2i(92, 34), "grip": Vector2(10, 22), "barrel_tip": Vector2(88, 14), "on_screen_length": 38.0},
+	"grenade": {"size": Vector2i(64, 80), "grip": Vector2(32, 58), "barrel_tip": Vector2(32, 10), "on_screen_length": 26.0},
 }
 
 
@@ -198,6 +201,8 @@ static func weapon_texture(id: String, buzzing: bool = false) -> Texture2D:
 			_draw_chainsaw(img, false)
 		"chainsaw_buzz":
 			_draw_chainsaw(img, true)
+		"grenade":
+			_draw_grenade(img)
 		_:
 			_draw_pistol(img)
 	var tex := ImageTexture.create_from_image(img)
@@ -1084,3 +1089,214 @@ static func _rect(img: Image, x: int, y: int, w: int, h: int, c: Color) -> void:
 					continue
 				var dirt := 0.92 + 0.08 * float((px * 13 + py * 7) % 5) / 5.0
 				img.set_pixel(px, py, Color(c.r * dirt, c.g * dirt, c.b * dirt, c.a))
+
+
+static func _blend_px(img: Image, x: int, y: int, c: Color) -> void:
+	if x < 0 or y < 0 or x >= img.get_width() or y >= img.get_height():
+		return
+	if c.a <= 0.001:
+		return
+	var dst := img.get_pixel(x, y)
+	var a := clampf(c.a, 0.0, 1.0)
+	var out := Color(
+		dst.r * (1.0 - a) + c.r * a,
+		dst.g * (1.0 - a) + c.g * a,
+		dst.b * (1.0 - a) + c.b * a,
+		minf(1.0, dst.a + a)
+	)
+	img.set_pixel(x, y, out)
+
+
+static func _disk(img: Image, cx: float, cy: float, rx: float, ry: float, c: Color) -> void:
+	var x0 := int(floor(cx - rx - 1.0))
+	var x1 := int(ceil(cx + rx + 1.0))
+	var y0 := int(floor(cy - ry - 1.0))
+	var y1 := int(ceil(cy + ry + 1.0))
+	var erase := c.a <= 0.001
+	for y in range(y0, y1 + 1):
+		for x in range(x0, x1 + 1):
+			var nx := (float(x) + 0.5 - cx) / maxf(rx, 0.5)
+			var ny := (float(y) + 0.5 - cy) / maxf(ry, 0.5)
+			var d := nx * nx + ny * ny
+			if d > 1.18:
+				continue
+			if erase:
+				if d <= 1.0 and x >= 0 and y >= 0 and x < img.get_width() and y < img.get_height():
+					img.set_pixel(x, y, Color(0, 0, 0, 0))
+				continue
+			var edge := clampf((1.12 - d) / 0.22, 0.0, 1.0)
+			var dirt := 0.90 + 0.10 * float((x * 11 + y * 5) % 7) / 7.0
+			_blend_px(img, x, y, Color(c.r * dirt, c.g * dirt, c.b * dirt, c.a * edge))
+
+
+static func _draw_grenade(img: Image) -> void:
+	## MK2 pineapple. Khaki/rust iron — never chroma-green (g must not lead r/b).
+	var outline := Color(0.08, 0.06, 0.04, 1)
+	var iron := Color(0.34, 0.30, 0.18, 1)
+	var iron_d := Color(0.20, 0.17, 0.10, 1)
+	var iron_h := Color(0.48, 0.42, 0.28, 1)
+	var rust := Color(0.42, 0.24, 0.12, 1)
+	var brass := Color(0.62, 0.48, 0.22, 1)
+	var brass_h := Color(0.78, 0.64, 0.34, 1)
+	var steel := Color(0.38, 0.38, 0.40, 1)
+	var steel_d := Color(0.18, 0.18, 0.20, 1)
+	# Silhouette + body.
+	_disk(img, 32, 50, 20, 24, outline)
+	_disk(img, 32, 50, 18, 22, iron)
+	_disk(img, 28, 44, 8, 10, iron_h)
+	_disk(img, 38, 56, 7, 8, iron_d)
+	_disk(img, 24, 58, 6, 6, rust)
+	# Cast-iron segments (horizontal + vertical grooves).
+	for row in range(5):
+		var yy := 36 + row * 7
+		_rect(img, 16, yy, 32, 1, iron_d)
+		_rect(img, 18, yy + 1, 28, 1, Color(0.16, 0.13, 0.08, 0.55))
+	for col in range(5):
+		var xx := 18 + col * 6
+		_rect(img, xx, 36, 1, 32, iron_d.darkened(0.08))
+	# Shoulder / neck.
+	_rect(img, 24, 24, 16, 10, outline)
+	_rect(img, 25, 25, 14, 8, iron_d)
+	_rect(img, 27, 26, 10, 4, iron_h)
+	# Fuze well + filler plug.
+	_rect(img, 28, 16, 8, 12, outline)
+	_rect(img, 29, 17, 6, 10, brass)
+	_rect(img, 30, 18, 4, 3, brass_h)
+	_rect(img, 31, 21, 2, 4, steel_d)
+	# Spoon / safety lever down the right flank.
+	_rect(img, 36, 14, 10, 4, outline)
+	_rect(img, 37, 15, 8, 3, steel)
+	_rect(img, 42, 18, 5, 22, outline)
+	_rect(img, 43, 19, 3, 20, steel)
+	_rect(img, 44, 20, 1, 16, steel.lightened(0.18))
+	_rect(img, 43, 38, 4, 4, steel_d)
+	# Pull ring and pin.
+	_rect(img, 18, 14, 10, 8, outline)
+	_rect(img, 19, 15, 8, 6, Color(0, 0, 0, 0))
+	_rect(img, 20, 16, 6, 4, Color(0, 0, 0, 0))
+	_rect(img, 19, 15, 8, 1, steel)
+	_rect(img, 19, 20, 8, 1, steel)
+	_rect(img, 19, 15, 1, 6, steel)
+	_rect(img, 26, 15, 1, 6, steel)
+	_rect(img, 27, 17, 4, 2, steel_d)
+	# Specular nick on a segment so it reads at LINEAR scale.
+	_rect(img, 22, 42, 3, 2, iron_h)
+	_rect(img, 40, 48, 2, 2, Color(0.58, 0.50, 0.32, 1))
+
+
+static func grenade_spark_texture() -> Texture2D:
+	if _fx_cache.has("grenade_spark"):
+		return _fx_cache["grenade_spark"]
+	var img := Image.create(12, 12, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0, 0, 0, 0))
+	_disk(img, 6, 6, 4.5, 4.5, Color(1.0, 0.72, 0.22, 0.95))
+	_disk(img, 6, 6, 2.2, 2.2, Color(1.0, 0.94, 0.62, 1.0))
+	var tex := ImageTexture.create_from_image(img)
+	_fx_cache["grenade_spark"] = tex
+	return tex
+
+
+static func blast_core_texture() -> Texture2D:
+	if _fx_cache.has("blast_core"):
+		return _fx_cache["blast_core"]
+	var img := Image.create(96, 96, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0, 0, 0, 0))
+	_disk(img, 48, 48, 36, 34, Color(0.95, 0.28, 0.08, 0.95))
+	_disk(img, 44, 42, 24, 22, Color(1.0, 0.62, 0.16, 0.95))
+	_disk(img, 46, 44, 12, 11, Color(1.0, 0.92, 0.55, 1.0))
+	_rect(img, 18, 30, 8, 18, Color(0.85, 0.22, 0.08, 0.7))
+	_rect(img, 70, 38, 10, 16, Color(0.9, 0.32, 0.1, 0.65))
+	_rect(img, 40, 16, 10, 12, Color(1.0, 0.55, 0.14, 0.7))
+	var tex := ImageTexture.create_from_image(img)
+	_fx_cache["blast_core"] = tex
+	return tex
+
+
+static func blast_ring_texture() -> Texture2D:
+	if _fx_cache.has("blast_ring"):
+		return _fx_cache["blast_ring"]
+	var img := Image.create(120, 120, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0, 0, 0, 0))
+	_disk(img, 60, 60, 52, 48, Color(0.92, 0.38, 0.10, 0.55))
+	_disk(img, 60, 60, 34, 32, Color(0, 0, 0, 0))
+	_rect(img, 8, 52, 14, 8, Color(0.85, 0.28, 0.08, 0.45))
+	_rect(img, 98, 56, 16, 7, Color(0.9, 0.34, 0.1, 0.4))
+	var tex := ImageTexture.create_from_image(img)
+	_fx_cache["blast_ring"] = tex
+	return tex
+
+
+static func blast_flash_texture() -> Texture2D:
+	if _fx_cache.has("blast_flash"):
+		return _fx_cache["blast_flash"]
+	var img := Image.create(64, 64, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0, 0, 0, 0))
+	_disk(img, 32, 32, 28, 28, Color(1.0, 0.92, 0.62, 0.55))
+	_disk(img, 32, 32, 14, 14, Color(1.0, 0.98, 0.85, 0.85))
+	var tex := ImageTexture.create_from_image(img)
+	_fx_cache["blast_flash"] = tex
+	return tex
+
+
+static func blast_smoke_texture() -> Texture2D:
+	if _fx_cache.has("blast_smoke"):
+		return _fx_cache["blast_smoke"]
+	var img := Image.create(48, 40, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0, 0, 0, 0))
+	_disk(img, 24, 22, 18, 14, Color(0.32, 0.28, 0.24, 0.8))
+	_disk(img, 16, 18, 10, 9, Color(0.22, 0.20, 0.18, 0.7))
+	_disk(img, 32, 20, 11, 8, Color(0.38, 0.34, 0.28, 0.65))
+	var tex := ImageTexture.create_from_image(img)
+	_fx_cache["blast_smoke"] = tex
+	return tex
+
+
+static func blast_scorch_texture() -> Texture2D:
+	if _fx_cache.has("blast_scorch"):
+		return _fx_cache["blast_scorch"]
+	var img := Image.create(96, 48, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0, 0, 0, 0))
+	_disk(img, 48, 24, 42, 18, Color(0.12, 0.08, 0.06, 0.9))
+	_disk(img, 40, 22, 16, 8, Color(0.22, 0.12, 0.08, 0.7))
+	_disk(img, 58, 26, 12, 6, Color(0.18, 0.10, 0.07, 0.55))
+	_rect(img, 20, 20, 8, 3, Color(0.16, 0.10, 0.07, 0.5))
+	var tex := ImageTexture.create_from_image(img)
+	_fx_cache["blast_scorch"] = tex
+	return tex
+
+
+static func blast_ember_texture() -> Texture2D:
+	if _fx_cache.has("blast_ember"):
+		return _fx_cache["blast_ember"]
+	var img := Image.create(8, 8, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0, 0, 0, 0))
+	_rect(img, 2, 2, 4, 4, Color(1.0, 0.45, 0.12, 1))
+	_rect(img, 3, 3, 2, 2, Color(1.0, 0.85, 0.4, 1))
+	var tex := ImageTexture.create_from_image(img)
+	_fx_cache["blast_ember"] = tex
+	return tex
+
+
+static func blast_dust_texture() -> Texture2D:
+	if _fx_cache.has("blast_dust"):
+		return _fx_cache["blast_dust"]
+	var img := Image.create(28, 14, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0, 0, 0, 0))
+	_disk(img, 14, 8, 12, 5, Color(0.50, 0.42, 0.28, 0.7))
+	_disk(img, 8, 7, 6, 4, Color(0.42, 0.36, 0.24, 0.55))
+	var tex := ImageTexture.create_from_image(img)
+	_fx_cache["blast_dust"] = tex
+	return tex
+
+
+static func blast_blood_spray_texture() -> Texture2D:
+	if _fx_cache.has("blast_blood"):
+		return _fx_cache["blast_blood"]
+	var img := Image.create(16, 12, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0, 0, 0, 0))
+	_rect(img, 2, 4, 10, 4, Color(0.55, 0.08, 0.06, 1))
+	_rect(img, 8, 2, 5, 3, Color(0.42, 0.06, 0.05, 1))
+	_rect(img, 4, 7, 3, 3, Color(0.32, 0.04, 0.04, 1))
+	var tex := ImageTexture.create_from_image(img)
+	_fx_cache["blast_blood"] = tex
+	return tex

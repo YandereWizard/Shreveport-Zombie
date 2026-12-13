@@ -44,10 +44,11 @@ func _ready() -> void:
 
 func _refresh() -> void:
 	var inv: Dictionary = GameState.shared_inventory
-	inv_label.text = "Food %d   Meds %d   Materials %d   Misc %d   |  Ammo P:%d R:%d RF:%d SG:%d AR:%d" % [
+	inv_label.text = "Food %d   Meds %d   Materials %d   Misc %d   |  Ammo P:%d R:%d RF:%d SG:%d AR:%d G:%d   Nade P/F/T %d/%d/%d" % [
 		int(inv.get("food", 0)), int(inv.get("meds", 0)), int(inv.get("materials", 0)), int(inv.get("misc", 0)),
 		int(inv.get("ammo_pistol", 0)), int(inv.get("ammo_revolver", 0)), int(inv.get("ammo_rifle", 0)),
-		int(inv.get("ammo_shotgun", 0)), int(inv.get("ammo_assault", 0)),
+		int(inv.get("ammo_shotgun", 0)), int(inv.get("ammo_assault", 0)), int(inv.get("ammo_grenade", 0)),
+		GameState.grenade_upgrade_level("payload"), GameState.grenade_upgrade_level("fuse"), GameState.grenade_upgrade_level("throw"),
 	]
 	for c in bar_box.get_children():
 		c.queue_free()

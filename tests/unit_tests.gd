@@ -71,6 +71,7 @@ func run(args: PackedStringArray) -> void:
 	await _test_player_zombie_animation_polish()
 	await _test_integrated_overnight_smoke()
 	await _test_model_scale_vs_environment()
+	await _test_grenade_and_blast_ragdoll()
 	_write_out()
 	print("UNIT TESTS  passed=%d  failed=%d" % [passed, failed])
 	get_tree().quit(0 if failed == 0 else 1)
@@ -330,6 +331,7 @@ func _test_weapon_audio() -> void:
 		"mp5": "gun_mp5",
 		"baseball_bat": "bat_swing",
 		"chainsaw": "chainsaw_buzz",
+		"grenade": "grenade_pin",
 	}
 	var reload_ids := {
 		"pistol": "reload_pistol",
@@ -1301,7 +1303,7 @@ func _test_shots_pass_intact_barricade() -> void:
 	var firearms: Array = []
 	for id in Catalog.all_weapon_ids():
 		var w: WeaponData = Catalog.get_weapon(str(id))
-		if w != null and not w.is_melee:
+		if w != null and not w.is_melee and not w.is_throwable_weapon():
 			firearms.append(str(id))
 	_ok("far_shot_has_firearms", firearms.size() >= 5, str(firearms))
 	_ok("far_shot_includes_pistol", "pistol" in firearms)
@@ -9061,6 +9063,162 @@ func _test_model_scale_vs_environment() -> void:
 		_ok("scale_npc_collision_h", absf(nsz.y - nexpect.y) < 1.0, "got=%s expect=%s" % [nsz, nexpect])
 	npc.queue_free()
 	await get_tree().process_frame
+
+
+func _test_grenade_and_blast_ragdoll() -> void:
+	var g: WeaponData = Catalog.get_weapon("grenade")
+	_ok("grenade_exists", g != null)
+	_ok("grenade_throwable", g != null and g.is_throwable_weapon())
+	_ok("grenade_not_firearm", g != null and not CombatResolver.is_ranged_firearm(g))
+	_ok("grenade_not_melee", g != null and not g.is_melee)
+	_ok("grenade_fuse_window", g != null and g.fuse_seconds >= 1.2 and g.fuse_seconds <= 1.5, "fuse=%s" % (g.fuse_seconds if g else 0))
+	_ok("grenade_blast_radius", g != null and g.blast_radius >= 140.0, "r=%s" % (g.blast_radius if g else 0))
+	_ok("grenade_blast_damage", g != null and g.blast_damage >= 100.0)
+	_ok("grenade_mag_one", g != null and g.mag_size == 1)
+	_ok("grenade_finite_reserve", g != null and g.uses_finite_reserve())
+	_ok("hotkey_8_grenade", Catalog.hotkey_weapon_ids().size() >= 8 and str(Catalog.hotkey_weapon_ids()[7]) == "grenade")
+	_ok("grenade_starter", GameState.STARTER_WEAPONS.has("grenade"))
+	_ok("grenade_small_cat", SurvivorAnimationLibrary.category_for_weapon(g) == SurvivorAnimationLibrary.SMALL_WEAPON)
+	_ok("grenade_pin_asset", ResourceLoader.exists("res://audio/sfx/grenade_pin.wav"))
+	_ok("grenade_bounce_asset", ResourceLoader.exists("res://audio/sfx/grenade_bounce.wav"))
+	_ok("grenade_explode_asset", ResourceLoader.exists("res://audio/sfx/grenade_explode.wav"))
+	_ok("grenade_fire_map", AudioDirector.fire_stream_id("grenade") == "grenade_pin")
+	AudioDirector.play("grenade_explode")
+	_ok("grenade_explode_weapons_bus", AudioDirector.last_played_id == "grenade_explode")
+	_ok("grenade_pin_is_weapon_stream", AudioDirector._is_weapon_stream("grenade_pin") and AudioDirector._is_weapon_stream("grenade_explode"))
+
+	var tex: Texture2D = SpriteFactory.weapon_texture("grenade")
+	_ok("grenade_texture", tex != null and tex.get_width() >= 48 and tex.get_height() >= 64, "size=%sx%s" % [tex.get_width() if tex else 0, tex.get_height() if tex else 0])
+	var img: Image = tex.get_image() if tex else null
+	_ok("grenade_no_green_fringe", _image_has_no_green_fringe(img))
+	var stats := _weapon_tex_stats(tex)
+	_ok("grenade_has_crisp_detail", int(stats.get("colors", 0)) >= 8, str(stats))
+	_ok("grenade_on_screen_band", SpriteFactory.weapon_on_screen_length("grenade") >= SpriteFactory.GRENADE_ON_SCREEN_MIN and SpriteFactory.weapon_on_screen_length("grenade") <= SpriteFactory.GRENADE_ON_SCREEN_MAX, "px=%s" % SpriteFactory.weapon_on_screen_length("grenade"))
+	_ok("blast_core_texture", SpriteFactory.blast_core_texture() != null)
+	_ok("blast_scorch_texture", SpriteFactory.blast_scorch_texture() != null)
+
+	GameState.reset_run_economy()
+	GameState.ensure_player(1, "convict")
+	_ok("grenade_unlocked", GameState.has_weapon("grenade"))
+	_ok("grenade_reserve_start", GameState.ammo_for("grenade") == GameState.GRENADE_STARTER_RESERVE, "n=%s" % GameState.ammo_for("grenade"))
+	_ok("select_slot_8_grenade", GameState.equip_weapon(1, "grenade") and str(GameState.ensure_player(1).weapon) == "grenade")
+	_ok("grenade_upgrade_zero", GameState.grenade_upgrade_level("payload") == 0)
+	_ok("grenade_upgrade_payload", GameState.apply_grenade_upgrade("payload"))
+	_ok("grenade_upgrade_payload_1", GameState.grenade_upgrade_level("payload") == 1)
+	var st0 := BlastSystem.grenade_stats(g)
+	_ok("grenade_upgrade_boosts_damage", float(st0.get("damage", 0)) > g.blast_damage, str(st0))
+	GameState.grenade_upgrades = {"payload": 0, "fuse": 0, "throw": 0}
+
+	GameState.test_mode = true
+	GameState.location_id = "residential"
+	GameState.night_index = 1
+	var night: Node = load("res://scenes/world/night_defense.tscn").instantiate()
+	add_child(night)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var player: Node = null
+	for n in night.get_tree().get_nodes_in_group("players"):
+		player = n
+		break
+	_ok("grenade_player_present", player != null)
+	if player == null:
+		night.queue_free()
+		await get_tree().process_frame
+		return
+	GameState.equip_weapon(int(player.peer_id), "grenade")
+	player.refresh_weapon_visual()
+	player.aim_angle = PI
+	player._orient_weapon()
+	_ok("grenade_visual_assigned", player.weapon_sprite != null and player.weapon_sprite.texture == SpriteFactory.weapon_texture("grenade"))
+	_ok("grenade_linear_filter", player.weapon_sprite != null and player.weapon_sprite.texture_filter == CanvasItem.TEXTURE_FILTER_LINEAR)
+	_ok("grenade_small_anim", player.anim_sm != null and str(player.anim_sm.weapon_category) == SurvivorAnimationLibrary.SMALL_WEAPON)
+	var hud: Node = night.get_node_or_null("HUD")
+	_ok("hud_grenade_button", hud != null and hud.find_child("EquipGrenadeButton", true, false) != null)
+	if hud and hud.has_method("ammo_readout"):
+		var rt: Dictionary = GameState.ensure_player(int(player.peer_id))
+		var line: String = str(hud.ammo_readout(g, rt))
+		_ok("hud_grenade_finite_ammo", line.contains("Grenade") and not line.contains("∞"), line)
+
+	var lane_y: float = BarricadeSystem.section_center_y(2)
+	player.global_position = Vector2(BarricadeSystem.DEFENSE_MIN_X + 24.0, lane_y)
+	var z1: Node = night.spawn_test_zombie("standard", 2)
+	var z2: Node = night.spawn_test_zombie("heavy", 2)
+	var z3: Node = night.spawn_test_zombie("fat", 2)
+	await get_tree().process_frame
+	_ok("grenade_zombies_spawned", z1 != null and z2 != null and z3 != null)
+	if z1:
+		z1.global_position = Vector2(BarricadeSystem.BARRICADE_X - 90.0, lane_y)
+		z1.hp = 90.0
+		z1.velocity = Vector2.ZERO
+	if z2:
+		z2.global_position = Vector2(BarricadeSystem.BARRICADE_X - 70.0, lane_y + 18.0)
+		z2.hp = 250.0
+		z2.velocity = Vector2.ZERO
+	if z3:
+		z3.global_position = Vector2(BarricadeSystem.BARRICADE_X - 110.0, lane_y - 16.0)
+		z3.hp = 180.0
+		z3.velocity = Vector2.ZERO
+	player.test_aim_point = Vector2(BarricadeSystem.BARRICADE_X - 90.0, lane_y)
+	player.fire_cooldown = 0.0
+	player.reload_left = 0.0
+	GameState.ensure_player(int(player.peer_id)).mag = 1
+	var mag0: int = int(GameState.ensure_player(int(player.peer_id)).mag)
+	player._update_throw_arc()
+	var fired: bool = player._try_shoot()
+	_ok("grenade_throws", fired)
+	_ok("grenade_consumes_mag", int(GameState.ensure_player(int(player.peer_id)).mag) == mag0 - 1)
+	_ok("grenade_projectile_spawned", player.last_thrown_grenade != null and is_instance_valid(player.last_thrown_grenade))
+	_ok("grenade_arc_visible", player.arc_preview != null and player.arc_preview.get_point_count() >= 4)
+	var nade: Node = player.last_thrown_grenade
+	if nade:
+		_ok("grenade_has_fuse", float(nade.fuse_left) > 1.0)
+		_ok("grenade_has_height", float(nade.height) > 4.0)
+		## Detonate on the cluster so falloff still kills the close walker.
+		if z1:
+			nade.global_position = z1.global_position
+			nade.height = 0.0
+		nade.fuse_left = 0.0
+		nade.min_air_left = 0.0
+		nade.detonate()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_ok("grenade_fx_spawned", night.get_tree().get_nodes_in_group(BlastSystem.GROUP_BLASTS).size() >= 1)
+	if z1:
+		_ok("grenade_kills_standard", not bool(z1.alive) or float(z1.hp) <= 0.01, "hp=%s alive=%s" % [z1.hp, z1.alive])
+		_ok("grenade_standard_ragdoll", bool(z1.last_blast_kill) or bool(z1.blast_ragdolling), "blast=%s rag=%s" % [z1.last_blast_kill, z1.blast_ragdolling])
+	if z2:
+		_ok("grenade_heavy_mass_scaled", BlastSystem.mass_for("heavy") > BlastSystem.mass_for("standard"))
+		_ok("grenade_hits_heavy", float(z2.hp) < 250.0, "hp=%s" % z2.hp)
+	if z3:
+		_ok("grenade_hits_fat", float(z3.hp) < 180.0, "hp=%s" % z3.hp)
+
+	## Direct ragdoll physics: airborne then settle, no floating.
+	var zr: Node = night.spawn_test_zombie("standard", 1)
+	await get_tree().process_frame
+	if zr:
+		zr.global_position = Vector2(220.0, BarricadeSystem.section_center_y(1))
+		var died: bool = zr.apply_blast(zr.global_position + Vector2(40.0, 0.0), 200.0, Vector2(-280.0, -20.0), 320.0, -8.0)
+		_ok("direct_blast_kills", died and bool(zr.last_blast_kill))
+		_ok("direct_blast_airborne", zr.blast_ragdolling and zr.blast_height >= 0.0)
+		for _i in range(90):
+			zr._tick_blast_ragdoll(0.016)
+		_ok("direct_blast_settled", zr.blast_settled or zr.blast_height <= 0.5, "h=%s settled=%s" % [zr.blast_height, zr.blast_settled])
+		_ok("direct_blast_on_ground", zr.blast_height <= 0.5)
+		_ok("direct_blast_in_walkable", zr.global_position.x >= 48.0)
+
+	var falloff_close := BlastSystem.damage_at(0.0, 168.0, 120.0)
+	var falloff_mid := BlastSystem.damage_at(84.0, 168.0, 120.0)
+	var falloff_far := BlastSystem.damage_at(200.0, 168.0, 120.0)
+	_ok("blast_falloff_center", is_equal_approx(falloff_close, 120.0))
+	_ok("blast_falloff_mid", falloff_mid < falloff_close and falloff_mid > 20.0)
+	_ok("blast_falloff_outside", is_equal_approx(falloff_far, 0.0))
+	_ok("heavy_impulse_weaker", BlastSystem.impulse_at(Vector2.ZERO, Vector2(40, 0), 168.0, 380.0, 1.86).length() < BlastSystem.impulse_at(Vector2.ZERO, Vector2(40, 0), 168.0, 380.0, 1.0).length())
+
+	night.queue_free()
+	await get_tree().process_frame
+	GameState.reset_run_economy()
+	GameState.ensure_player(1, "convict")
+	GameState.phase = GameState.Phase.MENU
 
 
 func _write_out() -> void:

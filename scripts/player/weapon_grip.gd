@@ -168,5 +168,13 @@ static func seat_overlay(
 	weapon_sprite.flip_h = false
 	weapon_sprite.flip_v = false
 	weapon_sprite.rotation = melee_spin
+	if weapon_id == "grenade":
+		## Pineapple sits in the fist, fuze up — do not inherit the gun muzzle
+		## rotation or the body covers Caleb's face when aiming left.
+		var parent_rot := 0.0
+		if weapon_sprite.get_parent() is Node2D:
+			parent_rot = (weapon_sprite.get_parent() as Node2D).rotation
+		weapon_sprite.rotation = -parent_rot + (0.18 if facing_left else -0.18)
+		weapon_sprite.scale = Vector2(vis * 0.92, vis * 0.92)
 	weapon_sprite.visible = true
 	weapon_sprite.modulate.a = 1.0

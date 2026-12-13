@@ -9,19 +9,48 @@ const WIDE_ZOOM := 0.86
 const CLOSE_DIST := 200.0
 const FAR_DIST := 480.0
 const ZOOM_SPEED := 2.6
+const SHAKE_GROUP := "threat_cameras"
+
+var shake_time: float = 0.0
+var shake_amp: float = 0.0
+var _rest_pos: Vector2 = Vector2.ZERO
 
 
 func _ready() -> void:
 	position = BarricadeSystem.CAMERA_CENTER
+	_rest_pos = position
 	enabled = true
 	make_current()
 	zoom = Vector2(BASE_ZOOM, BASE_ZOOM)
+	add_to_group(SHAKE_GROUP)
 
 
 func _process(delta: float) -> void:
 	var target := current_target_zoom()
 	var z := lerpf(zoom.x, target, clampf(ZOOM_SPEED * delta, 0.0, 1.0))
 	zoom = Vector2(z, z)
+	if shake_time > 0.0:
+		shake_time = maxf(0.0, shake_time - delta)
+		var mag := shake_amp * clampf(shake_time / 0.38, 0.0, 1.0)
+		offset = Vector2(randf_range(-mag, mag), randf_range(-mag, mag) * 0.55)
+		if shake_time <= 0.0:
+			offset = Vector2.ZERO
+			shake_amp = 0.0
+
+
+func punch_shake(amp: float = 1.0, duration: float = 0.38) -> void:
+	shake_amp = maxf(shake_amp, amp * 10.0)
+	shake_time = maxf(shake_time, duration)
+
+
+static func add_shake(tree: SceneTree, amp: float = 1.0, duration: float = 0.38) -> void:
+	if tree == null:
+		return
+	for n in tree.get_nodes_in_group(SHAKE_GROUP):
+		if n is ThreatCamera:
+			(n as ThreatCamera).punch_shake(amp, duration)
+		elif n is Camera2D:
+			(n as Camera2D).offset = Vector2(randf_range(-6, 6), randf_range(-4, 4))
 
 
 func current_target_zoom() -> float:

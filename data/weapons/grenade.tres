@@ -1,0 +1,33 @@
+[gd_resource type="Resource" script_class="WeaponData" format=3]
+
+[ext_resource type="Script" path="res://scripts/data/weapon_data.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+id = "grenade"
+display_name = "Grenade"
+description = "Pineapple from the firehouse locker. Cook it, bounce it down Airline Dr., don't be standing on it."
+damage = 120.0
+headshot_multiplier = 1.0
+rounds_per_minute = 52.0
+mag_size = 1
+reload_seconds = 0.8
+spread_degrees = 0.0
+pellet_count = 1
+is_melee = false
+max_range = 520.0
+ammo_key = "ammo_grenade"
+recoil_degrees = 0.0
+projectile_speed = 440.0
+falloff_start = 0.0
+min_damage_factor = 0.28
+tracer_color = Color(1, 0.48, 0.16, 0.95)
+muzzle_size = 0.4
+is_throwable = true
+fuse_seconds = 1.35
+blast_radius = 168.0
+blast_damage = 120.0
+throw_speed = 440.0
+bounce_restitution = 0.46
+min_air_seconds = 0.16
+knockback = 380.0

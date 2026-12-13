@@ -98,6 +98,52 @@ def scream(seed: int) -> list[float]:
     return out
 
 
+def grenade_pin() -> list[float]:
+    """Short steel pin-pull + ring rattle."""
+    rng = random.Random(41)
+    n = int(SR * 0.16)
+    out = []
+    for i in range(n):
+        t = i / SR
+        scrape = math.sin(2 * math.pi * 2400 * t) * math.exp(-t * 48)
+        ring = math.sin(2 * math.pi * 980 * t) * math.exp(-t * 22)
+        nse = (rng.random() * 2 - 1) * math.exp(-t * 30) * 0.22
+        out.append((scrape * 0.55 + ring * 0.5 + nse) * 0.85)
+    peak = max(1e-6, max(abs(v) for v in out))
+    return [v / peak * 0.72 for v in out]
+
+
+def grenade_bounce() -> list[float]:
+    """Cast-iron pineapple hitting pavement."""
+    rng = random.Random(43)
+    n = int(SR * 0.11)
+    out = []
+    for i in range(n):
+        t = i / SR
+        clink = math.sin(2 * math.pi * 620 * t) * math.exp(-t * 36)
+        body = math.sin(2 * math.pi * 140 * t) * math.exp(-t * 28)
+        nse = (rng.random() * 2 - 1) * math.exp(-t * 40) * 0.3
+        out.append((clink * 0.6 + body * 0.45 + nse) * 0.8)
+    peak = max(1e-6, max(abs(v) for v in out))
+    return [v / peak * 0.7 for v in out]
+
+
+def grenade_explode() -> list[float]:
+    """Punchy CC0-style blast: sub boom + crack + dirt spray."""
+    rng = random.Random(47)
+    n = int(SR * 0.55)
+    s = lowpass(noise(n, 1.0, rng), 0.18)
+    out = []
+    for i, v in enumerate(s):
+        t = i / SR
+        boom = math.sin(2 * math.pi * 38 * t) * math.exp(-t * 9)
+        crack = math.sin(2 * math.pi * 310 * t) * math.exp(-t * 22)
+        hiss = v * math.exp(-t * 7)
+        out.append((boom * 0.7 + crack * 0.35 + hiss * 0.55) * 0.95)
+    peak = max(1e-6, max(abs(v) for v in out))
+    return [v / peak * 0.88 for v in out]
+
+
 def bang() -> list[float]:
     n = int(SR * 0.18)
     rng = random.Random(3)
@@ -292,6 +338,9 @@ def main() -> None:
         "breach": breach(),
         "night_ambience": ambience(),
         "reel_spin": reel_spin(),
+        "grenade_pin": grenade_pin(),
+        "grenade_bounce": grenade_bounce(),
+        "grenade_explode": grenade_explode(),
     }
     for name, samples in pairs.items():
         path = os.path.join(OUT, f"{name}.wav")
