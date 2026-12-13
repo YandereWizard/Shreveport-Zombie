@@ -1612,7 +1612,7 @@ func _rifle_lean() -> float:
 	## Head tilts onto the stock. Negative leans a left-facing cheek forward.
 	if not uses_segmented_arms() or anim_sm == null or not anim_sm.uses_aim_arms():
 		return 0.0
-	return -0.18 if anim_sm.facing_left else 0.18
+	return 0.0
 
 
 func _lean_pt(p: Vector2) -> Vector2:
@@ -1657,18 +1657,11 @@ func _apply_segmented_arms(aim_ang: float, show: bool) -> void:
 	var support_wrist := support_elbow.lerp(support_palm, 0.90)
 	_seat_arm_bone(firing_upper, upper_tex, fire_shoulder, fire_elbow, WeaponGrip.SEG_UPPER_PIVOT, WeaponGrip.SEG_UPPER_Z, WeaponGrip.SEG_UPPER_PX)
 	_seat_arm_bone(firing_forearm, forearm_tex, fire_elbow, fire_wrist, WeaponGrip.SEG_FOREARM_PIVOT, WeaponGrip.SEG_FOREARM_Z, WeaponGrip.SEG_FOREARM_PX)
-	if firing_forearm:
-		firing_forearm.scale.y *= 0.62
-	_seat_arm_bone(firing_hand, trigger_tex, fire_palm, muzzle_tip, WeaponGrip.HAND_TRIGGER_PIVOT, WeaponGrip.FIRING_ARM_FOREND_Z, 0.0, true)
-	if firing_hand:
-		firing_hand.scale *= 0.78
+	## Rear arm and rear hand sit behind the gun. The support fist draws over it.
+	_seat_arm_bone(firing_hand, trigger_tex, fire_palm, muzzle_tip, WeaponGrip.HAND_TRIGGER_PIVOT, WeaponGrip.SEG_FOREARM_Z, 0.0, true)
 	_seat_arm_bone(support_upper, upper_tex, support_shoulder, support_elbow, WeaponGrip.SEG_UPPER_PIVOT, WeaponGrip.SEG_UPPER_Z, WeaponGrip.SEG_UPPER_PX)
 	_seat_arm_bone(support_forearm, forearm_tex, support_elbow, support_wrist, WeaponGrip.SEG_FOREARM_PIVOT, WeaponGrip.SEG_FOREARM_Z, WeaponGrip.SEG_FOREARM_PX)
-	if support_forearm:
-		support_forearm.scale.y *= 0.62
 	_seat_arm_bone(support_hand, support_tex, support_palm, muzzle_tip, WeaponGrip.HAND_SUPPORT_PIVOT, WeaponGrip.SUPPORT_FOREND_Z, 0.0, true)
-	if support_hand:
-		support_hand.scale *= 0.78
 
 
 func _apply_aim_arms() -> void:

@@ -72,18 +72,18 @@ const SEG_UPPER_Z := 1
 const SEG_FOREARM_Z := 2
 ## Butt nudged into the front of the shoulder, bore lifted toward the jaw.
 const RIFLE_POCKET_IN := 0.0
-const RIFLE_CHEEK_LIFT := 14.0
-## Trigger elbow is raised up and back at 45° (chicken wing), not dropped
-## down the torso. Negative screen Y is up.
-const RIFLE_WING_RAD := 0.785
+## Bore sits at the mouth. A bigger lift puts the gun through the face.
+const RIFLE_CHEEK_LIFT := 7.0
+## Rear elbow stays just behind the shoulder, below the head.
+const RIFLE_WING_RAD := 0.50
 const LONG_GUN_SUPPORT_FRAC := 0.60
 const ARM_UPPER_PATH := "res://assets/sprites/survivors/caleb_arm_upper.png"
 const ARM_FOREARM_PATH := "res://assets/sprites/survivors/caleb_arm_forearm.png"
 const ARM_HAND_PATH := "res://assets/sprites/survivors/caleb_arm_hand.png"
 const HAND_TRIGGER_PATH := "res://assets/sprites/survivors/caleb_hand_trigger.png"
 const HAND_SUPPORT_PATH := "res://assets/sprites/survivors/caleb_hand_support.png"
-const HAND_TRIGGER_PIVOT := Vector2(12, 11)
-const HAND_SUPPORT_PIVOT := Vector2(14, 9)
+const HAND_TRIGGER_PIVOT := Vector2(10, 11)
+const HAND_SUPPORT_PIVOT := Vector2(10, 6)
 ## Pistol reload: mag-release, mag-out, mag-in, slide-rack (y below; negative = slide).
 const PISTOL_RELOAD_SUPPORT := [
 	Vector2(1.2, 8.5),
@@ -241,11 +241,11 @@ static func palm_local(aim_angle: float, scale: float, weapon_id: String = "") -
 static func rifle_firing_elbow(shoulder: Vector2, aim_angle: float, palm_scale: float) -> Vector2:
 	## Upper arm leaves the shoulder backward and down at ~45°.
 	var back := Vector2.from_angle(aim_angle + PI)
-	## Rotate the rearward axis upward. Flip the sign so both facings rise.
-	var wing := back.rotated(-RIFLE_WING_RAD)
-	if wing.y > 0.0:
-		wing = back.rotated(RIFLE_WING_RAD)
-	return shoulder + wing * SEG_UPPER_PX * maxf(palm_scale, 0.001) * 1.15
+	## Down and back, short enough that the forearm stays under the head.
+	var wing := back.rotated(RIFLE_WING_RAD)
+	if wing.y < 0.0:
+		wing = back.rotated(-RIFLE_WING_RAD)
+	return shoulder + wing * SEG_UPPER_PX * maxf(palm_scale, 0.001) * 0.85
 
 
 static func rifle_support_elbow(shoulder: Vector2, hand: Vector2, aim_angle: float, drop: float) -> Vector2:
@@ -344,7 +344,15 @@ static func hand_local(
 	var ang := weapon_angle(pose, aim_angle, facing_left, progress, frame_index, weapon_id)
 	var bob := locomotion_bob(walk_phase, scale) if pose == POSE_AIM else Vector2.ZERO
 	if shoulder != Vector2.ZERO:
-		return shoulder + palm_local(ang, scale, weapon_id) + bob
+		var hand := shoulder + palm_local(ang, scale, weapon_id) + bob
+		## Reload brings the stock down to the chest so it does not cross the face.
+		var actor := scale / maxf(SurvivorAnimationLibrary.ARM_OVERLAY_SCALE, 0.001)
+		if pose == POSE_RELOAD and uses_segmented_arms(weapon_id):
+			hand += Vector2(0.0, 16.0 * actor)
+		elif pose == POSE_AIM and walk_phase > 0.0 and uses_segmented_arms(weapon_id):
+			## Walk frames drop the head onto the bore. Keep it under the eyes.
+			hand += Vector2(0.0, 10.0 * actor)
+		return hand
 	return fallback_hand(facing_left, scale) + bob
 
 
@@ -421,6 +429,9 @@ static func support_muzzle_local(
 ) -> Vector2:
 	## Muzzle-local pixels (already * actor_scale). +X is toward the muzzle.
 	var rest := support_rest_offset(weapon_id)
+	if pose == POSE_RELOAD and support_style(weapon_id) == "forend":
+		## Mag well, just forward of the pistol grip and below the receiver.
+		rest = Vector2(5.0, 10.0)
 	if pose == POSE_RELOAD and weapon_id == "pistol":
 		var idx := frame_index
 		if idx < 0:

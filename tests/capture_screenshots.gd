@@ -140,17 +140,18 @@ func _capture_owner_grip_review() -> void:
 
 
 func _lock_pose_camera(cam: Camera2D, player: Node) -> void:
-	## 2× the gameplay zoom, framed on the Convict while he stays on the porch.
+	## Whole Convict in frame, with yard margin, and the view's right edge
+	## kept inside the playfield so the porch side is not a black bar.
 	if cam == null or player == null:
 		return
 	cam.set_process(false)
 	cam.offset = Vector2.ZERO
-	cam.position = player.global_position + Vector2(0.0, -52.0)
-	var z := ThreatCamera.BASE_ZOOM * 2.0
-	var loc: LocationData = Catalog.get_location(GameState.location_id) if Catalog else null
-	if loc and loc.camera_zoom > 0.01:
-		z = loc.camera_zoom * 2.0
+	var z := 1.15
 	cam.zoom = Vector2(z, z)
+	var half_w := 640.0 / z
+	var feet: Vector2 = player.global_position
+	var cam_x := minf(feet.x - 60.0, BarricadeSystem.PLAYFIELD_WIDTH - half_w - 12.0)
+	cam.position = Vector2(cam_x, feet.y - 150.0)
 	cam.enabled = true
 	cam.make_current()
 

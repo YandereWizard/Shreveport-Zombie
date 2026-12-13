@@ -1678,13 +1678,13 @@ func _test_convict_support_arm() -> void:
 	var ar_sh: Vector2 = p.firing_upper.position if p.firing_upper else p._shoulder_local()
 	var wing: Vector2 = ar_elbow - ar_sh
 	_ok(
-		"convict_ar_elbow_raised",
-		wing.y < -4.0 and wing.dot(Vector2.from_angle(PI)) < -2.0,
+		"convict_ar_elbow_back",
+		wing.y > 2.0 and wing.dot(Vector2.from_angle(PI)) < -2.0,
 		"elbow=%s shoulder=%s grip=%s wing=%s" % [ar_elbow, ar_sh, ar_grip, wing]
 	)
 	_ok(
 		"convict_ar_chicken_wing",
-		absf(angle_difference(wing.angle(), -PI * 0.25)) < 0.45,
+		absf(angle_difference(wing.angle(), 0.50)) < 0.55,
 		"ang=%s" % wing.angle()
 	)
 	_ok(
@@ -11356,7 +11356,7 @@ func _test_gun_to_hand_all_states() -> void:
 					and absf(angle_difference(p.shoulder_pivot.rotation, SurvivorAnimationLibrary.arm_rotation_for_aim(p.muzzle.rotation))) < 0.08,
 					"arm=%s gun=%s" % [p.shoulder_pivot.rotation if p.shoulder_pivot else 0.0, p.muzzle.rotation if p.muzzle else 0.0]
 				)
-				var glued: Vector2 = (p._shoulder_local() + WeaponGrip.palm_local(p.muzzle.rotation, p._palm_scale(), str(wid))).rotated(p._rifle_lean())
+				var glued: Vector2 = p.grip_hand_local()
 				_ok(
 					"reload_glued_to_palm_p%s_%s" % [str(int(step * 100.0)), wid],
 					p.muzzle != null and p.muzzle.position.distance_to(glued) < 3.5,
@@ -11371,7 +11371,7 @@ func _test_gun_to_hand_all_states() -> void:
 			p.reload_left = dur * 0.45
 			p._update_anim(0.0)
 			p._orient_weapon()
-			var glued_r: Vector2 = (p._shoulder_local() + WeaponGrip.palm_local(p.muzzle.rotation, p._palm_scale(), str(wid))).rotated(p._rifle_lean())
+			var glued_r: Vector2 = p.grip_hand_local()
 			_ok(
 				"reload_glued_right_%s" % wid,
 				p.muzzle != null and p.muzzle.position.distance_to(glued_r) < 3.5,
