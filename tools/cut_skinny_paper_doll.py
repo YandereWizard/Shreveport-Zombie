@@ -453,6 +453,12 @@ def main() -> None:
     if gib.shape[0] > 0:
         gf = stand_leg_h / float(gib.shape[0])
         gib = trim(scale_uniform(gib, gf), 0)
+    ## Axis-aligned rest plate: rotate at pixel size so the grounded gib
+    ## is not LINEAR-sampled through a GPU 90° spin.
+    gib_flat = trim(
+        np.array(Image.fromarray(gib).rotate(90, expand=True, resample=Image.Resampling.NEAREST)),
+        0,
+    )
 
     arm_far_u = tint(upper, FAR_TINT)
     arm_far_f = tint(forearm, FAR_TINT)
@@ -484,6 +490,7 @@ def main() -> None:
         "shin_far": shin_far,
         "leg_near": gib,
         "leg_far": gib_far,
+        "leg_flat": gib_flat,
         "stump_hip": stump,
     }
     pivots = {
@@ -499,6 +506,7 @@ def main() -> None:
         "shin_far": pivot_top(shin_far),
         "leg_near": p_gib,
         "leg_far": pivot_top(gib_far),
+        "leg_flat": [round(gib_flat.shape[1] / 2.0, 2), round(float(gib_flat.shape[0] - 1), 2)],
         "stump_hip": p_stump,
     }
 

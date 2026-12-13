@@ -7,6 +7,8 @@ extends Node2D
 ## the same textures as a tumbling gib.
 
 const META_PATH := "res://assets/sprites/zombies/paper_doll/paper_doll.json"
+## Local-pixel gap from each child holder origin to its rest parent joint.
+const JOINT_GAP_LIMIT_PX := 6.0
 
 ## Logical detach ids → child sprite-holder names.
 const DETACH_MAP := {
@@ -34,6 +36,7 @@ var _stand_hip_y: float = -50.0
 var _crawl_hip_y: float = 0.0
 var _knee_y: float = 16.0
 var _elbow_y: float = 15.0
+var _pose_locked: bool = false
 
 
 static func should_use(type_id: String) -> bool:
@@ -71,33 +74,44 @@ func _force_ground_contact() -> void:
 	var crawl := _crawl_hip_y
 	match _clip:
 		"fall_down":
-			_hip.position = Vector2(lerpf(0.0, 2.0, u), lerpf(stand, 0.0, u))
-			if u > 0.85:
-				_hip.rotation = 1.52
-				_set_crawl_legs_hidden(true)
-				_plant_lowest_on_origin()
+			## One-leg topple: remaining far leg stays visible; near is already
+			## detached. End in the chest-up crawl lean, not a 90° slab.
+			## Plant every frame so the remaining sole stays on the lane.
+			_hip.rotation = lerpf(0.18, 1.05, u)
+			_hip.position.x = lerpf(0.0, 3.0, u)
+			_pose_fall_body(u)
+			_hip.position.y = lerpf(stand, 0.0, u)
+			_plant_lowest_on_origin()
 		"crawl", "crawl_attack":
-			_hip.rotation = 1.57
-			_hip.position.x = 2.0
+			var lurch := 0.07 * sin(u * TAU)
+			_hip.rotation = 1.05 + lurch
+			_hip.position.x = 2.0 + 3.0 * sin(u * TAU)
 			_set_crawl_legs_hidden(true)
 			_pose_crawl_arms(u)
 			_plant_lowest_on_origin()
-			_hip.position.y += 1.5
 		"crawl_death":
-			_hip.rotation = 1.62
+			_hip.rotation = 1.12
 			_set_crawl_legs_hidden(true)
 			_pose_crawl_arms(1.0)
 			_plant_lowest_on_origin()
-			_hip.position.y += 1.5
 		"death":
 			_hip.position = Vector2(lerpf(0.0, -10.0, u), lerpf(stand, crawl, u))
+			_hip.rotation = lerpf(0.0, -1.35, u)
+			if u > 0.30:
+				_plant_lowest_on_origin()
 		"walk":
-			## Tiny bob; feet stay planted because sole length == -stand.
-			_hip.position.y = stand + 0.8 * sin(u * TAU)
+			## ~10° forward lean (facing +X), small bob, feet stay planted.
+			_hip.position.y = stand + 1.2 * sin(u * TAU)
+			_hip.rotation = 0.175 + 0.04 * sin(u * TAU)
 		"idle":
 			_hip.position.y = stand + 0.4 * sin(u * TAU)
 		"attack":
 			_hip.position.y = stand
+		"flinch":
+			var kick := sin(u * PI)
+			_hip.position.y = stand + 1.0 * kick
+			_hip.position.x = -3.0 * kick
+			_hip.rotation = -0.08 * kick
 		_:
 			_hip.position.y = stand
 
@@ -108,6 +122,7 @@ func _apply_clip_visibility() -> void:
 	## AnimationPlayer / sync can restore CanvasItem.visible.
 	var crawl_like := _clip == "crawl" or _clip == "crawl_attack" or _clip == "crawl_death"
 	_set_crawl_legs_hidden(crawl_like)
+	_set_part_filter(crawl_like or _clip == "fall_down")
 	var stump_n := get_node_or_null("Hip/StumpNear") as CanvasItem
 	var stump_f := get_node_or_null("Hip/StumpFar") as CanvasItem
 	## Crawl hides both legs, so both bloody stumps trail the hips.
@@ -156,7 +171,22 @@ func has_any_leg_detached() -> bool:
 	return is_part_detached("leg_near") or is_part_detached("leg_far")
 
 
+func lock_pose(on: bool) -> void:
+	## Capture/QA: freeze the posed clip so _sync_paper_doll cannot reset it.
+	_pose_locked = on
+	if on:
+		set_process(false)
+		if player:
+			player.speed_scale = 0.0
+	else:
+		set_process(true)
+		if player:
+			player.speed_scale = 1.0
+
+
 func sync_from_state_machine(sm) -> void:
+	if _pose_locked:
+		return
 	if sm == null:
 		return
 	set_facing_left(bool(sm.facing_left))
@@ -166,7 +196,113 @@ func sync_from_state_machine(sm) -> void:
 	play_clip(want, false)
 
 
+## Seek a clip to a 0..1 phase and plant joints. Used by capture + QA tests.
+func pose_at(clip: String, u: float) -> void:
+	_pose_locked = false
+	play_clip(clip, true)
+	if player:
+		var ln: float = player.current_animation_length
+		player.seek(clampf(u, 0.0, 1.0) * maxf(ln, 0.01), true)
+		player.advance(0.0)
+		player.speed_scale = 0.0
+	_force_ground_contact()
+	_apply_clip_visibility()
+	lock_pose(true)
+
+
+func joint_pair_specs() -> Array:
+	return [
+		{"name": "torso@hip", "path": "Hip/Torso", "expected": Vector2.ZERO},
+		{"name": "neck@torso", "path": "Hip/Torso/Neck", "expected": _rest_xy("neck", Vector2(1.2, -29.0))},
+		{"name": "head@neck", "path": "Hip/Torso/Neck/Head", "expected": Vector2.ZERO},
+		{"name": "shoulder_near@torso", "path": "Hip/Torso/ShoulderNear", "expected": _rest_xy("shoulder_near", Vector2(-1.76, -25.6))},
+		{"name": "arm_near@shoulder", "path": "Hip/Torso/ShoulderNear/ArmNear", "expected": Vector2.ZERO},
+		{"name": "elbow_near@arm", "path": "Hip/Torso/ShoulderNear/ArmNear/ElbowNear", "expected": Vector2(0.2, _elbow_y)},
+		{"name": "forearm_near@elbow", "path": "Hip/Torso/ShoulderNear/ArmNear/ElbowNear/ForearmNear", "expected": Vector2.ZERO},
+		{"name": "shoulder_far@torso", "path": "Hip/Torso/ShoulderFar", "expected": _rest_xy("shoulder_far", Vector2(1.1, -26.24))},
+		{"name": "arm_far@shoulder", "path": "Hip/Torso/ShoulderFar/ArmFar", "expected": Vector2.ZERO},
+		{"name": "elbow_far@arm", "path": "Hip/Torso/ShoulderFar/ArmFar/ElbowFar", "expected": Vector2(-0.2, _elbow_y)},
+		{"name": "forearm_far@elbow", "path": "Hip/Torso/ShoulderFar/ArmFar/ElbowFar/ForearmFar", "expected": Vector2.ZERO},
+		{"name": "thigh_near@hip", "path": "Hip/ThighNear", "expected": _rest_xy("thigh_near", Vector2(3.0, 0.0))},
+		{"name": "knee_near@thigh", "path": "Hip/ThighNear/KneeNear", "expected": Vector2(-0.2, _knee_y)},
+		{"name": "shin_near@knee", "path": "Hip/ThighNear/KneeNear/ShinNear", "expected": Vector2.ZERO},
+		{"name": "thigh_far@hip", "path": "Hip/ThighFar", "expected": _rest_xy("thigh_far", Vector2(-3.0, 0.0))},
+		{"name": "knee_far@thigh", "path": "Hip/ThighFar/KneeFar", "expected": Vector2(0.2, _knee_y)},
+		{"name": "shin_far@knee", "path": "Hip/ThighFar/KneeFar/ShinFar", "expected": Vector2.ZERO},
+	]
+
+
+func _holder_visible(n: Node) -> bool:
+	var cur: Node = n
+	while cur != null and cur != self:
+		if cur is CanvasItem and not (cur as CanvasItem).visible:
+			return false
+		cur = cur.get_parent()
+	var spr := _sprite_of(n)
+	if spr != null and not spr.visible:
+		return false
+	return true
+
+
+## Largest local-pixel gap among currently visible part nodes.
+func max_joint_gap() -> float:
+	return float(worst_joint_gap().get("gap", 0.0))
+
+
+func worst_joint_gap() -> Dictionary:
+	var worst := {"gap": 0.0, "pair": "", "pos": Vector2.ZERO, "expected": Vector2.ZERO}
+	for spec in joint_pair_specs():
+		var path := str(spec.get("path", ""))
+		var n := get_node_or_null(path) as Node2D
+		if n == null:
+			continue
+		if not _holder_visible(n):
+			continue
+		var expected: Vector2 = spec.get("expected", Vector2.ZERO)
+		var gap := n.position.distance_to(expected)
+		if gap >= float(worst.get("gap", 0.0)):
+			worst = {
+				"gap": gap,
+				"pair": str(spec.get("name", path)),
+				"pos": n.position,
+				"expected": expected,
+			}
+	return worst
+
+
+func sample_all_clips_max_joint_gap(steps: int = 8) -> Dictionary:
+	var clips := [
+		"idle", "walk", "attack", "flinch", "death",
+		"fall_down", "crawl", "crawl_attack", "crawl_death",
+	]
+	var worst := {"gap": 0.0, "clip": "", "pair": "", "u": 0.0, "pos": Vector2.ZERO, "expected": Vector2.ZERO}
+	var prev := _clip
+	for clip in clips:
+		if player == null or not player.has_animation(clip):
+			continue
+		var nsteps := maxi(steps, 2)
+		for i in range(nsteps):
+			var u := float(i) / float(nsteps - 1)
+			pose_at(clip, u)
+			var w := worst_joint_gap()
+			var gap := float(w.get("gap", 0.0))
+			if gap >= float(worst.get("gap", 0.0)):
+				worst = {
+					"gap": gap,
+					"clip": clip,
+					"pair": str(w.get("pair", "")),
+					"u": u,
+					"pos": w.get("pos", Vector2.ZERO),
+					"expected": w.get("expected", Vector2.ZERO),
+				}
+	pose_at(prev if prev != "" else "idle", 0.0)
+	lock_pose(false)
+	return worst
+
+
 func play_clip(anim_name: String, restart: bool = false) -> void:
+	if _pose_locked and not restart:
+		return
 	var mapped := _map_clip(anim_name)
 	if player == null:
 		return
@@ -319,26 +455,58 @@ func _set_holder_visible(node: Node, vis: bool) -> void:
 		_set_holder_visible(c, vis)
 
 
+func _set_part_filter(rotated: bool) -> void:
+	## LINEAR on a ~90° spin of an 11px-wide torso is the smear in crawler_close.
+	## NEAREST keeps the same pixels as the standing blit. Idle/walk stay LINEAR.
+	var filt := CanvasItem.TEXTURE_FILTER_NEAREST if rotated else CanvasItem.TEXTURE_FILTER_LINEAR
+	for spr in _all_sprites():
+		if spr:
+			spr.texture_filter = filt
+
+
+func _pose_fall_body(u: float) -> void:
+	var torso := get_node_or_null("Hip/Torso") as Node2D
+	var head := get_node_or_null("Hip/Torso/Neck/Head") as Node2D
+	var near_arm := get_node_or_null("Hip/Torso/ShoulderNear/ArmNear") as Node2D
+	var far_arm := get_node_or_null("Hip/Torso/ShoulderFar/ArmFar") as Node2D
+	var near_fore := get_node_or_null("Hip/Torso/ShoulderNear/ArmNear/ElbowNear/ForearmNear") as Node2D
+	var far_fore := get_node_or_null("Hip/Torso/ShoulderFar/ArmFar/ElbowFar/ForearmFar") as Node2D
+	if torso:
+		torso.rotation = lerpf(0.0, -0.22, u)
+	if head:
+		head.rotation = lerpf(0.02, -0.88, u)
+	if near_arm:
+		near_arm.rotation = lerpf(-0.08, -1.22, u)
+	if far_arm:
+		far_arm.rotation = lerpf(0.06, -0.70, u)
+	if near_fore:
+		near_fore.rotation = lerpf(0.04, 0.18, u)
+	if far_fore:
+		far_fore.rotation = lerpf(0.04, 0.55, u)
+
+
 func _pose_crawl_arms(u: float) -> void:
-	## After hip +90°, arm rot ≈ π points the hanging limb toward the head
-	## (forward along the grass). Keep both arms in that hemisphere so the
-	## silhouette is a body dragging itself, not a T-pose.
+	## Chest-up crawl (hip ~60°): near arm reaches forward and plants the
+	## hand; far arm pulls under the chest. Head looks toward +X (porch).
 	var reach := 0.5 + 0.5 * sin(u * TAU)
 	var near_arm := get_node_or_null("Hip/Torso/ShoulderNear/ArmNear") as Node2D
 	var far_arm := get_node_or_null("Hip/Torso/ShoulderFar/ArmFar") as Node2D
 	var near_fore := get_node_or_null("Hip/Torso/ShoulderNear/ArmNear/ElbowNear/ForearmNear") as Node2D
 	var far_fore := get_node_or_null("Hip/Torso/ShoulderFar/ArmFar/ElbowFar/ForearmFar") as Node2D
 	var head := get_node_or_null("Hip/Torso/Neck/Head") as Node2D
+	var torso := get_node_or_null("Hip/Torso") as Node2D
+	if torso:
+		torso.rotation = lerpf(-0.16, -0.28, reach)
 	if near_arm:
-		near_arm.rotation = lerpf(2.88, 3.36, reach)
+		near_arm.rotation = lerpf(-0.92, -1.38, reach)
 	if far_arm:
-		far_arm.rotation = lerpf(2.88, 3.36, 1.0 - reach)
+		far_arm.rotation = lerpf(-1.18, -0.52, reach)
 	if near_fore:
-		near_fore.rotation = lerpf(0.28, 0.10, reach)
+		near_fore.rotation = lerpf(0.32, 0.10, reach)
 	if far_fore:
-		far_fore.rotation = lerpf(0.28, 0.10, 1.0 - reach)
+		far_fore.rotation = lerpf(0.18, 0.68, reach)
 	if head:
-		head.rotation = lerpf(-0.52, -0.68, reach)
+		head.rotation = lerpf(-0.72, -0.98, reach)
 
 
 func _sprite_on_screen(spr: Sprite2D) -> bool:
@@ -361,8 +529,10 @@ func _map_clip(name: String) -> String:
 			return "attack"
 		"death", "fall", "headshot_death", "headshot_death_partial":
 			return "death"
-		"leg_stun", "fall_down", "hit_recoil", "hit_body", "hit_head":
-			return "fall_down" if base == "leg_stun" or base == "fall_down" else "idle"
+		"leg_stun", "fall_down":
+			return "fall_down"
+		"hit_recoil", "hit_body", "hit_head", "flinch":
+			return "flinch"
 		"crawl":
 			return "crawl"
 		"crawl_attack":
@@ -447,7 +617,9 @@ func _lowest_local_y() -> float:
 			continue
 		if not _sprite_on_screen(spr):
 			continue
-		if spr.name.begins_with("Stump"):
+		if spr.name.begins_with("Stump") and not (
+			_clip == "crawl" or _clip == "crawl_attack" or _clip == "crawl_death"
+		):
 			continue
 		var sz := spr.texture.get_size()
 		var local := Rect2(spr.offset, sz)
@@ -619,6 +791,7 @@ func _build_animations() -> void:
 	lib.add_animation("idle", _anim_idle())
 	lib.add_animation("walk", _anim_walk())
 	lib.add_animation("attack", _anim_attack())
+	lib.add_animation("flinch", _anim_flinch())
 	lib.add_animation("death", _anim_death())
 	lib.add_animation("fall_down", _anim_fall_down())
 	lib.add_animation("crawl", _anim_crawl())
@@ -690,17 +863,35 @@ func _anim_walk() -> Animation:
 	_keys(a, "Hip:position", t, [
 		Vector2(0, y), Vector2(0, y + 0.7), Vector2(0, y), Vector2(0, y + 0.7), Vector2(0, y)
 	])
-	_keys(a, "Hip:rotation", t, [0.0, 0.02, 0.0, -0.02, 0.0])
-	_keys(a, "Hip/Torso:rotation", t, [0.0, -0.03, 0.0, 0.03, 0.0])
-	_keys(a, "Hip/Torso/Neck/Head:rotation", t, [0.02, -0.02, 0.02, 0.04, 0.02])
+	_keys(a, "Hip:rotation", t, [0.175, 0.21, 0.175, 0.14, 0.175])
+	_keys(a, "Hip/Torso:rotation", t, [-0.04, -0.07, -0.04, -0.01, -0.04])
+	_keys(a, "Hip/Torso/Neck/Head:rotation", t, [0.06, -0.10, 0.06, 0.12, 0.06])
 	_keys(a, "Hip/ThighNear:rotation", t, [-0.10, -0.16, 0.08, 0.14, -0.10])
 	_keys(a, "Hip/ThighNear/KneeNear/ShinNear:rotation", t, [0.06, 0.14, 0.04, 0.02, 0.06])
 	_keys(a, "Hip/ThighFar:rotation", t, [0.08, 0.14, -0.10, -0.16, 0.08])
 	_keys(a, "Hip/ThighFar/KneeFar/ShinFar:rotation", t, [0.04, 0.02, 0.06, 0.14, 0.04])
-	_keys(a, "Hip/Torso/ShoulderNear/ArmNear:rotation", t, [-0.28, -0.42, -0.12, -0.04, -0.28])
+	_keys(a, "Hip/Torso/ShoulderNear/ArmNear:rotation", t, [-0.22, -0.40, -0.08, 0.04, -0.22])
 	_keys(a, "Hip/Torso/ShoulderNear/ArmNear/ElbowNear/ForearmNear:rotation", t, [0.06, 0.10, 0.04, 0.04, 0.06])
-	_keys(a, "Hip/Torso/ShoulderFar/ArmFar:rotation", t, [-0.08, 0.02, -0.30, -0.40, -0.08])
+	_keys(a, "Hip/Torso/ShoulderFar/ArmFar:rotation", t, [0.04, 0.14, -0.24, -0.38, 0.04])
 	_keys(a, "Hip/Torso/ShoulderFar/ArmFar/ElbowFar/ForearmFar:rotation", t, [0.04, 0.04, 0.08, 0.10, 0.04])
+	return a
+
+
+func _anim_flinch() -> Animation:
+	## Short hit recoil — keep joints overlapped, no limb hyperextension.
+	var a := Animation.new()
+	a.length = 0.28
+	a.loop_mode = Animation.LOOP_NONE
+	var t := [0.0, 0.08, 0.18, 0.28]
+	var y := _stand_hip_y
+	_keys(a, "Hip:position", t, [Vector2(0, y), Vector2(-3, y + 1.0), Vector2(-1, y), Vector2(0, y)])
+	_keys(a, "Hip:rotation", t, [0.0, -0.08, -0.03, 0.0])
+	_keys(a, "Hip/Torso:rotation", t, [0.0, -0.10, -0.04, 0.0])
+	_keys(a, "Hip/Torso/Neck/Head:rotation", t, [0.0, 0.12, 0.04, 0.0])
+	_keys(a, "Hip/Torso/ShoulderNear/ArmNear:rotation", t, [-0.08, -0.35, -0.18, -0.08])
+	_keys(a, "Hip/Torso/ShoulderFar/ArmFar:rotation", t, [0.06, -0.22, -0.08, 0.06])
+	_keys(a, "Hip/ThighNear:rotation", t, [0.02, 0.10, 0.04, 0.02])
+	_keys(a, "Hip/ThighFar:rotation", t, [-0.02, -0.08, -0.04, -0.02])
 	return a
 
 

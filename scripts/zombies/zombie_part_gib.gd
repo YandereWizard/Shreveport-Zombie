@@ -83,7 +83,7 @@ func _copy_sprites(sprites: Array) -> void:
 		spr.offset = item.get("offset", Vector2.ZERO)
 		spr.flip_h = bool(item.get("flip_h", false))
 		spr.flip_v = bool(item.get("flip_v", false))
-		spr.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+		spr.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 		spr.modulate = item.get("modulate", variant_tint)
 		spr.z_index = int(item.get("z_index", 0))
 		var xf: Transform2D = item.get("local_xform", Transform2D.IDENTITY)
@@ -172,13 +172,22 @@ func _rest_on_ground() -> void:
 	grounded = true
 	velocity.y = 0.0
 	angular_velocity = 0.0
-	## Straighten so the whole limb lies along the ground (hip/blood at one
-	## end, sneaker at the other) instead of keeping the walk-pose knee bend.
+	## Prefer the pre-rotated flat plate so jeans+sneaker stay axis-aligned
+	## and NEAREST-sampled. Fall back to a 90° spin of the standing texture.
+	var flat: Texture2D = null
+	if ResourceLoader.exists("res://assets/sprites/zombies/paper_doll/leg_flat.png"):
+		flat = load("res://assets/sprites/zombies/paper_doll/leg_flat.png") as Texture2D
 	for c in get_children():
 		if c == _blood_root or not (c is Sprite2D):
 			continue
-		(c as Sprite2D).rotation = 0.0
-	rotation = _rest_rot
+		var spr := c as Sprite2D
+		spr.rotation = 0.0
+		spr.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		if flat:
+			spr.texture = flat
+			spr.centered = false
+			spr.offset = Vector2(-flat.get_width() * 0.5, -(flat.get_height() - 1))
+	rotation = 0.0 if flat else _rest_rot
 	## Drop origin to the lane first so a bad AABB cannot leave the limb
 	## hovering at hip height, then nudge the lowest pixel onto ground_y.
 	global_position.y = ground_y

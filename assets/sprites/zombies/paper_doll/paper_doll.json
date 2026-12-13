@@ -139,6 +139,17 @@
         1.5
       ]
     },
+    "leg_flat": {
+      "path": "res://assets/sprites/zombies/paper_doll/leg_flat.png",
+      "size": [
+        49,
+        16
+      ],
+      "pivot": [
+        24.5,
+        15.0
+      ]
+    },
     "stump_hip": {
       "path": "res://assets/sprites/zombies/paper_doll/stump_hip.png",
       "size": [

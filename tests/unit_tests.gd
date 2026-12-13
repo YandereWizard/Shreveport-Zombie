@@ -4436,6 +4436,15 @@ func _test_paper_doll_dismember() -> void:
 		_ok("paper_doll_has_anim", doll.player != null and doll.player.has_animation("walk"))
 		_ok("paper_doll_has_crawl", doll.player != null and doll.player.has_animation("crawl"))
 		_ok("paper_doll_has_fall", doll.player != null and doll.player.has_animation("fall_down"))
+		_ok("paper_doll_has_flinch", doll.player != null and doll.player.has_animation("flinch"))
+		_ok("paper_doll_maps_hit_to_flinch", doll._map_clip("hit_recoil") == "flinch")
+		var joint: Dictionary = doll.sample_all_clips_max_joint_gap(6)
+		_ok(
+			"paper_doll_joints_connected",
+			float(joint.get("gap", 99.0)) <= ZombiePaperDoll.JOINT_GAP_LIMIT_PX,
+			str(joint)
+		)
+		doll.play_clip("idle", true)
 		_ok("paper_doll_hip", doll.get_node_or_null("Hip") != null)
 		_ok("paper_doll_thigh_near", doll.get_node_or_null("Hip/ThighNear") != null)
 		_ok("paper_doll_shin_near", doll.get_node_or_null("Hip/ThighNear/KneeNear/ShinNear") != null)
@@ -4462,6 +4471,51 @@ func _test_paper_doll_dismember() -> void:
 				first_rot != null and last_rot != null and is_equal_approx(float(first_rot), float(last_rot)),
 				"first=%s last=%s" % [first_rot, last_rot]
 			)
+
+	var z_near: Node = night.spawn_test_zombie("standard", 4)
+	await get_tree().process_frame
+	var doll_near: ZombiePaperDoll = z_near.get("paper_doll") if z_near else null
+	if doll_near:
+		doll_near.detach_part("leg_near", Vector2(-40, -20), 1.0, BarricadeSystem.section_center_y(4) + 2.0)
+		var near_worst := 0.0
+		for ui in range(6):
+			doll_near.pose_at("fall_down", float(ui) / 5.0)
+			near_worst = maxf(near_worst, doll_near.max_joint_gap())
+		_ok(
+			"paper_doll_joints_one_leg_near",
+			near_worst <= ZombiePaperDoll.JOINT_GAP_LIMIT_PX,
+			"gap=%s" % near_worst
+		)
+		var thigh_n: Sprite2D = doll_near.get_node_or_null("Hip/ThighNear/Sprite")
+		_ok("paper_doll_one_leg_near_hides_shot", thigh_n == null or thigh_n.visible == false)
+		var thigh_f_vis: CanvasItem = doll_near.get_node_or_null("Hip/ThighFar")
+		_ok("paper_doll_one_leg_near_keeps_far", thigh_f_vis != null and thigh_f_vis.visible)
+		z_near.queue_free()
+		await get_tree().process_frame
+
+	var z_far: Node = night.spawn_test_zombie("standard", 5)
+	await get_tree().process_frame
+	var doll_far: ZombiePaperDoll = z_far.get("paper_doll") if z_far else null
+	if doll_far:
+		doll_far.detach_part("leg_far", Vector2(-40, -20), 1.0, BarricadeSystem.section_center_y(5) + 2.0)
+		var far_worst := 0.0
+		for uj in range(6):
+			doll_far.pose_at("fall_down", float(uj) / 5.0)
+			far_worst = maxf(far_worst, doll_far.max_joint_gap())
+		_ok(
+			"paper_doll_joints_one_leg_far",
+			far_worst <= ZombiePaperDoll.JOINT_GAP_LIMIT_PX,
+			"gap=%s" % far_worst
+		)
+		var far_spr: Sprite2D = doll_far.get_node_or_null("Hip/ThighFar/Sprite")
+		_ok("paper_doll_one_leg_far_hides_shot", far_spr == null or far_spr.visible == false)
+		z_far.queue_free()
+		await get_tree().process_frame
+	for leftover in get_tree().get_nodes_in_group("zombie_leg_gibs"):
+		leftover.queue_free()
+	for leftover_p in get_tree().get_nodes_in_group("zombie_part_gibs"):
+		leftover_p.queue_free()
+	await get_tree().process_frame
 
 	var hoodie: Node = night.spawn_test_zombie("hoodie_skinny", 2)
 	await get_tree().process_frame
@@ -4503,10 +4557,16 @@ func _test_paper_doll_dismember() -> void:
 		var gspr: Sprite2D = part_gib.get_node_or_null("Sprite")
 		_ok("paper_doll_gib_has_same_tex", gspr != null and gspr.texture != null)
 		if gspr and thigh_tex:
+			var flat_tex: Texture2D = load("res://assets/sprites/zombies/paper_doll/leg_flat.png")
+			var tex_path := str(gspr.texture.resource_path) if gspr.texture else ""
 			_ok(
 				"paper_doll_gib_uses_rig_tex",
-				gspr.texture == thigh_tex or gspr.texture == shin_tex or gspr.texture == leg_tex,
-				"tex=%s" % gspr.texture
+				gspr.texture == thigh_tex
+				or gspr.texture == shin_tex
+				or gspr.texture == leg_tex
+				or gspr.texture == flat_tex
+				or tex_path.contains("paper_doll/leg"),
+				"tex=%s path=%s" % [gspr.texture, tex_path]
 			)
 
 	for i in range(100):
