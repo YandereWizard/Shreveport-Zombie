@@ -4457,7 +4457,7 @@ func _test_paper_doll_dismember() -> void:
 		_ok("paper_doll_forearm_node", doll.get_node_or_null("Hip/Torso/ShoulderNear/ArmNear/ElbowNear/ForearmNear") != null)
 		_ok("paper_doll_arm_far_node", doll.get_node_or_null("Hip/Torso/ShoulderFar/ArmFar/ElbowFar/ForearmFar") != null)
 		if z.sprite:
-			_ok("paper_doll_hides_sheet", z.sprite.visible == false)
+			_ok("paper_doll_sheet_while_intact", z.sprite.visible and not doll.visible)
 		doll.play_clip("walk", true)
 		_ok("paper_doll_walk_clip", doll.current_clip() == "walk")
 		var walk_anim: Animation = doll.player.get_animation("walk")

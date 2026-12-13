@@ -4320,6 +4320,65 @@ func _pd_player(night: Node) -> Node:
 	return null
 
 
+func _pd_aim_doll(night: Node, z: Node) -> void:
+	var doll = z.get("paper_doll") if z else null
+	if doll == null or not doll.visible or not doll.has_method("visible_aabb_local"):
+		_pd_aim_gameplay_cam(night, z.global_position if z else Vector2.ZERO)
+		return
+	var aabb: Rect2 = doll.visible_aabb_local()
+	if aabb.size.length_squared() < 1.0:
+		_pd_aim_gameplay_cam(night, z.global_position)
+		return
+	_pd_aim_gameplay_cam(night, doll.to_global(aabb.position + aabb.size * 0.5))
+
+
+func _pd_aim_gameplay_cam(night: Node, world_pt: Vector2) -> void:
+	## Gameplay zoom, but slide so a wide crawl cell stays on screen.
+	## Camera2D process is off, so force the scroll or the viewport stays put.
+	_pd_gameplay_cam(night)
+	var cam: Camera2D = night.get_node_or_null("Camera2D")
+	if cam == null:
+		return
+	cam.position_smoothing_enabled = false
+	cam.limit_left = -100000
+	cam.limit_right = 100000
+	cam.limit_top = -100000
+	cam.limit_bottom = 100000
+	cam.global_position = world_pt
+	cam.force_update_scroll()
+	cam.make_current()
+
+
+func _pd_sprite_world_center(z: Node) -> Vector2:
+	var sprite: AnimatedSprite2D = z.get_node_or_null("Sprite")
+	if sprite == null or sprite.sprite_frames == null:
+		return z.global_position
+	var anim := str(sprite.animation)
+	if not sprite.sprite_frames.has_animation(anim):
+		return z.global_position
+	var tex: Texture2D = sprite.sprite_frames.get_frame_texture(anim, sprite.frame)
+	if tex == null:
+		return z.global_position
+	var img := tex.get_image()
+	if img == null:
+		return z.global_position
+	var sz := img.get_size()
+	var min_w := Vector2(99999.0, 99999.0)
+	var max_w := Vector2(-99999.0, -99999.0)
+	var found := false
+	for yy in range(0, img.get_height(), 3):
+		for xx in range(0, img.get_width(), 3):
+			if img.get_pixel(xx, yy).a < 0.25:
+				continue
+			var wp: Vector2 = sprite.to_global(Vector2(xx, yy) - sz * 0.5)
+			min_w = min_w.min(wp)
+			max_w = max_w.max(wp)
+			found = true
+	if not found:
+		return z.global_position
+	return (min_w + max_w) * 0.5
+
+
 func _pd_gameplay_cam(night: Node) -> void:
 	var cam: Camera2D = night.get_node_or_null("Camera2D")
 	if cam == null:
@@ -4764,10 +4823,62 @@ func _pd_world_to_screen(night: Node, world: Vector2) -> Vector2:
 	return (world - cam.get_screen_center_position()) * cam.zoom + vp * 0.5
 
 
+func _pd_use_sheet(z: Node) -> void:
+	if z.get("paper_doll"):
+		z.paper_doll.visible = false
+	if z.sprite:
+		z.sprite.visible = true
+
+
+func _pd_use_rig(z: Node) -> void:
+	if z.sprite:
+		z.sprite.visible = false
+	if z.get("paper_doll"):
+		z.paper_doll.visible = true
+
+
+func _pd_sprite_screen_aabb(night: Node, z: Node) -> Rect2:
+	var sprite: AnimatedSprite2D = z.get_node_or_null("Sprite")
+	if sprite == null or sprite.sprite_frames == null:
+		return Rect2()
+	var anim := str(sprite.animation)
+	if not sprite.sprite_frames.has_animation(anim):
+		return Rect2()
+	var tex: Texture2D = sprite.sprite_frames.get_frame_texture(anim, sprite.frame)
+	if tex == null:
+		return Rect2()
+	var img := tex.get_image()
+	if img == null:
+		return Rect2()
+	var sz := img.get_size()
+	var min_w := Vector2(99999.0, 99999.0)
+	var max_w := Vector2(-99999.0, -99999.0)
+	var found := false
+	var step := 2
+	for yy in range(0, img.get_height(), step):
+		for xx in range(0, img.get_width(), step):
+			if img.get_pixel(xx, yy).a < 0.25:
+				continue
+			var wp: Vector2 = sprite.to_global(Vector2(xx, yy) - sz * 0.5)
+			min_w.x = minf(min_w.x, wp.x)
+			min_w.y = minf(min_w.y, wp.y)
+			max_w.x = maxf(max_w.x, wp.x)
+			max_w.y = maxf(max_w.y, wp.y)
+			found = true
+	if not found:
+		return Rect2()
+	var origin: Vector2 = z.global_position
+	min_w.y = minf(min_w.y, origin.y - 2.0)
+	max_w.y = maxf(max_w.y, origin.y + 6.0)
+	var min_s := _pd_world_to_screen(night, min_w)
+	var max_s := _pd_world_to_screen(night, max_w)
+	return Rect2(min_s, max_s - min_s)
+
+
 func _pd_qa_screen_aabb(night: Node, z: Node) -> Rect2:
 	var doll = z.get("paper_doll")
-	if doll == null or not doll.has_method("visible_aabb_local"):
-		return Rect2()
+	if doll == null or not doll.visible or not doll.has_method("visible_aabb_local"):
+		return _pd_sprite_screen_aabb(night, z)
 	var aabb: Rect2 = doll.visible_aabb_local()
 	var min_s := Vector2(99999.0, 99999.0)
 	var max_s := Vector2(-99999.0, -99999.0)
@@ -4838,7 +4949,6 @@ func _pd_qa_crop(night: Node, z: Node, _prone: bool) -> Image:
 	## calls _sync_paper_doll and resets the clip.
 	_pd_face_barricade(z)
 	_pd_hide_bars(z)
-	_pd_gameplay_cam(night)
 	## Gibs sit at the origin and inflate the crawl/topple crop into a
 	## disconnected-jeans read. Hide them for the posed clip sheets.
 	for g in get_tree().get_nodes_in_group("zombie_leg_gibs"):
@@ -4862,6 +4972,92 @@ func _pd_pixel_diff(a: Image, b: Image) -> int:
 	return n
 
 
+func _pd_qa_sprite_sheet(night: Node, z: Node, anim: String, frames: int, filename: String) -> Dictionary:
+	## Hand-drawn sheet clip. Same 2x scale and ground row as the rig sheets.
+	_pd_use_sheet(z)
+	_pd_freeze_zombie(z)
+	var crops: Array = []
+	var mag := 0
+	var nframes := maxi(frames, 2)
+	var count := 1
+	if z.sprite and z.sprite.sprite_frames and z.sprite.sprite_frames.has_animation(anim):
+		count = maxi(z.sprite.sprite_frames.get_frame_count(anim), 1)
+	else:
+		push_error("missing sheet anim " + anim)
+	for i in range(nframes):
+		var frame := i
+		if count < nframes:
+			frame = int(round(float(i) * float(count - 1) / float(nframes - 1)))
+		frame = clampi(frame, 0, count - 1)
+		z.sprite.play(anim)
+		z.sprite.frame = frame
+		z.sprite.pause()
+		## Directional rows are already authored facing +X.
+		z.sprite.flip_h = false
+		await get_tree().process_frame
+		_pd_aim_gameplay_cam(night, _pd_sprite_world_center(z))
+		var crop := await _pd_qa_crop(night, z, false)
+		if crop:
+			var base := filename.get_basename()
+			crop.save_png(out_dir.path_join("qa_frames/%s_%d.png" % [base, i]))
+			print("saved ", out_dir.path_join("qa_frames/%s_%d.png" % [base, i]), " ", crop.get_width(), "x", crop.get_height(), " frame=", frame)
+		mag += _pd_magenta_count(crop)
+		crops.append(crop)
+	_pd_stitch(crops, filename)
+	return {
+		"clip": anim,
+		"file": filename,
+		"gap": 0.0,
+		"pair": "sheet",
+		"magenta": mag,
+		"intra": 0,
+		"pass": mag == 0,
+	}
+
+
+func _pd_qa_landing_sheet(night: Node, z: Node, filename: String) -> Dictionary:
+	## Last third of the rig topple, then the first three #63 crawl frames.
+	var crops: Array = []
+	var mag := 0
+	var doll = z.get("paper_doll")
+	var fall_u := [0.55, 0.78, 1.0]
+	for i in range(fall_u.size()):
+		_pd_use_rig(z)
+		if doll:
+			doll.pose_at("fall_down", float(fall_u[i]))
+			doll._hide_detached_parts()
+		_pd_aim_doll(night, z)
+		var crop := await _pd_qa_crop(night, z, true)
+		if crop:
+			crop.save_png(out_dir.path_join("qa_frames/qa_landing_%d.png" % i))
+		mag += _pd_magenta_count(crop)
+		crops.append(crop)
+	_pd_use_sheet(z)
+	_pd_freeze_zombie(z)
+	for j in range(3):
+		if z.sprite and z.sprite.sprite_frames and z.sprite.sprite_frames.has_animation("crawl_right"):
+			z.sprite.animation = "crawl_right"
+			z.sprite.frame = mini(j, z.sprite.sprite_frames.get_frame_count("crawl_right") - 1)
+			z.sprite.pause()
+		await get_tree().process_frame
+		_pd_aim_gameplay_cam(night, _pd_sprite_world_center(z))
+		var crop2 := await _pd_qa_crop(night, z, true)
+		if crop2:
+			crop2.save_png(out_dir.path_join("qa_frames/qa_landing_%d.png" % (j + 3)))
+		mag += _pd_magenta_count(crop2)
+		crops.append(crop2)
+	_pd_stitch(crops, filename)
+	return {
+		"clip": "landing",
+		"file": filename,
+		"gap": 0.0,
+		"pair": "handoff",
+		"magenta": mag,
+		"intra": 0,
+		"pass": mag == 0,
+	}
+
+
 func _pd_qa_sheet(night: Node, z: Node, clip: String, frames: int, filename: String, prone: bool) -> Dictionary:
 	var doll = z.get("paper_doll")
 	var crops: Array = []
@@ -4870,6 +5066,8 @@ func _pd_qa_sheet(night: Node, z: Node, clip: String, frames: int, filename: Str
 	var mag := 0
 	var nframes := maxi(frames, 2)
 	var intra := 0
+	_pd_use_rig(z)
+	_pd_gameplay_cam(night)
 	for i in range(nframes):
 		## Looping clips: skip u=1 (same pose as u=0). One-shots include the end.
 		## Crawl samples are offset so we hit each plant/pull peak, not the
@@ -4902,6 +5100,8 @@ func _pd_qa_sheet(night: Node, z: Node, clip: String, frames: int, filename: Str
 			if gap >= max_gap:
 				max_gap = gap
 				worst_pair = str(w.get("pair", ""))
+		if prone or clip == "fall_down":
+			_pd_aim_doll(night, z)
 		var crop := await _pd_qa_crop(night, z, prone)
 		mag += _pd_magenta_count(crop)
 		if i > 0:
@@ -4940,19 +5140,20 @@ func _shot_paper_doll_qa_contact_sheets() -> void:
 	_pd_gameplay_cam(night)
 	_pd_face_barricade(z)
 	DirAccess.make_dir_recursive_absolute(out_dir.path_join("qa_frames"))
-	if z.get("paper_doll"):
-		z.paper_doll.pose_at("idle", 0.0)
-		_pd_freeze_zombie(z)
+	## Scale lock comes from the hand-drawn walk, which is what gameplay shows
+	## while the zombie is intact.
+	_pd_use_sheet(z)
+	_pd_freeze_zombie(z)
+	if z.sprite and z.sprite.sprite_frames:
+		z.sprite.animation = "walk_right"
+		z.sprite.frame = 0
+		z.sprite.pause()
 	_pd_qa_init_scale(night, z)
 
 	var reports: Array = []
-	reports.append(await _pd_qa_sheet(night, z, "idle", 6, "qa_idle.png", false))
-	reports.append(await _pd_qa_sheet(night, z, "walk", 6, "qa_walk.png", false))
-	reports.append(await _pd_qa_sheet(night, z, "attack", 6, "qa_attack.png", false))
-	reports.append(await _pd_qa_sheet(night, z, "flinch", 6, "qa_flinch.png", false))
-	reports.append(await _pd_qa_sheet(night, z, "death", 6, "qa_death.png", false))
+	reports.append(await _pd_qa_sprite_sheet(night, z, "walk_right", 6, "qa_walk.png"))
 
-	## Near-leg (camera-side) removed: one-leg stance, then topple, then crawl.
+	## Detach: paper-doll only for the topple. Then the sheet crawl takes over.
 	if z.get("paper_doll"):
 		var gib_n = z.paper_doll.detach_part("leg_near", Vector2(-90, -30), 2.4, y + 2.0)
 		print("DETACH near gib=", gib_n != null, " detached=", z.paper_doll.detached)
@@ -4962,11 +5163,10 @@ func _shot_paper_doll_qa_contact_sheets() -> void:
 		g.ground_y = y + 2.0
 		if g.has_method("_rest_on_ground"):
 			g._rest_on_ground()
-	reports.append(await _pd_qa_sheet(night, z, "one_leg", 6, "qa_one_leg_near.png", false))
 	reports.append(await _pd_qa_sheet(night, z, "fall_down", 6, "qa_topple_near.png", true))
-	reports.append(await _pd_qa_sheet(night, z, "crawl", 6, "qa_crawl.png", true))
-	reports.append(await _pd_qa_sheet(night, z, "crawl_attack", 6, "qa_crawl_attack.png", true))
-	reports.append(await _pd_qa_sheet(night, z, "crawl_death", 6, "qa_crawl_death.png", true))
+	reports.append(await _pd_qa_landing_sheet(night, z, "qa_landing.png"))
+	reports.append(await _pd_qa_sprite_sheet(night, z, "crawl_right", 6, "qa_crawl.png"))
+	reports.append(await _pd_qa_sprite_sheet(night, z, "crawl_attack_right", 6, "qa_crawl_attack.png"))
 
 	z.queue_free()
 	for g2 in get_tree().get_nodes_in_group("zombie_leg_gibs"):

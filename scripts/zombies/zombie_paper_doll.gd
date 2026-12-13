@@ -69,6 +69,7 @@ func _force_ground_contact() -> void:
 	## process_priority is high so this runs after AnimationPlayer.
 	if _hip == null:
 		return
+	_reset_part_overlap()
 	var u := 0.0
 	if player and player.current_animation_length > 0.001:
 		u = clampf(player.current_animation_position / player.current_animation_length, 0.0, 1.0)
@@ -76,11 +77,12 @@ func _force_ground_contact() -> void:
 	var crawl := _crawl_hip_y
 	match _clip:
 		"fall_down":
-			## Pivot over the remaining sole (no X glide). End nearly
-			## horizontal so the hip actually reaches the grass.
-			_hip.rotation = lerpf(0.06, 1.48, u)
+			## Pivot over the remaining sole. The knee buckles so this is a
+			## collapse, not a rigid plank. End with the chest on the grass.
+			_hip.rotation = lerpf(0.04, 1.48, u)
 			_pose_fall_body(u)
-			_pose_fall_support_leg()
+			_pose_fall_support_leg(u)
+			_overlap_fall_joints()
 			_plant_pivoted_to_ground(u)
 		"crawl":
 			## Belly-down: hip stump on the grass, chest propped on elbows.
@@ -108,14 +110,14 @@ func _force_ground_contact() -> void:
 			## Remaining-leg stance: lean and wobble, do not fall.
 			_hip.rotation = 0.16 + 0.10 * sin(u * TAU)
 			_pose_one_leg_body(u)
-			_pose_fall_support_leg()
+			_pose_fall_support_leg(0.0)
 			_plant_pivoted_to_ground(0.0)
 			_hip.position.x += 2.0 * sin(u * TAU)
 		"death":
 			## Fall backward over the heels, then the back/hip hits the lane.
 			_hip.rotation = lerpf(0.0, -1.48, u)
 			_pose_death_body(u)
-			_pose_fall_support_leg()
+			_pose_fall_support_leg(0.0)
 			_plant_pivoted_to_ground(u)
 		"walk":
 			## ~10° forward lean (facing +X), small bob, feet stay planted.
@@ -504,18 +506,36 @@ func _set_part_filter(rotated: bool) -> void:
 			spr.texture_filter = filt
 
 
-func _pose_fall_support_leg() -> void:
-	## Keep the remaining leg straight so rotation happens around the sole,
-	## not as a ragdoll dive.
+func _pose_fall_support_leg(u: float) -> void:
+	## Remaining knee buckles as the body drops. The sole stays planted
+	## because _plant_pivoted_to_ground pins it after this pose.
 	var near_gone := is_part_detached("leg_near")
 	var far_gone := is_part_detached("leg_far")
+	## Buckle early so the mid-fall frames are not still a straight plank.
+	var bend := smoothstep(0.04, 0.50, u)
 	if near_gone and not far_gone:
-		_zero_leg("Far")
+		_bend_leg("Far", bend)
 	elif far_gone and not near_gone:
-		_zero_leg("Near")
+		_bend_leg("Near", bend)
 	else:
-		_zero_leg("Near")
-		_zero_leg("Far")
+		_bend_leg("Near", bend * 0.35)
+		_bend_leg("Far", bend * 0.35)
+
+
+func _bend_leg(side: String, bend: float) -> void:
+	## Positive thigh rotation swings the jeans up with the hip and reads as a
+	## rigid plank. Counter the hip so the knee drops, then fold the shin back
+	## along the ground toward the planted sole.
+	var thigh := get_node_or_null("Hip/Thigh%s" % side) as Node2D
+	var shin := get_node_or_null("Hip/Thigh%s/Knee%s/Shin%s" % [side, side, side]) as Node2D
+	var hip_r := _hip.rotation if _hip else 0.0
+	if thigh:
+		## Cancel most of the hip tip so the thigh hangs toward the ground.
+		thigh.rotation = -hip_r * 0.95 * bend
+	if shin:
+		## Fold the shin back along the ground. Kept under ~1.45 rad so the
+		## sneaker stays the lowest point and the plant does not lift it.
+		shin.rotation = 1.40 * bend
 
 
 func _zero_leg(side: String) -> void:
@@ -668,24 +688,53 @@ func _plant_pivoted_to_ground(u: float) -> void:
 
 
 func _pose_fall_body(u: float) -> void:
+	## Arms flail forward and down to break the fall. They must not sweep
+	## up over the head (that was arm rot ~π while the hip was already tipped).
 	var torso := get_node_or_null("Hip/Torso") as Node2D
 	var head := get_node_or_null("Hip/Torso/Neck/Head") as Node2D
 	var near_arm := get_node_or_null("Hip/Torso/ShoulderNear/ArmNear") as Node2D
 	var far_arm := get_node_or_null("Hip/Torso/ShoulderFar/ArmFar") as Node2D
 	var near_fore := get_node_or_null("Hip/Torso/ShoulderNear/ArmNear/ElbowNear/ForearmNear") as Node2D
 	var far_fore := get_node_or_null("Hip/Torso/ShoulderFar/ArmFar/ElbowFar/ForearmFar") as Node2D
+	var reach := sin(u * PI)
 	if torso:
-		torso.rotation = lerpf(0.0, -0.06, u)
+		torso.rotation = lerpf(0.0, -0.10, u)
 	if head:
-		head.rotation = lerpf(0.02, -0.55, u)
+		head.rotation = lerpf(0.02, -0.40, u)
 	if near_arm:
-		near_arm.rotation = lerpf(-0.08, 3.35, u)
+		near_arm.rotation = lerpf(-0.20, -1.15, u) - 0.75 * reach
 	if far_arm:
-		far_arm.rotation = lerpf(0.06, 3.22, u)
+		far_arm.rotation = lerpf(-0.05, -1.05, u) - 0.65 * reach
 	if near_fore:
-		near_fore.rotation = lerpf(0.04, 0.22, u)
+		near_fore.rotation = lerpf(0.10, 1.05, u)
 	if far_fore:
-		far_fore.rotation = lerpf(0.04, 0.28, u)
+		far_fore.rotation = lerpf(0.12, 1.15, u)
+
+
+func _reset_part_overlap() -> void:
+	for spr in _all_sprites():
+		if spr:
+			spr.position = Vector2.ZERO
+
+
+func _overlap_fall_joints() -> void:
+	## Slide each sprite along its bone so the cut sits under the parent.
+	## Joint node positions stay put (the gap test measures those).
+	var tuck := {
+		"Hip/Torso": Vector2(0.0, 3.0),
+		"Hip/ThighNear": Vector2(0.0, -8.0),
+		"Hip/ThighFar": Vector2(0.0, -8.0),
+		"Hip/ThighNear/KneeNear/ShinNear": Vector2(0.0, -12.0),
+		"Hip/ThighFar/KneeFar/ShinFar": Vector2(0.0, -12.0),
+		"Hip/Torso/ShoulderNear/ArmNear": Vector2(0.0, -6.0),
+		"Hip/Torso/ShoulderFar/ArmFar": Vector2(0.0, -6.0),
+		"Hip/Torso/ShoulderNear/ArmNear/ElbowNear/ForearmNear": Vector2(0.0, -10.0),
+		"Hip/Torso/ShoulderFar/ArmFar/ElbowFar/ForearmFar": Vector2(0.0, -10.0),
+	}
+	for path in tuck.keys():
+		var spr := _sprite_of(get_node_or_null(str(path)))
+		if spr:
+			spr.position = tuck[path]
 
 
 func _pose_death_body(u: float) -> void:

@@ -65,6 +65,9 @@ var posture: String = CombatResolver.POSTURE_STANDING
 var _leg_gib_spawned: bool = false
 var leg_severed: bool = false
 var paper_doll: ZombiePaperDoll
+## 0..1 across the short detach topple. The sheet takes over again at 1.
+var _fall_u: float = 0.0
+const FALL_SECS := 0.72
 var snagged: bool = false
 var snag_timer: float = 0.0
 var trap_slow_mult: float = 1.0
@@ -266,6 +269,7 @@ func _physics_process(delta: float) -> void:
 		return
 	if is_falling():
 		velocity = Vector2.ZERO
+		_fall_u = minf(1.0, _fall_u + delta / FALL_SECS)
 		move_and_slide()
 		_update_anim(delta)
 		if anim_sm and anim_sm.crawling:
@@ -1293,8 +1297,6 @@ func _apply_archetype_visual() -> void:
 	if type_id == "armored" and helmet_hp <= 0.0:
 		tint = tint.lightened(0.12)
 	sprite.modulate = tint
-	if paper_doll:
-		sprite.visible = false
 	_apply_helmet_visuals(false)
 	var meta := ZombieAnimationLibrary.sheet_meta(sprite_set_id)
 	if not meta.is_empty():
@@ -1580,6 +1582,7 @@ func _begin_knockdown(broadcast: bool = true) -> void:
 	posture = CombatResolver.POSTURE_FALLING
 	is_running = false
 	velocity = Vector2.ZERO
+	_fall_u = 0.0
 	leg_severed = true
 	_apply_posture_hitboxes()
 	_refresh_wounded_sprite()
@@ -1924,10 +1927,22 @@ func _setup_paper_doll() -> void:
 
 
 func _sync_paper_doll() -> void:
+	## Sheet sprites while the body is intact or crawling. The cut-out rig
+	## is only the short detach/topple, then the #63 crawl sheet takes over.
 	if paper_doll == null or not is_instance_valid(paper_doll):
+		if sprite:
+			sprite.visible = true
 		return
+	var face_left := anim_sm.facing_left if anim_sm else false
+	paper_doll.set_facing_left(face_left)
 	paper_doll.set_world_scale(world_scale())
-	paper_doll.sync_from_state_machine(anim_sm)
+	var rig := is_falling() and paper_doll.has_any_leg_detached()
+	paper_doll.visible = rig
+	if sprite:
+		sprite.visible = not rig
+	if not rig:
+		return
+	paper_doll.pose_at("fall_down", clampf(_fall_u, 0.0, 1.0))
 
 
 func _knock_helmet_off(spawn_prop: bool) -> void:
