@@ -4385,6 +4385,12 @@ func _grass_field_place_zombie(night: Node, type_id: String, lane: int, pos: Vec
 		z._enter_crawl()
 	else:
 		_grass_field_force_idle(z)
+	## Face the wall (east). Default idle faces left, which puts the body
+	## west of the feet and opens a fake gap in front of the bags.
+	if "anim_sm" in z and z.anim_sm and z.anim_sm.has_method("set_facing_x"):
+		z.anim_sm.set_facing_x(1.0)
+		if z.anim_sm.has_method("tick"):
+			z.anim_sm.tick(0.016)
 	if z.has_method("_sync_perspective"):
 		z._last_persp = -1.0
 		z._sync_perspective()
@@ -4513,7 +4519,10 @@ func _shot_grass_field_wide_wave() -> void:
 			if gib.has_method("_rest_on_ground"):
 				gib._rest_on_ground()
 			gib.global_position = Vector2(590.0, y4)
-			gib.rotation = 0.28
+			gib.rotation = 0.0
+			var gspr: Sprite2D = gib.get_node_or_null("Sprite")
+			if gspr:
+				gspr.rotation = 0.0
 			gib.set_process(false)
 	var splatter_host: Node = _grass_field_place_zombie(night, "hoodie_skinny", 2, Vector2(580.0, y2))
 	if splatter_host and splatter_host.has_method("display_standing_height"):
@@ -4541,10 +4550,13 @@ func _shot_grass_field_barrier() -> void:
 		pause.visible = false
 	var loc: LocationData = Catalog.get_location("grass_field")
 	var lay: Dictionary = BarricadeSystem.layout_for("grass_field", "front")
-	var y: float = BarricadeSystem.section_center_y(2, float(lay.top), float(lay.section_h))
+	var lane := 2
+	var y: float = BarricadeSystem.section_center_y(lane, float(lay.top), float(lay.section_h))
 	var player: Node = _grass_field_player(night)
-	_grass_field_pose_player(player, "pistol", Vector2(loc.defense_spawn_x() - 8.0, y))
-	var z: Node = _grass_field_place_zombie(night, "standard", 2, Vector2(BarricadeSystem.BARRICADE_X - 42.0, y))
+	_grass_field_pose_player(player, "pistol", Vector2(loc.defense_spawn_x() + 16.0, y))
+	## Gameplay stop on this lane: west of the bags, never between wall and Convict.
+	var stop_x: float = BarricadeSystem.BARRICADE_X - BarricadeSystem.attack_standoff() - float(lane) * loc.wall_stagger_px
+	var z: Node = _grass_field_place_zombie(night, "standard", lane, Vector2(stop_x, y))
 	if z:
 		z.velocity = Vector2.ZERO
 	## Gameplay camera — not a closeup pan — so the wall reads at rest zoom.

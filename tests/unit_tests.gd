@@ -10077,8 +10077,40 @@ func _test_grass_field_map() -> void:
 	_ok("grass_field_zombie_spawned", z != null)
 	if z:
 		_ok("grass_field_zombie_on_yard", loc.walkable_contains(z.global_position), "pos=%s" % z.global_position)
-	var bars := night.get_tree().get_nodes_in_group("barricades")
+	var bars: Array = []
+	for n in night.get_tree().get_nodes_in_group("barricades"):
+		if night.is_ancestor_of(n):
+			bars.append(n)
 	_ok("grass_field_wall_present", bars.size() >= 1)
+	if bars.size() >= 1:
+		var mid: Node2D = bars[0].get_node_or_null("Section2")
+		var spr: Sprite2D = mid.get_node_or_null("Sprite") if mid else null
+		_ok("grass_field_side_sprite", spr != null and spr.texture != null)
+		if spr and mid:
+			_ok("grass_field_side_linear", spr.texture_filter == CanvasItem.TEXTURE_FILTER_LINEAR, "f=%s" % spr.texture_filter)
+			_ok(
+				"grass_field_side_uniform_scale",
+				absf(absf(spr.scale.x) - absf(spr.scale.y)) < 0.03,
+				"sx=%s sy=%s" % [spr.scale.x, spr.scale.y]
+			)
+			var rw: float = spr.region_rect.size.x if spr.region_enabled else float(spr.texture.get_width())
+			var rh: float = spr.region_rect.size.y if spr.region_enabled else float(spr.texture.get_height())
+			var left: float = mid.global_position.x + spr.position.x - rw * 0.5 * absf(spr.scale.x)
+			var expected_left: float = (
+				BarricadeSystem.BARRICADE_X
+				- BarricadeSystem.SECTION_WIDTH * 0.5
+				- 2.0 * loc.wall_stagger_px
+			)
+			_ok(
+				"grass_field_side_left_on_collision",
+				absf(left - expected_left) < 14.0,
+				"left=%s expected=%s wall=%s" % [left, expected_left, BarricadeSystem.BARRICADE_X]
+			)
+			var vis_w: float = rw * absf(spr.scale.x)
+			var vis_h: float = rh * absf(spr.scale.y)
+			_ok("grass_field_side_character_wide", vis_w > 70.0 and vis_w < 280.0, "w=%s" % vis_w)
+			_ok("grass_field_side_waist_high", vis_h > 90.0 and vis_h < 180.0, "h=%s" % vis_h)
+			_ok("grass_field_side_not_a_tower", vis_h <= vis_w * 1.35, "w=%s h=%s" % [vis_w, vis_h])
 	var trap_hud: Node = night.find_child("TrapHud", true, false)
 	_ok("grass_field_trap_hud_hidden_night", trap_hud == null or trap_hud.visible == false)
 	var title_bg: Node = night.find_child("NightLabelBg", true, false)

@@ -174,65 +174,151 @@ def far_plane(scene: Image.Image) -> Image.Image:
     return Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8), "RGBA")
 
 
-def _bag(draw: ImageDraw.ImageDraw, cx: float, cy: float, rx: float, ry: float, fill: tuple, outline: tuple) -> None:
-    box = [cx - rx, cy - ry, cx + rx, cy + ry]
-    draw.ellipse(box, fill=fill, outline=outline, width=2)
-    ## Highlight stitch so it reads as a sandbag, not a blob.
-    draw.arc([cx - rx * 0.7, cy - ry * 0.55, cx + rx * 0.7, cy + ry * 0.15], 200, 340, fill=outline, width=1)
+def _stamp_bag(rgba: np.ndarray, cx: float, cy: float, rx: float, ry: float, seed: int, dark: bool = False) -> None:
+    """Side-on burlap sandbag: stadium body, cinched left tie, painted fill.
+
+    Not an end-on oval / log-end. Long axis is horizontal so a 2–3 bag
+    wall reads as sacks lying on their sides.
+    """
+    h, w = rgba.shape[:2]
+    pad = int(max(rx, ry) + 6)
+    x0, x1 = max(0, int(cx) - pad), min(w, int(cx) + pad + 1)
+    y0, y1 = max(0, int(cy) - pad), min(h, int(cy) + pad + 1)
+    if x1 <= x0 or y1 <= y0:
+        return
+    yy, xx = np.mgrid[y0:y1, x0:x1]
+    x = xx.astype(np.float64) - cx
+    y = yy.astype(np.float64) - cy
+    t = np.clip((x + rx) / max(2.0 * rx, 1.0), 0.0, 1.0)
+    ## Gathered left end, full belly, rounded right. Stadium, not ellipse.
+    cinch = 0.48 + 0.52 * np.clip((t - 0.06) / 0.20, 0.0, 1.0)
+    belly = 1.0 + 0.10 * np.sin(np.clip(t, 0.0, 1.0) * np.pi)
+    local_ry = np.maximum(ry * cinch * belly, 2.0)
+    inner = max(rx - ry, 1.0)
+    ax = np.abs(x)
+    body = (ax <= inner) & (np.abs(y) <= local_ry)
+    dx = ax - inner
+    caps = (ax > inner) & (dx * dx + y * y <= local_ry * local_ry)
+    sack = body | caps
+    ## Outline = sack minus a 1.6px erosion.
+    erode = np.maximum(local_ry - 1.65, 0.5)
+    body_i = (ax <= inner) & (np.abs(y) <= erode)
+    caps_i = (ax > inner) & (dx * dx + y * y <= erode * erode)
+    inner_s = body_i | caps_i
+    ring = sack & (~inner_s)
+
+    n = _hash(xx, yy, seed)
+    n2 = _hash(xx // 2, yy // 2, seed + 9)
+    weave = _hash(xx // 3, yy, seed + 21)
+    if dark:
+        br, bg, bb = 118.0, 92.0, 52.0
+    else:
+        br, bg, bb = 168.0, 136.0, 78.0
+    light = np.clip(0.58 - 0.22 * (x / max(rx, 1.0)) - 0.55 * (y / max(ry, 1.0)), 0.0, 1.0)
+    grain = (n - 0.5) * 14.0 + (n2 - 0.5) * 8.0 + (weave - 0.5) * 6.0
+    fold = np.sin(t * 7.4 + seed * 0.2) * np.sin((y / max(ry, 1.0) + 0.15) * 3.4) * 5.0
+    r = br + 36.0 * light + grain + fold
+    g = bg + 26.0 * light + grain * 0.72 + fold * 0.4
+    b = bb + 12.0 * light + grain * 0.38
+    out_r, out_g, out_b = 28, 16, 8
+
+    ch = rgba[y0:y1, x0:x1]
+    ch[..., 0] = np.where(sack, np.clip(r, 0, 255).astype(np.uint8), ch[..., 0])
+    ch[..., 1] = np.where(sack, np.clip(g, 0, 255).astype(np.uint8), ch[..., 1])
+    ch[..., 2] = np.where(sack, np.clip(b, 0, 255).astype(np.uint8), ch[..., 2])
+    ch[..., 3] = np.where(sack, 255, ch[..., 3])
+    ch[..., 0] = np.where(ring, out_r, ch[..., 0])
+    ch[..., 1] = np.where(ring, out_g, ch[..., 1])
+    ch[..., 2] = np.where(ring, out_b, ch[..., 2])
+
+    ## Twine wrap just inside the cinched left end.
+    wrap = sack & (np.abs(t - 0.16) < 0.028) & (np.abs(y) < local_ry * 0.82)
+    ch[..., 0] = np.where(wrap, 86, ch[..., 0])
+    ch[..., 1] = np.where(wrap, 64, ch[..., 1])
+    ch[..., 2] = np.where(wrap, 36, ch[..., 2])
+    ## Knot blob on the left face (zombie side).
+    kx = cx - rx * 0.96
+    kn = ((xx - kx) / max(ry * 0.38, 1.0)) ** 2 + ((yy - cy) / max(ry * 0.48, 1.0)) ** 2
+    knot = kn <= 1.0
+    knot_ring = (kn <= 1.0) & (kn >= 0.55)
+    ch[..., 0] = np.where(knot, np.clip(r - 22.0, 0, 255).astype(np.uint8), ch[..., 0])
+    ch[..., 1] = np.where(knot, np.clip(g - 18.0, 0, 255).astype(np.uint8), ch[..., 1])
+    ch[..., 2] = np.where(knot, np.clip(b - 12.0, 0, 255).astype(np.uint8), ch[..., 2])
+    ch[..., 3] = np.where(knot, 255, ch[..., 3])
+    ch[..., 0] = np.where(knot_ring, out_r, ch[..., 0])
+    ch[..., 1] = np.where(knot_ring, out_g, ch[..., 1])
+    ch[..., 2] = np.where(knot_ring, out_b, ch[..., 2])
+    ## Top stitch so the sack has a seam, not a smooth barrel.
+    seam = sack & (np.abs(y + local_ry * 0.42) < 1.35) & (t > 0.18) & (t < 0.92)
+    ch[..., 0] = np.where(seam, 48, ch[..., 0])
+    ch[..., 1] = np.where(seam, 30, ch[..., 1])
+    ch[..., 2] = np.where(seam, 16, ch[..., 2])
 
 
 def paint_side_barrier(stage: str) -> Image.Image:
-    """Compact upright sandbag fighting position. Waist-high, not a mound."""
-    w, h = 96, 64
-    im = Image.new("RGBA", (w, h), (0, 0, 0, 0))
-    d = ImageDraw.Draw(im)
-    outline = (28, 18, 12, 255)
-    wood_d = (62, 38, 22, 255)
-    wood = (102, 68, 38, 255)
-    wood_l = (138, 96, 58, 255)
-    bag = (176, 138, 86, 255)
-    bag_d = (124, 92, 54, 255)
+    """One lane's low sandbag wall, camera from the side.
+
+    3 rows × 2–3 elongated burlap sacks. No crate, no posts, no end-on
+    ovals. Wide canvas so uniform in-game scale stays waist-high and
+    about a character across. Painted at 4× then LANCZOS.
+    """
+    ss = 4
+    out_w, out_h = 320, 148
+    w, h = out_w * ss, out_h * ss
+    rgba = np.zeros((h, w, 4), dtype=np.uint8)
     rubble = stage == "rubble"
     collapsing = stage == "collapsing"
     damaged = stage == "damaged"
 
-    d.ellipse([10, 55, 86, 63], fill=(18, 12, 8, 72 if not rubble else 44))
+    ## Tight contact shadow under the wall — not a detached south blob.
+    yy, xx = np.mgrid[0:h, 0:w]
+    shx = (xx.astype(np.float64) - w * 0.50) / (w * 0.42)
+    shy = (yy.astype(np.float64) - (h - 18.0 * ss)) / (10.0 * ss)
+    sh = shx * shx + shy * shy < 1.0
+    sh_a = np.clip(96.0 * (1.0 - (shx * shx + shy * shy)), 0, 96).astype(np.uint8)
+    if rubble:
+        sh_a = (sh_a.astype(np.float64) * 0.55).astype(np.uint8)
+    rgba[..., 0] = np.where(sh, 14, rgba[..., 0])
+    rgba[..., 1] = np.where(sh, 9, rgba[..., 1])
+    rgba[..., 2] = np.where(sh, 5, rgba[..., 2])
+    rgba[..., 3] = np.where(sh, sh_a, rgba[..., 3])
+
+    def bag_center(col: int, row: int, n_cols: int) -> tuple[float, float, float, float]:
+        ## ~2.3:1 side-on sack. Two bags across ≈ one character; 3 rows stay low.
+        bw, bh = 112.0 * ss, 50.0 * ss
+        overlap_x = 48.0 * ss
+        overlap_y = 22.0 * ss
+        total_w = n_cols * bw - (n_cols - 1) * overlap_x
+        x0 = (w - total_w) * 0.5 + col * (bw - overlap_x)
+        ground = h - 22.0 * ss
+        y1 = ground - row * (bh - overlap_y)
+        y0 = y1 - bh
+        x0 += (9.0 * ss) if row % 2 else 0.0
+        return x0 + bw * 0.5, (y0 + y1) * 0.5, bw * 0.5, bh * 0.5
+
+    def draw_bag(col: int, row: int, n_cols: int, dark: bool = False) -> None:
+        cx, cy, rx, ry = bag_center(col, row, n_cols)
+        _stamp_bag(rgba, cx, cy, rx, ry, seed=11 + col * 17 + row * 31, dark=dark)
 
     if rubble:
-        _bag(d, 32, 54, 16, 7, bag_d, outline)
-        _bag(d, 56, 55, 15, 6, bag, outline)
-        d.rectangle([38, 52, 58, 58], fill=wood_d, outline=outline, width=1)
-        return im
+        draw_bag(0, 0, 2, True)
+        cx, cy, rx, ry = bag_center(1, 0, 2)
+        _stamp_bag(rgba, cx + 8, cy + 10, rx, ry * 0.92, seed=77, dark=False)
+        return Image.fromarray(rgba, "RGBA").resize((out_w, out_h), Image.Resampling.LANCZOS)
 
-    post_top = 16 if not collapsing else 26
-    d.rectangle([10, post_top, 18, 58], fill=wood_d, outline=outline, width=2)
-    d.rectangle([12, post_top + 2, 16, 56], fill=wood_l)
-    d.rectangle([78, post_top, 86, 58], fill=wood_d, outline=outline, width=2)
-    d.rectangle([80, post_top + 2, 84, 56], fill=wood_l)
-
-    plank_top = 32 if not collapsing else 38
-    d.rectangle([16, plank_top, 80, 58], fill=wood, outline=outline, width=2)
-    d.line([(18, plank_top + 5), (78, plank_top + 5)], fill=wood_l, width=2)
-
-    bags = [
-        (30, 48, 16, 8),
-        (48, 50, 15, 7),
-        (66, 48, 15, 8),
-        (38, 34, 14, 7),
-        (58, 33, 14, 8),
-    ]
+    rows = [(0, 3), (1, 2), (2, 2)]
     if damaged:
-        bags = bags[:-1]
+        rows = [(0, 3), (1, 2), (2, 1)]
     if collapsing:
-        bags = [
-            (32, 50, 16, 7),
-            (52, 52, 14, 6),
-            (44, 38, 13, 6),
-        ]
-    for cx, cy, rx, ry in bags:
-        _bag(d, cx, cy, rx, ry, bag if int(cx) % 22 > 8 else bag_d, outline)
+        rows = [(0, 3), (1, 2)]
+    for row, n_cols in rows:
+        for col in range(n_cols):
+            draw_bag(col, row, n_cols, dark=(col == 0 and row == 0) or (collapsing and row == 1))
+    if collapsing:
+        cx, cy, rx, ry = bag_center(1, 1, 2)
+        _stamp_bag(rgba, cx + 18, cy + 28, rx, ry * 0.88, seed=99, dark=True)
 
-    return im
+    return Image.fromarray(rgba, "RGBA").resize((out_w, out_h), Image.Resampling.LANCZOS)
 
 
 def emit_side_barriers() -> None:
@@ -255,7 +341,7 @@ def emit() -> dict:
         "layers": ["grass_field_far", "grass_field_ground"],
         "horizon_y": HORIZON_Y,
         "grass_y": GRASS_Y,
-        "notes": "Sandbox scaling map: dusk sky, low tree-line, back fence, turf. Side-view barricade segments. No collision on scenery.",
+        "notes": "Sandbox scaling map: dusk sky, low tree-line, back fence, turf. Side-on sandbag bays (no crate). No collision on scenery.",
     }
     (WORLD / "grass_field_art.json").write_text(json.dumps(meta, indent=2) + "\n")
     print("wrote", (WORLD / "grass_field_art.json").relative_to(ROOT))

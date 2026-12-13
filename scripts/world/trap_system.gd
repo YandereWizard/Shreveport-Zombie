@@ -339,6 +339,16 @@ static func _px(img: Image, x: int, y: int, w: int, h: int, c: Color) -> void:
 			img.set_pixel(px, py, c)
 
 
+static func _disc(img: Image, cx: int, cy: int, r: int, c: Color) -> void:
+	var r2 := r * r
+	for iy in range(cy - r, cy + r + 1):
+		for ix in range(cx - r, cx + r + 1):
+			var dx := ix - cx
+			var dy := iy - cy
+			if dx * dx + dy * dy <= r2:
+				_px(img, ix, iy, 1, 1, c)
+
+
 static func _draw_bear_trap(img: Image, snapped: bool) -> void:
 	var steel := Color(0.82, 0.84, 0.88, 1)
 	var steel_d := Color(0.38, 0.4, 0.45, 1)
@@ -385,20 +395,25 @@ static func _draw_barbed_wire(img: Image, spent: bool) -> void:
 
 
 static func _draw_landmine(img: Image, detonated: bool, blink_on: bool) -> void:
+	## Round pressure-plate on the grass. Concentric discs only — no plus bars.
+	var cx := 32
+	var cy := 24
 	if detonated:
-		var flash := Color(1.0, 0.72, 0.22, 0.9)
-		_px(img, 16, 8, 16, 16, flash)
-		_px(img, 12, 12, 24, 8, Color(1.0, 0.45, 0.12, 0.85))
-		_px(img, 20, 6, 8, 20, Color(1.0, 0.9, 0.4, 0.7))
+		_disc(img, cx, cy, 14, Color(1.0, 0.72, 0.22, 0.9))
+		_disc(img, cx, cy, 9, Color(1.0, 0.45, 0.12, 0.85))
+		_disc(img, cx, cy, 4, Color(1.0, 0.9, 0.4, 0.7))
 		return
 	var olive := Color(0.32, 0.38, 0.18, 1)
 	var olive_h := Color(0.48, 0.54, 0.26, 1)
-	var rim := Color(0.14, 0.16, 0.1, 1)
-	_px(img, 14, 12, 36, 20, rim)
-	_px(img, 18, 8, 28, 28, olive)
-	_px(img, 22, 10, 20, 24, olive_h)
-	_px(img, 30, 8, 4, 28, rim)
-	_px(img, 14, 20, 36, 4, rim)
-	var led := Color(1.0, 0.22, 0.12, 1) if blink_on else Color(0.35, 0.08, 0.06, 1)
-	_px(img, 29, 17, 6, 6, led)
-	_px(img, 31, 19, 2, 2, Color(1, 0.82, 0.45, 1) if blink_on else led)
+	var rim := Color(0.10, 0.12, 0.07, 1)
+	_disc(img, cx, cy + 2, 16, Color(0.06, 0.05, 0.03, 0.50))
+	_disc(img, cx, cy, 15, rim)
+	_disc(img, cx, cy, 13, olive)
+	_disc(img, cx, cy - 1, 10, olive_h)
+	_disc(img, cx, cy, 8, olive)
+	_disc(img, cx, cy, 5, rim.lightened(0.15))
+	_disc(img, cx, cy, 3, olive)
+	var led := Color(0.95, 0.18, 0.10, 1) if blink_on else Color(0.28, 0.08, 0.06, 1)
+	_disc(img, cx, cy, 2, led)
+	if blink_on:
+		_px(img, cx, cy, 1, 1, Color(1, 0.78, 0.40, 1))
