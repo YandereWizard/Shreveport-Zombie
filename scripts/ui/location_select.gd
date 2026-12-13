@@ -5,10 +5,16 @@ func _ready() -> void:
 	ThemeUtil.paint_root(self)
 	ThemeUtil.label(self, "THREE NIGHTS. NOW PICK WHERE YOU RUN.", Vector2(24, 20), 22, ThemeUtil.AMBER)
 	ThemeUtil.label(self, "The Highland porch held. Barely. Choose the next hole in the map.", Vector2(24, 50), 13, ThemeUtil.DIM)
-	_card("residential", Vector2(16, 88), Vector2(304, 600), "RESIDENTIAL HOUSE", "Airline Dr. open yard below the chain-link.\nSix breakable barricade segments.\nHold the generous right-side porch behind the illustrated wall.")
-	_card("farm", Vector2(332, 88), Vector2(304, 600), "RURAL FARM", "Caddo Parish pasture at dusk.\nHay bales, tractor tires, split-rail posts.\nSix breakable bays. Shoot over the wall.")
-	_card("casino", Vector2(648, 88), Vector2(304, 600), "RIVERFRONT CASINO", "Eye-level valet driveway on the Red River.\nSix breakable barricade bays at the porte-cochère.")
-	_card("commercial", Vector2(964, 88), Vector2(300, 600), "SMALL COMMERCIAL", "Line Avenue storefront.\nFront lot (upper) and alley (lower) — two 6-segment walls.")
+	var w := 236.0
+	var gap := 12.0
+	var x0 := 16.0
+	var h := 600.0
+	var y := 88.0
+	_card("residential", Vector2(x0, y), Vector2(w, h), "RESIDENTIAL HOUSE", "Airline Dr. open yard below the chain-link.\nSix breakable barricade segments.\nHold the generous right-side porch behind the illustrated wall.")
+	_card("farm", Vector2(x0 + (w + gap), y), Vector2(w, h), "RURAL FARM", "Caddo Parish pasture at dusk.\nHay bales, tractor tires, split-rail posts.\nSix breakable bays. Shoot over the wall.")
+	_card("casino", Vector2(x0 + 2.0 * (w + gap), y), Vector2(w, h), "RIVERFRONT CASINO", "Eye-level valet driveway on the Red River.\nSix breakable barricade bays at the porte-cochère.")
+	_card("commercial", Vector2(x0 + 3.0 * (w + gap), y), Vector2(w, h), "SMALL COMMERCIAL", "Line Avenue storefront.\nFront lot (upper) and alley (lower) — two 6-segment walls.")
+	_card("test_lanes", Vector2(x0 + 4.0 * (w + gap), y), Vector2(w, h), "TEST LANES", "Debug dual-approach yard.\nZombies walk in from BOTH sides.\nHold the center between two walls.")
 
 
 func _card(id: String, pos: Vector2, size: Vector2, title: String, body: String) -> void:

@@ -5,6 +5,7 @@ extends Node2D
 @export var line_top: float = BarricadeSystem.PLAYABLE_TOP
 @export var section_h: float = BarricadeSystem.SECTION_HEIGHT
 @export var kit_id: String = ""
+@export var approach_dir: float = 1.0
 
 var visual: String = "intact"
 var pct: float = 100.0
@@ -192,8 +193,9 @@ func _apply_section_sprite(spr: Sprite2D, index: int, stage: int) -> void:
 	var wall_center_y := line_top + line_span * 0.5
 	var s := line_span / th
 	s *= PerspectiveScale.at_y(wall_center_y)
-	spr.scale = Vector2(s, s)
-	spr.position.x = BarricadeSystem.front_offset_x(tw, s, kit)
+	var dir := approach_dir if absf(approach_dir) > 0.01 else 1.0
+	spr.scale = Vector2(-s if dir < 0.0 else s, s)
+	spr.position.x = BarricadeSystem.front_offset_x(tw, s, kit, dir)
 	var holder := spr.get_parent() as Node2D
 	spr.position.y = wall_center_y - holder.position.y if holder else 0.0
 	spr.z_index = -1 if stage <= 0 else 0

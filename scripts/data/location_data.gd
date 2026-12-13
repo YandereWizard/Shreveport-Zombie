@@ -39,6 +39,17 @@ extends Resource
 @export var far_bg_path: String = ""
 @export var ground_path: String = ""
 @export var structure_path: String = ""
+## Dual-approach test maps: zombies walk in from both sides toward a
+## center hold. Existing campaign maps leave this false.
+@export var dual_lanes: bool = false
+@export var left_barricade_x: float = 340.0
+@export var right_barricade_x: float = 940.0
+@export var right_zombie_spawn_x: float = 1224.0
+## Wave split: "alternate" (even/odd spawn index) or "ratio".
+@export var spawn_split: String = "alternate"
+@export var left_spawn_weight: float = 0.5
+## Idle ThreatCamera zoom. 1.0 is the shared Last Stand framing.
+@export var camera_zoom: float = 1.0
 
 const BODY_WIDTH_PX := 24.0
 
@@ -86,3 +97,9 @@ func walkable_contains(pos: Vector2, pad: float = 0.0) -> bool:
 		maxf(1.0, walkable_max_x - walkable_min_x - pad * 2.0),
 		maxf(1.0, walkable_max_y - walkable_min_y - pad * 2.0)
 	).has_point(pos)
+
+
+func is_dual_lane() -> bool:
+	if dual_lanes:
+		return true
+	return barricade_ids.has("left") and barricade_ids.has("right")

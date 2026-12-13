@@ -272,14 +272,20 @@ func _tick_defend(delta: float) -> void:
 		threat_d = global_position.distance_to(threat.global_position)
 	var in_threat := _zombie_is_close_threat(threat, threat_d)
 	if in_threat:
-		var dest_x := SurvivorPosts.lane_max_x() - 16.0
-		if global_position.x >= dest_x - 1.5:
+		## Step away from the approaching zombie, then face it. Campaign maps
+		## send zombies from the left, so this still retreats toward the porch.
+		var threat_from_right := threat and (threat as Node2D).global_position.x > global_position.x + 8.0
+		var dest_x := SurvivorPosts.lane_min_x() + 16.0 if threat_from_right else SurvivorPosts.lane_max_x() - 16.0
+		var retreat_face := 1.0 if threat_from_right else -1.0
+		var at_dest := absf(global_position.x - dest_x) <= 1.5
+		if at_dest:
 			cornered = true
 			behavior = "cornered"
 			global_position.x = dest_x
 			if anim_sm:
 				anim_sm.set_moving(false)
 				anim_sm.set_running(false)
+			facing = retreat_face
 		else:
 			cornered = false
 			behavior = "retreating"
@@ -287,7 +293,7 @@ func _tick_defend(delta: float) -> void:
 			if anim_sm:
 				anim_sm.set_moving(true)
 				anim_sm.set_running(false)
-			facing = -1.0
+			facing = retreat_face
 	else:
 		cornered = false
 		behavior = "holding"

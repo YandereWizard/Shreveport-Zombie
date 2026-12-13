@@ -14,6 +14,7 @@ const SHAKE_GROUP := "threat_cameras"
 var shake_time: float = 0.0
 var shake_amp: float = 0.0
 var _rest_pos: Vector2 = Vector2.ZERO
+var base_zoom: float = BASE_ZOOM
 
 
 func _ready() -> void:
@@ -21,7 +22,7 @@ func _ready() -> void:
 	_rest_pos = position
 	enabled = true
 	make_current()
-	zoom = Vector2(BASE_ZOOM, BASE_ZOOM)
+	zoom = Vector2(base_zoom, base_zoom)
 	add_to_group(SHAKE_GROUP)
 
 
@@ -54,7 +55,10 @@ static func add_shake(tree: SceneTree, amp: float = 1.0, duration: float = 0.38)
 
 
 func current_target_zoom() -> float:
-	return compute_target_zoom(get_tree()) if is_inside_tree() else BASE_ZOOM
+	var t := compute_target_zoom(get_tree()) if is_inside_tree() else BASE_ZOOM
+	if absf(base_zoom - BASE_ZOOM) < 0.001:
+		return t
+	return t * (base_zoom / BASE_ZOOM)
 
 
 static func target_zoom_for_distance(dist: float) -> float:
@@ -70,7 +74,12 @@ static func min_threat_distance(tree: SceneTree) -> float:
 	if tree == null:
 		return INF
 	var best := INF
-	var bx := BarricadeSystem.BARRICADE_X
+	var walls: Array = []
+	for n in tree.get_nodes_in_group("barricades"):
+		if n is Node2D:
+			walls.append((n as Node2D).global_position.x)
+	if walls.is_empty():
+		walls.append(BarricadeSystem.BARRICADE_X)
 	var players: Array = []
 	for p in tree.get_nodes_in_group("players"):
 		if p is Node2D:
@@ -83,7 +92,9 @@ static func min_threat_distance(tree: SceneTree) -> float:
 		if "dying" in z and bool(z.get("dying")):
 			continue
 		var pos: Vector2 = (z as Node2D).global_position
-		var d: float = absf(pos.x - bx)
+		var d := INF
+		for bx in walls:
+			d = minf(d, absf(pos.x - float(bx)))
 		for p in players:
 			d = minf(d, pos.distance_to((p as Node2D).global_position))
 		if d < best:

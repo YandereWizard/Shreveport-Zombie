@@ -77,6 +77,7 @@ func run(args: PackedStringArray) -> void:
 	await _test_casino_map()
 	await _test_map_depth_stack()
 	await _test_airline_dr_map()
+	await _test_test_lanes_map()
 	await _test_survivor_defender_spacing()
 	await _test_gun_to_hand_all_states()
 	await _test_shared_weapon_groups_and_gunless_sheet()
@@ -9299,6 +9300,262 @@ func _test_airline_dr_map() -> void:
 			actor.sprite != null and absf(actor.sprite.scale.y - want_p) < 0.04 and want_p > actor.base_world_scale() * 1.8,
 			"spr=%s want=%s" % [actor.sprite.scale.y if actor.sprite else -1, want_p]
 		)
+	night.queue_free()
+	await get_tree().process_frame
+	GameState.location_id = "residential"
+
+
+func _test_test_lanes_map() -> void:
+	var loc: LocationData = Catalog.get_location("test_lanes")
+	_ok("test_lanes_registered", loc != null and loc.id == "test_lanes")
+	_ok("test_lanes_display_name", loc != null and loc.display_name == "Test Lanes")
+	_ok("test_lanes_dual_flag", loc != null and loc.is_dual_lane())
+	_ok(
+		"test_lanes_two_walls",
+		loc != null and loc.barricade_ids.has("left") and loc.barricade_ids.has("right"),
+		str(loc.barricade_ids if loc else PackedStringArray())
+	)
+	_ok("test_lanes_reuses_residential_kit", loc != null and loc.barricade_kit_id == "residential")
+	_ok(
+		"test_lanes_character_scale",
+		loc != null and loc.character_scale >= 2.1 and loc.character_scale <= 2.5,
+		"s=%s" % (loc.character_scale if loc else -1)
+	)
+	_ok(
+		"test_lanes_walking_room",
+		loc != null and loc.defense_lane_body_widths >= 12.0,
+		"w=%s" % (loc.defense_lane_body_widths if loc else -1)
+	)
+	_ok(
+		"test_lanes_player_in_center",
+		loc != null and loc.player_min_x > loc.left_barricade_x and loc.resolved_player_max_x() < loc.right_barricade_x,
+		"min=%s max=%s L=%s R=%s" % [
+			loc.player_min_x if loc else -1,
+			loc.resolved_player_max_x() if loc else -1,
+			loc.left_barricade_x if loc else -1,
+			loc.right_barricade_x if loc else -1,
+		]
+	)
+	var left_lay: Dictionary = BarricadeSystem.layout_for("test_lanes", "left")
+	var right_lay: Dictionary = BarricadeSystem.layout_for("test_lanes", "right")
+	_ok("test_lanes_left_wall_x", float(left_lay.x) < 500.0, "x=%s" % left_lay.x)
+	_ok("test_lanes_right_wall_x", float(right_lay.x) > 800.0, "x=%s" % right_lay.x)
+	_ok("test_lanes_left_approach_plus", is_equal_approx(float(left_lay.get("approach_dir", 0.0)), 1.0), str(left_lay))
+	_ok("test_lanes_right_approach_minus", is_equal_approx(float(right_lay.get("approach_dir", 0.0)), -1.0), str(right_lay))
+	var zL := BarricadeSystem.zombie_spawn("test_lanes", "left", 2)
+	var zR := BarricadeSystem.zombie_spawn("test_lanes", "right", 2)
+	_ok("test_lanes_left_spawn_left_of_wall", zL.x < float(left_lay.x) - 40.0, "pos=%s wall=%s" % [zL, left_lay.x])
+	_ok("test_lanes_right_spawn_right_of_wall", zR.x > float(right_lay.x) + 40.0, "pos=%s wall=%s" % [zR, right_lay.x])
+	_ok("test_lanes_spawns_on_walkable", loc != null and loc.walkable_contains(zL) and loc.walkable_contains(zR), "L=%s R=%s" % [zL, zR])
+	var p0 := BarricadeSystem.player_spawn(0)
+	GameState.location_id = "test_lanes"
+	p0 = BarricadeSystem.player_spawn(0)
+	_ok(
+		"test_lanes_player_between_walls",
+		p0.x > float(left_lay.x) and p0.x < float(right_lay.x),
+		"p=%s" % p0
+	)
+
+	var bids := PackedStringArray(["left", "right"])
+	var left_n := 0
+	var right_n := 0
+	for i in range(20):
+		var bid := BarricadeSystem.pick_spawn_barricade("test_lanes", bids, i, i)
+		if bid == "left":
+			left_n += 1
+		elif bid == "right":
+			right_n += 1
+	_ok("test_lanes_alternate_split", left_n == 10 and right_n == 10, "L=%s R=%s" % [left_n, right_n])
+	_ok("test_lanes_alternate_even_left", BarricadeSystem.pick_spawn_barricade("test_lanes", bids, 0, 0) == "left")
+	_ok("test_lanes_alternate_odd_right", BarricadeSystem.pick_spawn_barricade("test_lanes", bids, 1, 0) == "right")
+	var saved_split := loc.spawn_split
+	var saved_w := loc.left_spawn_weight
+	loc.spawn_split = "ratio"
+	loc.left_spawn_weight = 1.0
+	var all_left := true
+	for i in range(12):
+		if BarricadeSystem.pick_spawn_barricade("test_lanes", bids, i, i) != "left":
+			all_left = false
+	_ok("test_lanes_ratio_all_left", all_left)
+	loc.left_spawn_weight = 0.0
+	var all_right := true
+	for i in range(12):
+		if BarricadeSystem.pick_spawn_barricade("test_lanes", bids, i, i) != "right":
+			all_right = false
+	_ok("test_lanes_ratio_all_right", all_right)
+	loc.spawn_split = saved_split
+	loc.left_spawn_weight = saved_w
+
+	GameState.reset_run_economy()
+	GameState.location_id = "test_lanes"
+	GameState._init_barricades_for_location()
+	_ok("test_lanes_barricades_init", GameState.barricades.has("left") and GameState.barricades.has("right"))
+	_ok("test_lanes_no_front_line", not GameState.barricades.has("front"))
+	var left_line: Dictionary = GameState.barricades["left"]
+	var right_line: Dictionary = GameState.barricades["right"]
+	var player_pos := BarricadeSystem.player_spawn(0)
+	var from_left := BarricadeSystem.plan_zombie_move(
+		Vector2(120.0, 500.0), left_line, float(left_lay.x), player_pos, 2, BarricadeSystem.PLAYABLE_BOTTOM, left_lay
+	)
+	_ok(
+		"test_lanes_left_approach_rightward",
+		str(from_left.action) == "approach" and float(from_left.target_x) > 120.0 and float(from_left.get("approach_dir", 0.0)) > 0.0,
+		str(from_left)
+	)
+	var from_right := BarricadeSystem.plan_zombie_move(
+		Vector2(1160.0, 500.0), right_line, float(right_lay.x), player_pos, 2, BarricadeSystem.PLAYABLE_BOTTOM, right_lay
+	)
+	_ok(
+		"test_lanes_right_approach_leftward",
+		str(from_right.action) == "approach" and float(from_right.target_x) < 1160.0 and float(from_right.get("approach_dir", 0.0)) < 0.0,
+		str(from_right)
+	)
+	var left_melee_x: float = float(left_lay.x) - BarricadeSystem.attack_standoff() + 2.0
+	var at_left := BarricadeSystem.plan_zombie_move(
+		Vector2(left_melee_x, BarricadeSystem.section_center_y(2, float(left_lay.top), float(left_lay.section_h))),
+		left_line, float(left_lay.x), player_pos, 2, BarricadeSystem.PLAYABLE_BOTTOM, left_lay
+	)
+	_ok("test_lanes_left_melee_attacks", str(at_left.action) == "attack", str(at_left))
+	var right_melee_x: float = float(right_lay.x) + BarricadeSystem.attack_standoff() - 2.0
+	var at_right := BarricadeSystem.plan_zombie_move(
+		Vector2(right_melee_x, BarricadeSystem.section_center_y(2, float(right_lay.top), float(right_lay.section_h))),
+		right_line, float(right_lay.x), player_pos, 2, BarricadeSystem.PLAYABLE_BOTTOM, right_lay
+	)
+	_ok("test_lanes_right_melee_attacks", str(at_right.action) == "attack", str(at_right))
+	_ok(
+		"test_lanes_right_in_melee",
+		BarricadeSystem.in_melee_range(right_melee_x, float(right_lay.x), -1.0)
+	)
+	_ok(
+		"test_lanes_right_spawn_outside_melee",
+		not BarricadeSystem.in_melee_range(1220.0, float(right_lay.x), -1.0)
+	)
+	GameState.damage_barricade_section("right", 2, 999.0)
+	var gap_right := BarricadeSystem.plan_zombie_move(
+		Vector2(1100.0, 500.0), GameState.barricades["right"], float(right_lay.x), player_pos, 2, BarricadeSystem.PLAYABLE_BOTTOM, right_lay
+	)
+	_ok(
+		"test_lanes_right_gap_enters_center",
+		str(gap_right.action) == "enter_gap" and float(gap_right.target_x) < float(right_lay.x),
+		str(gap_right)
+	)
+	var past_right := BarricadeSystem.plan_zombie_move(
+		Vector2(float(right_lay.x) - 50.0, 500.0), GameState.barricades["right"], float(right_lay.x), player_pos, 2, BarricadeSystem.PLAYABLE_BOTTOM, right_lay
+	)
+	_ok("test_lanes_right_gap_pursues", str(past_right.action) == "pursue", str(past_right))
+
+	## Existing maps still approach from the left.
+	GameState.location_id = "residential"
+	GameState._init_barricades_for_location()
+	var res_lay: Dictionary = BarricadeSystem.layout_for("residential", "front")
+	_ok("residential_still_plus_dir", is_equal_approx(float(res_lay.get("approach_dir", 0.0)), 1.0))
+	var res_plan := BarricadeSystem.plan_zombie_move(
+		Vector2(200.0, 500.0), GameState.barricades["front"], BarricadeSystem.BARRICADE_X, BarricadeSystem.player_spawn(0), 0
+	)
+	_ok("residential_still_approach_right", str(res_plan.action) == "approach" and float(res_plan.target_x) > 200.0, str(res_plan))
+	_ok(
+		"aim_facing_flips_both_ways",
+		is_equal_approx(ShootingFeel.aim_facing(PI), -1.0) and is_equal_approx(ShootingFeel.aim_facing(0.0), 1.0)
+	)
+
+	GameState.select_location("test_lanes")
+	_ok("test_lanes_select_location", GameState.location_id == "test_lanes")
+	_ok("test_lanes_select_inits_walls", GameState.barricades.has("left") and GameState.barricades.has("right"))
+	var picker: Node = load("res://scenes/ui/location_select.tscn").instantiate()
+	add_child(picker)
+	await get_tree().process_frame
+	_ok("test_lanes_picker_card", picker.find_child("Select_test_lanes", true, false) != null)
+	_ok("test_lanes_picker_keeps_residential", picker.find_child("Select_residential", true, false) != null)
+	picker.queue_free()
+	await get_tree().process_frame
+
+	GameState.reset_run_economy()
+	GameState.test_mode = true
+	GameState.location_id = "test_lanes"
+	GameState.night_index = 1
+	GameState.ensure_player(1, "convict")
+	GameState._init_barricades_for_location()
+	var night: Node = load("res://scenes/world/night_defense.tscn").instantiate()
+	add_child(night)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_ok("test_lanes_night_ready", night != null)
+	var world: Node = night.get_node_or_null("World")
+	_ok("test_lanes_world", world != null)
+	if world:
+		_ok("test_lanes_no_house_overlay", world.get_node_or_null("HouseFacade") == null)
+		_ok("test_lanes_no_porch_structure", world.get_node_or_null("ForegroundStructure") == null)
+		var ground: Sprite2D = world.get_node_or_null("NeighborhoodScene")
+		_ok("test_lanes_ground_reused", ground != null and ground.texture != null)
+		var far: Sprite2D = world.get_node_or_null("FarBackground")
+		_ok("test_lanes_far_reused", far != null and far.texture != null)
+	var bars: Array = []
+	for n in night.get_tree().get_nodes_in_group("barricades"):
+		if night.is_ancestor_of(n):
+			bars.append(n)
+	_ok("test_lanes_two_live_walls", bars.size() == 2, "n=%s" % bars.size())
+	var saw_left := false
+	var saw_right := false
+	for b in bars:
+		var bid := str(b.get("barricade_id"))
+		var adir := float(b.get("approach_dir"))
+		if bid == "left":
+			saw_left = true
+			_ok("test_lanes_left_wall_faces_left", adir > 0.0, "dir=%s" % adir)
+			_ok("test_lanes_left_wall_x_live", (b as Node2D).global_position.x < 500.0, "x=%s" % (b as Node2D).global_position.x)
+		elif bid == "right":
+			saw_right = true
+			_ok("test_lanes_right_wall_faces_right", adir < 0.0, "dir=%s" % adir)
+			_ok("test_lanes_right_wall_x_live", (b as Node2D).global_position.x > 800.0, "x=%s" % (b as Node2D).global_position.x)
+	_ok("test_lanes_both_wall_nodes", saw_left and saw_right)
+	var actor: Node = null
+	for n in night.get_tree().get_nodes_in_group("players"):
+		actor = n
+		break
+	_ok("test_lanes_player_spawned", actor != null)
+	if actor:
+		_ok(
+			"test_lanes_player_center_live",
+			actor.global_position.x > float(left_lay.x) and actor.global_position.x < float(right_lay.x),
+			"x=%s" % actor.global_position.x
+		)
+		actor.aim_angle = 0.0
+		actor.facing = ShootingFeel.aim_facing(actor.aim_angle)
+		_ok("test_lanes_player_aim_right", actor.facing > 0.0, "facing=%s" % actor.facing)
+		actor.aim_angle = PI
+		actor.facing = ShootingFeel.aim_facing(actor.aim_angle)
+		_ok("test_lanes_player_aim_left", actor.facing < 0.0, "facing=%s" % actor.facing)
+	GameState.zombies_spawned_total = 0
+	var live_l: Node = night.spawn_test_zombie("standard", 0) if night.has_method("spawn_test_zombie") else null
+	var live_r: Node = night.spawn_test_zombie("standard", 0) if night.has_method("spawn_test_zombie") else null
+	_ok("test_lanes_live_left_spawned", live_l != null)
+	_ok("test_lanes_live_right_spawned", live_r != null)
+	if live_l:
+		_ok("test_lanes_live_left_bid", str(live_l.get("target_barricade")) == "left", str(live_l.get("target_barricade")))
+		_ok("test_lanes_live_left_x", live_l.global_position.x < 200.0, "x=%s" % live_l.global_position.x)
+		for i in range(8):
+			live_l._physics_process(0.016)
+		_ok(
+			"test_lanes_live_left_faces_in",
+			live_l.anim_sm != null and live_l.anim_sm.facing_left == false,
+			"facing_left=%s vx=%s" % [live_l.anim_sm.facing_left if live_l.anim_sm else "?", live_l.velocity.x]
+		)
+		_ok("test_lanes_live_left_moves_right", live_l.velocity.x > 0.0, "vx=%s" % live_l.velocity.x)
+	if live_r:
+		_ok("test_lanes_live_right_bid", str(live_r.get("target_barricade")) == "right", str(live_r.get("target_barricade")))
+		_ok("test_lanes_live_right_x", live_r.global_position.x > 1000.0, "x=%s" % live_r.global_position.x)
+		for i in range(8):
+			live_r._physics_process(0.016)
+		_ok(
+			"test_lanes_live_right_faces_in",
+			live_r.anim_sm != null and live_r.anim_sm.facing_left == true,
+			"facing_left=%s vx=%s" % [live_r.anim_sm.facing_left if live_r.anim_sm else "?", live_r.velocity.x]
+		)
+		_ok("test_lanes_live_right_moves_left", live_r.velocity.x < 0.0, "vx=%s" % live_r.velocity.x)
+	var cam: Camera2D = night.get_node_or_null("Camera2D")
+	_ok("test_lanes_camera_centered", cam != null and absf(cam.position.x - BarricadeSystem.CAMERA_CENTER.x) < 1.0)
+	if cam is ThreatCamera:
+		_ok("test_lanes_camera_zoomed", (cam as ThreatCamera).base_zoom >= 1.1, "z=%s" % (cam as ThreatCamera).base_zoom)
 	night.queue_free()
 	await get_tree().process_frame
 	GameState.location_id = "residential"

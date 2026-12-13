@@ -107,17 +107,19 @@ func _spawn(type_id: String, lane: int, force_sprinter: bool = false) -> void:
 	)
 	z.is_sprinter = sprinter
 	z.starts_running = sprinter
-	var loc_id: String = str(map_info.get("location_id", GameState.location_id))
-	var bids: PackedStringArray = map_info.get("barricade_ids", PackedStringArray(["front"]))
+	var loc_id: String = str(map_info.get("location_id", GameState.location_id if GameState else ""))
+	var bids := _barricade_ids_for(loc_id)
 	var spawn_lane := posmod(lane + GameState.zombies_spawned_total, BarricadeSystem.SECTION_COUNT)
-	var bid: String = bids[posmod(spawn_lane, bids.size())]
+	var bid: String = BarricadeSystem.pick_spawn_barricade(loc_id, bids, GameState.zombies_spawned_total, spawn_lane)
 	z.target_barricade = bid
 	z.target_section = spawn_lane
-	var spawns: Array = map_info.get("spawn_points", [])
 	var sp: Vector2 = BarricadeSystem.zombie_spawn(loc_id, bid, spawn_lane)
-	if spawns.size() > 0:
-		sp = spawns[clampi(spawn_lane, 0, spawns.size() - 1)]
-	z.position = BarricadeSystem.clamp_walkable(sp + Vector2(randf() * 18.0, (randf() - 0.5) * 10.0), loc_id)
+	if not BarricadeSystem.is_dual_lane(loc_id):
+		var spawns: Array = map_info.get("spawn_points", [])
+		if spawns.size() > 0:
+			sp = spawns[clampi(spawn_lane, 0, spawns.size() - 1)]
+	var jitter := BarricadeSystem.approach_dir_for(loc_id, bid)
+	z.position = BarricadeSystem.clamp_walkable(sp + Vector2(jitter * randf() * 18.0, (randf() - 0.5) * 10.0), loc_id)
 	z.name = "Z_%d" % GameState.zombies_spawned_total
 	var host := get_parent().get_node_or_null("Entities/Zombies")
 	if host == null:
@@ -204,6 +206,22 @@ func _retarget_spawned_zombie(
 	if z is Node2D:
 		(z as Node2D).position = pos
 	z.set("has_helmet", p_has_helmet)
+
+
+func _barricade_ids_for(loc_id: String) -> PackedStringArray:
+	var raw: Variant = map_info.get("barricade_ids", null)
+	if raw is PackedStringArray and (raw as PackedStringArray).size() > 0:
+		return raw
+	if raw is Array and (raw as Array).size() > 0:
+		var packed := PackedStringArray()
+		for item in raw:
+			packed.append(str(item))
+		return packed
+	if Catalog:
+		var loc: LocationData = Catalog.get_location(loc_id)
+		if loc and loc.barricade_ids.size() > 0:
+			return loc.barricade_ids
+	return PackedStringArray(["front"])
 
 
 func spawn_one(type_id: String, lane: int = 0, force_sprinter: bool = false) -> Node:

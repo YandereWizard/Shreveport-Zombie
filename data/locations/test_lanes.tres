@@ -1,0 +1,39 @@
+[gd_resource type="Resource" script_class="LocationData" format=3]
+
+[ext_resource type="Script" path="res://scripts/data/location_data.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+id = "test_lanes"
+display_name = "Test Lanes"
+description = "Debug dual-approach yard. Zombies walk in from both sides; hold the center between two walls."
+barricade_ids = PackedStringArray("left", "right")
+lane_count = 6
+ground_y = 656.0
+player_min_x = 430.0
+player_max_x = 850.0
+player_min_y = 368.0
+player_max_y = 648.0
+breach_min_x = 40.0
+breach_max_x = 1240.0
+barricade_x = 340.0
+defense_lane_body_widths = 17.5
+barricade_kit_id = "residential"
+scene_path = ""
+map_label = "TEST LANES  •  hold the center — both sides"
+walkable_min_x = 40.0
+walkable_max_x = 1240.0
+walkable_min_y = 368.0
+walkable_max_y = 656.0
+zombie_spawn_x = 56.0
+character_scale = 2.28
+far_bg_path = "res://assets/sprites/world/neighborhood_far.png"
+ground_path = "res://assets/sprites/world/neighborhood_ground.png"
+structure_path = "res://assets/sprites/world/neighborhood_structure.png"
+dual_lanes = true
+left_barricade_x = 340.0
+right_barricade_x = 940.0
+right_zombie_spawn_x = 1224.0
+spawn_split = "alternate"
+left_spawn_weight = 0.5
+camera_zoom = 1.18

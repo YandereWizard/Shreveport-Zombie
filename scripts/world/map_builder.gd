@@ -51,7 +51,7 @@ static func world_texture_paths() -> PackedStringArray:
 
 static func _uses_native_plate(location_id: String) -> bool:
 	## 1280×720 Last Stand plates placed 1:1. Never stretch with ART_MARGIN.
-	return location_id == "casino" or location_id == "residential"
+	return location_id == "casino" or location_id == "residential" or location_id == "test_lanes"
 
 
 static func scene_path_for(location_id: String) -> String:
@@ -112,6 +112,22 @@ static func build(parent: Node2D, location_id: String) -> Dictionary:
 		_add_barricade(parent, "front", location_id)
 		_add_barricade(parent, "alley", location_id)
 		_label(parent, Vector2(24, 18), "LINE AVE — SMALL COMMERCIAL  •  front (upper) + alley (lower)")
+	elif location_id == "test_lanes":
+		var left_lay: Dictionary = BarricadeSystem.layout_for(location_id, "left")
+		var right_lay: Dictionary = BarricadeSystem.layout_for(location_id, "right")
+		var hold_y: float = BarricadeSystem.section_center_y(1, float(left_lay.top), float(left_lay.section_h))
+		var left_hold_x: float = loc.player_min_x + 28.0 if loc else float(left_lay.x) + 90.0
+		var right_hold_x: float = loc.resolved_player_max_x() - 28.0 if loc else float(right_lay.x) - 90.0
+		info.posts = [
+			{"id": "left", "pos": Vector2(left_hold_x, hold_y), "facing": -1.0},
+			{"id": "right", "pos": Vector2(right_hold_x, hold_y), "facing": 1.0},
+		]
+		_add_barricade(parent, "left", location_id)
+		_add_barricade(parent, "right", location_id)
+		var caption := "TEST LANES  •  hold the center — both sides"
+		if loc and str(loc.map_label) != "":
+			caption = loc.map_label
+		_label(parent, Vector2(24, 18), caption)
 	else:
 		var front_lay: Dictionary = BarricadeSystem.layout_for(location_id, "front")
 		var post_x: float = loc.player_min_x + 40.0 if loc else BarricadeSystem.DEFENSE_MIN_X + 40.0
@@ -171,7 +187,7 @@ static func _sky(parent: Node2D, location_id: String) -> void:
 		fill.name = "Sky"
 		fill.position = Vector2(-ART_MARGIN, -ART_MARGIN_Y)
 		fill.size = cover
-		if location_id == "residential":
+		if location_id == "residential" or location_id == "test_lanes":
 			fill.color = Color(0.041, 0.054, 0.084, 1)
 		else:
 			fill.color = Color(0.0, 0.02, 0.067, 1)
@@ -195,7 +211,7 @@ static func _sky(parent: Node2D, location_id: String) -> void:
 	var mod := CanvasModulate.new()
 	## Scene plates are already painted — keep a light wash only. Native
 	## Airline Dr. / casino plates stay as illustrated.
-	if location_id == "casino" or location_id == "residential":
+	if location_id == "casino" or location_id == "residential" or location_id == "test_lanes":
 		mod.color = Color(1, 1, 1, 1)
 	elif location_id == "farm":
 		mod.color = Color(0.93, 0.90, 0.86, 1)
@@ -224,9 +240,9 @@ static func _scene(parent: Node2D, location_id: String = "residential") -> void:
 		scene.modulate = Color(1, 1, 1, 1)
 		scene.texture_repeat = CanvasItem.TEXTURE_REPEAT_DISABLED
 		return
-	if location_id == "residential":
-		## Native 1280×720 Airline Dr. grass plane. Landmarks live on FarBackground.
-		var ground_path := RESIDENTIAL_GROUND_PATH
+	if location_id == "residential" or location_id == "test_lanes":
+		## Native 1280×720 grass plane. Landmarks live on FarBackground.
+		var ground_path := RESIDENTIAL_GROUND_PATH if location_id == "residential" else NEIGHBORHOOD_GROUND_PATH
 		var loc: LocationData = Catalog.get_location(location_id) if Catalog else null
 		if loc and str(loc.ground_path) != "" and ResourceLoader.exists(loc.ground_path):
 			ground_path = loc.ground_path
@@ -277,6 +293,9 @@ static func _far_background(parent: Node2D, location_id: String) -> void:
 
 
 static func _foreground_structure(parent: Node2D, location_id: String) -> void:
+	if location_id == "test_lanes":
+		## Dual-lane test yard keeps both approaches open. No porch overlay.
+		return
 	var path := _resolved_structure_path(location_id)
 	if path == "" or not ResourceLoader.exists(path):
 		return
@@ -418,7 +437,7 @@ static func _field(parent: Node2D, location_id: String) -> void:
 
 
 static func _house_sprite(parent: Node2D, location_id: String) -> void:
-	if location_id == "casino" or location_id == "farm" or location_id == "residential":
+	if location_id == "casino" or location_id == "farm" or location_id == "residential" or location_id == "test_lanes":
 		## Full-plate maps already paint the building. Don't overlay the Highland house.
 		return
 	var hx := BarricadeSystem.HOUSE_X
@@ -624,9 +643,10 @@ static func _add_barricade(parent: Node2D, id: String, location_id: String) -> v
 	b.position = Vector2(float(lay.x), 0.0)
 	b.set_script(load("res://scripts/world/barricade.gd"))
 	b.set("barricade_id", id)
-	b.set("lane", 0 if id == "front" else 1)
+	b.set("lane", 0 if id == "front" or id == "left" else 1)
 	b.set("line_top", float(lay.top))
 	b.set("section_h", float(lay.section_h))
+	b.set("approach_dir", float(lay.get("approach_dir", 1.0)))
 	var loc: LocationData = Catalog.get_location(location_id)
 	if loc:
 		b.set("kit_id", loc.barricade_kit_id)
