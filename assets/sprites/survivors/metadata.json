@@ -14,7 +14,7 @@
   ],
   "muzzle_anchor_note": "chest / palm height for facing-left overlay seating; mirror x (cell_width-1-x) if flipped",
   "foot_anchor_x_px": 90,
-  "source": "AI-generated strips (3 GenerateImage sheets) keyed from magenta, scaled uniformly, baseline-aligned",
+  "source": "AI-generated magenta plates keyed with border flood-fill (not global RGB-distance); interior skin/plaid stay opaque. Gunless body + painted aim-arms. Interior-hole fill in tools/chroma_key_flood.py.",
   "animations": [
     {
       "name": "idle",

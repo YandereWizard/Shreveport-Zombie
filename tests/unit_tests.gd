@@ -47,6 +47,7 @@ func run(args: PackedStringArray) -> void:
 	await _test_fat_zombie()
 	await _test_night_survived_sunrise_gate()
 	await _test_survivor_anims()
+	_test_convict_interior_holes()
 	await _test_rescued_survivors()
 	await _test_caleb_fire_reload_aim_and_splatter()
 	await _test_baseball_bat_melee()
@@ -4735,6 +4736,111 @@ func _test_night_survived_sunrise_gate() -> void:
 	night2.queue_free()
 	await get_tree().process_frame
 	GameState.reset_run_economy()
+
+
+func _test_convict_interior_holes() -> void:
+	## Regression: global magenta key punched alpha < 250 holes through The Convict.
+	## Every occupied cell must have zero enclosed transparent pixels.
+	var tex: Texture2D = load("res://assets/sprites/survivors/survivor_base_sheet.png")
+	_ok("convict_hole_sheet_loads", tex != null)
+	var img: Image = tex.get_image() if tex else null
+	if img and img.is_compressed():
+		img.decompress()
+	if img and img.get_format() != Image.FORMAT_RGBA8:
+		img.convert(Image.FORMAT_RGBA8)
+	_ok("convict_hole_sheet_image", img != null)
+	var row_frames := [4, 6, 6, 4, 4, 3, 5, 4, 4, 4, 4, 5]
+	var total := 0
+	if img:
+		for row in range(12):
+			for col in range(int(row_frames[row])):
+				var cell := _sheet_cell(img, row, col)
+				var n := _count_enclosed_alpha_holes(cell, 250)
+				_ok("convict_no_interior_holes_r%s_f%s" % [row, col], n == 0, "holes=%s" % n)
+				total += n
+		_ok("convict_zero_interior_holes_total", total == 0, "total=%s" % total)
+		var idle := _sheet_cell(img, 0, 0)
+		var weak_face := 0
+		for y in range(22, 50):
+			for x in range(66, 94):
+				var px := idle.get_pixel(x, y)
+				if px.a > 0.12 and px.a < 0.980:
+					weak_face += 1
+		_ok("convict_idle_face_core_opaque", weak_face < 48, "weak_face=%s" % weak_face)
+	var arms := [
+		"res://assets/sprites/survivors/caleb_arm_small.png",
+		"res://assets/sprites/survivors/caleb_arm_large.png",
+		"res://assets/sprites/survivors/caleb_arm_melee.png",
+	]
+	for p in arms:
+		var at: Texture2D = load(p)
+		var ai: Image = at.get_image() if at else null
+		if ai and ai.is_compressed():
+			ai.decompress()
+		if ai and ai.get_format() != Image.FORMAT_RGBA8:
+			ai.convert(Image.FORMAT_RGBA8)
+		var n := _count_enclosed_alpha_holes(ai, 250) if ai else -1
+		_ok("convict_arm_no_holes_%s" % String(p).get_file(), n == 0, "holes=%s" % n)
+
+
+func _count_enclosed_alpha_holes(cell: Image, opaque_cut: int) -> int:
+	## Flood-fill alpha < opaque_cut from the cell border; leftover = enclosed holes.
+	if cell == null:
+		return -1
+	if cell.get_format() != Image.FORMAT_RGBA8:
+		cell.convert(Image.FORMAT_RGBA8)
+	var w := cell.get_width()
+	var h := cell.get_height()
+	var data := cell.get_data()
+	var vis := PackedByteArray()
+	vis.resize(w * h)
+	var qx := PackedInt32Array()
+	var qy := PackedInt32Array()
+	for x in range(w):
+		_hole_try_seed(data, vis, qx, qy, w, h, x, 0, opaque_cut)
+		_hole_try_seed(data, vis, qx, qy, w, h, x, h - 1, opaque_cut)
+	for y in range(h):
+		_hole_try_seed(data, vis, qx, qy, w, h, 0, y, opaque_cut)
+		_hole_try_seed(data, vis, qx, qy, w, h, w - 1, y, opaque_cut)
+	var head := 0
+	while head < qx.size():
+		var x: int = qx[head]
+		var y: int = qy[head]
+		head += 1
+		_hole_try_seed(data, vis, qx, qy, w, h, x + 1, y, opaque_cut)
+		_hole_try_seed(data, vis, qx, qy, w, h, x - 1, y, opaque_cut)
+		_hole_try_seed(data, vis, qx, qy, w, h, x, y + 1, opaque_cut)
+		_hole_try_seed(data, vis, qx, qy, w, h, x, y - 1, opaque_cut)
+	var holes := 0
+	var i := 0
+	while i < w * h:
+		if vis[i] == 0 and int(data[i * 4 + 3]) < opaque_cut:
+			holes += 1
+		i += 1
+	return holes
+
+
+func _hole_try_seed(
+	data: PackedByteArray,
+	vis: PackedByteArray,
+	qx: PackedInt32Array,
+	qy: PackedInt32Array,
+	w: int,
+	h: int,
+	x: int,
+	y: int,
+	opaque_cut: int
+) -> void:
+	if x < 0 or y < 0 or x >= w or y >= h:
+		return
+	var i := y * w + x
+	if vis[i] != 0:
+		return
+	if int(data[i * 4 + 3]) >= opaque_cut:
+		return
+	vis[i] = 1
+	qx.append(x)
+	qy.append(y)
 
 
 func _test_survivor_anims() -> void:

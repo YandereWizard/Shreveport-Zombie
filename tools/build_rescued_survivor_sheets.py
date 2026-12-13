@@ -8,9 +8,14 @@ pipeline without looking like Caleb or the skinny zombie.
 from __future__ import annotations
 
 import colorsys
+import sys
 from pathlib import Path
 
+import numpy as np
 from PIL import Image, ImageDraw
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+from chroma_key_flood import CONVICT_ROW_FRAMES, fill_sheet_cells  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "assets/sprites/survivors/survivor_base_sheet.png"
@@ -179,8 +184,10 @@ def main() -> None:
     roland = _process(src, remap_roland, _stamp_roland)
     dee_path = OUT_DIR / "survivor_dee_sheet.png"
     roland_path = OUT_DIR / "survivor_roland_sheet.png"
-    dee.save(dee_path)
-    roland.save(roland_path)
+    dee_arr, _ = fill_sheet_cells(np.array(dee.convert("RGBA")), row_frames=CONVICT_ROW_FRAMES)
+    roland_arr, _ = fill_sheet_cells(np.array(roland.convert("RGBA")), row_frames=CONVICT_ROW_FRAMES)
+    Image.fromarray(dee_arr, "RGBA").save(dee_path)
+    Image.fromarray(roland_arr, "RGBA").save(roland_path)
     _write_import(dee_path, "uid://bdeesurvivorsheet")
     _write_import(roland_path, "uid://crolandsurvivorsh")
     print("wrote", dee_path, dee.size)
