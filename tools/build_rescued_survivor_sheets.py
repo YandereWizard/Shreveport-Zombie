@@ -15,6 +15,9 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+from chroma_key_flood import CONVICT_ROW_FRAMES, fill_sheet_cells  # noqa: E402
+
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 import survivor_sheet_ops as ops  # noqa: E402
@@ -153,24 +156,29 @@ def write_variant_arms(prefix: str, jacket_hsv: tuple[float, float, float]) -> N
 def update_metadata() -> None:
     meta = json.loads(META.read_text())
     meta["source"] = (
-        "Last Stand gunless master (intact heads) with luminance-preserving "
-        "citizen palettes for Dee / Roland / Big Mike"
+        "Border flood-fill chroma-key (PR #57) + intact-head gunless master "
+        "with luminance-preserving Dee/Roland/Mike palettes (PR #49)"
     )
     META.write_text(json.dumps(meta, indent=2) + "\n")
     print("updated", META)
+
+
+def _fill_holes(arr: np.ndarray) -> np.ndarray:
+    filled, _stats = fill_sheet_cells(arr, row_frames=CONVICT_ROW_FRAMES)
+    return filled
 
 
 def main() -> None:
     if not BASE.exists():
         raise SystemExit(f"missing {BASE}")
     src = ops.load_rgba(BASE)
-    cleaned = clean_base(src)
+    cleaned = _fill_holes(clean_base(src))
     ops.save_png(cleaned, BASE)
     update_metadata()
 
-    dee = build_variant(cleaned, DEE_PALETTE, ops.stamp_dee)
-    roland = build_variant(cleaned, ROLAND_PALETTE, ops.stamp_roland)
-    mike = build_variant(cleaned, MIKE_PALETTE, ops.stamp_mike, widen=1.10)
+    dee = _fill_holes(build_variant(cleaned, DEE_PALETTE, ops.stamp_dee))
+    roland = _fill_holes(build_variant(cleaned, ROLAND_PALETTE, ops.stamp_roland))
+    mike = _fill_holes(build_variant(cleaned, MIKE_PALETTE, ops.stamp_mike, widen=1.10))
     dee_path = SURV / "survivor_dee_sheet.png"
     roland_path = SURV / "survivor_roland_sheet.png"
     mike_path = SURV / "survivor_mike_sheet.png"

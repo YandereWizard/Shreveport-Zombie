@@ -28,7 +28,7 @@ texture_filter = 2
 z_index = 2
 
 [node name="Arm" type="Sprite2D" parent="ShoulderPivot"]
-texture_filter = 2
+texture_filter = 1
 centered = true
 
 [node name="Muzzle" type="Marker2D" parent="."]

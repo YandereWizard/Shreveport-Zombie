@@ -148,11 +148,17 @@ func current_weapon_pose() -> String:
 		return test_force_pose
 	if reload_left > 0.0:
 		return WeaponGrip.POSE_RELOAD
-	if muzzle_flash > 0.0 or holding_attack:
+	if muzzle_flash > 0.0 or holding_attack or recoil_kick > 0.4:
 		return WeaponGrip.POSE_FIRE
 	if test_weapon_lowered:
 		return WeaponGrip.POSE_LOWERED
 	return WeaponGrip.POSE_AIM
+
+
+## True mouse/shot aim plus the decaying visual recoil kick. Arm overlay,
+## palm, and muzzle all consume this so they stay a locked unit.
+func visual_aim_angle() -> float:
+	return ShootingFeel.visual_aim(aim_angle, recoil_kick, facing)
 
 
 func _reload_frame_index() -> int:
@@ -187,6 +193,7 @@ func _walk_phase() -> float:
 
 func grip_hand_local() -> Vector2:
 	var pose := current_weapon_pose()
+	var vis := visual_aim_angle()
 	var left := ShootingFeel.aiming_left(aim_angle)
 	var s := _palm_scale()
 	var shoulder := _shoulder_local()
@@ -197,7 +204,7 @@ func grip_hand_local() -> Vector2:
 		left,
 		s,
 		shoulder,
-		aim_angle,
+		vis,
 		reload_progress(),
 		_reload_frame_index(),
 		_walk_phase() if pose == WeaponGrip.POSE_AIM else 0.0
@@ -322,8 +329,6 @@ func _process(delta: float) -> void:
 		if has_remote_pose:
 			var t := 1.0 - exp(-18.0 * delta)
 			global_position = global_position.lerp(remote_target, t)
-			if muzzle:
-				muzzle.rotation = lerp_angle(muzzle.rotation, aim_angle, 1.0 - exp(-28.0 * delta))
 		_update_anim(delta)
 		_update_hp_bar()
 
@@ -452,6 +457,7 @@ func _try_shoot() -> bool:
 	if w == null:
 		return false
 	fire_cooldown = ShootingFeel.fire_interval(w)
+	var shot_angle := aim_angle
 	if w.is_melee:
 		muzzle_flash = 0.0
 		recoil_kick = 0.0
@@ -480,12 +486,12 @@ func _try_shoot() -> bool:
 	if Net.is_server(self):
 		GameState._sync_players()
 	if Net.has_peer(self) and not Net.is_server(self):
-		rpc_id(1, "server_fire", aim_angle, w.id)
-		_local_shot_fx(origin, aim_angle, w)
+		rpc_id(1, "server_fire", shot_angle, w.id)
+		_local_shot_fx(origin, shot_angle, w)
 	else:
-		_resolve_shots(aim_angle, w)
+		_resolve_shots(shot_angle, w)
 	if Net.has_peer(self):
-		rpc("_rpc_shot_fx", origin, aim_angle, w.id)
+		rpc("_rpc_shot_fx", origin, shot_angle, w.id)
 	_maybe_auto_reload()
 	return true
 
@@ -799,7 +805,7 @@ func _orient_weapon() -> void:
 	var progress := reload_progress()
 	_weapon_tucked = reload_left > 0.0 and SurvivorAnimationLibrary.reload_weapon_hidden(progress)
 	var pose := current_weapon_pose()
-	var pose_angle := WeaponGrip.weapon_angle(pose, aim_angle, left, progress, _reload_frame_index())
+	var pose_angle := WeaponGrip.weapon_angle(pose, visual_aim_angle(), left, progress, _reload_frame_index())
 	_apply_aim_arms()
 	if muzzle:
 		muzzle.rotation = pose_angle
@@ -1300,7 +1306,7 @@ func _apply_aim_arms() -> void:
 	shoulder_pivot.position = _shoulder_local()
 	var pose := current_weapon_pose()
 	var left := ShootingFeel.aiming_left(aim_angle)
-	var ang := WeaponGrip.weapon_angle(pose, aim_angle, left, reload_progress(), _reload_frame_index())
+	var ang := WeaponGrip.weapon_angle(pose, visual_aim_angle(), left, reload_progress(), _reload_frame_index())
 	shoulder_pivot.rotation = SurvivorAnimationLibrary.arm_rotation_for_aim(ang)
 	shoulder_pivot.scale = Vector2(s, s)
 	arm_sprite.scale = Vector2(

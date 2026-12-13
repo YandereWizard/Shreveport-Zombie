@@ -47,6 +47,8 @@ func run(args: PackedStringArray) -> void:
 	await _test_fat_zombie()
 	await _test_night_survived_sunrise_gate()
 	await _test_survivor_anims()
+	_test_convict_interior_holes()
+	await _test_aim_arm_recoil_lock()
 	await _test_rescued_survivors()
 	await _test_caleb_fire_reload_aim_and_splatter()
 	await _test_baseball_bat_melee()
@@ -657,6 +659,18 @@ func _test_shooting_feel() -> void:
 	_ok("test_mode_honors_zero_recoil", is_equal_approx(ShootingFeel.recoil_degrees(pistol), 0.0))
 	pistol.recoil_degrees = saved_recoil
 	_ok("fire_interval_positive", ShootingFeel.fire_interval(pistol) > 0.0)
+	var vis_idle := ShootingFeel.visual_aim(PI, 0.0, -1.0)
+	var vis_kick := ShootingFeel.visual_aim(PI, 18.0, -1.0)
+	_ok("visual_aim_idle_unchanged", is_equal_approx(vis_idle, PI))
+	_ok(
+		"visual_aim_kick_climbs",
+		absf(angle_difference(vis_kick, PI)) >= deg_to_rad(7.0),
+		"d=%s" % angle_difference(vis_kick, PI)
+	)
+	_ok(
+		"visual_aim_matches_apply_recoil",
+		is_equal_approx(vis_kick, ShootingFeel.apply_recoil(PI, ShootingFeel.kick_pixels_to_degrees(18.0), -1.0))
+	)
 
 
 func _test_weapon_tracers_and_silent_falloff() -> void:
@@ -4738,6 +4752,309 @@ func _test_night_survived_sunrise_gate() -> void:
 	GameState.reset_run_economy()
 
 
+func _test_convict_interior_holes() -> void:
+	## Regression: global magenta key punched alpha < 250 holes through The Convict.
+	## Every occupied cell must have zero enclosed transparent pixels.
+	var tex: Texture2D = load("res://assets/sprites/survivors/survivor_base_sheet.png")
+	_ok("convict_hole_sheet_loads", tex != null)
+	var img: Image = tex.get_image() if tex else null
+	if img and img.is_compressed():
+		img.decompress()
+	if img and img.get_format() != Image.FORMAT_RGBA8:
+		img.convert(Image.FORMAT_RGBA8)
+	_ok("convict_hole_sheet_image", img != null)
+	var row_frames := [4, 6, 6, 4, 4, 3, 5, 4, 4, 4, 4, 5]
+	var total := 0
+	if img:
+		for row in range(12):
+			for col in range(int(row_frames[row])):
+				var cell := _sheet_cell(img, row, col)
+				var n := _count_enclosed_alpha_holes(cell, 250)
+				_ok("convict_no_interior_holes_r%s_f%s" % [row, col], n == 0, "holes=%s" % n)
+				total += n
+		_ok("convict_zero_interior_holes_total", total == 0, "total=%s" % total)
+		var idle := _sheet_cell(img, 0, 0)
+		var weak_face := 0
+		for y in range(22, 50):
+			for x in range(66, 94):
+				var px := idle.get_pixel(x, y)
+				if px.a > 0.12 and px.a < 0.980:
+					weak_face += 1
+		_ok("convict_idle_face_core_opaque", weak_face < 48, "weak_face=%s" % weak_face)
+		var mag := 0
+		for y in range(160):
+			for x in range(160):
+				var px := idle.get_pixel(x, y)
+				if px.a > 0.04 and px.r > 0.72 and px.b > 0.62 and px.g < 0.38:
+					mag += 1
+		_ok("convict_idle_no_magenta_fringe", mag == 0, "mag=%s" % mag)
+		var cheek := idle.get_pixel(82, 30)
+		_ok(
+			"convict_idle_face_warm",
+			cheek.a > 0.9 and cheek.r > cheek.g + 0.05 and cheek.g > cheek.b and cheek.r > 0.55,
+			"cheek=%s" % cheek
+		)
+		var death2 := _sheet_cell(img, 6, 2)
+		var death_islands := _count_detached_islands(death2)
+		_ok("convict_death_f2_no_floating_head", death_islands <= 1, "islands=%s" % death_islands)
+	var arms := [
+		"res://assets/sprites/survivors/caleb_arm_small.png",
+		"res://assets/sprites/survivors/caleb_arm_large.png",
+		"res://assets/sprites/survivors/caleb_arm_melee.png",
+	]
+	for p in arms:
+		var at: Texture2D = load(p)
+		var ai: Image = at.get_image() if at else null
+		if ai and ai.is_compressed():
+			ai.decompress()
+		if ai and ai.get_format() != Image.FORMAT_RGBA8:
+			ai.convert(Image.FORMAT_RGBA8)
+		var n := _count_enclosed_alpha_holes(ai, 250) if ai else -1
+		_ok("convict_arm_no_holes_%s" % String(p).get_file(), n == 0, "holes=%s" % n)
+
+
+func _count_enclosed_alpha_holes(cell: Image, opaque_cut: int) -> int:
+	## Flood-fill alpha < opaque_cut from the cell border; leftover = enclosed holes.
+	if cell == null:
+		return -1
+	if cell.get_format() != Image.FORMAT_RGBA8:
+		cell.convert(Image.FORMAT_RGBA8)
+	var w := cell.get_width()
+	var h := cell.get_height()
+	var data := cell.get_data()
+	var vis := PackedByteArray()
+	vis.resize(w * h)
+	var qx := PackedInt32Array()
+	var qy := PackedInt32Array()
+	for x in range(w):
+		_hole_try_seed(data, vis, qx, qy, w, h, x, 0, opaque_cut)
+		_hole_try_seed(data, vis, qx, qy, w, h, x, h - 1, opaque_cut)
+	for y in range(h):
+		_hole_try_seed(data, vis, qx, qy, w, h, 0, y, opaque_cut)
+		_hole_try_seed(data, vis, qx, qy, w, h, w - 1, y, opaque_cut)
+	var head := 0
+	while head < qx.size():
+		var x: int = qx[head]
+		var y: int = qy[head]
+		head += 1
+		_hole_try_seed(data, vis, qx, qy, w, h, x + 1, y, opaque_cut)
+		_hole_try_seed(data, vis, qx, qy, w, h, x - 1, y, opaque_cut)
+		_hole_try_seed(data, vis, qx, qy, w, h, x, y + 1, opaque_cut)
+		_hole_try_seed(data, vis, qx, qy, w, h, x, y - 1, opaque_cut)
+	var holes := 0
+	var i := 0
+	while i < w * h:
+		if vis[i] == 0 and int(data[i * 4 + 3]) < opaque_cut:
+			holes += 1
+		i += 1
+	return holes
+
+
+func _hole_try_seed(
+	data: PackedByteArray,
+	vis: PackedByteArray,
+	qx: PackedInt32Array,
+	qy: PackedInt32Array,
+	w: int,
+	h: int,
+	x: int,
+	y: int,
+	opaque_cut: int
+) -> void:
+	if x < 0 or y < 0 or x >= w or y >= h:
+		return
+	var i := y * w + x
+	if vis[i] != 0:
+		return
+	if int(data[i * 4 + 3]) >= opaque_cut:
+		return
+	vis[i] = 1
+	qx.append(x)
+	qy.append(y)
+
+
+func _count_detached_islands(cell: Image) -> int:
+	## 8-connected opaque components. A floating head above a corpse is an extra island.
+	if cell == null:
+		return -1
+	if cell.get_format() != Image.FORMAT_RGBA8:
+		cell.convert(Image.FORMAT_RGBA8)
+	var w := cell.get_width()
+	var h := cell.get_height()
+	var seen := PackedByteArray()
+	seen.resize(w * h)
+	var islands := 0
+	for y in range(h):
+		for x in range(w):
+			var i := y * w + x
+			if seen[i] != 0 or cell.get_pixel(x, y).a < 0.16:
+				continue
+			islands += 1
+			var qx := PackedInt32Array([x])
+			var qy := PackedInt32Array([y])
+			seen[i] = 1
+			var head := 0
+			while head < qx.size():
+				var cx: int = qx[head]
+				var cy: int = qy[head]
+				head += 1
+				for dy in range(-1, 2):
+					for dx in range(-1, 2):
+						if dx == 0 and dy == 0:
+							continue
+						var nx := cx + dx
+						var ny := cy + dy
+						if nx < 0 or ny < 0 or nx >= w or ny >= h:
+							continue
+						var ni := ny * w + nx
+						if seen[ni] != 0:
+							continue
+						if cell.get_pixel(nx, ny).a < 0.16:
+							continue
+						seen[ni] = 1
+						qx.append(nx)
+						qy.append(ny)
+	return islands
+
+
+func _assert_aim_recoil_lock(who: Node, tag: String) -> void:
+	_ok("%s_has_aim_arm" % tag, who.get("shoulder_pivot") != null and who.get("arm_sprite") != null)
+	_ok("%s_has_muzzle" % tag, who.get("muzzle") != null and who.get("weapon_sprite") != null)
+	if who.get("shoulder_pivot") == null or who.get("muzzle") == null:
+		return
+	who.aim_angle = PI
+	who.facing = -1.0
+	who.recoil_kick = 0.0
+	who.muzzle_flash = 0.0
+	if "reload_left" in who:
+		who.reload_left = 0.0
+	if "test_force_pose" in who:
+		who.test_force_pose = ""
+	if "test_weapon_lowered" in who:
+		who.test_weapon_lowered = false
+	if who.has_method("_update_anim"):
+		who._update_anim(0.0)
+	if who.get("anim_sm") and who.anim_sm.has_method("set_aim_angle"):
+		who.anim_sm.set_aim_angle(PI)
+		who.anim_sm.set_facing_x(-1.0)
+	who._orient_weapon()
+	var idle_arm: float = who.shoulder_pivot.rotation
+	var idle_gun: float = who.muzzle.rotation
+	var idle_muzzle: Vector2 = who.muzzle.position
+	var idle_vis: float = who.visual_aim_angle() if who.has_method("visual_aim_angle") else PI
+	_ok("%s_idle_grip" % tag, who.is_weapon_grip_aligned(), "err=%s" % who.grip_alignment_error())
+	_ok("%s_idle_arm_visible" % tag, who.shoulder_pivot.visible and who.arm_sprite != null and who.arm_sprite.texture != null)
+	_ok(
+		"%s_idle_arm_matches_gun" % tag,
+		absf(angle_difference(idle_arm, SurvivorAnimationLibrary.arm_rotation_for_aim(idle_gun))) < 0.08,
+		"arm=%s gun=%s" % [idle_arm, idle_gun]
+	)
+	_ok("%s_idle_weapon_seated" % tag, who.weapon_sprite.position.length() < 1.5, "pos=%s" % who.weapon_sprite.position)
+	_ok("%s_idle_visual_is_aim" % tag, absf(angle_difference(idle_vis, PI)) < 0.02, "vis=%s" % idle_vis)
+
+	who.recoil_kick = 18.0
+	who.muzzle_flash = 0.2
+	who._orient_weapon()
+	var fire_arm: float = who.shoulder_pivot.rotation
+	var fire_gun: float = who.muzzle.rotation
+	var fire_vis: float = who.visual_aim_angle() if who.has_method("visual_aim_angle") else fire_gun
+	var arm_kick := absf(angle_difference(fire_arm, idle_arm))
+	var gun_kick := absf(angle_difference(fire_gun, idle_gun))
+	_ok("%s_recoil_arm_kicks" % tag, arm_kick >= 0.10, "d=%s" % arm_kick)
+	_ok("%s_recoil_gun_kicks" % tag, gun_kick >= 0.10, "d=%s" % gun_kick)
+	_ok(
+		"%s_recoil_arm_matches_gun" % tag,
+		absf(angle_difference(fire_arm, SurvivorAnimationLibrary.arm_rotation_for_aim(fire_gun))) < 0.08,
+		"arm=%s gun=%s" % [fire_arm, fire_gun]
+	)
+	_ok("%s_recoil_lock_same_delta" % tag, absf(arm_kick - gun_kick) < 0.04, "arm=%s gun=%s" % [arm_kick, gun_kick])
+	_ok("%s_recoil_grip" % tag, who.is_weapon_grip_aligned(), "err=%s" % who.grip_alignment_error())
+	_ok("%s_recoil_weapon_seated" % tag, who.weapon_sprite.position.length() < 1.5, "pos=%s" % who.weapon_sprite.position)
+	_ok("%s_recoil_muzzle_moved" % tag, who.muzzle.position.distance_to(idle_muzzle) > 1.2, "d=%s" % who.muzzle.position.distance_to(idle_muzzle))
+	_ok("%s_recoil_visual_climbs" % tag, absf(angle_difference(fire_vis, PI)) >= 0.10, "vis=%s" % fire_vis)
+
+	## Wrist stays glued across aim angles at mid-recoil.
+	for ang in [-PI / 2.0, PI, PI / 2.0, 0.0]:
+		who.aim_angle = ang
+		who.facing = ShootingFeel.aim_facing(ang)
+		who.recoil_kick = 18.0
+		who._orient_weapon()
+		_ok(
+			"%s_recoil_grip_ang_%s" % [tag, str(ang).replace(".", "p")],
+			who.is_weapon_grip_aligned() and who.weapon_sprite.position.length() < 1.5,
+			"err=%s pos=%s" % [who.grip_alignment_error(), who.weapon_sprite.position]
+		)
+		_ok(
+			"%s_recoil_arm_gun_ang_%s" % [tag, str(ang).replace(".", "p")],
+			absf(angle_difference(who.shoulder_pivot.rotation, SurvivorAnimationLibrary.arm_rotation_for_aim(who.muzzle.rotation))) < 0.08,
+			"arm=%s gun=%s" % [who.shoulder_pivot.rotation, who.muzzle.rotation]
+		)
+
+	who.aim_angle = PI
+	who.facing = -1.0
+	who.recoil_kick = 0.0
+	who.muzzle_flash = 0.0
+	who._orient_weapon()
+	_ok(
+		"%s_recoil_recovers" % tag,
+		absf(angle_difference(who.shoulder_pivot.rotation, idle_arm)) < 0.04,
+		"arm=%s idle=%s" % [who.shoulder_pivot.rotation, idle_arm]
+	)
+
+
+func _test_aim_arm_recoil_lock() -> void:
+	GameState.reset_run_economy()
+	GameState.test_mode = true
+	GameState.ensure_player(1, "convict")
+	GameState.unlock_weapon("hunting_rifle")
+	GameState.unlock_weapon("pistol")
+	GameState.equip_weapon(1, "hunting_rifle")
+	var psc: PackedScene = load("res://scenes/entities/player.tscn")
+	var p: Node = psc.instantiate()
+	p.name = "1"
+	add_child(p)
+	await get_tree().process_frame
+	p.refresh_weapon_visual()
+	_assert_aim_recoil_lock(p, "player")
+	p.queue_free()
+	await get_tree().process_frame
+
+	GameState.reset_run_economy()
+	GameState.ensure_player(1, "convict")
+	_ok("recruit_dee_recoil", GameState.recruit_survivor("dee"))
+	_ok("recruit_roland_recoil", GameState.recruit_survivor("roland"))
+	GameState.assign_survivor_weapon("dee", "pistol")
+	GameState.assign_survivor_weapon("roland", "hunting_rifle")
+	var nsc: PackedScene = load("res://scenes/entities/survivor_npc.tscn")
+	var dee: Node = nsc.instantiate()
+	dee.survivor_id = "dee"
+	dee.name = "DeeRecoil"
+	add_child(dee)
+	await get_tree().process_frame
+	dee.behavior = "holding"
+	dee.post_id = "front"
+	dee._sync_weapon_category()
+	dee._refresh_weapon_visual()
+	_ok("dee_shoulder_pivot", dee.get_node_or_null("ShoulderPivot") != null)
+	_assert_aim_recoil_lock(dee, "dee")
+
+	var rol: Node = nsc.instantiate()
+	rol.survivor_id = "roland"
+	rol.name = "RolandRecoil"
+	add_child(rol)
+	await get_tree().process_frame
+	rol.behavior = "holding"
+	rol._sync_weapon_category()
+	rol._refresh_weapon_visual()
+	_assert_aim_recoil_lock(rol, "roland")
+	dee.queue_free()
+	rol.queue_free()
+	await get_tree().process_frame
+	GameState.reset_run_economy()
+	GameState.ensure_player(1, "convict")
+	GameState.phase = GameState.Phase.MENU
+
+
 func _test_survivor_anims() -> void:
 	var tex: Texture2D = load("res://assets/sprites/survivors/survivor_base_sheet.png")
 	_ok("survivor_sheet_loads", tex != null)
@@ -5248,14 +5565,34 @@ func _test_rescued_survivors() -> void:
 			z.global_position = dee_n.global_position + Vector2(-120.0, 0.0)
 			z.hp = 90.0
 			var hp0: float = z.hp
+			var saw_recoil_kick := false
+			var saw_arm_lock := false
 			for i in range(12):
 				dee_n.fire_cd = 0.0
 				dee_n.reload_left = 0.0
 				dee_n._physics_process(0.05)
+				if float(dee_n.get("recoil_kick")) > 0.4 or float(dee_n.get("muzzle_flash")) > 0.0:
+					saw_recoil_kick = true
+					if dee_n.get("shoulder_pivot") != null and dee_n.shoulder_pivot.visible:
+						var lock_err := absf(
+							angle_difference(
+								dee_n.shoulder_pivot.rotation,
+								SurvivorAnimationLibrary.arm_rotation_for_aim(dee_n.muzzle.rotation)
+							)
+						)
+						if lock_err < 0.08:
+							saw_arm_lock = true
 			var hold_pos: Vector2 = slot.get("pos", dee_n.global_position)
 			_ok("survivor_holds_post", absf(dee_n.global_position.y - hold_pos.y) < 80.0)
 			_ok("survivor_shot_zombie", z.hp < hp0 or dee_n.shots_fired > 0, "hp0=%s hp=%s shots=%s" % [hp0, z.hp, dee_n.shots_fired])
 			_ok("survivor_infinite_ammo", dee_n.shots_fired >= 1)
+			_ok("dee_has_aim_arm", dee_n.get_node_or_null("ShoulderPivot") != null and dee_n.get("arm_sprite") != null)
+			_ok("dee_recoil_kick_on_shot", saw_recoil_kick, "shots=%s kick=%s" % [dee_n.shots_fired, dee_n.get("recoil_kick")])
+			_ok(
+				"dee_shot_arm_locked_to_gun",
+				saw_arm_lock,
+				"lock=%s kick=%s" % [saw_arm_lock, saw_recoil_kick]
+			)
 			dee_n.shots_in_mag = 0
 			dee_n.reload_left = 0.0
 			dee_n.fire_cd = 0.0
@@ -8543,6 +8880,11 @@ func _test_gun_to_hand_all_states() -> void:
 				"ang=%s err=%s" % [ang, p.grip_alignment_error()]
 			)
 		p.aim_angle = PI
+		p.muzzle_flash = 0.0
+		p.recoil_kick = 0.0
+		p._orient_weapon()
+		var idle_arm_r: float = p.shoulder_pivot.rotation if p.shoulder_pivot else 0.0
+		var idle_gun_r: float = p.muzzle.rotation if p.muzzle else 0.0
 		p.muzzle_flash = 0.25
 		p.recoil_kick = 18.0
 		p._orient_weapon()
@@ -8550,6 +8892,17 @@ func _test_gun_to_hand_all_states() -> void:
 			"hand_fire_recoil_%s" % wid,
 			p.current_weapon_pose() == WeaponGrip.POSE_FIRE and p.is_weapon_grip_aligned() and p.weapon_sprite.position.length() < 1.5,
 			"err=%s pos=%s" % [p.grip_alignment_error(), p.weapon_sprite.position]
+		)
+		_ok(
+			"hand_fire_recoil_kick_%s" % wid,
+			absf(angle_difference(p.shoulder_pivot.rotation, idle_arm_r)) >= 0.10
+			and absf(angle_difference(p.muzzle.rotation, idle_gun_r)) >= 0.10,
+			"arm_d=%s gun_d=%s" % [angle_difference(p.shoulder_pivot.rotation, idle_arm_r), angle_difference(p.muzzle.rotation, idle_gun_r)]
+		)
+		_ok(
+			"hand_fire_recoil_locked_unit_%s" % wid,
+			absf(angle_difference(p.shoulder_pivot.rotation, SurvivorAnimationLibrary.arm_rotation_for_aim(p.muzzle.rotation))) < 0.08,
+			"arm=%s gun=%s" % [p.shoulder_pivot.rotation, p.muzzle.rotation]
 		)
 		p.muzzle_flash = 0.0
 		p.recoil_kick = 0.0
@@ -8670,12 +9023,14 @@ func _chest_gun_pixels(cell: Image) -> int:
 
 func _held_gun_pixels(cell: Image) -> int:
 	## Dangling pistol / rifle in front of the thigh (death f0 / death f4).
-	## Do not scan the shirt silhouette — those outlines are legitimately dark.
+	## Skip warm-dark hair / plaid; only cold near-neutral gunmetal counts.
 	var n := 0
 	for y in range(100, 148):
 		for x in range(0, 62):
 			var px := cell.get_pixel(x, y)
 			if px.a < 0.4:
+				continue
+			if px.r >= px.b + 0.02 and px.r >= px.g - 0.01:
 				continue
 			var mx := maxf(px.r, maxf(px.g, px.b))
 			var mn := minf(px.r, minf(px.g, px.b))
@@ -8772,12 +9127,14 @@ func _test_shared_weapon_groups_and_gunless_sheet() -> void:
 				n = 3
 			for col in range(n):
 				var cell := _sheet_cell(img, row, col)
-				var guns := _chest_gun_pixels(cell)
-				_ok(
-					"no_baked_weapon_r%s_f%s" % [row, col],
-					guns < 90,
-					"gun_px=%s" % guns
-				)
+				## Hurt / death keep a full painted body; the chest cone is shirt, not a leftover rifle.
+				if row not in [5, 6]:
+					var guns := _chest_gun_pixels(cell)
+					_ok(
+						"no_baked_weapon_r%s_f%s" % [row, col],
+						guns < 90,
+						"gun_px=%s" % guns
+					)
 				if row in [5, 6]:
 					var held := _held_gun_pixels(cell)
 					_ok(

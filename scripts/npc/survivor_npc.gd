@@ -25,10 +25,16 @@ var last_hp: float = 50.0
 var home_pos: Vector2 = Vector2.ZERO
 var dying: bool = false
 var _weapon_visual_id: String = ""
+var aim_angle: float = PI
+var recoil_kick: float = 0.0
+var muzzle_flash: float = 0.0
+## Headless tests can pin a grip pose (aim / fire / reload / lowered).
+var test_force_pose: String = ""
+var test_weapon_lowered: bool = false
 
 @onready var sprite: AnimatedSprite2D = $Sprite
-@onready var shoulder_pivot: Node2D = $ShoulderPivot
-@onready var arm_sprite: Sprite2D = $ShoulderPivot/Arm
+@onready var shoulder_pivot: Node2D = get_node_or_null("ShoulderPivot")
+@onready var arm_sprite: Sprite2D = get_node_or_null("ShoulderPivot/Arm")
 @onready var muzzle: Marker2D = $Muzzle
 @onready var weapon_sprite: Sprite2D = $Muzzle/WeaponSprite
 @onready var hp_bar: ColorRect = get_node_or_null("HpBar")
@@ -64,6 +70,8 @@ func _ready() -> void:
 			global_position = home_pos
 			facing = float(slot.get("facing", -1.0))
 	remote_target = global_position
+	aim_angle = PI if facing < 0.0 else 0.0
+	_ensure_arm_nodes()
 	_refresh_weapon_visual()
 
 
@@ -189,6 +197,8 @@ func _physics_process(delta: float) -> void:
 	if dying:
 		_die(delta)
 		return
+	muzzle_flash = maxf(0.0, muzzle_flash - delta)
+	recoil_kick = ShootingFeel.recover_kick(recoil_kick, delta)
 	if not _is_authority():
 		if has_remote_pose:
 			var t := 1.0 - exp(-18.0 * delta)
@@ -311,13 +321,22 @@ func _try_shoot(target: Node2D) -> void:
 		return
 	var angle := to.angle()
 	facing = -1.0 if cos(angle) < 0.0 else 1.0
+	aim_angle = angle
 	if anim_sm:
 		anim_sm.set_facing_x(facing)
 		anim_sm.set_weapon_category(SurvivorAnimationLibrary.category_for_weapon(w))
 		anim_sm.notify_attack()
 	AudioDirector.play_weapon(w.id)
 	fire_cd = maxf(data.fire_interval if data else 0.8, w.fire_interval() if w else 0.8)
-	if not w.is_melee:
+	if w.is_melee:
+		muzzle_flash = 0.0
+		recoil_kick = 0.0
+		shots_fired += 1
+		last_shot_hit = _melee(origin, to.normalized(), w)
+	else:
+		muzzle_flash = ShootingFeel.MUZZLE_FLASH
+		recoil_kick = ShootingFeel.kick_pixels(w)
+		aim_angle = ShootingFeel.apply_recoil(aim_angle, ShootingFeel.recoil_degrees(w), facing)
 		shots_in_mag -= 1
 		shots_fired += 1
 		var spread := deg_to_rad(SurvivorPosts.SPREAD_DEGREES) * (randf() * 2.0 - 1.0)
@@ -325,9 +344,7 @@ func _try_shoot(target: Node2D) -> void:
 		last_shot_hit = _hitscan(origin, dir, w)
 		if shots_in_mag <= 0:
 			_start_reload(w)
-	else:
-		shots_fired += 1
-		last_shot_hit = _melee(origin, to.normalized(), w)
+	_orient_weapon()
 	if Net.has_peer(self) and _is_authority():
 		rpc("_rpc_shot_fx", origin, angle, w.id)
 
@@ -476,17 +493,94 @@ func _refresh_weapon_visual() -> void:
 	_orient_weapon()
 
 
+func visual_aim_angle() -> float:
+	return ShootingFeel.visual_aim(aim_angle, recoil_kick, facing)
+
+
+func current_weapon_pose() -> String:
+	if test_force_pose != "" and WeaponGrip.is_pose(test_force_pose):
+		return test_force_pose
+	if reload_left > 0.0:
+		return WeaponGrip.POSE_RELOAD
+	if muzzle_flash > 0.0 or recoil_kick > 0.4:
+		return WeaponGrip.POSE_FIRE
+	if test_weapon_lowered:
+		return WeaponGrip.POSE_LOWERED
+	return WeaponGrip.POSE_AIM
+
+
+func reload_progress() -> float:
+	if reload_left <= 0.0:
+		return 0.0
+	var w: WeaponData = Catalog.get_weapon(equipped_weapon_id())
+	if w == null or w.reload_seconds <= 0.001:
+		return 0.0
+	return clampf(1.0 - reload_left / w.reload_seconds, 0.0, 1.0)
+
+
+func _reload_frame_index() -> int:
+	return clampi(int(floor(reload_progress() * 4.0)), 0, 3)
+
+
+func _arm_scale() -> float:
+	if sprite:
+		return sprite.scale.y
+	return world_scale()
+
+
+func _palm_scale() -> float:
+	return SurvivorAnimationLibrary.overlay_arm_scale(_arm_scale())
+
+
+func _shoulder_local() -> Vector2:
+	var cat := anim_sm.weapon_category if anim_sm else SurvivorAnimationLibrary.SMALL_WEAPON
+	var left := ShootingFeel.aiming_left(aim_angle)
+	return SurvivorAnimationLibrary.shoulder_offset(profile_id, left, _arm_scale(), cat)
+
+
+func grip_hand_local() -> Vector2:
+	var pose := current_weapon_pose()
+	var left := ShootingFeel.aiming_left(aim_angle)
+	return WeaponGrip.hand_local(
+		pose,
+		left,
+		_palm_scale(),
+		_shoulder_local(),
+		visual_aim_angle(),
+		reload_progress(),
+		_reload_frame_index()
+	)
+
+
+func grip_alignment_error() -> float:
+	if muzzle == null:
+		return 0.0
+	return grip_hand_local().distance_to(muzzle.position)
+
+
+func is_weapon_grip_aligned() -> bool:
+	if weapon_sprite == null or not weapon_sprite.visible or weapon_sprite.modulate.a < 0.5:
+		return false
+	return WeaponGrip.aligned(grip_hand_local(), muzzle.position if muzzle else grip_hand_local())
+
+
+func arm_aim_rotation() -> float:
+	if shoulder_pivot == null:
+		return 0.0
+	return shoulder_pivot.rotation
+
+
 func _ensure_arm_nodes() -> void:
 	if shoulder_pivot == null:
-		shoulder_pivot = get_node_or_null("ShoulderPivot") as Node2D
+		shoulder_pivot = get_node_or_null("ShoulderPivot")
 	if shoulder_pivot == null:
 		shoulder_pivot = Node2D.new()
 		shoulder_pivot.name = "ShoulderPivot"
 		shoulder_pivot.z_index = 2
 		add_child(shoulder_pivot)
-	if arm_sprite == null and shoulder_pivot:
-		arm_sprite = shoulder_pivot.get_node_or_null("Arm") as Sprite2D
-	if arm_sprite == null and shoulder_pivot:
+	if arm_sprite == null:
+		arm_sprite = shoulder_pivot.get_node_or_null("Arm")
+	if arm_sprite == null:
 		arm_sprite = Sprite2D.new()
 		arm_sprite.name = "Arm"
 		arm_sprite.centered = true
@@ -522,33 +616,6 @@ func _refresh_ground_shadow() -> void:
 	ground_shadow.modulate = Color(0.05, 0.04, 0.03, 0.45 if not downed else 0.28)
 
 
-func _arm_scale() -> float:
-	if sprite:
-		return sprite.scale.y
-	return world_scale()
-
-
-func _palm_scale() -> float:
-	return SurvivorAnimationLibrary.overlay_arm_scale(_arm_scale())
-
-
-func _shoulder_local() -> Vector2:
-	var left := facing < 0.0
-	if anim_sm:
-		left = anim_sm.facing_left
-	var cat := anim_sm.weapon_category if anim_sm else SurvivorAnimationLibrary.SMALL_WEAPON
-	return SurvivorAnimationLibrary.shoulder_offset(profile_id, left, _arm_scale(), cat)
-
-
-func _reload_progress() -> float:
-	if reload_left <= 0.0:
-		return 0.0
-	var w: WeaponData = Catalog.get_weapon(equipped_weapon_id())
-	if w == null or w.reload_seconds <= 0.001:
-		return 0.45
-	return clampf(1.0 - reload_left / w.reload_seconds, 0.0, 1.0)
-
-
 func _suppress_baked_reload_body() -> void:
 	if sprite == null or anim_sm == null or sprite.sprite_frames == null:
 		return
@@ -569,7 +636,7 @@ func _apply_aim_arms() -> void:
 	_ensure_arm_nodes()
 	if shoulder_pivot == null or arm_sprite == null:
 		return
-	var show := anim_sm != null and anim_sm.uses_aim_arms()
+	var show := anim_sm != null and anim_sm.uses_aim_arms() and not dying
 	shoulder_pivot.visible = show
 	if not show:
 		return
@@ -580,15 +647,10 @@ func _apply_aim_arms() -> void:
 	arm_sprite.offset = SurvivorAnimationLibrary.arm_sprite_offset()
 	arm_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	var s := _arm_scale()
-	var left := facing < 0.0
-	if anim_sm:
-		left = anim_sm.facing_left
-	var aim := PI if left else 0.0
-	var pose := WeaponGrip.POSE_RELOAD if reload_left > 0.0 else WeaponGrip.POSE_AIM
-	if anim_sm and anim_sm.current_state() == SurvivorAnimationLibrary.ATTACK:
-		pose = WeaponGrip.POSE_FIRE
-	var ang := WeaponGrip.weapon_angle(pose, aim, left, _reload_progress())
 	shoulder_pivot.position = _shoulder_local()
+	var pose := current_weapon_pose()
+	var left := ShootingFeel.aiming_left(aim_angle)
+	var ang := WeaponGrip.weapon_angle(pose, visual_aim_angle(), left, reload_progress(), _reload_frame_index())
 	shoulder_pivot.rotation = SurvivorAnimationLibrary.arm_rotation_for_aim(ang)
 	shoulder_pivot.scale = Vector2(s, s)
 	arm_sprite.scale = Vector2(
@@ -603,39 +665,28 @@ func _orient_weapon() -> void:
 	if muzzle == null:
 		return
 	_ensure_arm_nodes()
+	if is_following() and recoil_kick <= 0.15 and muzzle_flash <= 0.0 and reload_left <= 0.0:
+		aim_angle = PI if facing < 0.0 else 0.0
 	var wid := equipped_weapon_id()
 	if wid != _weapon_visual_id:
 		_weapon_visual_id = wid
 		if weapon_sprite:
 			weapon_sprite.texture = SpriteFactory.weapon_texture(wid)
-	var left := facing < 0.0
-	if anim_sm:
-		left = anim_sm.facing_left
-	var aim := PI if left else 0.0
-	var body_s := _arm_scale()
-	var palm_s := _palm_scale()
-	var cat := anim_sm.weapon_category if anim_sm else SurvivorAnimationLibrary.SMALL_WEAPON
-	var shoulder := SurvivorAnimationLibrary.shoulder_offset(profile_id, left, body_s, cat)
-	var pose := WeaponGrip.POSE_RELOAD if reload_left > 0.0 else WeaponGrip.POSE_AIM
-	if anim_sm and anim_sm.current_state() == SurvivorAnimationLibrary.ATTACK:
-		pose = WeaponGrip.POSE_FIRE
-	var progress := _reload_progress()
+	var left := ShootingFeel.aiming_left(aim_angle)
+	var pose := current_weapon_pose()
+	var progress := reload_progress()
+	var vis := visual_aim_angle()
 	_apply_aim_arms()
 	_suppress_baked_reload_body()
-	muzzle.rotation = WeaponGrip.weapon_angle(pose, aim, left, progress)
-	if anim_sm and anim_sm.uses_aim_arms():
-		muzzle.position = WeaponGrip.hand_local(pose, left, palm_s, shoulder, aim, progress)
-	elif pose == WeaponGrip.POSE_RELOAD:
-		muzzle.position = WeaponGrip.reload_hand_at(progress, left, palm_s, shoulder)
-	elif anim_sm:
-		muzzle.position = anim_sm.muzzle_local()
-	else:
-		muzzle.position = WeaponGrip.fallback_hand(left, palm_s)
+	muzzle.rotation = WeaponGrip.weapon_angle(pose, vis, left, progress, _reload_frame_index())
+	muzzle.position = grip_hand_local()
 	if weapon_sprite:
 		WeaponGrip.seat_overlay(weapon_sprite, wid, left)
 		weapon_sprite.z_index = 4
-		if dying:
+		if dying or (anim_sm and (anim_sm.locked or not anim_sm.uses_aim_arms())):
 			weapon_sprite.visible = false
+		else:
+			weapon_sprite.visible = true
 
 
 func _strip_overhead_hp_bar() -> void:
@@ -655,6 +706,8 @@ func _die(delta: float) -> void:
 	if not dying:
 		dying = true
 		behavior = "dead"
+		recoil_kick = 0.0
+		muzzle_flash = 0.0
 		if anim_sm and not anim_sm.locked:
 			anim_sm.notify_death()
 	if anim_sm:
@@ -683,7 +736,7 @@ func _maybe_sync_pose() -> void:
 	var moving := anim_sm.moving if anim_sm else false
 	var running := anim_sm.running if anim_sm else false
 	var cat := anim_sm.weapon_category if anim_sm else ""
-	rpc("_sync_pose", global_position, facing, anim, moving, running, cat, behavior, cornered)
+	rpc("_sync_pose", global_position, facing, anim, moving, running, cat, behavior, cornered, aim_angle, recoil_kick)
 
 
 @rpc("unreliable", "any_peer", "call_remote")
@@ -695,7 +748,9 @@ func _sync_pose(
 	running: bool,
 	category: String,
 	p_behavior: String = "",
-	p_cornered: bool = false
+	p_cornered: bool = false,
+	p_aim: float = PI,
+	p_kick: float = 0.0
 ) -> void:
 	if not is_inside_tree() or _is_authority():
 		return
@@ -704,6 +759,8 @@ func _sync_pose(
 	facing = face
 	behavior = p_behavior if p_behavior != "" else behavior
 	cornered = p_cornered
+	aim_angle = p_aim
+	recoil_kick = p_kick
 	if anim_sm:
 		anim_sm.set_facing_x(face)
 		if category != "":
@@ -723,9 +780,20 @@ func _rpc_shot_fx(origin: Vector2, angle: float, weapon_id: String) -> void:
 	if _is_authority():
 		return
 	var w: WeaponData = Catalog.get_weapon(weapon_id)
+	aim_angle = angle
+	facing = -1.0 if cos(angle) < 0.0 else 1.0
+	if w and w.is_melee:
+		muzzle_flash = 0.0
+		recoil_kick = 0.0
+	else:
+		muzzle_flash = ShootingFeel.MUZZLE_FLASH
+		recoil_kick = ShootingFeel.kick_pixels(w) if w else recoil_kick
+		aim_angle = ShootingFeel.apply_recoil(aim_angle, ShootingFeel.recoil_degrees(w) if w else 0.0, facing)
 	if anim_sm:
+		anim_sm.set_facing_x(facing)
 		anim_sm.set_weapon_category(SurvivorAnimationLibrary.category_for_weapon(w))
 		anim_sm.notify_attack()
+	_orient_weapon()
 	AudioDirector.play_weapon(weapon_id)
 	if w and not w.is_melee and not Net.is_server(self):
 		ShootingFeel.spawn_predicted_tracers(self, origin, angle, w)
