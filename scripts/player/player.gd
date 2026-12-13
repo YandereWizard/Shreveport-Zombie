@@ -1263,11 +1263,18 @@ func _palm_scale() -> float:
 func _shoulder_local() -> Vector2:
 	if anim_sm == null:
 		return Vector2(0.0, -52.0)
+	var clip := ""
+	var frame := 0
+	if sprite:
+		clip = str(sprite.animation)
+		frame = int(sprite.frame)
 	return SurvivorAnimationLibrary.shoulder_offset(
 		anim_sm.profile_id,
 		anim_sm.facing_left,
 		_arm_scale(),
-		anim_sm.weapon_category
+		anim_sm.weapon_category,
+		clip,
+		frame
 	)
 
 

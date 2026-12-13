@@ -308,6 +308,12 @@ def _finish_cell(cell: np.ndarray) -> np.ndarray:
     cell = strip_outer_white_halo(cell)
     cell = _fill_true_interior_holes(cell)
     cell = _fill_dark_outline_notches(cell)
+    # White tee/sock/sneaker 1px notches are 4-connected but high-luma, so
+    # the dark-outline pass skips them. Fill those clothing pinholes last.
+    cell = _fill_clothing_pinholes(cell)
+    # Godot clip audit floods alpha<250 from the border (4-connected) and
+    # flags leftover sneaker notches even when they 8-touch the exterior.
+    cell = _fill_enclosed_alpha_holes(cell)
     return cell
 
 
@@ -336,6 +342,64 @@ def _fill_dark_outline_notches(img: np.ndarray) -> np.ndarray:
             if luma >= 140:
                 continue
             out[y, x, :3] = np.clip(rgb, 0, 255).astype(np.uint8)
+            out[y, x, 3] = 255
+    return out
+
+
+def _fill_enclosed_alpha_holes(img: np.ndarray, opaque_cut: int = 250) -> np.ndarray:
+    """Fill every 4-connected enclosed pixel with alpha < opaque_cut.
+
+    Matches tests/unit_tests.gd `_count_enclosed_alpha_holes` so sneaker
+    notches that diagonally touch the background still count as holes.
+    """
+    enc = enclosed_transparent_mask(img, opaque_cut)
+    if not enc.any():
+        return img
+    out = img.copy()
+    h, w = enc.shape
+    ys, xs = np.where(enc)
+    for y, x in zip(ys.tolist(), xs.tolist()):
+        acc = np.zeros(3, dtype=np.float64)
+        cnt = 0
+        for dy in range(-2, 3):
+            for dx in range(-2, 3):
+                if dy == 0 and dx == 0:
+                    continue
+                ny, nx = y + dy, x + dx
+                if 0 <= ny < h and 0 <= nx < w and out[ny, nx, 3] >= opaque_cut:
+                    acc += out[ny, nx, :3]
+                    cnt += 1
+        if cnt:
+            out[y, x, :3] = np.clip(acc / cnt, 0, 255).astype(np.uint8)
+            out[y, x, 3] = 255
+    return out
+
+
+def _fill_clothing_pinholes(img: np.ndarray) -> np.ndarray:
+    """Fill 4-connected 1px holes in clothing (tee, socks, sneakers) too.
+
+    Unlike the dark-outline pass this keeps high-luma neighbor averages, so
+    a 1px sneaker notch does not stay as a clip-audit hole.
+    """
+    out = img.copy()
+    a = out[:, :, 3]
+    h, w = a.shape
+    for y in range(1, h - 1):
+        for x in range(1, w - 1):
+            if a[y, x] > 24:
+                continue
+            neigh = (out[y - 1, x], out[y + 1, x], out[y, x - 1], out[y, x + 1])
+            if any(int(px[3]) <= 24 for px in neigh):
+                continue
+            acc = np.zeros(3, dtype=np.float64)
+            cnt = 0
+            for px in neigh:
+                if int(px[3]) >= 80:
+                    acc += px[:3]
+                    cnt += 1
+            if cnt < 4:
+                continue
+            out[y, x, :3] = np.clip(acc / cnt, 0, 255).astype(np.uint8)
             out[y, x, 3] = 255
     return out
 
@@ -408,33 +472,38 @@ def pack_sheet(body: dict[str, list[np.ndarray]]) -> tuple[np.ndarray, dict]:
         if len(fl) < n:
             raise SystemExit(f"{name}: packed {len(fl)} frames, need {n}")
         for i in range(n):
-            cell = _fill_true_interior_holes(strip_outer_white_halo(fl[i]))
+            cell = _fill_enclosed_alpha_holes(
+                _fill_clothing_pinholes(_fill_true_interior_holes(strip_outer_white_halo(fl[i])))
+            )
             fl[i] = cell
             sheet[r * CH : (r + 1) * CH, i * CW : (i + 1) * CW] = cell
     return sheet, packed
 
 
 def measure_shoulder(idle: np.ndarray) -> tuple[int, int]:
-    """Left-facing cream-shirt shoulder (socket for the overlay)."""
-    h, w = idle.shape[:2]
-    shirt = np.zeros((h, w), dtype=bool)
-    for y in range(h):
-        for x in range(w):
-            r, g, b, a = map(int, idle[y, x])
-            if _is_shirt(r, g, b, a):
-                shirt[y, x] = True
-    if not shirt.any():
-        return 86, 54
-    ys, xs = np.where(shirt)
-    y_lo = int(np.percentile(ys, 8))
-    y_hi = int(np.percentile(ys, 28))
-    band = shirt[y_lo : y_hi + 1]
-    if not band.any():
-        return int(xs.min()) + 6, int(ys.min()) + 8
-    bys, bxs = np.where(band)
-    sx = int(np.percentile(bxs, 12))
-    sy = y_lo + int(np.percentile(bys, 40))
-    return sx, sy
+    """Left-facing shoulder socket for the rotating overlay.
+
+    Cream-only detection sits too far inside the tee. Use the opaque
+    silhouette of the upper torso (ink outline + shirt) and inset 2px so
+    the overlay sleeve cap overlaps the outline with no gap or float.
+    Y is the visually tuned sleeve-cap height on the armless idle
+    (close-ups + aim up/down). Walk frames re-measure X because the
+    torso leans while feet stay planted at FOOT_X.
+    """
+    al = idle[:, :, 3] > 40
+    lefts: list[int] = []
+    for y in range(40, 52):
+        hit = np.where(al[y])[0]
+        if len(hit):
+            lefts.append(int(hit.min()))
+    if not lefts:
+        return 81, 43
+    sx = int(round(float(np.median(lefts)))) + 2
+    return sx, 43
+
+
+def measure_shoulders(frames: list[np.ndarray]) -> list[list[int]]:
+    return [[int(x), int(y)] for x, y in (measure_shoulder(f) for f in frames)]
 
 
 def pack_arm(src: np.ndarray, kind: str) -> tuple[np.ndarray, tuple[int, int], tuple[int, int]]:
@@ -587,7 +656,13 @@ def write_contact_sheets(sheet: np.ndarray, packed: dict, arms: dict[str, np.nda
     print("wrote", dest3)
 
 
-def write_meta(shoulder: tuple[int, int], pivot: tuple[int, int], palm: tuple[int, int]) -> dict:
+def write_meta(
+    shoulder: tuple[int, int],
+    pivot: tuple[int, int],
+    palm: tuple[int, int],
+    idle_shoulders: list[list[int]] | None = None,
+    walk_shoulders: list[list[int]] | None = None,
+) -> dict:
     meta = {
         "name": "survivor_base",
         "cell_width": CW,
@@ -631,6 +706,8 @@ def write_meta(shoulder: tuple[int, int], pivot: tuple[int, int], palm: tuple[in
         "small_shoulder_anchor_px": [shoulder[0], shoulder[1]],
         "large_shoulder_anchor_px": [shoulder[0], shoulder[1]],
         "melee_shoulder_anchor_px": [shoulder[0], shoulder[1]],
+        "idle_shoulder_anchor_px": idle_shoulders or [[shoulder[0], shoulder[1]]],
+        "walk_shoulder_anchor_px": walk_shoulders or [[shoulder[0], shoulder[1]]],
         "arm_reach_px": abs(palm[0] - pivot[0]),
         "arm_pivot_px": {
             "small_weapon": [pivot[0], pivot[1]],
@@ -803,11 +880,13 @@ def main() -> int:
         int(round(float(np.median([p[0] for p in palms])))),
         int(round(float(np.median([p[1] for p in palms])))),
     )
-    shoulder = measure_shoulder(packed["idle"][0])
-    print("shoulder", shoulder, "shared pivot", pivot, "shared palm", palm)
+    idle_shoulders = measure_shoulders(packed["idle"])
+    walk_shoulders = measure_shoulders(packed["walk"])
+    shoulder = tuple(idle_shoulders[0])
+    print("shoulder", shoulder, "idle", idle_shoulders, "walk", walk_shoulders, "shared pivot", pivot, "shared palm", palm)
     Image.fromarray(sheet, "RGBA").save(OUT_SHEET)
     print("wrote", OUT_SHEET, sheet.shape[1], "x", sheet.shape[0])
-    write_meta(shoulder, pivot, palm)
+    write_meta(shoulder, pivot, palm, idle_shoulders, walk_shoulders)
     copy_inherited_template(OUT_SHEET, arms)
     write_contact_sheets(sheet, packed, arms)
     assert_no_white_key_holes(sheet, packed)
@@ -817,9 +896,12 @@ def main() -> int:
         json.dumps(
             {
                 "shoulder_anchor_px": list(shoulder),
+                "idle_shoulder_anchor_px": idle_shoulders,
+                "walk_shoulder_anchor_px": walk_shoulders,
                 "arm_pivot_px": list(pivot),
                 "arm_palm_px": list(palm),
                 "arm_hand_reach_px": abs(palm[0] - pivot[0]),
+                "arm_overlay_scale": 0.64,
             },
             indent=2,
         )

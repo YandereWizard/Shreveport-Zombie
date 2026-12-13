@@ -2418,12 +2418,30 @@ func capture_character_fix(args: PackedStringArray, quit_when_done: bool = true)
 	DirAccess.make_dir_recursive_absolute(out_dir)
 	await _shot_character_porch_closeup("convict", "convict_airline_dr_pistol.png", "pistol", "The Convict")
 	await _shot_character_porch_closeup("convict", "convict_airline_dr_rifle.png", "hunting_rifle", "The Convict")
+	await _shot_character_porch_closeup("convict", "convict_airline_dr_pistol_armless_fix.png", "pistol", "The Convict")
+	await _shot_character_porch_closeup("convict", "convict_airline_dr_rifle_armless_fix.png", "hunting_rifle", "The Convict")
 	await _shot_character_porch_closeup("big_mike", "mike_airline_dr_verify.png", "pistol", "Big Mike")
 	await _shot_character_porch_closeup("big_mike", "mike_airline_dr_rifle.png", "hunting_rifle", "Big Mike")
 	await _shot_character_porch_closeup("dee", "dee_airline_dr_verify.png", "pistol", "Dee")
 	await _shot_character_porch_closeup("dee", "dee_airline_dr_rifle.png", "hunting_rifle", "Dee")
 	await _shot_character_porch_closeup("roland", "roland_airline_dr_pistol.png", "pistol", "Roland")
 	await _shot_character_porch_closeup("roland", "roland_airline_dr_verify.png", "hunting_rifle", "Roland")
+	await _shot_character_porch_closeup(
+		"convict", "convict_shoulder_idle_closeup.png", "pistol", "The Convict",
+		4.6, Vector2(-42.0, -168.0), 0.0, -1, false
+	)
+	await _shot_character_porch_closeup(
+		"convict", "convict_shoulder_walk_closeup.png", "pistol", "The Convict",
+		4.6, Vector2(-42.0, -168.0), 0.0, 2, false
+	)
+	await _shot_character_porch_closeup(
+		"convict", "convict_aim_up_closeup.png", "pistol", "The Convict",
+		4.6, Vector2(-42.0, -168.0), 0.28, -1, false
+	)
+	await _shot_character_porch_closeup(
+		"convict", "convict_aim_down_closeup.png", "pistol", "The Convict",
+		4.6, Vector2(-42.0, -168.0), -0.28, -1, false
+	)
 	if quit_when_done:
 		print("CHARACTER FIX SCREENSHOTS written to ", out_dir)
 		get_tree().quit(0)
@@ -2433,7 +2451,17 @@ func _shot_convict_porch_closeup(filename: String) -> void:
 	await _shot_character_porch_closeup("convict", filename, "mp5", "The Convict")
 
 
-func _shot_character_porch_closeup(character_id: String, filename: String, weapon_id: String, label: String) -> void:
+func _shot_character_porch_closeup(
+	character_id: String,
+	filename: String,
+	weapon_id: String,
+	label: String,
+	zoom: float = 2.55,
+	cam_off: Vector2 = Vector2(-52.0, -48.0),
+	aim_delta: float = 0.0,
+	walk_frame: int = -1,
+	show_name: bool = true
+) -> void:
 	## Zoomed Airline Dr. porch: shared aim-arm pipeline, per-character art.
 	GameState.reset_run_economy()
 	GameState.test_mode = true
@@ -2482,8 +2510,12 @@ func _shot_character_porch_closeup(character_id: String, filename: String, weapo
 			player._setup_animation()
 		GameState.equip_weapon(int(player.peer_id), weapon_id)
 		player.refresh_weapon_visual()
-		player.aim_angle = PI
+		player.aim_angle = PI + aim_delta
 		player.facing = -1.0
+		var aim_y := 0.0
+		if absf(aim_delta) > 0.001:
+			aim_y = 90.0 * tan(aim_delta)
+		player.test_aim_point = player.global_position + Vector2(-90.0, aim_y)
 		if player.has_method("_sync_weapon_category"):
 			player._sync_weapon_category()
 		if player.has_method("_sync_perspective"):
@@ -2495,20 +2527,38 @@ func _shot_character_porch_closeup(character_id: String, filename: String, weapo
 			player._update_anim(0.0)
 		var nametag: Node = player.get_node_or_null("NameLabel")
 		if nametag:
-			nametag.visible = true
+			nametag.visible = show_name
 			if nametag is Label:
 				nametag.text = label
 		if player.anim_sm:
-			player.anim_sm.notify_attack()
+			if walk_frame >= 0:
+				player.anim_sm.moving = true
+				player.anim_sm.one_shot = ""
+				if player.has_method("_update_anim"):
+					player._update_anim(0.0)
+				if player.sprite:
+					player.sprite.speed_scale = 0.0
+					player.sprite.pause()
+					var clip := str(player.sprite.animation)
+					var n: int = 1
+					if player.sprite.sprite_frames:
+						n = player.sprite.sprite_frames.get_frame_count(clip)
+					player.sprite.frame = clampi(walk_frame, 0, maxi(n - 1, 0))
+			else:
+				player.anim_sm.notify_attack()
 			if player.has_method("_orient_weapon"):
 				player._orient_weapon()
-			if player.has_method("_update_anim"):
+			if player.has_method("_apply_aim_arms"):
+				player._apply_aim_arms()
+			if walk_frame < 0 and player.has_method("_update_anim"):
 				player._update_anim(0.0)
+		player.set_physics_process(false)
+		player.set_process(false)
 		DepthSort.apply(player, 2)
 		var cam: Camera2D = night.get_node_or_null("Camera2D")
 		if cam:
-			cam.position = player.global_position + Vector2(-52.0, -48.0)
-			cam.zoom = Vector2(2.55, 2.55)
+			cam.position = player.global_position + cam_off
+			cam.zoom = Vector2(zoom, zoom)
 			cam.enabled = true
 			cam.make_current()
 	await get_tree().process_frame
