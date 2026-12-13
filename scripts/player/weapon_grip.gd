@@ -74,8 +74,9 @@ const SEG_FOREARM_Z := 2
 const RIFLE_POCKET_IN := 0.0
 ## Bore sits at the mouth. A bigger lift puts the gun through the face.
 const RIFLE_CHEEK_LIFT := 7.0
-## Rear elbow stays just behind the shoulder, below the head.
-const RIFLE_WING_RAD := 0.50
+## Upper arm: down and only slightly back, so the elbow sits at the ribs
+## instead of a horizontal stick out past the shirt.
+const RIFLE_WING_RAD := 0.95
 const LONG_GUN_SUPPORT_FRAC := 0.60
 const ARM_UPPER_PATH := "res://assets/sprites/survivors/caleb_arm_upper.png"
 const ARM_FOREARM_PATH := "res://assets/sprites/survivors/caleb_arm_forearm.png"
@@ -239,22 +240,26 @@ static func palm_local(aim_angle: float, scale: float, weapon_id: String = "") -
 
 
 static func rifle_firing_elbow(shoulder: Vector2, aim_angle: float, palm_scale: float) -> Vector2:
-	## Upper arm leaves the shoulder backward and down at ~45°.
+	## Upper arm leaves the shoulder down and only slightly back.
 	var back := Vector2.from_angle(aim_angle + PI)
-	## Down and back, short enough that the forearm stays under the head.
 	var wing := back.rotated(RIFLE_WING_RAD)
 	if wing.y < 0.0:
 		wing = back.rotated(-RIFLE_WING_RAD)
-	return shoulder + wing * SEG_UPPER_PX * maxf(palm_scale, 0.001) * 0.85
+	## Long enough to reach the ribs, short enough to stay at the torso line.
+	return shoulder + wing * SEG_UPPER_PX * maxf(palm_scale, 0.001) * 0.62
 
 
-static func rifle_support_elbow(shoulder: Vector2, hand: Vector2, aim_angle: float, drop: float) -> Vector2:
-	## Elbow bends under the handguard, between the shoulder and the support palm.
-	var mid := shoulder.lerp(hand, 0.42)
+static func rifle_support_elbow(shoulder: Vector2, hand: Vector2, aim_angle: float, drop: float, tucked: bool = true) -> Vector2:
 	var down := Vector2.from_angle(aim_angle).rotated(PI * 0.5)
 	if down.y < 0.0:
 		down = -down
-	return mid + down * maxf(drop, 0.0)
+	if not tucked:
+		## Reload: forearm reaches the hand on the mag well.
+		return shoulder.lerp(hand, 0.42) + down * maxf(drop, 0.0)
+	## Aim: elbow sits just behind the receiver, level with the handguard,
+	## so the forearm stays behind the gun instead of hanging under the barrel.
+	var elbow := shoulder.lerp(hand, 0.28)
+	return Vector2(elbow.x, hand.y) + down * 4.0
 
 
 static func reload_hand(facing_left: bool, scale: float, shoulder: Vector2 = Vector2.ZERO, weapon_id: String = "") -> Vector2:
@@ -416,7 +421,8 @@ static func _forend_offset(weapon_id: String) -> Vector2:
 	var hold := _forend_hold_px(weapon_id, grip, spec.get("barrel_tip", Vector2(92, 11)))
 	var along := (hold.x - grip.x) * vis
 	## Negative Y lifts the support palm onto the handguard, above the pistol grip.
-	return Vector2(clampf(along, SUPPORT_FOREND_X_MIN, SUPPORT_FOREND_X_MAX), -6.2)
+	## Just under the handguard. A higher value puts the fist on the barrel.
+	return Vector2(clampf(along, SUPPORT_FOREND_X_MIN, SUPPORT_FOREND_X_MAX), -2.2)
 
 
 static func support_muzzle_local(

@@ -1646,22 +1646,29 @@ func _apply_segmented_arms(aim_ang: float, show: bool) -> void:
 	var fire_elbow := WeaponGrip.rifle_firing_elbow(fire_shoulder, aim_ang, palm_s)
 	var support_shoulder := _lean_pt(_far_shoulder_local())
 	var support_palm := support_palm_local()
-	var support_drop := 8.0 * _arm_scale()
-	var support_elbow := WeaponGrip.rifle_support_elbow(support_shoulder, support_palm, aim_ang, support_drop)
+	var reloading := current_weapon_pose() == WeaponGrip.POSE_RELOAD
+	var support_elbow := WeaponGrip.rifle_support_elbow(
+		support_shoulder, support_palm, aim_ang, 8.0 * _arm_scale(), not reloading
+	)
 	var muzzle_tip := fire_palm + Vector2.from_angle(aim_ang) * 12.0
 	var upper_tex := SurvivorAnimationLibrary.arm_segment_texture("upper")
 	var forearm_tex := SurvivorAnimationLibrary.arm_segment_texture("forearm")
 	var trigger_tex := load(WeaponGrip.HAND_TRIGGER_PATH) as Texture2D
 	var support_tex := load(WeaponGrip.HAND_SUPPORT_PATH) as Texture2D
 	var fire_wrist := fire_elbow.lerp(fire_palm, 0.90)
-	var support_wrist := support_elbow.lerp(support_palm, 0.90)
+	var support_wrist := support_elbow.lerp(support_palm, 0.90 if reloading else 0.86)
 	_seat_arm_bone(firing_upper, upper_tex, fire_shoulder, fire_elbow, WeaponGrip.SEG_UPPER_PIVOT, WeaponGrip.SEG_UPPER_Z, WeaponGrip.SEG_UPPER_PX)
 	_seat_arm_bone(firing_forearm, forearm_tex, fire_elbow, fire_wrist, WeaponGrip.SEG_FOREARM_PIVOT, WeaponGrip.SEG_FOREARM_Z, WeaponGrip.SEG_FOREARM_PX)
 	## Rear arm and rear hand sit behind the gun. The support fist draws over it.
 	_seat_arm_bone(firing_hand, trigger_tex, fire_palm, muzzle_tip, WeaponGrip.HAND_TRIGGER_PIVOT, WeaponGrip.SEG_FOREARM_Z, 0.0, true)
-	_seat_arm_bone(support_upper, upper_tex, support_shoulder, support_elbow, WeaponGrip.SEG_UPPER_PIVOT, WeaponGrip.SEG_UPPER_Z, WeaponGrip.SEG_UPPER_PX)
+	## Off arm stays behind the torso while aiming. Reload reaches the mag well.
+	_seat_arm_bone(support_upper, upper_tex, support_shoulder, support_elbow, WeaponGrip.SEG_UPPER_PIVOT, WeaponGrip.SEG_UPPER_Z if reloading else -1, WeaponGrip.SEG_UPPER_PX)
 	_seat_arm_bone(support_forearm, forearm_tex, support_elbow, support_wrist, WeaponGrip.SEG_FOREARM_PIVOT, WeaponGrip.SEG_FOREARM_Z, WeaponGrip.SEG_FOREARM_PX)
-	_seat_arm_bone(support_hand, support_tex, support_palm, muzzle_tip, WeaponGrip.HAND_SUPPORT_PIVOT, WeaponGrip.SUPPORT_FOREND_Z, 0.0, true)
+	if support_forearm and not reloading:
+		## Thin enough to stay inside the gun silhouette. The fist stays full size.
+		support_forearm.scale.y = palm_s * 0.42
+	var support_tip := muzzle_tip if reloading else support_palm + Vector2.from_angle(aim_ang) * 12.0
+	_seat_arm_bone(support_hand, support_tex, support_palm, support_tip, WeaponGrip.HAND_SUPPORT_PIVOT, WeaponGrip.SUPPORT_FOREND_Z, 0.0, true)
 
 
 func _apply_aim_arms() -> void:
