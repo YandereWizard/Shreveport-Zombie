@@ -1,8 +1,9 @@
 class_name BarricadeSystem
 extends RefCounted
 
-## Last Stand layout: zombies approach from the left, a tall vertical
-## N-segment barricade sits on the far right, and survivors defend behind it.
+## Last Stand layout: campaign maps have zombies approach from the left, a
+## tall vertical N-segment barricade on the far right, and survivors behind it.
+## Dual-lane test maps add a matching wall that faces the right-hand spawn.
 ## First segment to 0 HP opens a localized gap; zombies steer through that lane.
 
 const SECTION_COUNT := 6
@@ -63,11 +64,14 @@ static func section_stagger_x(index: int, kit: BarricadeKit = null) -> float:
 	return float(xs[posmod(index, xs.size())])
 
 
-static func front_offset_x(tex_width: float, scale: float, kit: BarricadeKit = null) -> float:
-	## Put the illustrated plank face on the collision's left (zombie) edge.
+static func front_offset_x(tex_width: float, scale: float, kit: BarricadeKit = null, approach_dir: float = 1.0) -> float:
+	## Put the illustrated plank face on the zombie-facing collision edge.
+	## approach_dir +1 = zombies from the left (campaign default); -1 from the right.
 	var k: BarricadeKit = kit if kit else kit_for()
 	var fu := k.front_u if k else BARRICADE_FRONT_U
-	var vis_w := tex_width * scale
+	var vis_w := tex_width * absf(scale)
+	if approach_dir < 0.0:
+		return SECTION_WIDTH * 0.5 - vis_w * (0.5 - fu)
 	return vis_w * (0.5 - fu) - SECTION_WIDTH * 0.5
 
 
@@ -101,6 +105,13 @@ const GAP_PASS_X := 14.0
 const SWITCH_EVERY_PX := 130.0
 const WEAVE_AMP := 22.0
 const CAMERA_CENTER := Vector2(PLAYFIELD_WIDTH * 0.5, PLAYFIELD_HEIGHT * 0.5)
+## Test Lanes dual-approach yard. Player holds the center; walls face out.
+const TEST_LANES_LEFT_X := 340.0
+const TEST_LANES_RIGHT_X := 940.0
+const TEST_LANES_LEFT_SPAWN_X := 56.0
+const TEST_LANES_RIGHT_SPAWN_X := 1224.0
+const TEST_LANES_TOP := 368.0
+const TEST_LANES_SECTION_H := 46.0
 ## Visual damage stages from the four hand-illustrated plates (hp / max_hp).
 ## 1 = 100% drawn (>60%), 2 = 60% drawn (30%..60%], 3 = 30% drawn (>0%..30%], 0 = rubble.
 const STAGE_HIGH := 0.60
@@ -363,6 +374,61 @@ static func playable_span() -> float:
 	return PLAYABLE_BOTTOM - PLAYABLE_TOP
 
 
+static func is_dual_lane(location_id: String) -> bool:
+	if location_id == "test_lanes":
+		return true
+	if Catalog:
+		var loc: LocationData = Catalog.get_location(location_id)
+		if loc:
+			return loc.is_dual_lane()
+	return false
+
+
+static func approach_dir_for(location_id: String, barricade_id: String) -> float:
+	if is_dual_lane(location_id) and (barricade_id == "right" or barricade_id == "east"):
+		return -1.0
+	return 1.0
+
+
+static func pick_spawn_barricade(location_id: String, bids: PackedStringArray, spawn_index: int, lane: int) -> String:
+	if bids.is_empty():
+		return "front"
+	if is_dual_lane(location_id) and bids.size() >= 2:
+		var mode := "alternate"
+		var left_w := 0.5
+		if Catalog:
+			var loc: LocationData = Catalog.get_location(location_id)
+			if loc:
+				mode = str(loc.spawn_split)
+				left_w = loc.left_spawn_weight
+		if mode == "ratio":
+			var w := clampf(left_w, 0.0, 1.0)
+			var t := float(posmod(spawn_index, 100)) / 100.0
+			return str(bids[0]) if t < w else str(bids[1])
+		return str(bids[posmod(spawn_index, 2)])
+	return str(bids[posmod(lane, bids.size())])
+
+
+static func _layout_payload(
+	location_id: String,
+	barricade_id: String,
+	top: float,
+	section_h: float,
+	x: float,
+	approach_dir: float = 1.0,
+	spawn_x: float = -1.0
+) -> Dictionary:
+	return {
+		"top": top,
+		"section_h": section_h,
+		"x": x,
+		"location_id": location_id,
+		"barricade_id": barricade_id,
+		"approach_dir": approach_dir,
+		"spawn_x": spawn_x,
+	}
+
+
 static func layout_for(location_id: String, barricade_id: String) -> Dictionary:
 	var span := playable_span()
 	if location_id == "commercial":
@@ -370,13 +436,24 @@ static func layout_for(location_id: String, barricade_id: String) -> Dictionary:
 		var top := PLAYABLE_TOP
 		if barricade_id == "alley":
 			top = PLAYABLE_TOP + half
-		return {
-			"top": top,
-			"section_h": half / float(SECTION_COUNT),
-			"x": BARRICADE_X,
-			"location_id": location_id,
-			"barricade_id": barricade_id,
-		}
+		return _layout_payload(location_id, barricade_id, top, half / float(SECTION_COUNT), BARRICADE_X, 1.0)
+	if location_id == "test_lanes":
+		var bid := barricade_id
+		if bid == "front" or bid == "":
+			bid = "left"
+		var dir := approach_dir_for(location_id, bid)
+		var dual_x := TEST_LANES_RIGHT_X if bid == "right" else TEST_LANES_LEFT_X
+		var dual_spawn := TEST_LANES_RIGHT_SPAWN_X if dir < 0.0 else TEST_LANES_LEFT_SPAWN_X
+		if Catalog:
+			var loc: LocationData = Catalog.get_location(location_id)
+			if loc:
+				if loc.left_barricade_x > 1.0:
+					dual_x = loc.right_barricade_x if bid == "right" else loc.left_barricade_x
+				if loc.right_zombie_spawn_x > 1.0 and dir < 0.0:
+					dual_spawn = loc.right_zombie_spawn_x
+				elif loc.zombie_spawn_x > 1.0 and dir > 0.0:
+					dual_spawn = loc.zombie_spawn_x
+		return _layout_payload(location_id, bid, TEST_LANES_TOP, TEST_LANES_SECTION_H, dual_x, dir, dual_spawn)
 	var wall_x := BARRICADE_X
 	var top := PLAYABLE_TOP
 	var section_h := span / float(SECTION_COUNT)
@@ -393,13 +470,7 @@ static func layout_for(location_id: String, barricade_id: String) -> Dictionary:
 		wall_x = BARRICADE_X
 		top = 388.0
 		section_h = 44.0
-	return {
-		"top": top,
-		"section_h": section_h,
-		"x": wall_x,
-		"location_id": location_id,
-		"barricade_id": barricade_id,
-	}
+	return _layout_payload(location_id, barricade_id, top, section_h, wall_x, 1.0)
 
 
 static func section_local_y(index: int, top: float = PLAYABLE_TOP, height: float = SECTION_HEIGHT) -> float:
@@ -461,8 +532,12 @@ static func melee_reach() -> float:
 	return attack_standoff() + MELEE_REACH_SLACK
 
 
-static func in_melee_range(pos_x: float, barricade_x: float) -> bool:
-	return pos_x >= barricade_x - melee_reach()
+static func in_melee_range(pos_x: float, barricade_x: float, approach_dir: float = 1.0) -> bool:
+	## True once the zombie has closed to melee on the approach side.
+	## +1 (campaign default): pos_x >= barricade_x - reach.
+	## -1 (right-hand lane): pos_x <= barricade_x + reach.
+	var dir := 1.0 if approach_dir >= 0.0 else -1.0
+	return dir * (barricade_x - pos_x) <= melee_reach()
 
 
 static func section_index_at_y(y: float, top: float = PLAYABLE_TOP, height: float = SECTION_HEIGHT) -> int:
@@ -514,7 +589,9 @@ static func zombie_spawn(location_id: String, barricade_id: String, lane: int) -
 	var idx := posmod(lane, SECTION_COUNT)
 	var loc: LocationData = Catalog.get_location(location_id) if Catalog else null
 	var spawn_x := ZOMBIE_SPAWN_X
-	if loc and loc.zombie_spawn_x > 1.0:
+	if float(lay.get("spawn_x", -1.0)) > 1.0:
+		spawn_x = float(lay.spawn_x)
+	elif loc and loc.zombie_spawn_x > 1.0:
 		spawn_x = loc.zombie_spawn_x
 	var pos := Vector2(spawn_x, section_center_y(idx, float(lay.top), float(lay.section_h)))
 	return clamp_walkable(pos, location_id)
@@ -550,22 +627,29 @@ static func clamp_walkable(pos: Vector2, location_id: String = "") -> Vector2:
 
 ## Deterministic zombie intent used by AI and unit tests.
 ## action: approach | attack | enter_gap | pursue
-## Zombies advance left → right. Lane-switching happens during approach.
+## Campaign maps advance left → right (approach_dir +1). Dual-lane right
+## walls use approach_dir -1. Lane-switching happens during approach.
 static func plan_zombie_move(pos: Vector2, line: Dictionary, barricade_x: float, player_pos: Vector2, assigned_section: int, ground_y: float = PLAYABLE_BOTTOM, opts: Dictionary = {}) -> Dictionary:
 	ensure_sections(line)
 	var top := float(opts.get("top", PLAYABLE_TOP))
 	var sh := float(opts.get("section_h", SECTION_HEIGHT))
 	var seed := int(opts.get("seed", assigned_section))
+	var dir := float(opts.get("approach_dir", 1.0))
+	if absf(dir) < 0.01:
+		dir = 1.0
+	dir = signf(dir)
 	var gap := first_broken_index(line)
 	if gap >= 0:
 		var gap_y := section_center_y(gap, top, sh)
-		if pos.x < barricade_x + GAP_PASS_X:
+		var pass_x := barricade_x + dir * GAP_PASS_X
+		if dir * (pos.x - pass_x) < 0.0:
 			return {
 				"action": "enter_gap",
 				"section": gap,
-				"target_x": barricade_x + 48.0,
+				"target_x": barricade_x + dir * 48.0,
 				"target_y": gap_y,
 				"pass_collision": true,
+				"approach_dir": dir,
 			}
 		return {
 			"action": "pursue",
@@ -573,10 +657,11 @@ static func plan_zombie_move(pos: Vector2, line: Dictionary, barricade_x: float,
 			"target_x": player_pos.x,
 			"target_y": player_pos.y,
 			"pass_collision": true,
+			"approach_dir": dir,
 		}
 	var attack_i := melee_section_for(pos, line, assigned_section, top, sh)
-	var stop_x: float = barricade_x - attack_standoff()
-	if not in_melee_range(pos.x, barricade_x):
+	var stop_x: float = barricade_x - dir * attack_standoff()
+	if not in_melee_range(pos.x, barricade_x, dir):
 		var lane_i := approach_lane(pos.x, barricade_x, assigned_section, line, seed)
 		var ty := section_center_y(lane_i, top, sh) + weave_offset(pos.x, seed)
 		var loc_id := str(opts.get("location_id", ""))
@@ -589,6 +674,7 @@ static func plan_zombie_move(pos: Vector2, line: Dictionary, barricade_x: float,
 			"target_x": stop_x,
 			"target_y": ty,
 			"pass_collision": false,
+			"approach_dir": dir,
 		}
 	return {
 		"action": "attack",
@@ -596,4 +682,5 @@ static func plan_zombie_move(pos: Vector2, line: Dictionary, barricade_x: float,
 		"target_x": pos.x,
 		"target_y": section_center_y(attack_i if attack_i >= 0 else 0, top, sh),
 		"pass_collision": false,
+		"approach_dir": dir,
 	}

@@ -71,7 +71,29 @@ func _ready() -> void:
 		add_child(t)
 		await t.capture_character_fix(args)
 		return
+	if "--capture-test-lanes" in args:
+		var t = load("res://tests/capture_screenshots.gd").new()
+		t.name = "ShotCapture"
+		add_child(t)
+		await t.capture_test_lanes(args)
+		return
+	var map_i := args.find("--map")
+	if map_i >= 0 and map_i + 1 < args.size():
+		_debug_jump_to_map(str(args[map_i + 1]))
+		return
 	get_tree().change_scene_to_file.call_deferred("res://scenes/ui/main_menu.tscn")
+
+
+func _debug_jump_to_map(location_id: String) -> void:
+	## Dev shortcut: `--map test_lanes` (or any catalog id) skips menus.
+	GameState.reset_run_economy()
+	if Catalog.locations.has(location_id):
+		GameState.location_id = location_id
+	GameState._init_barricades_for_location()
+	GameState.night_index = 1
+	GameState.ensure_player(1, "convict")
+	GameState.set_phase(GameState.Phase.NIGHT, "night")
+	get_tree().change_scene_to_file.call_deferred("res://scenes/world/night_defense.tscn")
 
 
 func _ensure_default_inputs() -> void:

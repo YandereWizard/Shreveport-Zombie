@@ -26,6 +26,8 @@ func _ready() -> void:
 	if Net.is_server(self) or not Net.has_peer(self):
 		_spawn_players()
 		_spawn_survivors()
+		if waves:
+			waves.map_info = map_info
 		if not GameState.test_mode:
 			var night: NightData = Catalog.get_night(GameState.night_index)
 			if waves and waves.has_method("configure"):
@@ -50,6 +52,13 @@ func _setup_camera() -> void:
 		cam.name = "Camera2D"
 		add_child(cam)
 	cam.position = BarricadeSystem.CAMERA_CENTER
+	var z := ThreatCamera.BASE_ZOOM
+	var loc: LocationData = Catalog.get_location(GameState.location_id) if Catalog and GameState else null
+	if loc and loc.camera_zoom > 0.01:
+		z = loc.camera_zoom
+	cam.zoom = Vector2(z, z)
+	if cam is ThreatCamera:
+		(cam as ThreatCamera).base_zoom = z
 	cam.enabled = true
 	cam.make_current()
 

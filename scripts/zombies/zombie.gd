@@ -312,6 +312,7 @@ func _physics_process(delta: float) -> void:
 		collision_mask = 1 + 8
 	var action := str(last_plan.action)
 	var speed: float = current_move_speed()
+	var dir := _approach_dir()
 	match action:
 		"approach", "enter_gap":
 			var tx: float = float(last_plan.target_x)
@@ -323,15 +324,15 @@ func _physics_process(delta: float) -> void:
 			## while the 128px sprite still overlapped the boxes — so they
 			## looked like they were hitting but never called _attack_barricade().
 			if action == "approach":
-				velocity = Vector2(step, 0.0)
+				velocity = Vector2(dir * step, 0.0)
 			elif absf(dx) > 4.0:
 				velocity = Vector2(signf(dx) * step, 0.0)
 			else:
-				velocity = Vector2(step, 0.0)
+				velocity = Vector2(dir * step, 0.0)
 			global_position.y = move_toward(global_position.y, ty, step * delta)
 			move_and_slide()
 			clamp_to_walkable()
-			if action == "approach" and (_blocked_by_barricade() or BarricadeSystem.in_melee_range(global_position.x, bx)):
+			if action == "approach" and (_blocked_by_barricade() or BarricadeSystem.in_melee_range(global_position.x, bx, dir)):
 				last_plan["action"] = "attack"
 				var lay_now: Dictionary = BarricadeSystem.layout_for(loc_id, target_barricade)
 				last_plan["section"] = BarricadeSystem.melee_section_for(
@@ -371,19 +372,32 @@ func _physics_process(delta: float) -> void:
 		_broadcast_sync()
 
 
+func _approach_dir() -> float:
+	if last_plan.has("approach_dir"):
+		var planned := float(last_plan.approach_dir)
+		if absf(planned) >= 0.01:
+			return 1.0 if planned >= 0.0 else -1.0
+	var dir := BarricadeSystem.approach_dir_for(
+		str(GameState.location_id) if GameState else "",
+		target_barricade
+	)
+	return 1.0 if dir >= 0.0 else -1.0
+
+
 func _update_anim(delta: float) -> void:
 	if anim_sm == null or dying:
 		return
 	var action := str(last_plan.get("action", ""))
 	var face_x := velocity.x
+	var dir := _approach_dir()
 	if action == "attack" and absf(face_x) <= 0.12:
-		face_x = 1.0
+		face_x = dir
 	elif absf(face_x) <= 0.12:
 		var toward := float(last_plan.get("target_x", BarricadeSystem.BARRICADE_X))
-		if action == "pursue" and toward < global_position.x - 8.0:
-			face_x = -1.0
+		if action == "pursue":
+			face_x = -1.0 if toward < global_position.x - 8.0 else 1.0
 		else:
-			face_x = 1.0
+			face_x = dir
 	anim_sm.set_facing_x(face_x)
 	anim_sm.set_moving(velocity.length() > 3.0)
 	anim_sm.set_one_armed(arm_severed)
@@ -602,7 +616,7 @@ func _update_running(bx: float, player: Node2D) -> void:
 
 func _face_barricade() -> void:
 	if anim_sm:
-		anim_sm.set_facing_x(1.0)
+		anim_sm.set_facing_x(_approach_dir())
 
 
 func _blocked_by_barricade() -> bool:

@@ -34,7 +34,13 @@ func _ensure_map_depth(loc: LocationData) -> void:
 		or loc.character_scale < 2.0
 		or not str(loc.far_bg_path).contains("residential_")
 	)
-	if missing_paths or missing_walk or casino_stale or residential_stale:
+	var test_lanes_stale := loc.id == "test_lanes" and (
+		not loc.dual_lanes
+		or loc.character_scale < 2.0
+		or loc.player_min_x > 500.0
+		or not loc.barricade_ids.has("right")
+	)
+	if missing_paths or missing_walk or casino_stale or residential_stale or test_lanes_stale:
 		_apply_map_depth_defaults(loc)
 
 
@@ -295,6 +301,7 @@ func _build_defaults() -> void:
 	locations["commercial"] = _loc("commercial", "Small Commercial Property", "A boarded storefront on Line Ave. Front lot (upper) and alley (lower) — two vertical 6-segment walls.", PackedStringArray(["front", "alley"]), 6, 656, 1044, 1256, 1256, 88, 640, 40, 8.8, "residential")
 	locations["farm"] = _loc("farm", "Rural Farm", "Caddo Parish pasture at dusk. One hay-and-tire wall, six breakable bays, porch defense behind the farmhouse.", PackedStringArray(["front"]), 6, 656, 1044, 1188, 1256, 88, 640, 40, 6.0, "farm", "res://assets/sprites/world/farm_scene.png", "CADDO PARISH FARM  •  hold the hay-and-tire wall")
 	locations["casino"] = _loc("casino", "Riverfront Casino", "Shreveport riverfront valet. Eye-level Last Stand driveway, Red River and the skyline behind the railing, six breakable barricade bays at the porte-cochère.", PackedStringArray(["front"]), 6, 656, 744, 892.8, 1256, 400, 630, 40, 6.2, "casino", "res://assets/sprites/world/casino_scene.png", "RIVERFRONT CASINO — SHREVEPORT  •  hold the valet drop-off")
+	locations["test_lanes"] = _loc("test_lanes", "Test Lanes", "Debug dual-approach yard. Zombies walk in from both sides; hold the center between two walls.", PackedStringArray(["left", "right"]), 6, 656, 430, 850, 1240, 368, 648, 40, 17.5, "residential", "", "TEST LANES  •  hold the center — both sides")
 
 	buildings["convenience"] = _bldg("convenience", "Caddo Corner Mart", "Coolers are warm. The lot is worse.", 2, 0.16, {
 		"food": 3.0, "ammo_pistol": 2.2, "ammo_revolver": 0.6, "meds": 1.2, "materials": 0.8, "misc": 1.4, "weapon": 0.35
@@ -583,6 +590,32 @@ func _apply_map_depth_defaults(l: LocationData) -> void:
 			l.far_bg_path = "res://assets/sprites/world/residential_far.png"
 			l.ground_path = "res://assets/sprites/world/residential_ground.png"
 			l.structure_path = "res://assets/sprites/world/residential_structure.png"
+		"test_lanes":
+			## Dual-approach debug yard. Reuses the neighborhood grass plate;
+			## no porch overlay so both spawn lanes stay open.
+			l.dual_lanes = true
+			l.walkable_min_x = 40.0
+			l.walkable_max_x = 1240.0
+			l.walkable_min_y = 368.0
+			l.walkable_max_y = 656.0
+			l.zombie_spawn_x = 56.0
+			l.right_zombie_spawn_x = 1224.0
+			l.left_barricade_x = 340.0
+			l.right_barricade_x = 940.0
+			l.barricade_x = 340.0
+			l.character_scale = 2.28
+			l.player_min_x = 430.0
+			l.player_min_y = 368.0
+			l.player_max_y = 648.0
+			l.player_max_x = l.player_min_x + l.defense_lane_width_px()
+			l.breach_min_x = 40.0
+			l.breach_max_x = 1240.0
+			l.spawn_split = "alternate"
+			l.left_spawn_weight = 0.5
+			l.camera_zoom = 1.18
+			l.far_bg_path = "res://assets/sprites/world/neighborhood_far.png"
+			l.ground_path = "res://assets/sprites/world/neighborhood_ground.png"
+			l.structure_path = "res://assets/sprites/world/neighborhood_structure.png"
 		_:
 			l.walkable_min_x = 48.0
 			l.walkable_max_x = 980.0

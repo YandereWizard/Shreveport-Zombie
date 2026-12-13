@@ -108,13 +108,22 @@ static func slots_for(location_id: String = "") -> Array:
 		var sh := float(lay.get("section_h", BarricadeSystem.SECTION_HEIGHT))
 		for i in range(BarricadeSystem.SECTION_COUNT):
 			var sid := "%s_%d" % [bid, i]
+			var face := -float(lay.get("approach_dir", 1.0))
+			if absf(face) < 0.01:
+				face = -1.0
+			var hx := hold_x(i, loc_id)
+			if loc and loc.is_dual_lane():
+				if bid == "left" or bid == "west":
+					hx = lane_min_x(loc_id) + 28.0
+				elif bid == "right" or bid == "east":
+					hx = lane_max_x(loc_id) - 28.0
 			slots.append({
 				"id": sid,
 				"label": "%s · Lane %d" % [bid.capitalize(), i + 1],
 				"barricade": bid,
 				"lane": i,
-				"pos": Vector2(hold_x(i, loc_id), BarricadeSystem.section_center_y(i, top, sh)),
-				"facing": -1.0,
+				"pos": Vector2(hx, BarricadeSystem.section_center_y(i, top, sh)),
+				"facing": face,
 			})
 	## Keep the original "front" post as an alias of the second lane so
 	## existing assign_survivor("dee", "front") tests still resolve.

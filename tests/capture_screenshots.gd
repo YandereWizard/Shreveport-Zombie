@@ -592,6 +592,237 @@ func run(args: PackedStringArray) -> void:
 	get_tree().quit(0)
 
 
+func capture_test_lanes(args: PackedStringArray) -> void:
+	var i := args.find("--out")
+	if i >= 0 and i + 1 < args.size():
+		out_dir = args[i + 1]
+	DirAccess.make_dir_recursive_absolute(out_dir)
+	GameState.test_mode = true
+	await _shot_test_lanes_layout("test_lanes_layout.png")
+	await _shot_test_lanes_fight("test_lanes_mid_fight.png")
+	print("TEST LANES SCREENSHOTS written to ", out_dir)
+	get_tree().quit(0)
+
+
+func _shot_test_lanes_layout(filename: String) -> void:
+	## Full-field still: player in the middle, zombies walking in from both lanes.
+	var pack := _test_lanes_night()
+	var night: Node = pack["night"]
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_hide_night_chrome(night)
+	var loc: LocationData = Catalog.get_location("test_lanes")
+	var left_lay: Dictionary = BarricadeSystem.layout_for("test_lanes", "left")
+	var right_lay: Dictionary = BarricadeSystem.layout_for("test_lanes", "right")
+	var player: Node = _grenade_player(night)
+	if player:
+		var py: float = BarricadeSystem.section_center_y(2, float(left_lay.top), float(left_lay.section_h))
+		if loc:
+			py = clampf(py, loc.player_min_y, loc.player_max_y)
+		player.global_position = Vector2(loc.defense_spawn_x() if loc else 640.0, py)
+		player.aim_angle = PI
+		player.facing = -1.0
+		if player.has_method("refresh_weapon_visual"):
+			player.refresh_weapon_visual()
+		if player.has_method("_sync_perspective"):
+			player._last_persp = -1.0
+			player._sync_perspective()
+		if player.has_method("_orient_weapon"):
+			player._orient_weapon()
+		if player.has_method("_update_anim"):
+			player._update_anim(0.016)
+		if player.has_method("_strip_overhead_hp_bar"):
+			player._strip_overhead_hp_bar()
+		var nametag: Node = player.get_node_or_null("NameLabel")
+		if nametag:
+			nametag.visible = false
+		DepthSort.apply(player, 2)
+	var left_types: PackedStringArray = PackedStringArray(["standard", "hoodie_skinny", "fat"])
+	var right_types: PackedStringArray = PackedStringArray(["standard", "fat", "hoodie_skinny"])
+	for i in range(left_types.size()):
+		var z: Node = night.spawn_test_zombie(left_types[i], i) if night.has_method("spawn_test_zombie") else null
+		if z == null:
+			continue
+		z.target_barricade = "left"
+		z.target_section = i + 1
+		var y: float = BarricadeSystem.section_center_y(i + 1, float(left_lay.top), float(left_lay.section_h))
+		var x: float = 150.0 + float(i) * 72.0
+		z.global_position = loc.clamp_walkable(Vector2(x, y)) if loc else Vector2(x, y)
+		z.velocity = Vector2(40.0, 0.0)
+		z.last_plan = {"action": "approach", "target_x": float(left_lay.x), "approach_dir": 1.0}
+		if z.has_method("_sync_perspective"):
+			z._last_persp = -1.0
+			z._sync_perspective()
+		if z.has_method("_update_anim"):
+			z._update_anim(0.016)
+		if z.anim_sm:
+			z.anim_sm.set_facing_x(1.0)
+		_hide_actor_hp(z)
+		DepthSort.apply(z)
+	for i in range(right_types.size()):
+		var z: Node = night.spawn_test_zombie(right_types[i], i) if night.has_method("spawn_test_zombie") else null
+		if z == null:
+			continue
+		z.target_barricade = "right"
+		z.target_section = i + 1
+		var y: float = BarricadeSystem.section_center_y(i + 1, float(right_lay.top), float(right_lay.section_h))
+		var x: float = 1130.0 - float(i) * 72.0
+		z.global_position = loc.clamp_walkable(Vector2(x, y)) if loc else Vector2(x, y)
+		z.velocity = Vector2(-40.0, 0.0)
+		z.last_plan = {"action": "approach", "target_x": float(right_lay.x), "approach_dir": -1.0}
+		if z.has_method("_sync_perspective"):
+			z._last_persp = -1.0
+			z._sync_perspective()
+		if z.has_method("_update_anim"):
+			z._update_anim(0.016)
+		if z.anim_sm:
+			z.anim_sm.set_facing_x(-1.0)
+		_hide_actor_hp(z)
+		DepthSort.apply(z)
+	_lock_test_lanes_cam(night, 1.18)
+	await get_tree().process_frame
+	await get_tree().create_timer(0.28).timeout
+	await _save_shot(filename)
+	night.queue_free()
+	await get_tree().process_frame
+	GameState.location_id = "residential"
+
+
+func _shot_test_lanes_fight(filename: String) -> void:
+	## Mid-fight: zombies chewing both walls, player aiming left then we freeze.
+	var pack := _test_lanes_night()
+	var night: Node = pack["night"]
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_hide_night_chrome(night)
+	var hud: Node = night.get_node_or_null("HUD")
+	if hud:
+		hud.visible = true
+		if hud.has_method("bind"):
+			hud.bind()
+		var dialogue: Node = hud.find_child("DialogueLabel", true, false)
+		if dialogue:
+			dialogue.visible = false
+		var radio: Node = hud.find_child("RadioPanel", true, false)
+		if radio:
+			radio.visible = false
+		var flavor: Node = hud.find_child("WeaponFlavorLabel", true, false)
+		if flavor:
+			flavor.visible = false
+	var loc: LocationData = Catalog.get_location("test_lanes")
+	var left_lay: Dictionary = BarricadeSystem.layout_for("test_lanes", "left")
+	var right_lay: Dictionary = BarricadeSystem.layout_for("test_lanes", "right")
+	var player: Node = _grenade_player(night)
+	if player:
+		var py: float = BarricadeSystem.section_center_y(3, float(left_lay.top), float(left_lay.section_h))
+		if loc:
+			py = clampf(py, loc.player_min_y, loc.player_max_y)
+		player.global_position = Vector2(loc.defense_spawn_x() if loc else 640.0, py)
+		GameState.equip_weapon(int(player.peer_id), "shotgun")
+		if player.has_method("refresh_weapon_visual"):
+			player.refresh_weapon_visual()
+		player.aim_angle = PI
+		player.facing = -1.0
+		player.test_aim_point = Vector2(float(left_lay.x) - 40.0, py)
+		if player.has_method("_sync_perspective"):
+			player._last_persp = -1.0
+			player._sync_perspective()
+		if player.has_method("_orient_weapon"):
+			player._orient_weapon()
+		if player.has_method("_update_anim"):
+			player._update_anim(0.016)
+		if player.has_method("_strip_overhead_hp_bar"):
+			player._strip_overhead_hp_bar()
+		var nametag: Node = player.get_node_or_null("NameLabel")
+		if nametag:
+			nametag.visible = false
+		if player.anim_sm:
+			player.anim_sm.notify_attack()
+		DepthSort.apply(player, 2)
+	var standoff := BarricadeSystem.attack_standoff()
+	var left_types: PackedStringArray = PackedStringArray(["standard", "fat", "hoodie_skinny"])
+	for i in range(left_types.size()):
+		var z: Node = night.spawn_test_zombie(left_types[i], i) if night.has_method("spawn_test_zombie") else null
+		if z == null:
+			continue
+		var section := i + 1
+		z.target_barricade = "left"
+		z.target_section = section
+		var y: float = BarricadeSystem.section_center_y(section, float(left_lay.top), float(left_lay.section_h))
+		z.global_position = Vector2(float(left_lay.x) - standoff - 28.0, y)
+		z.velocity = Vector2.ZERO
+		z.last_plan = {"action": "attack", "section": section, "target_x": z.global_position.x, "approach_dir": 1.0}
+		if z.has_method("_sync_perspective"):
+			z._last_persp = -1.0
+			z._sync_perspective()
+		if z.anim_sm:
+			z.anim_sm.set_facing_x(1.0)
+			z.anim_sm.notify_attack()
+		if z.has_method("_update_anim"):
+			z._update_anim(0.016)
+		_hide_actor_hp(z)
+		DepthSort.apply(z)
+	var right_types: PackedStringArray = PackedStringArray(["hoodie_skinny", "standard", "fat"])
+	for i in range(right_types.size()):
+		var z: Node = night.spawn_test_zombie(right_types[i], i) if night.has_method("spawn_test_zombie") else null
+		if z == null:
+			continue
+		var section := i + 1
+		z.target_barricade = "right"
+		z.target_section = section
+		var y: float = BarricadeSystem.section_center_y(section, float(right_lay.top), float(right_lay.section_h))
+		z.global_position = Vector2(float(right_lay.x) + standoff + 28.0, y)
+		z.velocity = Vector2.ZERO
+		z.last_plan = {"action": "attack", "section": section, "target_x": z.global_position.x, "approach_dir": -1.0}
+		if z.has_method("_sync_perspective"):
+			z._last_persp = -1.0
+			z._sync_perspective()
+		if z.anim_sm:
+			z.anim_sm.set_facing_x(-1.0)
+			z.anim_sm.notify_attack()
+		if z.has_method("_update_anim"):
+			z._update_anim(0.016)
+		_hide_actor_hp(z)
+		DepthSort.apply(z)
+	_lock_test_lanes_cam(night, 1.28)
+	await get_tree().process_frame
+	await get_tree().create_timer(0.28).timeout
+	await _save_shot(filename)
+	night.queue_free()
+	await get_tree().process_frame
+	GameState.location_id = "residential"
+
+
+func _test_lanes_night() -> Dictionary:
+	GameState.reset_run_economy()
+	GameState.test_mode = true
+	GameState.location_id = "test_lanes"
+	GameState.night_index = 1
+	GameState.ensure_player(1, "convict")
+	GameState.unlock_weapon("shotgun")
+	GameState.equip_weapon(1, "shotgun")
+	GameState._init_barricades_for_location()
+	var night: Node = load("res://scenes/world/night_defense.tscn").instantiate()
+	add_child(night)
+	return {"night": night}
+
+
+func _lock_test_lanes_cam(night: Node, zoom: float = 1.18) -> void:
+	var cam: Camera2D = night.get_node_or_null("Camera2D")
+	if cam == null:
+		return
+	cam.set_process(false)
+	cam.position = BarricadeSystem.CAMERA_CENTER
+	cam.zoom = Vector2(zoom, zoom)
+	cam.enabled = true
+	cam.make_current()
+	cam.offset = Vector2.ZERO
+	if cam.has_method("reset_smoothing"):
+		cam.reset_smoothing()
+	if cam.has_method("force_update_scroll"):
+		cam.force_update_scroll()
+
+
 func capture_integrated_pr_maps(args: PackedStringArray) -> void:
 	var i := args.find("--out")
 	if i >= 0 and i + 1 < args.size():
@@ -2948,6 +3179,17 @@ func _shot_casino_map_preview(filename: String) -> void:
 	night.queue_free()
 	await get_tree().process_frame
 	GameState.location_id = "residential"
+
+
+func _hide_actor_hp(actor: Node) -> void:
+	if actor == null:
+		return
+	if actor.has_method("_strip_overhead_hp_bar"):
+		actor._strip_overhead_hp_bar()
+	for n in actor.get_children():
+		var nm := str(n.name).to_lower()
+		if n is Control and ("hp" in nm or "health" in nm or "bar" in nm):
+			n.visible = false
 
 
 func _hide_night_chrome(night: Node) -> void:
