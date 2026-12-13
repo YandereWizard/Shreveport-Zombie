@@ -4321,9 +4321,9 @@ func capture_sheet_fall(args: PackedStringArray) -> void:
 	z._remember_sheet_fall_frame()
 	_pd_aim_gameplay_cam(night, z.global_position + Vector2(20.0, -90.0))
 	var origin_s: Vector2 = _pd_world_to_screen(night, z.global_position)
-	## walk, hit burst, burst, falling, falling, falling, impact, settled crawl
-	var phases := [0.0, 0.0, 0.18, 0.36, 0.55, 0.74, 0.97, 1.0]
-	var gib: Node = ZombieLegGib.spawn(z, z.global_position + Vector2(-20.0, -40.0), Vector2(-70.0, -36.0), -2.2, y + 2.0, str(z.type_id))
+	## walk, hit, tip, falling, falling, impact, crawl, crawl with the leg on the grass
+	var phases := [0.0, 0.0, 0.25, 0.48, 0.68, 0.86, 1.0, 1.0]
+	var gib: Node = ZombieLegGib.spawn(z, z.global_position + Vector2(-140.0, -40.0), Vector2(-90.0, 20.0), -2.2, y + 2.0, str(z.type_id))
 	if gib:
 		gib.set_process(false)
 	var crops: Array = []
@@ -4342,12 +4342,13 @@ func capture_sheet_fall(args: PackedStringArray) -> void:
 			if n == 0:
 				gib.visible = false
 			else:
-				var burst: Node2D = z.get_node_or_null("HitBurst")
-				var hip_g: Vector2 = z.global_position + Vector2(-70.0, -20.0)
-				if burst:
-					hip_g = burst.global_position + Vector2(-58.0, 18.0)
-				var land: Vector2 = z.global_position + Vector2(-128.0, 2.0)
+				## Launch clear of the torso and land one body-width behind him.
+				var launch: Vector2 = z.global_position + Vector2(-150.0, -48.0)
+				var land: Vector2 = z.global_position + Vector2(-210.0, 2.0)
 				gib.visible = true
+				var drops: Node = gib.get_node_or_null("BloodBurst")
+				if drops:
+					drops.visible = false
 				if n >= 6:
 					gib.rotation = 0.0
 					gib.global_position = land
@@ -4357,9 +4358,8 @@ func capture_sheet_fall(args: PackedStringArray) -> void:
 				else:
 					var t := clampf(float(n - 1) / 5.0, 0.0, 1.0)
 					var drop := t * t
-					gib.global_position = hip_g.lerp(land, drop) + Vector2(0.0, -sin(t * PI) * 18.0)
-					## Tip and tumble, but stay a leg on its side. Upright reads as a third leg.
-					gib.rotation = sin(t * PI) * 0.85
+					gib.global_position = launch.lerp(land, drop) + Vector2(0.0, -sin(t * PI) * 42.0)
+					gib.rotation = t * 2.4
 		await get_tree().process_frame
 		var img := await _pd_grab()
 		var crop := _sheet_fall_window(img, origin_s)
@@ -4375,10 +4375,10 @@ func capture_sheet_fall(args: PackedStringArray) -> void:
 func _sheet_fall_window(img: Image, origin_s: Vector2) -> Image:
 	if img == null:
 		return null
-	var x0 := int(round(origin_s.x)) - 200
-	var y0 := int(round(origin_s.y)) - 230
-	var w := 460
-	var h := 280
+	var x0 := int(round(origin_s.x)) - 320
+	var y0 := int(round(origin_s.y)) - 240
+	var w := 580
+	var h := 300
 	x0 = clampi(x0, 0, img.get_width() - 2)
 	y0 = clampi(y0, 0, img.get_height() - 2)
 	w = mini(w, img.get_width() - x0)

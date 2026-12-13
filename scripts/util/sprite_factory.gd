@@ -832,39 +832,156 @@ static func _crop_matching_walk_leg(type_id: String) -> Image:
 	var walk: Dictionary = packed.get("walk_right", {})
 	var row := int(walk.get("row", 1))
 	var col := int(walk.get("col", 0)) + 2
-	## Forward shin of walk_right frame 2: one blue jean and one white sneaker.
-	var region := Rect2i(col * cell_w + 78, row * cell_h + 78, 30, 44)
+	## Forward leg of walk_right frame 2: thigh, shin, one white sneaker.
+	var region := Rect2i(col * cell_w + 68, row * cell_h + 74, 40, 48)
 	region = region.intersection(Rect2i(0, 0, src.get_width(), src.get_height()))
 	if region.size.x < 12 or region.size.y < 20:
 		return null
 	var cropped := src.get_region(region)
 	_mask_to_largest_blob(cropped)
-	if _opaque_pixel_count(cropped) < 40:
+	if _opaque_pixel_count(cropped) < 80:
 		return null
-	var top := cropped.get_height()
+	var shoe := Vector2.ZERO
+	var shoe_n := 0
 	for y in range(cropped.get_height()):
-		var hit := false
 		for x in range(cropped.get_width()):
-			if cropped.get_pixel(x, y).a >= 0.18:
-				top = y
-				hit = true
-				break
-		if hit:
-			break
-	var cap := Color(0.72, 0.07, 0.05, 1.0)
-	for y2 in range(top, mini(top + 5, cropped.get_height())):
+			var px := cropped.get_pixel(x, y)
+			if px.a < 0.2:
+				continue
+			if px.r > 0.70 and px.g > 0.62 and px.b > 0.58:
+				shoe += Vector2(float(x), float(y))
+				shoe_n += 1
+	if shoe_n < 6:
+		return null
+	shoe /= float(shoe_n)
+	var dmax := 0.0
+	for y2 in range(cropped.get_height()):
 		for x2 in range(cropped.get_width()):
-			if cropped.get_pixel(x2, y2).a >= 0.18:
-				cropped.set_pixel(x2, y2, cap)
-	cropped.rotate_90(ClockDirection.CLOCKWISE)
+			if cropped.get_pixel(x2, y2).a < 0.18:
+				continue
+			dmax = maxf(dmax, Vector2(float(x2), float(y2)).distance_to(shoe))
+	var cap := Color(0.72, 0.07, 0.05, 1.0)
+	var hip := Vector2.ZERO
+	var hip_n := 0
+	for y3 in range(cropped.get_height()):
+		for x3 in range(cropped.get_width()):
+			if cropped.get_pixel(x3, y3).a < 0.18:
+				continue
+			if Vector2(float(x3), float(y3)).distance_to(shoe) > dmax - 3.5:
+				cropped.set_pixel(x3, y3, cap)
+				hip += Vector2(float(x3), float(y3))
+				hip_n += 1
+	if hip_n < 2:
+		return null
+	hip /= float(hip_n)
+	## Lay the jean on its side: shoe left, red cap at the cut on the right.
+	cropped = _spin_leg_flat(cropped, shoe, hip)
 	var used := cropped.get_used_rect()
 	if used.size.x < 8 or used.size.y < 8:
 		return null
 	cropped = cropped.get_region(used)
 	var long_ax := maxi(cropped.get_width(), cropped.get_height())
+	if long_ax > 50:
+		var fit := 50.0 / float(long_ax)
+		cropped.resize(
+			maxi(int(round(float(cropped.get_width()) * fit)), 8),
+			maxi(int(round(float(cropped.get_height()) * fit)), 8),
+			Image.INTERPOLATE_NEAREST
+		)
+		long_ax = maxi(cropped.get_width(), cropped.get_height())
 	if long_ax < 28 or long_ax > 52:
 		return null
 	return cropped
+
+
+static func _spin_leg_flat(src: Image, shoe: Vector2, hip: Vector2) -> Image:
+	var dir := hip - shoe
+	if dir.length() < 4.0:
+		return src
+	## Pull the bent stride toward the thigh-to-shoe line so it lies on the grass.
+	var axis := dir.normalized()
+	var pad := 6
+	var flat := Image.create(src.get_width() + pad * 2, src.get_height() + pad * 2, false, Image.FORMAT_RGBA8)
+	flat.fill(Color(0, 0, 0, 0))
+	var factor := 0.72
+	for y in range(src.get_height()):
+		for x in range(src.get_width()):
+			var px := src.get_pixel(x, y)
+			if px.a < 0.18:
+				continue
+			var v := Vector2(float(x) + 0.5, float(y) + 0.5) - shoe
+			var along := v.dot(axis)
+			var perp := v - axis * along
+			var np := shoe + axis * along + perp * factor + Vector2(float(pad), float(pad))
+			var ix := int(round(np.x))
+			var iy := int(round(np.y))
+			if ix < 0 or iy < 0 or ix >= flat.get_width() or iy >= flat.get_height():
+				continue
+			flat.set_pixel(ix, iy, px)
+	_mask_to_largest_blob(flat)
+	var shoe2 := Vector2.ZERO
+	var shoe_n := 0
+	var hip2 := Vector2.ZERO
+	var hip_n := 0
+	for y2 in range(flat.get_height()):
+		for x2 in range(flat.get_width()):
+			var q := flat.get_pixel(x2, y2)
+			if q.a < 0.18:
+				continue
+			if q.r > 0.66 and q.g > 0.55 and q.b > 0.52:
+				shoe2 += Vector2(float(x2), float(y2))
+				shoe_n += 1
+			elif q.r > 0.55 and q.g < 0.22 and q.b < 0.22:
+				hip2 += Vector2(float(x2), float(y2))
+				hip_n += 1
+	if shoe_n >= 3 and hip_n >= 1:
+		src = flat
+		shoe = shoe2 / float(shoe_n)
+		hip = hip2 / float(hip_n)
+		dir = hip - shoe
+	var ang := -atan2(dir.y, dir.x)
+	var c := cos(ang)
+	var s := sin(ang)
+	var w := src.get_width()
+	var h := src.get_height()
+	var cx := float(w) * 0.5
+	var cy := float(h) * 0.5
+	var min_x := 10000.0
+	var min_y := 10000.0
+	var max_x := -10000.0
+	var max_y := -10000.0
+	var corners: Array[Vector2] = [
+		Vector2(0, 0), Vector2(w - 1, 0), Vector2(0, h - 1), Vector2(w - 1, h - 1),
+	]
+	for p in corners:
+		var dx := p.x - cx
+		var dy := p.y - cy
+		var rx := cx + dx * c - dy * s
+		var ry := cy + dx * s + dy * c
+		min_x = minf(min_x, rx)
+		min_y = minf(min_y, ry)
+		max_x = maxf(max_x, rx)
+		max_y = maxf(max_y, ry)
+	var nw := int(ceil(max_x - min_x)) + 1
+	var nh := int(ceil(max_y - min_y)) + 1
+	var out := Image.create(maxi(nw, 1), maxi(nh, 1), false, Image.FORMAT_RGBA8)
+	out.fill(Color(0, 0, 0, 0))
+	var ci := c
+	var si := -s
+	for oy in range(out.get_height()):
+		for ox in range(out.get_width()):
+			var wx := float(ox) + min_x
+			var wy := float(oy) + min_y
+			var dx := wx - cx
+			var dy := wy - cy
+			var sx := cx + dx * ci - dy * si
+			var sy := cy + dx * si + dy * ci
+			var ix := int(round(sx))
+			var iy := int(round(sy))
+			if ix < 0 or iy < 0 or ix >= w or iy >= h:
+				continue
+			out.set_pixel(ox, oy, src.get_pixel(ix, iy))
+	return out
 
 
 static func _crop_single_walk_leg(src: Image, packed: Dictionary, cell_w: int, cell_h: int, baseline: int) -> Image:
