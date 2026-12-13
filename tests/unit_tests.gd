@@ -9920,6 +9920,8 @@ func _test_grass_field_map() -> void:
 	_ok("grass_field_dog_scale", loc != null and loc.dog_scale > 0.55 and loc.dog_scale < 0.85, "s=%s" % (loc.dog_scale if loc else -1))
 	_ok("grass_field_hide_trap_hud_at_night", loc != null and loc.hide_trap_hud_at_night)
 	_ok("grass_field_pistol_mul", loc != null and loc.weapon_scale_mul("pistol") > 1.25)
+	_ok("grass_field_shotgun_mul", loc != null and loc.weapon_scale_mul("shotgun") > 1.08)
+	_ok("grass_field_rifle_mul", loc != null and loc.weapon_scale_mul("hunting_rifle") > 1.04)
 	_ok("grass_field_landmine_mul", loc != null and loc.trap_scale_mul("landmine") > 2.0)
 	_ok("grass_field_overlay_scale", loc != null and loc.overlay_scale > 1.15 and loc.overlay_scale < 1.6)
 	_ok("grass_field_gib_scale", loc != null and loc.gib_scale > 0.55 and loc.gib_scale < 0.9)
@@ -10121,6 +10123,41 @@ func _test_grass_field_map() -> void:
 		auto_btn != null and auto_btn.position.x >= 960.0,
 		"x=%s" % (auto_btn.position.x if auto_btn else -1)
 	)
+	var saved_for_mul := GameState.location_id
+	GameState.location_id = "residential"
+	var palm_res: float = WeaponGrip.palm_local(PI, 1.0, "shotgun").length()
+	var support_res: float = WeaponGrip.support_muzzle_local("shotgun", true, 1.0).length()
+	GameState.location_id = "grass_field"
+	var palm_gf: float = WeaponGrip.palm_local(PI, 1.0, "shotgun").length()
+	var support_gf: float = WeaponGrip.support_muzzle_local("shotgun", true, 1.0).length()
+	_ok(
+		"grass_field_segmented_tracks_weapon_mul",
+		palm_gf > palm_res * 1.04 and support_gf > support_res * 1.04,
+		"palm %s→%s support %s→%s" % [palm_res, palm_gf, support_res, support_gf]
+	)
+	GameState.location_id = saved_for_mul
+	var convict: Node = null
+	for n in night.get_tree().get_nodes_in_group("players"):
+		if night.is_ancestor_of(n):
+			convict = n
+			break
+	if convict:
+		GameState.unlock_weapon("shotgun")
+		GameState.equip_weapon(int(convict.peer_id), "shotgun")
+		if convict.has_method("refresh_weapon_visual"):
+			convict.refresh_weapon_visual()
+		convict.aim_angle = PI
+		if convict.has_method("_orient_weapon"):
+			convict._orient_weapon()
+		_ok("grass_field_shotgun_segmented", convict.uses_segmented_arms())
+		_ok(
+			"grass_field_shotgun_support_aligned",
+			convict.is_support_arm_aligned(),
+			"err=%s" % convict.support_alignment_error()
+		)
+		var vis_sg: float = SpriteFactory.weapon_overlay_scale("shotgun", convict._arm_scale())
+		var ident_sg: float = SpriteFactory.weapon_display_scale("shotgun") * convict._arm_scale()
+		_ok("grass_field_shotgun_overlay_mul", vis_sg > ident_sg * 1.04, "vis=%s ident=%s" % [vis_sg, ident_sg])
 	night.queue_free()
 	await get_tree().process_frame
 	GameState.set_phase(GameState.Phase.MENU, "menu")
