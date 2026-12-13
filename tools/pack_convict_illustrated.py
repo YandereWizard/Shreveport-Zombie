@@ -32,9 +32,11 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 from chroma_key_flood import (  # noqa: E402
     chroma_key_white_flood,
-    count_enclosed_holes,
     drop_orphan_specks,
+    enclosed_transparent_mask,
     fill_interior_rgba,
+    flood_from_border,
+    strip_outer_white_halo,
     white_screen_mask,
 )
 from survivor_sheet_ops import fill_cardinal_pinholes, write_import_if_missing  # noqa: E402
@@ -221,7 +223,9 @@ def _resize_rgba(arr: np.ndarray, scale: float) -> np.ndarray:
     im = Image.fromarray(arr, "RGBA")
     nw = max(1, int(round(im.width * scale)))
     nh = max(1, int(round(im.height * scale)))
-    return np.array(im.resize((nw, nh), Image.Resampling.LANCZOS), dtype=np.uint8)
+    out = np.array(im.resize((nw, nh), Image.Resampling.LANCZOS), dtype=np.uint8)
+    # LANCZOS can reintroduce a 1px paper-mix fringe; strip it again.
+    return strip_outer_white_halo(out, dilate_px=1)
 
 
 def _foot_x(arr: np.ndarray) -> float:
@@ -300,7 +304,40 @@ def _finish_cell(cell: np.ndarray) -> np.ndarray:
     cell = fill_cardinal_pinholes(cell)
     cell = _fill_weak_pinholes(cell)
     cell = drop_orphan_specks(cell, max_size=40)
+    # Halo strip last — pinhole fill would restore diagonal-touch paper mix.
+    cell = strip_outer_white_halo(cell)
+    cell = _fill_true_interior_holes(cell)
+    cell = _fill_dark_outline_notches(cell)
     return cell
+
+
+def _fill_dark_outline_notches(img: np.ndarray) -> np.ndarray:
+    """Fill 4-connected 1px outline notches with dark ink, never paper-white."""
+    out = img.copy()
+    a = out[:, :, 3]
+    h, w = a.shape
+    for y in range(1, h - 1):
+        for x in range(1, w - 1):
+            if a[y, x] > 24:
+                continue
+            neigh = (out[y - 1, x], out[y + 1, x], out[y, x - 1], out[y, x + 1])
+            if any(int(px[3]) <= 24 for px in neigh):
+                continue
+            acc = np.zeros(3, dtype=np.float64)
+            cnt = 0
+            for px in neigh:
+                if int(px[3]) >= 80:
+                    acc += px[:3]
+                    cnt += 1
+            if cnt < 3:
+                continue
+            rgb = acc / cnt
+            luma = 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]
+            if luma >= 140:
+                continue
+            out[y, x, :3] = np.clip(rgb, 0, 255).astype(np.uint8)
+            out[y, x, 3] = 255
+    return out
 
 
 def _fill_weak_pinholes(img: np.ndarray) -> np.ndarray:
@@ -371,7 +408,9 @@ def pack_sheet(body: dict[str, list[np.ndarray]]) -> tuple[np.ndarray, dict]:
         if len(fl) < n:
             raise SystemExit(f"{name}: packed {len(fl)} frames, need {n}")
         for i in range(n):
-            sheet[r * CH : (r + 1) * CH, i * CW : (i + 1) * CW] = fl[i]
+            cell = _fill_true_interior_holes(strip_outer_white_halo(fl[i]))
+            fl[i] = cell
+            sheet[r * CH : (r + 1) * CH, i * CW : (i + 1) * CW] = cell
     return sheet, packed
 
 
@@ -449,6 +488,8 @@ def pack_arm(src: np.ndarray, kind: str) -> tuple[np.ndarray, tuple[int, int], t
     canvas = fill_interior_rgba(canvas)
     canvas = fill_cardinal_pinholes(canvas)
     canvas = drop_orphan_specks(canvas, max_size=6)
+    canvas = strip_outer_white_halo(canvas)
+    canvas = _fill_dark_outline_notches(canvas)
     # Measure sleeve (right 12%) and fist (left 18% of opaque, prefer darker).
     al3 = canvas[:, :, 3] > 40
     rys, rxs = np.where(al3)
@@ -503,7 +544,7 @@ def write_contact_sheets(sheet: np.ndarray, packed: dict, arms: dict[str, np.nda
     for i, cell in enumerate(death):
         im = Image.fromarray(cell, "RGBA").resize((CW * scale, CH * scale), Image.Resampling.NEAREST)
         canvas.alpha_composite(im, (pad + i * (CW * scale + pad), header))
-    dest = ARTIFACTS / "convict_death_fall_contact.png"
+    dest = ARTIFACTS / "convict_death_fall_contact_halo_fix.png"
     canvas.convert("RGB").save(dest)
     print("wrote", dest)
 
@@ -529,7 +570,7 @@ def write_contact_sheets(sheet: np.ndarray, packed: dict, arms: dict[str, np.nda
             cell = sheet[r * CH : (r + 1) * CH, c * CW : (c + 1) * CW]
             im = Image.fromarray(cell, "RGBA").resize((CW * cell_s, CH * cell_s), Image.Resampling.NEAREST)
             full.paste(im, (left + c * CW * cell_s, top + r * CH * cell_s), im)
-    dest2 = ARTIFACTS / "convict_illustrated_sheet_contact.png"
+    dest2 = ARTIFACTS / "convict_illustrated_sheet_contact_halo_fix.png"
     full.save(dest2)
     print("wrote", dest2)
 
@@ -541,7 +582,7 @@ def write_contact_sheets(sheet: np.ndarray, packed: dict, arms: dict[str, np.nda
         im = Image.fromarray(arms[kind], "RGBA").resize((96 * 4, 56 * 4), Image.Resampling.NEAREST)
         arm_canvas.paste(im, (20 + i * (96 * 4 + 24), 48), im)
         ad.text((20 + i * (96 * 4 + 24), 56 * 4 + 50), kind, fill=(200, 200, 200), font=font)
-    dest3 = ARTIFACTS / "convict_illustrated_arms_contact.png"
+    dest3 = ARTIFACTS / "convict_illustrated_arms_contact_halo_fix.png"
     arm_canvas.save(dest3)
     print("wrote", dest3)
 
@@ -623,6 +664,56 @@ def copy_inherited_template(sheet_path: Path, arms: dict[str, np.ndarray]) -> No
         print("inherited template ->", dest)
 
 
+def _near_exterior(cell: np.ndarray) -> np.ndarray:
+    empty = cell[:, :, 3] < 8
+    p = np.pad(empty, 1, constant_values=True)
+    return (
+        p[:-2, :-2] | p[:-2, 1:-1] | p[:-2, 2:]
+        | p[1:-1, :-2] | p[1:-1, 2:]
+        | p[2:, :-2] | p[2:, 1:-1] | p[2:, 2:]
+    )
+
+
+def _true_interior_holes(cell: np.ndarray) -> int:
+    """4-connected enclosed empty pixels that are not 8-adjacent to the exterior.
+
+    A 1px outline notch that diagonally touches transparent background is
+    not a clothing hole.
+    """
+    enc = enclosed_transparent_mask(cell)
+    if not enc.any():
+        return 0
+    return int((enc & ~_near_exterior(cell)).sum())
+
+
+def _fill_true_interior_holes(img: np.ndarray) -> np.ndarray:
+    """Inpaint clothing holes that are not on the exterior silhouette."""
+    enc = enclosed_transparent_mask(img)
+    if not enc.any():
+        return img
+    true = enc & ~_near_exterior(img)
+    if not true.any():
+        return img
+    out = img.copy()
+    h, w = true.shape
+    ys, xs = np.where(true)
+    for y, x in zip(ys.tolist(), xs.tolist()):
+        acc = np.zeros(3, dtype=np.float64)
+        cnt = 0
+        for dy in range(-1, 2):
+            for dx in range(-1, 2):
+                if dy == 0 and dx == 0:
+                    continue
+                ny, nx = y + dy, x + dx
+                if 0 <= ny < h and 0 <= nx < w and out[ny, nx, 3] >= 80:
+                    acc += out[ny, nx, :3]
+                    cnt += 1
+        if cnt:
+            out[y, x, :3] = np.clip(acc / cnt, 0, 255).astype(np.uint8)
+            out[y, x, 3] = 255
+    return out
+
+
 def assert_no_white_key_holes(sheet: np.ndarray, packed: dict) -> None:
     idle = packed["idle"][0]
     h, w = idle.shape[:2]
@@ -661,13 +752,28 @@ def assert_no_white_key_holes(sheet: np.ndarray, packed: dict) -> None:
     for r, n in enumerate(row_frames):
         for c in range(n):
             cell = sheet[r * CH : (r + 1) * CH, c * CW : (c + 1) * CW]
-            holes = count_enclosed_holes(cell)
+            holes = _true_interior_holes(cell)
             if holes:
                 print(f"  enclosed holes r{r}c{c}: {holes}")
             total += holes
     if total:
         raise SystemExit(f"{total} enclosed interior holes after pack")
     print("zero enclosed interior holes")
+    glow = 0
+    for name in ("idle", "walk", "run", "death"):
+        for cell in packed[name]:
+            a = cell[:, :, 3]
+            exterior = flood_from_border(a < 8)
+            ring = _dilate(exterior, 1) & (a >= 8)
+            pix = cell[:, :, :3].astype(np.float32)
+            luma = 0.2126 * pix[:, :, 0] + 0.7152 * pix[:, :, 1] + 0.0722 * pix[:, :, 2]
+            chroma = pix.max(axis=2) - pix.min(axis=2)
+            # Neutral paper-white mix on the 1px exterior ring (cream clothing
+            # is warmer chroma and sits behind the ink outline).
+            glow += int((ring & (luma >= 180.0) & (chroma <= 16.0)).sum())
+    print(f"outer paper-white halo px={glow}")
+    if glow:
+        raise SystemExit(f"{glow} paper-white outer-halo pixels remain against dark")
 
 
 def main() -> int:
