@@ -299,9 +299,9 @@ func _build_defaults() -> void:
 		"gun_chance": 0.22, "supplies_min": 8, "supplies_max": 16,
 	})
 	buildings["hardware"] = _bldg("hardware", "Shreveport Hardware", "Lumber, nails, a wall of hammers. The porch could use all of it.", 2, 0.12, {
-		"food": 0.5, "materials": 4.0, "misc": 1.4, "ammo_pistol": 0.4, "weapon": 0.35
-	}, PackedStringArray(["baseball_bat", "chainsaw"]), Vector2(412, 118), {
-		"hour_cost": 2, "building_type": "Hardware", "loot_hint": "Boards, nails, hand tools, traps",
+		"food": 0.5, "materials": 4.0, "misc": 1.4, "ammo_pistol": 0.4, "ammo_grenade": 1.2, "weapon": 0.35, "grenade_kit": 0.28
+	}, PackedStringArray(["baseball_bat", "chainsaw", "grenade"]), Vector2(412, 118), {
+		"hour_cost": 2, "building_type": "Hardware", "loot_hint": "Boards, nails, hand tools, traps, grenades",
 		"gun_chance": 0.14, "supplies_min": 8, "supplies_max": 16,
 		"trap_chance": 0.55,
 	})

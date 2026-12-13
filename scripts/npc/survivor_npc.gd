@@ -312,6 +312,8 @@ func _try_shoot(target: Node2D) -> void:
 	var w: WeaponData = Catalog.get_weapon(wid)
 	if w == null:
 		return
+	if w.is_throwable_weapon():
+		return
 	if not w.is_melee and shots_in_mag <= 0:
 		_start_reload(w)
 		return

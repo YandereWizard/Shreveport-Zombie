@@ -48,6 +48,14 @@ func is_continuous_melee() -> bool:
 	return is_melee and continuous_melee
 
 
+func is_throwable_weapon() -> bool:
+	return is_throwable or id == "grenade"
+
+
+func uses_finite_reserve() -> bool:
+	return is_throwable_weapon()
+
+
 func shots_per_second() -> float:
 	if is_melee:
 		return 1.0 / max(swing_seconds, 0.05)

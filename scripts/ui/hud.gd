@@ -149,6 +149,16 @@ func _process(_d: float) -> void:
 func ammo_readout(w: WeaponData, rt: Dictionary) -> String:
 	if w == null:
 		return ""
+	if w.is_throwable_weapon():
+		var mag: int = int(rt.get("mag", 0))
+		var extra := ""
+		var p := _local_player()
+		if p and p.has_method("is_reloading") and p.is_reloading():
+			var pct := 0
+			if p.has_method("reload_progress"):
+				pct = int(round(float(p.reload_progress()) * 100.0))
+			extra = "  COOK %d%%" % pct
+		return "%s  %d | %d%s" % [w.display_name, mag, GameState.ammo_for(w.id), extra]
 	if w.is_melee:
 		if w.is_continuous_melee():
 			var buzzing := false

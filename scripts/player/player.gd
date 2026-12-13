@@ -399,7 +399,7 @@ func _physics_process(delta: float) -> void:
 	var just_pressed := (not hud_block) and Input.is_action_just_pressed("fire")
 	var holding := (not hud_block) and (Input.is_action_pressed("fire") or test_fire_held)
 	var mag_ready := w == null or w.is_melee or int(rt.get("mag", 0)) > 0
-	var auto_hold := auto_fire and mag_ready and reload_left <= 0.0
+	var auto_hold := auto_fire and mag_ready and reload_left <= 0.0 and not is_throwable_equipped()
 	var want_buzz := w != null and w.is_continuous_melee() and (holding or auto_hold) and reload_left <= 0.0
 	set_holding_attack(want_buzz)
 	fire_buffer = ShootingFeel.tick_buffer(
@@ -428,6 +428,7 @@ func _physics_process(delta: float) -> void:
 		if Input.is_action_just_pressed("weapon_%d" % (i + 1)):
 			select_loadout_slot(i + 1)
 	_update_hp_bar()
+	_update_throw_arc()
 	_maybe_sync_pose()
 
 
@@ -486,7 +487,7 @@ func _try_shoot() -> bool:
 	shots_fired += 1
 	idle_reload_timer = 0.0
 	if flash:
-		if w.is_melee:
+		if w.is_melee or w.is_throwable_weapon():
 			flash.visible = false
 		else:
 			flash.visible = true
@@ -533,7 +534,7 @@ func can_auto_reload() -> bool:
 		return false
 	if int(rt.get("mag", 0)) >= w.mag_size:
 		return false
-	if GameState.INFINITE_RESERVE:
+	if GameState.INFINITE_RESERVE and not w.uses_finite_reserve():
 		return true
 	return GameState.ammo_for(w.id) > 0
 
@@ -571,7 +572,7 @@ func _start_reload() -> bool:
 		return false
 	if int(rt.get("mag", 0)) >= w.mag_size:
 		return false
-	if not GameState.INFINITE_RESERVE and GameState.ammo_for(w.id) <= 0:
+	if (not GameState.INFINITE_RESERVE or w.uses_finite_reserve()) and GameState.ammo_for(w.id) <= 0:
 		return false
 	reload_left = w.reload_seconds
 	idle_reload_timer = 0.0
@@ -624,6 +625,11 @@ func equipped_weapon() -> WeaponData:
 func is_melee_equipped() -> bool:
 	var w := equipped_weapon()
 	return w != null and w.is_melee
+
+
+func is_throwable_equipped() -> bool:
+	var w := equipped_weapon()
+	return w != null and w.is_throwable_weapon()
 
 
 func is_continuous_melee_equipped() -> bool:
@@ -865,7 +871,7 @@ func _orient_weapon() -> void:
 		## (and any tracer that tracks it) off the gun.
 		flash.position = SpriteFactory.weapon_muzzle_local(wid, left)
 		flash.centered = true
-		if melee or pose == WeaponGrip.POSE_RELOAD:
+		if melee or pose == WeaponGrip.POSE_RELOAD or (w != null and w.is_throwable_weapon()):
 			flash.visible = false
 		else:
 			flash.visible = muzzle_flash > 0.0
@@ -904,6 +910,9 @@ func server_reload() -> void:
 
 func _resolve_shots(angle: float, w: WeaponData, heat: float = 0.0) -> void:
 	last_shot_tracers.clear()
+	if w.is_throwable_weapon():
+		_throw_grenade(angle, w)
+		return
 	if w.is_melee:
 		_melee(melee_origin_global(), Vector2.from_angle(angle), w)
 		return
@@ -1055,7 +1064,7 @@ func _rpc_shot_fx(origin: Vector2, angle: float, weapon_id: String, pellets: int
 	var w: WeaponData = GameState.effective_weapon(weapon_id)
 	var color := ShootingFeel.tracer_color_for_shot(w)
 	aim_angle = angle
-	if w and w.is_melee:
+	if w and (w.is_melee or w.is_throwable_weapon()):
 		muzzle_flash = 0.0
 		recoil_kick = 0.0
 	else:
@@ -1063,7 +1072,7 @@ func _rpc_shot_fx(origin: Vector2, angle: float, weapon_id: String, pellets: int
 		recoil_kick = ShootingFeel.kick_pixels(w) if w else recoil_kick
 	refresh_weapon_visual()
 	if flash:
-		if w and w.is_melee:
+		if w and (w.is_melee or w.is_throwable_weapon()):
 			flash.visible = false
 		else:
 			flash.visible = true
@@ -1418,3 +1427,79 @@ func _update_hp_bar() -> void:
 		modulate = Color(0.5, 0.5, 0.55, 0.7)
 	else:
 		modulate = Color.WHITE
+
+
+func _grenade_host() -> Node:
+	var n: Node = get_parent()
+	while n:
+		if n.has_method("spawn_test_zombie"):
+			return n
+		n = n.get_parent()
+	if is_inside_tree() and get_tree() and get_tree().current_scene:
+		return get_tree().current_scene
+	return get_parent() if get_parent() else self
+
+
+func throw_aim_point() -> Vector2:
+	if test_aim_point.is_finite():
+		return test_aim_point
+	return _cursor_world_pos()
+
+
+func _throw_grenade(_angle: float, w: WeaponData) -> void:
+	var origin := barrel_tip_global() if muzzle else global_position + Vector2(0.0, -36.0)
+	var target := throw_aim_point()
+	var host := _grenade_host()
+	if Net.has_peer(self) and Net.is_server(self):
+		last_thrown_grenade = GameState.host_spawn_grenade(origin, target, w.id, peer_id, host)
+	else:
+		last_thrown_grenade = GrenadeProjectile.spawn(host, origin, target, w, peer_id, not Net.has_peer(self) or GameState.test_mode)
+
+
+func _ensure_arc_preview() -> void:
+	if arc_preview != null:
+		return
+	arc_preview = Line2D.new()
+	arc_preview.name = "ThrowArc"
+	arc_preview.width = 2.0
+	arc_preview.default_color = Color(1.0, 0.72, 0.28, 0.72)
+	arc_preview.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	arc_preview.z_index = 80
+	arc_preview.joint_mode = Line2D.LINE_JOINT_ROUND
+	arc_preview.begin_cap_mode = Line2D.LINE_CAP_ROUND
+	arc_preview.end_cap_mode = Line2D.LINE_CAP_ROUND
+	add_child(arc_preview)
+
+
+func _update_throw_arc() -> void:
+	_ensure_arc_preview()
+	if arc_preview == null:
+		return
+	if not is_throwable_equipped() or not _is_local_authority():
+		arc_preview.visible = false
+		return
+	var w := equipped_weapon()
+	var origin := barrel_tip_global() if muzzle else global_position + Vector2(0.0, -36.0)
+	var target := throw_aim_point()
+	var stats := BlastSystem.grenade_stats(w)
+	var pack := GrenadeProjectile.throw_velocity(origin, target, float(stats.get("throw_speed", 440.0)), float(stats.get("fuse", 1.35)))
+	var pos := origin
+	var vel: Vector2 = pack["vel"]
+	var h := float(pack["height"])
+	var hv := float(pack["height_vel"])
+	var bounce := float(stats.get("bounce", 0.46))
+	arc_preview.clear_points()
+	arc_preview.visible = true
+	var dt := 0.04
+	for i in range(28):
+		arc_preview.add_point(to_local(pos + Vector2(0.0, -h)))
+		hv -= GrenadeProjectile.GRAVITY * dt
+		h += hv * dt
+		pos += vel * dt
+		if h <= 0.0:
+			h = 0.0
+			hv = -hv * bounce
+			vel *= 0.72
+			if absf(hv) < 40.0:
+				break
+	arc_preview.default_color = Color(1.0, 0.68, 0.22, 0.55 + 0.25 * sin(Time.get_ticks_msec() * 0.012))

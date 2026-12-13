@@ -47,6 +47,7 @@ const HEADSHOT_HIGH_OVERKILL_THRESHOLD := 16.0
 const FALLOFF_VISUAL_CUES := false
 const RANGED_WEAPON_IDS := ["pistol", "revolver", "shotgun", "assault_rifle", "hunting_rifle", "mp5", "uzi", "crossbow", "luger_p08"]
 const MELEE_WEAPON_IDS := ["baseball_bat", "chainsaw"]
+const THROWABLE_WEAPON_IDS := ["grenade"]
 
 ## Derived falloff when WeaponData leaves start/factor unset (tres defaults).
 ## Pistol / SMG / buckshot drop sooner; heavy rifles hold damage farther out.
@@ -99,7 +100,17 @@ static func is_high_overkill_headshot(damage: float, remaining_hp: float) -> boo
 
 
 static func is_ranged_firearm(weapon: WeaponData) -> bool:
-	return weapon != null and not weapon.is_melee
+	if weapon == null or weapon.is_melee:
+		return false
+	if weapon.is_throwable_weapon() or weapon.id in THROWABLE_WEAPON_IDS:
+		return false
+	return true
+
+
+static func is_throwable_weapon(weapon: WeaponData) -> bool:
+	if weapon == null:
+		return false
+	return weapon.is_throwable_weapon() or weapon.id in THROWABLE_WEAPON_IDS
 
 
 static func armor_pierce_of(weapon: WeaponData) -> float:

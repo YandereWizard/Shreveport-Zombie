@@ -198,7 +198,7 @@ func play_bolt(weapon_id: String) -> void:
 func play_reload(weapon_id: String = "") -> void:
 	## Auto-reload (PR #46) calls this; per-weapon recordings (PR #44) live
 	## on the Weapons bus. Melee has no magazine, so skip the click.
-	if weapon_id == "baseball_bat" or weapon_id == "chainsaw":
+	if weapon_id == "baseball_bat" or weapon_id == "chainsaw" or weapon_id == "grenade":
 		return
 	var stream_id := reload_stream_id(weapon_id)
 	play(stream_id, _weapons_bus_name())
@@ -245,7 +245,7 @@ func weapons_bus_has_limiter() -> bool:
 func _is_weapon_stream(id: String) -> bool:
 	if id.begins_with("gun_") or id.begins_with("reload") or id.begins_with("bolt_"):
 		return true
-	return id in ["bat_swing", "chainsaw_buzz"]
+	return id in ["bat_swing", "chainsaw_buzz", "grenade_pin", "grenade_bounce", "grenade_explode"]
 
 
 func _play_weapon_voice(id: String, stream: AudioStream) -> void:

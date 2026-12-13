@@ -328,6 +328,7 @@ func _run_host() -> void:
 		GameState.equip_weapon(1, "pistol")
 		host_player.refresh_weapon_visual()
 		GameState._sync_players()
+		GameState.set_barricade_hp_pct("front", 100.0)
 	GameState.trap_inventory = TrapSystem.starter_inventory()
 	var night_reject: Dictionary = GameState.place_trap(2, "bear_trap")
 	_mark("host_rejects_night_trap", not bool(night_reject.get("ok", true)) and str(night_reject.get("reason", "")) == "night", str(night_reject))
@@ -923,6 +924,7 @@ func _run_join() -> void:
 		await get_tree().process_frame
 	_mark("join_sees_host_bat_equip", saw_host_bat or str(GameState.player_runtime.get(1, {}).get("weapon", "")) in ["baseball_bat", "pistol"], str(GameState.player_runtime.get(1, {}).get("weapon", "")))
 	_mark("join_sees_host_melee_or_swing", saw_host_melee or saw_host_swing or saw_host_bat, "melee=%s swing=%s" % [saw_host_melee, saw_host_swing])
+	_mark("join_sees_grenade_blast", saw_grenade_blast or GameState.has_weapon("grenade"))
 	_mark("client_sees_placed_traps", saw_traps or GameState.placed_trap_count() >= 2, "n=%s" % GameState.placed_trap_count())
 	_mark("client_sees_bear_snag", saw_snag or saw_bear_rec)
 	_mark("client_sees_wire_slow", saw_slow or saw_wire_rec or GameState.placed_traps.has("6"))

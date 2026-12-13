@@ -1405,7 +1405,7 @@ func _test_shots_pass_intact_barricade() -> void:
 	var firearms: Array = []
 	for id in Catalog.all_weapon_ids():
 		var w: WeaponData = Catalog.get_weapon(str(id))
-		if w != null and not w.is_melee:
+		if w != null and not w.is_melee and not w.is_throwable_weapon():
 			firearms.append(str(id))
 	_ok("far_shot_has_firearms", firearms.size() >= 5, str(firearms))
 	_ok("far_shot_includes_pistol", "pistol" in firearms)
