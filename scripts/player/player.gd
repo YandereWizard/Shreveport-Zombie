@@ -1502,10 +1502,7 @@ func _apply_aim_arms() -> void:
 	var ang := WeaponGrip.weapon_angle(pose, visual_aim_angle(), left, reload_progress(), _reload_frame_index(), equipped_weapon_id())
 	shoulder_pivot.rotation = SurvivorAnimationLibrary.arm_rotation_for_aim(ang)
 	shoulder_pivot.scale = Vector2(s, s)
-	arm_sprite.scale = Vector2(
-		SurvivorAnimationLibrary.ARM_OVERLAY_SCALE,
-		SurvivorAnimationLibrary.ARM_OVERLAY_SCALE
-	)
+	arm_sprite.scale = WeaponGrip.firing_arm_overlay_scale(equipped_weapon_id())
 	arm_sprite.flip_h = false
 	arm_sprite.flip_v = false
 	_apply_support_arm()

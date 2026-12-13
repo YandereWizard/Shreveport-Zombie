@@ -38,14 +38,17 @@ const SUPPORT_NONE_IDS := ["grenade", "luger_p08", "revolver", "uzi"]
 ## Rest pose (actor_scale 1): x along the barrel from the firing palm, y below.
 ## Shared forend pose; `_forend_offset` slides it per weapon so the palm
 ## lands on that gun's handguard instead of floating in the same spot.
-const SUPPORT_FOREND := Vector2(9.0, 2.6)
+const SUPPORT_FOREND := Vector2(9.0, 3.4)
 const SUPPORT_WRAP := Vector2(1.6, 4.6)
-## Bat / chainsaw: second hand further along the grip/front handle.
+## Bat: second hand further along the grip.
 const SUPPORT_MELEE := Vector2(7.0, 2.2)
-const SUPPORT_STRETCH_MIN := 0.78
+const SUPPORT_STRETCH_MIN := 0.58
 const SUPPORT_STRETCH_MAX := 1.42
-const SUPPORT_FOREND_X_MIN := 7.0
-const SUPPORT_FOREND_X_MAX := 13.5
+const SUPPORT_FOREND_X_MIN := 10.0
+const SUPPORT_FOREND_X_MAX := 38.0
+## Long-gun firing arm is foreshortened (bent elbow): fist stays near the
+## chest so the stock can sit in the shoulder instead of floating mid-arm.
+const LONG_GUN_FIRING_REACH := 0.36
 ## Pistol reload: mag-release, mag-out, mag-in, slide-rack (y below; negative = slide).
 const PISTOL_RELOAD_SUPPORT := [
 	Vector2(1.2, 8.5),
@@ -77,13 +80,28 @@ static func hand_reach_px() -> float:
 	return ARM_HAND_REACH_PX
 
 
-static func palm_local(aim_angle: float, scale: float) -> Vector2:
-	var local: Vector2 = (ARM_PALM_PX - SurvivorAnimationLibrary.ARM_PIVOT_PX) * scale
-	return local.rotated(SurvivorAnimationLibrary.arm_rotation_for_aim(aim_angle))
+static func firing_arm_reach_frac(weapon_id: String) -> float:
+	if support_style(weapon_id) == "forend":
+		return LONG_GUN_FIRING_REACH
+	return 1.0
 
 
-static func reload_hand(facing_left: bool, scale: float, shoulder: Vector2 = Vector2.ZERO) -> Vector2:
-	return reload_hand_at(0.5, facing_left, scale, shoulder, 1)
+static func firing_arm_overlay_scale(weapon_id: String) -> Vector2:
+	var overlay := SurvivorAnimationLibrary.ARM_OVERLAY_SCALE
+	return Vector2(overlay * firing_arm_reach_frac(weapon_id), overlay)
+
+
+static func palm_local(aim_angle: float, scale: float, weapon_id: String = "") -> Vector2:
+	var reach := firing_arm_reach_frac(weapon_id)
+	var rest := Vector2(
+		(ARM_PALM_PX.x - SurvivorAnimationLibrary.ARM_PIVOT_PX.x) * scale * reach,
+		(ARM_PALM_PX.y - SurvivorAnimationLibrary.ARM_PIVOT_PX.y) * scale
+	)
+	return rest.rotated(SurvivorAnimationLibrary.arm_rotation_for_aim(aim_angle))
+
+
+static func reload_hand(facing_left: bool, scale: float, shoulder: Vector2 = Vector2.ZERO, weapon_id: String = "") -> Vector2:
+	return reload_hand_at(0.5, facing_left, scale, shoulder, 1, weapon_id)
 
 
 static func reload_hand_at(
@@ -91,13 +109,14 @@ static func reload_hand_at(
 	facing_left: bool,
 	scale: float,
 	shoulder: Vector2 = Vector2.ZERO,
-	frame_index: int = -1
+	frame_index: int = -1,
+	weapon_id: String = ""
 ) -> Vector2:
 	## Reload keeps the grip on the overlay palm. The arm rotates down by
 	## `reload_dip_at`; the gun follows that palm — never a separate chest slot.
-	var ang := weapon_angle(POSE_RELOAD, PI if facing_left else 0.0, facing_left, progress, frame_index, "")
+	var ang := weapon_angle(POSE_RELOAD, PI if facing_left else 0.0, facing_left, progress, frame_index, weapon_id)
 	if shoulder != Vector2.ZERO:
-		return shoulder + palm_local(ang, scale)
+		return shoulder + palm_local(ang, scale, weapon_id)
 	return fallback_hand(facing_left, scale)
 
 
@@ -168,7 +187,7 @@ static func hand_local(
 	var ang := weapon_angle(pose, aim_angle, facing_left, progress, frame_index, weapon_id)
 	var bob := locomotion_bob(walk_phase, scale) if pose == POSE_AIM else Vector2.ZERO
 	if shoulder != Vector2.ZERO:
-		return shoulder + palm_local(ang, scale) + bob
+		return shoulder + palm_local(ang, scale, weapon_id) + bob
 	return fallback_hand(facing_left, scale) + bob
 
 
@@ -185,7 +204,7 @@ static func support_style(weapon_id: String) -> String:
 		return "none"
 	if id == "pistol":
 		return "wrap"
-	if id in ["baseball_bat", "chainsaw"] or id.contains("bat") or id.contains("saw"):
+	if id == "baseball_bat" or (id.contains("bat") and not id.contains("saw")):
 		return "melee"
 	return "forend"
 
@@ -213,15 +232,17 @@ static func _forend_offset(weapon_id: String) -> Vector2:
 	var frac := 0.34
 	match weapon_id.to_lower():
 		"shotgun", "double_barrel", "double_barrel_reload":
-			frac = 0.42
+			frac = 0.48
 		"mp5":
-			frac = 0.28
+			frac = 0.38
 		"crossbow":
-			frac = 0.30
-		"m14", "mosin_nagant", "hunting_rifle":
 			frac = 0.36
+		"m14", "mosin_nagant", "hunting_rifle":
+			frac = 0.44
 		"assault_rifle":
-			frac = 0.40
+			frac = 0.46
+		"chainsaw", "chainsaw_buzz":
+			frac = 0.42
 	return Vector2(clampf(along * frac, SUPPORT_FOREND_X_MIN, SUPPORT_FOREND_X_MAX), SUPPORT_FOREND.y)
 
 

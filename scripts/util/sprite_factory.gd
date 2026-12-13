@@ -121,16 +121,16 @@ static var _pistol_spec_cache: Dictionary = {}
 ## `on_screen_length` is the drawn width in world pixels next to Caleb.
 const PISTOL_ON_SCREEN_MIN := 26.0
 const PISTOL_ON_SCREEN_MAX := 34.0
-const RIFLE_ON_SCREEN_MIN := 36.0
-const RIFLE_ON_SCREEN_MAX := 46.0
+const RIFLE_ON_SCREEN_MIN := 50.0
+const RIFLE_ON_SCREEN_MAX := 58.0
 const BAT_ON_SCREEN_MIN := 32.0
 const BAT_ON_SCREEN_MAX := 38.0
-const SHOTGUN_ON_SCREEN_MIN := 38.0
-const SHOTGUN_ON_SCREEN_MAX := 42.0
-const DOUBLE_BARREL_ON_SCREEN_MIN := 76.0
-const DOUBLE_BARREL_ON_SCREEN_MAX := 88.0
-const MP5_ON_SCREEN_MIN := 32.0
-const MP5_ON_SCREEN_MAX := 36.0
+const SHOTGUN_ON_SCREEN_MIN := 52.0
+const SHOTGUN_ON_SCREEN_MAX := 60.0
+const DOUBLE_BARREL_ON_SCREEN_MIN := 86.0
+const DOUBLE_BARREL_ON_SCREEN_MAX := 100.0
+const MP5_ON_SCREEN_MIN := 44.0
+const MP5_ON_SCREEN_MAX := 50.0
 const UZI_ON_SCREEN_MIN := 48.0
 const UZI_ON_SCREEN_MAX := 52.0
 const REVOLVER_ON_SCREEN_MIN := 20.0
@@ -141,48 +141,48 @@ const LUGER_ILLUSTRATED_PATH := "res://assets/sprites/weapons/luger_p08.png"
 const LUGER_SPEC_PATH := "res://assets/sprites/weapons/luger_p08_spec.json"
 const PISTOL_ILLUSTRATED_PATH := "res://assets/sprites/weapons/pistol.png"
 const PISTOL_SPEC_PATH := "res://assets/sprites/weapons/pistol_spec.json"
-const CHAINSAW_ON_SCREEN_MIN := 36.0
-const CHAINSAW_ON_SCREEN_MAX := 40.0
-const AR_ON_SCREEN_MIN := 36.0
-const AR_ON_SCREEN_MAX := 42.0
-const CROSSBOW_ON_SCREEN_MIN := 48.0
-const CROSSBOW_ON_SCREEN_MAX := 60.0
-const MOSIN_ON_SCREEN_MIN := 70.0
-const MOSIN_ON_SCREEN_MAX := 88.0
+const CHAINSAW_ON_SCREEN_MIN := 48.0
+const CHAINSAW_ON_SCREEN_MAX := 56.0
+const AR_ON_SCREEN_MIN := 50.0
+const AR_ON_SCREEN_MAX := 58.0
+const CROSSBOW_ON_SCREEN_MIN := 58.0
+const CROSSBOW_ON_SCREEN_MAX := 70.0
+const MOSIN_ON_SCREEN_MIN := 76.0
+const MOSIN_ON_SCREEN_MAX := 92.0
 const MOSIN_ILLUSTRATED_PATH := "res://assets/sprites/weapons/mosin_nagant.png"
-const M14_ON_SCREEN_MIN := 48.0
-const M14_ON_SCREEN_MAX := 58.0
+const M14_ON_SCREEN_MIN := 60.0
+const M14_ON_SCREEN_MAX := 72.0
 const GRENADE_ON_SCREEN_MIN := 24.0
 const GRENADE_ON_SCREEN_MAX := 30.0
 
 const WEAPON_SPEC := {
 	"pistol": {"size": Vector2i(56, 28), "grip": Vector2(12, 20), "barrel_tip": Vector2(54, 10), "on_screen_length": 30.0},
 	"luger_p08": {"size": Vector2i(487, 269), "grip": Vector2(94.0, 154.0), "barrel_tip": Vector2(480.0, 44.0), "on_screen_length": 36.0},
-	"hunting_rifle": {"size": Vector2i(108, 32), "grip": Vector2(22, 22), "barrel_tip": Vector2(104, 12), "on_screen_length": 41.0},
+	"hunting_rifle": {"size": Vector2i(108, 32), "grip": Vector2(22, 22), "barrel_tip": Vector2(104, 12), "on_screen_length": 56.0},
 	"mosin_nagant": {
 		"size": Vector2i(1218, 177),
 		"grip": Vector2(322, 108),
 		"barrel_tip": Vector2(1215, 49),
-		"on_screen_length": 78.0,
+		"on_screen_length": 82.0,
 		"match_actor_scale": true,
 		"filter": "linear",
 		"illustrated_path": MOSIN_ILLUSTRATED_PATH,
 	},
 	"revolver": {"size": Vector2i(58, 30), "grip": Vector2(10, 21), "barrel_tip": Vector2(54, 11), "on_screen_length": 21.0},
-	"shotgun": {"size": Vector2i(108, 32), "grip": Vector2(24, 22), "barrel_tip": Vector2(104, 12), "on_screen_length": 40.0},
-	"double_barrel": {"size": Vector2i(950, 361), "grip": Vector2(242, 135), "barrel_tip": Vector2(946, 33), "on_screen_length": 84.0},
-	"double_barrel_reload": {"size": Vector2i(950, 361), "grip": Vector2(242, 135), "barrel_tip": Vector2(946, 33), "on_screen_length": 84.0},
-	"mp5": {"size": Vector2i(84, 28), "grip": Vector2(22, 22), "barrel_tip": Vector2(80, 10), "on_screen_length": 34.0},
+	"shotgun": {"size": Vector2i(108, 32), "grip": Vector2(24, 22), "barrel_tip": Vector2(104, 12), "on_screen_length": 56.0},
+	"double_barrel": {"size": Vector2i(950, 361), "grip": Vector2(242, 135), "barrel_tip": Vector2(946, 33), "on_screen_length": 92.0},
+	"double_barrel_reload": {"size": Vector2i(950, 361), "grip": Vector2(242, 135), "barrel_tip": Vector2(946, 33), "on_screen_length": 92.0},
+	"mp5": {"size": Vector2i(84, 28), "grip": Vector2(22, 22), "barrel_tip": Vector2(80, 10), "on_screen_length": 46.0},
 	## High-res chroma-keyed plate (tools/extract_uzi_sprite.py). Grip sits on
 	## the pistol-grip panel; mag hangs below the palm. Drawn ~1.45× the MP5
 	## so the compact SMG has real presence in Caleb's fist at Airline Dr.
 	"uzi": {"size": Vector2i(717, 559), "grip": Vector2(197, 270), "barrel_tip": Vector2(710, 109), "on_screen_length": 50.0},
-	"assault_rifle": {"size": Vector2i(96, 30), "grip": Vector2(22, 22), "barrel_tip": Vector2(92, 11), "on_screen_length": 38.0},
-	"m14": {"size": Vector2i(1198, 230), "grip": Vector2(254, 148), "barrel_tip": Vector2(1194, 56), "on_screen_length": 54.0, "illustrated": true},
+	"assault_rifle": {"size": Vector2i(96, 30), "grip": Vector2(22, 22), "barrel_tip": Vector2(92, 11), "on_screen_length": 54.0},
+	"m14": {"size": Vector2i(1198, 230), "grip": Vector2(254, 148), "barrel_tip": Vector2(1194, 56), "on_screen_length": 64.0, "illustrated": true},
 	"baseball_bat": {"size": Vector2i(84, 24), "grip": Vector2(16, 12), "barrel_tip": Vector2(80, 12), "on_screen_length": 35.0},
-	"chainsaw": {"size": Vector2i(92, 34), "grip": Vector2(10, 22), "barrel_tip": Vector2(88, 14), "on_screen_length": 38.0},
-	"chainsaw_buzz": {"size": Vector2i(92, 34), "grip": Vector2(10, 22), "barrel_tip": Vector2(88, 14), "on_screen_length": 38.0},
-	"crossbow": {"size": Vector2i(754, 216), "grip": Vector2(252, 175), "barrel_tip": Vector2(745, 73), "on_screen_length": 56.0},
+	"chainsaw": {"size": Vector2i(92, 34), "grip": Vector2(10, 22), "barrel_tip": Vector2(88, 14), "on_screen_length": 52.0},
+	"chainsaw_buzz": {"size": Vector2i(92, 34), "grip": Vector2(10, 22), "barrel_tip": Vector2(88, 14), "on_screen_length": 52.0},
+	"crossbow": {"size": Vector2i(754, 216), "grip": Vector2(252, 175), "barrel_tip": Vector2(745, 73), "on_screen_length": 62.0},
 	"grenade": {"size": Vector2i(64, 80), "grip": Vector2(32, 58), "barrel_tip": Vector2(32, 10), "on_screen_length": 26.0},
 }
 

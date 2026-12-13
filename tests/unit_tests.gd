@@ -1213,7 +1213,7 @@ func _test_pistol_visual_and_hunting_rifle() -> void:
 	)
 	_ok(
 		"rifle_display_scale_down",
-		SpriteFactory.weapon_display_scale("hunting_rifle") < 0.50,
+		SpriteFactory.weapon_display_scale("hunting_rifle") <= 0.55,
 		"scale=%s" % SpriteFactory.weapon_display_scale("hunting_rifle")
 	)
 	_ok("rifle_aim_right_upright", player.weapon_sprite.scale.y > 0.0)
@@ -1223,7 +1223,7 @@ func _test_pistol_visual_and_hunting_rifle() -> void:
 	for other_id in ["revolver", "shotgun", "mp5", "uzi", "assault_rifle", "baseball_bat", "chainsaw"]:
 		var drawn: Vector2 = SpriteFactory.weapon_drawn_size(other_id)
 		var min_w := SpriteFactory.UZI_ON_SCREEN_MIN if other_id == "uzi" else 16.0
-		var max_w := SpriteFactory.UZI_ON_SCREEN_MAX if other_id == "uzi" else 46.0
+		var max_w := SpriteFactory.UZI_ON_SCREEN_MAX if other_id == "uzi" else 60.0
 		_ok(
 			"weapon_proportional:" + other_id,
 			drawn.x >= min_w and drawn.x <= max_w and drawn.x < caleb_h * 0.70,
@@ -1502,7 +1502,18 @@ func _test_convict_support_arm() -> void:
 	_ok("support_rifle_forend", WeaponGrip.uses_support_arm("hunting_rifle") and WeaponGrip.support_style("hunting_rifle") == "forend")
 	_ok("support_mp5_forend", WeaponGrip.uses_support_arm("mp5") and WeaponGrip.support_style("mp5") == "forend")
 	_ok("support_bat_melee", WeaponGrip.uses_support_arm("baseball_bat") and WeaponGrip.support_style("baseball_bat") == "melee")
-	_ok("support_chainsaw_melee", WeaponGrip.uses_support_arm("chainsaw") and WeaponGrip.support_style("chainsaw") == "melee")
+	_ok("support_chainsaw_forend", WeaponGrip.uses_support_arm("chainsaw") and WeaponGrip.support_style("chainsaw") == "forend")
+	_ok(
+		"long_gun_tucked_reach",
+		WeaponGrip.firing_arm_reach_frac("assault_rifle") < 0.5
+		and WeaponGrip.firing_arm_reach_frac("shotgun") < 0.5
+		and WeaponGrip.firing_arm_reach_frac("m14") < 0.5
+		and WeaponGrip.firing_arm_reach_frac("mp5") < 0.5
+		and WeaponGrip.firing_arm_reach_frac("mosin_nagant") < 0.5
+		and WeaponGrip.firing_arm_reach_frac("double_barrel") < 0.5
+		and WeaponGrip.firing_arm_reach_frac("chainsaw") < 0.5
+	)
+	_ok("pistol_full_firing_reach", WeaponGrip.firing_arm_reach_frac("pistol") > 0.95)
 	_ok("support_arm_z_behind_body", WeaponGrip.SUPPORT_ARM_Z < 0)
 	var mag_out: Vector2 = WeaponGrip.support_muzzle_local("pistol", false, 1.0, WeaponGrip.POSE_RELOAD, 0.32, 1)
 	var mag_in: Vector2 = WeaponGrip.support_muzzle_local("pistol", false, 1.0, WeaponGrip.POSE_RELOAD, 0.62, 2)
@@ -1610,7 +1621,19 @@ func _test_convict_support_arm() -> void:
 	_ok("convict_ar_support_aligned", p.is_support_arm_aligned(), "err=%s" % p.support_alignment_error())
 	var ar_hand: Vector2 = p.support_palm_local()
 	var ar_grip: Vector2 = p.grip_hand_local()
-	_ok("convict_ar_hand_forward", ar_grip.distance_to(ar_hand) > 4.0, "d=%s" % ar_grip.distance_to(ar_hand))
+	_ok("convict_ar_hand_forward", ar_grip.distance_to(ar_hand) > 8.0, "d=%s" % ar_grip.distance_to(ar_hand))
+	var ar_reach: float = ar_grip.distance_to(p._shoulder_local())
+	GameState.equip_weapon(1, "pistol")
+	p.refresh_weapon_visual()
+	p.aim_angle = PI
+	p._orient_weapon()
+	var pistol_reach: float = p.grip_hand_local().distance_to(p._shoulder_local())
+	_ok("convict_ar_grip_tucked", ar_reach < pistol_reach * 0.55, "ar=%s pistol=%s" % [ar_reach, pistol_reach])
+	GameState.unlock_weapon("assault_rifle")
+	GameState.equip_weapon(1, "assault_rifle")
+	p.refresh_weapon_visual()
+	p.aim_angle = PI
+	p._orient_weapon()
 	GameState.unlock_weapon("shotgun")
 	GameState.equip_weapon(1, "shotgun")
 	p.refresh_weapon_visual()
@@ -1736,7 +1759,15 @@ func _test_shots_pass_intact_barricade() -> void:
 		if z == null:
 			_ok("far_shot_zombie:" + id, false, "missing zombie")
 			continue
-		z.global_position = Vector2(BarricadeSystem.BARRICADE_X - 140.0, lane_y)
+		## Stay past the intact wall, but inside this gun's max_range so a
+		## short porch 12-gauge is not asked to snipe from the back lawn.
+		var past_wall := 140.0
+		var want_x: float = BarricadeSystem.BARRICADE_X - past_wall
+		var origin_x: float = player.global_position.x
+		if origin_x - want_x > w.max_range * 0.98:
+			want_x = origin_x - w.max_range * 0.98
+		want_x = minf(want_x, BarricadeSystem.BARRICADE_X - 48.0)
+		z.global_position = Vector2(want_x, lane_y)
 		z.velocity = Vector2.ZERO
 		z.hp = 400.0
 		z.helmet_hp = 0.0
@@ -8280,7 +8311,8 @@ func _test_crossbow() -> void:
 	)
 	_ok(
 		"crossbow_two_hand_px",
-		player.weapon_on_screen_length() >= 48.0 and player.weapon_on_screen_length() <= 62.0,
+		player.weapon_on_screen_length() >= SpriteFactory.CROSSBOW_ON_SCREEN_MIN
+		and player.weapon_on_screen_length() <= SpriteFactory.CROSSBOW_ON_SCREEN_MAX,
 		"px=%s" % player.weapon_on_screen_length()
 	)
 	var lay: Dictionary = BarricadeSystem.layout_for("residential", "front")
@@ -11248,7 +11280,7 @@ func _test_gun_to_hand_all_states() -> void:
 					and absf(angle_difference(p.shoulder_pivot.rotation, SurvivorAnimationLibrary.arm_rotation_for_aim(p.muzzle.rotation))) < 0.08,
 					"arm=%s gun=%s" % [p.shoulder_pivot.rotation if p.shoulder_pivot else 0.0, p.muzzle.rotation if p.muzzle else 0.0]
 				)
-				var glued: Vector2 = p._shoulder_local() + WeaponGrip.palm_local(p.muzzle.rotation, p._palm_scale())
+				var glued: Vector2 = p._shoulder_local() + WeaponGrip.palm_local(p.muzzle.rotation, p._palm_scale(), str(wid))
 				_ok(
 					"reload_glued_to_palm_p%s_%s" % [str(int(step * 100.0)), wid],
 					p.muzzle != null and p.muzzle.position.distance_to(glued) < 3.5,
@@ -11263,7 +11295,7 @@ func _test_gun_to_hand_all_states() -> void:
 			p.reload_left = dur * 0.45
 			p._update_anim(0.0)
 			p._orient_weapon()
-			var glued_r: Vector2 = p._shoulder_local() + WeaponGrip.palm_local(p.muzzle.rotation, p._palm_scale())
+			var glued_r: Vector2 = p._shoulder_local() + WeaponGrip.palm_local(p.muzzle.rotation, p._palm_scale(), str(wid))
 			_ok(
 				"reload_glued_right_%s" % wid,
 				p.muzzle != null and p.muzzle.position.distance_to(glued_r) < 3.5,
