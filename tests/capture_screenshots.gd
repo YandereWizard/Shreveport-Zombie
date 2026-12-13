@@ -4277,3 +4277,527 @@ func _shot_scene(path: String, filename: String, select_id: String = "") -> void
 	await _save_shot(filename)
 	n.queue_free()
 	await get_tree().process_frame
+
+
+func capture_grass_field_shots(args: PackedStringArray) -> void:
+	var i := args.find("--out")
+	if i >= 0 and i + 1 < args.size():
+		out_dir = args[i + 1]
+	DirAccess.make_dir_recursive_absolute(out_dir)
+	GameState.test_mode = true
+	if "--only-wall" in args:
+		await _shot_grass_field_wide_wave()
+		await _shot_grass_field_barrier()
+		await _shot_grass_field_barrier_near()
+		print("GRASS FIELD WALL SHOTS written to ", out_dir)
+		get_tree().quit(0)
+		return
+	await _shot_grass_field_lineup()
+	await _shot_grass_field_wide_wave()
+	await _shot_grass_field_barrier()
+	await _shot_grass_field_barrier_near()
+	await _shot_grass_field_convict_weapon("pistol", "grass_field_convict_pistol_closeup.png")
+	await _shot_grass_field_convict_weapon("hunting_rifle", "grass_field_convict_rifle_closeup.png")
+	await _shot_grass_field_convict_weapon("shotgun", "grass_field_convict_shotgun_closeup.png")
+	await _shot_grass_field_traps()
+	await _shot_grass_field_hud()
+	await _shot_grass_field_menu()
+	_write_grass_field_metrics()
+	print("GRASS FIELD SCREENSHOTS written to ", out_dir)
+	if "--capture-grass-field" in args:
+		get_tree().quit(0)
+
+
+func _grass_field_night() -> Node:
+	GameState.reset_run_economy()
+	GameState.test_mode = true
+	GameState.location_id = "grass_field"
+	GameState.night_index = 1
+	GameState.ensure_player(1, "convict")
+	GameState._init_barricades_for_location()
+	GameState.set_phase(GameState.Phase.NIGHT, "night")
+	var night: Node = load("res://scenes/world/night_defense.tscn").instantiate()
+	add_child(night)
+	return night
+
+
+func _grass_field_hide_world_labels(night: Node) -> void:
+	for n in night.get_tree().get_nodes_in_group("map_built"):
+		if n is Label:
+			n.visible = false
+
+
+func _grass_field_wall(night: Node) -> Node:
+	for n in night.get_tree().get_nodes_in_group("barricades"):
+		if night.is_ancestor_of(n):
+			return n
+	return null
+
+
+func _grass_field_player(night: Node) -> Node:
+	for n in night.get_tree().get_nodes_in_group("players"):
+		return n
+	return null
+
+
+func _grass_field_apply_cam(night: Node, look: Vector2 = Vector2.ZERO, zoom: float = -1.0) -> void:
+	var cam: Camera2D = night.get_node_or_null("Camera2D")
+	if cam == null:
+		return
+	var loc: LocationData = Catalog.get_location("grass_field")
+	if look == Vector2.ZERO and loc:
+		look = loc.resolved_camera_center()
+	if zoom < 0.0 and loc:
+		zoom = loc.resolved_camera_zoom()
+	if cam is ThreatCamera:
+		cam.set_process(false)
+	cam.position = look
+	cam.zoom = Vector2(zoom, zoom)
+	cam.enabled = true
+	cam.make_current()
+	cam.offset = Vector2.ZERO
+
+
+func _grass_field_pose_player(player: Node, weapon_id: String, pos: Vector2) -> void:
+	if player == null:
+		return
+	player.global_position = pos
+	GameState.equip_weapon(int(player.peer_id), weapon_id)
+	if player.has_method("refresh_weapon_visual"):
+		player.refresh_weapon_visual()
+	player.aim_angle = PI
+	player.facing = -1.0
+	player.test_aim_point = pos + Vector2(-120.0, -8.0)
+	if player.has_method("_sync_perspective"):
+		player._last_persp = -1.0
+		player._sync_perspective()
+	if player.has_method("_update_anim"):
+		player._update_anim(0.0)
+	if player.has_method("_orient_weapon"):
+		player._orient_weapon()
+	if player.weapon_sprite:
+		player.weapon_sprite.visible = true
+	var nametag: Node = player.get_node_or_null("NameLabel")
+	if nametag:
+		nametag.visible = false
+	DepthSort.apply(player, 2)
+
+
+func _grass_field_place_zombie(night: Node, type_id: String, lane: int, pos: Vector2, crawl: bool = false, legless: bool = false) -> Node:
+	if not night.has_method("spawn_test_zombie"):
+		return null
+	var z: Node = night.spawn_test_zombie(type_id, lane)
+	if z == null:
+		return null
+	z.global_position = pos
+	z.velocity = Vector2.ZERO
+	z.set("is_sprinter", false)
+	z.set("starts_running", false)
+	z.set("is_running", false)
+	if legless and "leg_severed" in z:
+		z.leg_severed = true
+	if crawl and z.has_method("_enter_crawl"):
+		z._enter_crawl()
+	else:
+		_grass_field_force_idle(z)
+	## Face the wall (east). Default idle faces left, which puts the body
+	## west of the feet and opens a fake gap in front of the bags.
+	if "anim_sm" in z and z.anim_sm and z.anim_sm.has_method("set_facing_x"):
+		z.anim_sm.set_facing_x(1.0)
+		if z.anim_sm.has_method("tick"):
+			z.anim_sm.tick(0.016)
+	if z.has_method("_sync_perspective"):
+		z._last_persp = -1.0
+		z._sync_perspective()
+	if z.has_method("_update_anim"):
+		z._update_anim(0.016)
+	if z.has_method("_refresh_wounded_sprite"):
+		z._refresh_wounded_sprite()
+	var nametag: Node = z.get_node_or_null("NameLabel")
+	if nametag:
+		nametag.visible = false
+	DepthSort.apply(z)
+	return z
+
+
+func _grass_field_force_idle(node: Node) -> void:
+	if node == null:
+		return
+	if node is CharacterBody2D:
+		(node as CharacterBody2D).velocity = Vector2.ZERO
+		node.set_physics_process(false)
+	if "anim_sm" in node and node.anim_sm:
+		if node.anim_sm.has_method("set_moving"):
+			node.anim_sm.set_moving(false)
+		if node.anim_sm.has_method("set_running"):
+			node.anim_sm.set_running(false)
+		if node.anim_sm.has_method("set_crawling"):
+			node.anim_sm.set_crawling(false)
+		if "state" in node.anim_sm:
+			node.anim_sm.state = "idle"
+		if node.anim_sm.has_method("tick"):
+			node.anim_sm.tick(0.016)
+	if "sprite" in node and node.sprite and node.sprite.sprite_frames:
+		if node.sprite.sprite_frames.has_animation("idle"):
+			node.sprite.play("idle")
+			node.sprite.frame = 0
+	node.set_process(false)
+
+
+func _shot_grass_field_lineup() -> void:
+	var night: Node = _grass_field_night()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_hide_night_chrome(night)
+	var hud: Node = night.get_node_or_null("HUD")
+	if hud:
+		hud.visible = false
+	var loc: LocationData = Catalog.get_location("grass_field")
+	var y: float = 0.5 * (loc.walkable_min_y + loc.walkable_max_y)
+	var player: Node = _grass_field_player(night)
+	for b in night.get_tree().get_nodes_in_group("barricades"):
+		b.visible = false
+	_grass_field_pose_player(player, "pistol", Vector2(590.0, y))
+	_grass_field_force_idle(player)
+	var ptag: Node = player.get_node_or_null("NameLabel") if player else null
+	if ptag:
+		ptag.visible = true
+		ptag.text = "Convict"
+	var npc_root: Node = night.get_node_or_null("Entities/Survivors")
+	if npc_root == null:
+		npc_root = night
+	var x := 700.0
+	for sid in ["mike", "dee", "roland"]:
+		var npc: Node = load("res://scenes/entities/survivor_npc.tscn").instantiate()
+		npc.name = "Lineup_%s" % sid
+		npc.survivor_id = sid
+		npc_root.add_child(npc, true)
+		npc.global_position = Vector2(x, y)
+		if npc.has_method("_sync_perspective"):
+			npc._last_persp = -1.0
+			npc._sync_perspective()
+		_grass_field_force_idle(npc)
+		var nametag: Node = npc.get_node_or_null("NameLabel")
+		if nametag:
+			nametag.visible = true
+		x += 100.0
+	_grass_field_place_zombie(night, "standard", 2, Vector2(x + 8.0, y))
+	x += 118.0
+	_grass_field_place_zombie(night, "fat", 2, Vector2(x, y))
+	x += 140.0
+	## Dog south of the crawler so depth-sort puts it in front.
+	_grass_field_place_zombie(night, "zombie_dog", 2, Vector2(x, y + 18.0))
+	x += 150.0
+	_grass_field_place_zombie(night, "standard", 2, Vector2(x, y - 4.0), true, false)
+	## Same gameplay zoom as night defense so scale reads as in-play.
+	_grass_field_apply_cam(night, Vector2(960.0, y - 24.0), loc.resolved_camera_zoom() if loc else 1.35)
+	await get_tree().process_frame
+	await get_tree().create_timer(0.2).timeout
+	await _save_shot("grass_field_actor_lineup.png")
+	night.queue_free()
+	await get_tree().process_frame
+
+
+func _shot_grass_field_wide_wave() -> void:
+	var night: Node = _grass_field_night()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var loc: LocationData = Catalog.get_location("grass_field")
+	var lay: Dictionary = BarricadeSystem.layout_for("grass_field", "front")
+	var hud: Node = night.get_node_or_null("HUD")
+	if hud:
+		hud.visible = true
+		if hud.has_method("bind"):
+			hud.bind()
+	var pause: Node = night.get_node_or_null("PauseMenu")
+	if pause:
+		pause.visible = false
+	_grass_field_hide_world_labels(night)
+	var player: Node = _grass_field_player(night)
+	var py: float = BarricadeSystem.section_center_y(2, float(lay.top), float(lay.section_h))
+	_grass_field_pose_player(player, "pistol", Vector2(loc.defense_spawn_x(), py))
+	var y0: float = BarricadeSystem.section_center_y(0, float(lay.top), float(lay.section_h))
+	var y1: float = BarricadeSystem.section_center_y(1, float(lay.top), float(lay.section_h))
+	var y2: float = BarricadeSystem.section_center_y(2, float(lay.top), float(lay.section_h))
+	var y3: float = BarricadeSystem.section_center_y(3, float(lay.top), float(lay.section_h))
+	var y4: float = BarricadeSystem.section_center_y(4, float(lay.top), float(lay.section_h))
+	var y5: float = BarricadeSystem.section_center_y(5, float(lay.top), float(lay.section_h))
+	_grass_field_place_zombie(night, "standard", 0, Vector2(280.0, y0))
+	var wall_n: Node = _grass_field_wall(night)
+	var cover1: float = wall_n.side_cover_x(1) if wall_n and wall_n.has_method("side_cover_x") else loc.barricade_x
+	_grass_field_place_zombie(night, "hoodie_skinny", 1, Vector2(cover1, y1))
+	## West of this lane's face, in open grass, so the HP bar is not on a bag.
+	var face2: float = loc.barricade_x + loc.side_lane_offset(2) - BarricadeSystem.SECTION_WIDTH * 0.5
+	_grass_field_place_zombie(night, "zombie_dog", 2, Vector2(face2 - 150.0, y2))
+	_grass_field_place_zombie(night, "standard", 3, Vector2(560.0, y3), true, false)
+	_grass_field_place_zombie(night, "standard", 4, Vector2(340.0, y4), true, true)
+	_grass_field_place_zombie(night, "fat", 5, Vector2(500.0, y5))
+	if player:
+		## PR #65 skinny gib — proportional jeans, planted in open grass
+		## next to the legless crawler (west of the sandbag column).
+		var gib: Node = ZombieLegGib.spawn(player, Vector2(590.0, y4), Vector2.ZERO, 0.0, y4, "skinny")
+		if gib:
+			gib.z_index = 80
+			if gib.has_method("_rest_on_ground"):
+				gib._rest_on_ground()
+			gib.global_position = Vector2(590.0, y4)
+			gib.rotation = 0.0
+			var gspr: Sprite2D = gib.get_node_or_null("Sprite")
+			if gspr:
+				gspr.rotation = 0.0
+			gib.set_process(false)
+	var splatter_host: Node = _grass_field_place_zombie(night, "hoodie_skinny", 1, Vector2(200.0, y1))
+	if splatter_host and splatter_host.has_method("display_standing_height"):
+		HeadshotSplatter.spawn_on(splatter_host, Vector2(8.0, -splatter_host.display_standing_height() * 0.82), Vector2(-1.0, -0.15))
+	_grass_field_apply_cam(night)
+	await get_tree().process_frame
+	await get_tree().create_timer(0.18).timeout
+	await _save_shot("grass_field_wide_wave.png")
+	night.queue_free()
+	await get_tree().process_frame
+
+
+func _shot_grass_field_barrier() -> void:
+	var night: Node = _grass_field_night()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_hide_night_chrome(night)
+	var hud: Node = night.get_node_or_null("HUD")
+	if hud:
+		hud.visible = true
+		if hud.has_method("bind"):
+			hud.bind()
+	var pause: Node = night.get_node_or_null("PauseMenu")
+	if pause:
+		pause.visible = false
+	var loc: LocationData = Catalog.get_location("grass_field")
+	var lay: Dictionary = BarricadeSystem.layout_for("grass_field", "front")
+	var lane := 2
+	var y: float = BarricadeSystem.section_center_y(lane, float(lay.top), float(lay.section_h))
+	var player: Node = _grass_field_player(night)
+	_grass_field_pose_player(player, "pistol", Vector2(loc.defense_spawn_x() + 36.0, y))
+	_grass_field_hide_world_labels(night)
+	## Inside this lane's stack so the bags cover the zombie to the hip.
+	var wall_n: Node = _grass_field_wall(night)
+	var stop_x: float = wall_n.side_cover_x(lane) if wall_n and wall_n.has_method("side_cover_x") else loc.barricade_x
+	var z: Node = _grass_field_place_zombie(night, "standard", lane, Vector2(stop_x, y))
+	if z:
+		z.velocity = Vector2.ZERO
+	## Gameplay camera — not a closeup pan — so the wall reads at rest zoom.
+	_grass_field_apply_cam(night)
+	await get_tree().process_frame
+	await get_tree().create_timer(0.16).timeout
+	await _save_shot("grass_field_barrier_after.png")
+	night.queue_free()
+	await get_tree().process_frame
+
+
+func _shot_grass_field_barrier_near() -> void:
+	## Near-end bags at 2× gameplay zoom, so pixel edges can be checked.
+	var night: Node = _grass_field_night()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_hide_night_chrome(night)
+	var hud: Node = night.get_node_or_null("HUD")
+	if hud:
+		hud.visible = false
+	var pause: Node = night.get_node_or_null("PauseMenu")
+	if pause:
+		pause.visible = false
+	var loc: LocationData = Catalog.get_location("grass_field")
+	var lay: Dictionary = BarricadeSystem.layout_for("grass_field", "front")
+	var lane := 5
+	var y: float = BarricadeSystem.section_center_y(lane, float(lay.top), float(lay.section_h))
+	var player: Node = _grass_field_player(night)
+	_grass_field_pose_player(player, "pistol", Vector2(loc.defense_spawn_x() + 36.0, y))
+	_grass_field_hide_world_labels(night)
+	var face: float = loc.barricade_x + loc.side_lane_offset(lane) - BarricadeSystem.SECTION_WIDTH * 0.5
+	var look := Vector2(face + 70.0, y - 36.0)
+	_grass_field_apply_cam(night, look, loc.resolved_camera_zoom() * 2.0)
+	await get_tree().process_frame
+	await get_tree().create_timer(0.16).timeout
+	await _save_shot("grass_field_barrier_near_2x.png")
+	night.queue_free()
+	await get_tree().process_frame
+
+
+func _shot_grass_field_convict_weapon(weapon_id: String, filename: String) -> void:
+	var night: Node = _grass_field_night()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_hide_night_chrome(night)
+	var hud: Node = night.get_node_or_null("HUD")
+	if hud:
+		hud.visible = false
+	var loc: LocationData = Catalog.get_location("grass_field")
+	var lay: Dictionary = BarricadeSystem.layout_for("grass_field", "front")
+	var y: float = BarricadeSystem.section_center_y(2, float(lay.top), float(lay.section_h))
+	var player: Node = _grass_field_player(night)
+	var ppos := Vector2(loc.defense_spawn_x() - 8.0, y)
+	_grass_field_pose_player(player, weapon_id, ppos)
+	## Idle standing, same lane Y, so height vs Convict is comparable.
+	_grass_field_place_zombie(night, "standard", 2, Vector2(ppos.x - 200.0, y))
+	if player and weapon_id == "pistol":
+		player.muzzle_flash = 0.55
+		if player.has_method("_orient_weapon"):
+			player._orient_weapon()
+		var w: WeaponData = GameState.weapon_data("pistol")
+		if player.flash and w:
+			player.flash.visible = true
+			player.flash.modulate = w.tracer_color
+			var fs := w.muzzle_size * PerspectiveScale.fx_mul()
+			player.flash.scale = Vector2(fs, fs * 0.55)
+		if player.has_method("barrel_tip_global"):
+			var tip: Vector2 = player.barrel_tip_global()
+			ShootingFeel.spawn_tracer(player, tip, tip + Vector2(-220.0, -6.0), w.tracer_color if w else Color(1, 0.85, 0.4), true)
+	## Same x as gameplay so the native 1280 plate does not flash a zoom margin.
+	_grass_field_apply_cam(night, Vector2(loc.resolved_camera_center().x, ppos.y - 16.0), loc.resolved_camera_zoom())
+	await get_tree().process_frame
+	await get_tree().create_timer(0.16).timeout
+	await _save_shot(filename)
+	night.queue_free()
+	await get_tree().process_frame
+
+
+func _shot_grass_field_traps() -> void:
+	var night: Node = _grass_field_night()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	GameState.set_phase(GameState.Phase.PREP, "prep")
+	GameState.trap_inventory = {"bear_trap": 4, "barbed_wire": 4, "landmine": 4}
+	## Same row, open grass, so bear / wire / mine read against each other.
+	GameState.place_trap(4, "bear_trap")
+	GameState.place_trap(5, "barbed_wire")
+	GameState.place_trap(6, "landmine")
+	var grid: Node = night.get_node_or_null("TrapGrid")
+	if grid:
+		grid.visible = true
+		if grid.has_method("_on_traps_changed"):
+			grid._on_traps_changed()
+		var trap_hud: Node = grid.get_node_or_null("TrapHud")
+		if trap_hud:
+			trap_hud.visible = true
+	var hud: Node = night.get_node_or_null("HUD")
+	if hud:
+		hud.visible = true
+	var pause: Node = night.get_node_or_null("PauseMenu")
+	if pause:
+		pause.visible = false
+	var loc: LocationData = Catalog.get_location("grass_field")
+	var lay: Dictionary = BarricadeSystem.layout_for("grass_field", "front")
+	var player: Node = _grass_field_player(night)
+	var py: float = BarricadeSystem.section_center_y(2, float(lay.top), float(lay.section_h))
+	_grass_field_pose_player(player, "pistol", Vector2(loc.defense_spawn_x(), py))
+	## Scale reference in the lane above the trap row, not standing on a trap.
+	_grass_field_place_zombie(night, "standard", 1, Vector2(TrapSystem.cell_center(2).x, TrapSystem.cell_center(2).y))
+	var grid_hover: Node = night.get_node_or_null("TrapGrid")
+	if grid_hover:
+		grid_hover.set("hover_cell", -1)
+		if grid_hover.has_method("_update_highlights"):
+			grid_hover._update_highlights()
+	_grass_field_apply_cam(night)
+	await get_tree().process_frame
+	await get_tree().create_timer(0.16).timeout
+	await _save_shot("grass_field_traps.png")
+	night.queue_free()
+	await get_tree().process_frame
+
+
+func _shot_grass_field_hud() -> void:
+	var night: Node = _grass_field_night()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var loc: LocationData = Catalog.get_location("grass_field")
+	var lay: Dictionary = BarricadeSystem.layout_for("grass_field", "front")
+	var hud: Node = night.get_node_or_null("HUD")
+	if hud:
+		hud.visible = true
+		if hud.has_method("bind"):
+			hud.bind()
+	var pause: Node = night.get_node_or_null("PauseMenu")
+	if pause:
+		pause.visible = false
+	_grass_field_hide_world_labels(night)
+	var player: Node = _grass_field_player(night)
+	var y5: float = BarricadeSystem.section_center_y(5, float(lay.top), float(lay.section_h))
+	_grass_field_pose_player(player, "shotgun", Vector2(loc.defense_spawn_x(), y5))
+	_grass_field_place_zombie(night, "standard", 5, Vector2(760.0, y5))
+	_grass_field_place_zombie(night, "zombie_dog", 4, Vector2(680.0, BarricadeSystem.section_center_y(4, float(lay.top), float(lay.section_h))))
+	_grass_field_apply_cam(night)
+	await get_tree().process_frame
+	await get_tree().create_timer(0.16).timeout
+	await _save_shot("grass_field_hud.png")
+	night.queue_free()
+	await get_tree().process_frame
+
+
+func _shot_grass_field_menu() -> void:
+	GameState.reset_to_menu()
+	await _shot_scene("res://scenes/ui/main_menu.tscn", "grass_field_main_menu_sandbox.png")
+	GameState.pending_location_select = true
+	await _shot_scene("res://scenes/ui/location_select.tscn", "grass_field_location_select.png")
+
+
+func _write_grass_field_metrics() -> void:
+	var loc: LocationData = Catalog.get_location("grass_field")
+	if loc == null:
+		return
+	var y_mid := 0.5 * (loc.walkable_min_y + loc.walkable_max_y)
+	var persp := PerspectiveScale.at_y(y_mid)
+	var human_world := ModelScale.HUMAN_STANDING_PX * loc.character_scale * persp * loc.survivor_scale
+	var skinny_world := ModelScale.HUMAN_STANDING_PX * loc.character_scale * persp * loc.zombie_scale
+	var fat_world := skinny_world * ModelScale.HEAVY_RELATIVE
+	var dog_world := ModelScale.HUMAN_STANDING_PX * loc.character_scale * persp * ModelScale.DOG_RELATIVE * loc.dog_scale
+	var human_screen := human_world * loc.camera_zoom
+	var data := {
+		"location": "grass_field",
+		"camera_zoom": loc.camera_zoom,
+		"camera_wide_zoom": loc.camera_wide_zoom,
+		"camera_center": [loc.camera_center.x, loc.camera_center.y],
+		"character_scale": loc.character_scale,
+		"survivor_scale": loc.survivor_scale,
+		"zombie_scale": loc.zombie_scale,
+		"dog_scale": loc.dog_scale,
+		"weapon_scale": loc.weapon_scale,
+		"trap_scale": loc.trap_scale,
+		"fx_scale": loc.fx_scale,
+		"overlay_scale": loc.overlay_scale,
+		"gib_scale": loc.gib_scale,
+		"barrier_scale": loc.barrier_scale,
+		"barrier_side_view": loc.barrier_side_view,
+		"weave_amp": loc.weave_amp,
+		"spawn_jitter": [loc.spawn_jitter.x, loc.spawn_jitter.y],
+		"wall_stagger_px": loc.wall_stagger_px,
+		"trap_origin": [loc.trap_origin.x, loc.trap_origin.y],
+		"mid_lane_y": y_mid,
+		"perspective": persp,
+		"human_m": 1.8,
+		"actors": {
+			"convict": {"world_px": human_world, "screen_px": human_screen, "screen_frac": human_screen / 720.0, "m": 1.8},
+			"skinny": {"world_px": skinny_world, "screen_px": skinny_world * loc.camera_zoom, "m": 1.8 * loc.zombie_scale / loc.survivor_scale},
+			"fat": {"world_px": fat_world, "screen_px": fat_world * loc.camera_zoom, "m": 1.8 * ModelScale.HEAVY_RELATIVE * loc.zombie_scale / loc.survivor_scale},
+			"zombie_dog": {"world_px": dog_world, "screen_px": dog_world * loc.camera_zoom, "m": 1.8 * ModelScale.DOG_RELATIVE * loc.dog_scale / loc.survivor_scale},
+		},
+		"weapons_display_px": {
+			"pistol": SpriteFactory.weapon_on_screen_length("pistol") * loc.character_scale * persp * loc.survivor_scale * loc.weapon_scale_mul("pistol") * loc.camera_zoom,
+			"hunting_rifle": SpriteFactory.weapon_on_screen_length("hunting_rifle") * loc.character_scale * persp * loc.survivor_scale * loc.weapon_scale_mul("hunting_rifle") * loc.camera_zoom,
+			"shotgun": SpriteFactory.weapon_on_screen_length("shotgun") * loc.character_scale * persp * loc.survivor_scale * loc.weapon_scale_mul("shotgun") * loc.camera_zoom,
+		},
+		"weapons_est_m": {
+			"pistol": 1.8 * (SpriteFactory.weapon_on_screen_length("pistol") * loc.weapon_scale_mul("pistol")) / (ModelScale.HUMAN_STANDING_PX),
+			"hunting_rifle": 1.8 * (SpriteFactory.weapon_on_screen_length("hunting_rifle") * loc.weapon_scale_mul("hunting_rifle")) / (ModelScale.HUMAN_STANDING_PX),
+			"shotgun": 1.8 * (SpriteFactory.weapon_on_screen_length("shotgun") * loc.weapon_scale_mul("shotgun")) / (ModelScale.HUMAN_STANDING_PX),
+		},
+		"traps_est_m": {
+			"bear_trap": 1.8 * (56.0 * TrapSystem.DISPLAY_SCALE * loc.trap_scale_mul("bear_trap")) / ModelScale.HUMAN_STANDING_PX,
+			"landmine": 1.8 * (36.0 * TrapSystem.DISPLAY_SCALE * loc.trap_scale_mul("landmine")) / ModelScale.HUMAN_STANDING_PX,
+			"barbed_wire": 1.8 * (56.0 * TrapSystem.DISPLAY_SCALE * loc.trap_scale_mul("barbed_wire")) / ModelScale.HUMAN_STANDING_PX,
+		},
+	}
+	var dest := out_dir.path_join("grass_field_scale_metrics.json")
+	var f := FileAccess.open(dest, FileAccess.WRITE)
+	if f:
+		f.store_string(JSON.stringify(data, "\t"))
+		f.close()
+		print("saved ", dest)
+

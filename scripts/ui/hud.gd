@@ -64,6 +64,7 @@ func bind() -> void:
 	bar_label.name = "BarricadeLabel"
 	night_label = ThemeUtil.label(root, "Night 1  •  Highland", Vector2(24, 16), 16, ThemeUtil.AMBER)
 	night_label.name = "NightLabel"
+	_apply_night_title_chip(root)
 	dialogue_label = ThemeUtil.label(root, "", Vector2(24, 48), 15, Color(0.85, 0.78, 0.62))
 	dialogue_label.name = "DialogueLabel"
 	radio_panel = ThemeUtil.panel(root, "RadioPanel", Vector2(840, 16), Vector2(420, 120))
@@ -116,6 +117,7 @@ func bind() -> void:
 	auto_fire_button.add_theme_font_size_override("font_size", 18)
 	auto_fire_button.pressed.connect(_on_auto_fire_pressed)
 	_refresh_auto_fire_button()
+	_apply_location_hud_lift(root)
 
 
 func _process(_d: float) -> void:
@@ -127,8 +129,9 @@ func _process(_d: float) -> void:
 	var w: WeaponData = GameState.effective_weapon(str(rt.get("weapon", "pistol")))
 	if w:
 		ammo_label.text = ammo_readout(w, rt)
-		weapon_label.text = w.description
-		weapon_label.size = Vector2(320, 72)
+		if weapon_label and weapon_label.visible:
+			weapon_label.text = w.description
+			weapon_label.size = Vector2(320, 72)
 		_refresh_mag_bar(w, rt)
 	_refresh_uzi_upgrades(w)
 	_refresh_auto_fire_button()
@@ -141,18 +144,19 @@ func _process(_d: float) -> void:
 		survived % 60,
 		GameState.xp_total,
 	]
-	var bids: Array = GameState.barricades.keys()
-	if bids.size() > 0:
-		var parts: Array = []
-		for b in bids:
-			var bid := str(b)
-			var segs: Array = []
-			for i in range(BarricadeSystem.SECTION_COUNT):
-				segs.append("%d" % int(GameState.barricade_section_hp(bid, i)))
-			var gap := GameState.barricade_gap_index(bid)
-			var gap_txt := " GAP%d" % (gap + 1) if gap >= 0 else ""
-			parts.append("%s [%s]%s" % [bid, " ".join(segs), gap_txt])
-		bar_label.text = "  |  ".join(parts)
+	if bar_label and bar_label.visible:
+		var bids: Array = GameState.barricades.keys()
+		if bids.size() > 0:
+			var parts: Array = []
+			for b in bids:
+				var bid := str(b)
+				var segs: Array = []
+				for i in range(BarricadeSystem.SECTION_COUNT):
+					segs.append("%d" % int(GameState.barricade_section_hp(bid, i)))
+				var gap := GameState.barricade_gap_index(bid)
+				var gap_txt := " GAP%d" % (gap + 1) if gap >= 0 else ""
+				parts.append("%s [%s]%s" % [bid, " ".join(segs), gap_txt])
+			bar_label.text = "  |  ".join(parts)
 
 
 func ammo_readout(w: WeaponData, rt: Dictionary) -> String:
@@ -234,6 +238,45 @@ func _label_uzi_path(btn: Button, path: String, ranks: Dictionary) -> void:
 	else:
 		btn.text = "%s %d/2" % [short, cur]
 		btn.disabled = true
+
+
+func _apply_night_title_chip(root: Control) -> void:
+	## Dark plate behind the night title so actors cannot eat the readout
+	## after the trap strip collapses.
+	var loc: LocationData = Catalog.get_location(str(GameState.location_id)) if Catalog and GameState else null
+	if loc == null or not loc.hide_trap_hud_at_night or root == null or night_label == null:
+		return
+	var bg := ColorRect.new()
+	bg.name = "NightLabelBg"
+	bg.position = Vector2(12, 8)
+	bg.size = Vector2(640, 30)
+	bg.color = Color(0.04, 0.05, 0.03, 0.82)
+	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(bg)
+	root.move_child(bg, night_label.get_index())
+
+
+func _apply_location_hud_lift(root: Control) -> void:
+	var loc: LocationData = Catalog.get_location(str(GameState.location_id)) if Catalog and GameState else null
+	if loc and loc.hide_weapon_flavor and weapon_label:
+		weapon_label.visible = false
+		weapon_label.text = ""
+	if loc and loc.hide_weapon_flavor and bar_label:
+		bar_label.visible = false
+		bar_label.text = ""
+	if loc and auto_fire_button:
+		if loc.hud_auto_fire_x > 8.0:
+			auto_fire_button.position.x = loc.hud_auto_fire_x
+		if loc.hud_auto_fire_y > 8.0:
+			auto_fire_button.position.y = loc.hud_auto_fire_y
+	var lift := loc.hud_lift_px if loc else 0.0
+	if lift <= 0.01 or root == null:
+		return
+	for child in root.get_children():
+		if child is Control:
+			var c: Control = child
+			if c.position.y >= 490.0:
+				c.position.y -= lift
 
 
 func _equip_btn(root: Control, label: String, node_name: String, pos: Vector2, weapon_id: String) -> Button:

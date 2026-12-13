@@ -98,7 +98,10 @@ func _build_hud() -> void:
 	## onto the dark oak/moss instead of the water band.
 	var hud_x := 16.0
 	var hud_y := 268.0
-	if GameState and str(GameState.location_id) == "casino":
+	var loc: LocationData = Catalog.get_location(str(GameState.location_id)) if Catalog and GameState else null
+	if loc and loc.trap_hud_y > 0.0:
+		hud_y = loc.trap_hud_y
+	elif GameState and str(GameState.location_id) == "casino":
 		hud_y = 72.0
 	var title := ThemeUtil.label(root, "TRAPS  (street grid)", Vector2(hud_x, hud_y), 13, ThemeUtil.AMBER)
 	title.name = "TrapHudTitle"
@@ -136,7 +139,16 @@ func _on_phase(_name: String = "") -> void:
 	queue_redraw()
 
 
+func _trap_hud_should_show() -> bool:
+	var loc: LocationData = Catalog.get_location(str(GameState.location_id)) if Catalog and GameState else null
+	if loc and loc.hide_trap_hud_at_night and not GameState.can_place_traps_now():
+		return false
+	return true
+
+
 func _refresh_hud() -> void:
+	if hud_layer:
+		hud_layer.visible = _trap_hud_should_show()
 	var enabled := GameState.can_place_traps_now()
 	if bear_btn:
 		bear_btn.text = _btn_text(TrapSystem.BEAR_TRAP)

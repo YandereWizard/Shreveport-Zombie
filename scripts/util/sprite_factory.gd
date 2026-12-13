@@ -370,7 +370,7 @@ static func weapon_overlay_scale(id: String, actor_scale: float = 1.0) -> float:
 	## Guns follow the actor (body) scale, not ARM_OVERLAY_SCALE. The sleeve
 	## is a thinner human-arm overlay; the pistol must stay readable at
 	## Airline Dr. 2.28×. Spec on-screen length stays identity for tests.
-	return weapon_display_scale(id) * maxf(actor_scale, 0.01)
+	return weapon_display_scale(id) * maxf(actor_scale, 0.01) * PerspectiveScale.weapon_mul(id)
 
 
 static func illustrated_visual_id(weapon_id: String, pose: String) -> String:

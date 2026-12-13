@@ -26,7 +26,9 @@ func _ensure_map_depth(loc: LocationData) -> void:
 	## .tres files written before the Last Stand fields existed still load
 	## with empty paths / default walkable rects. Fill the stack whenever
 	## any required plate or bound is missing.
-	var missing_paths := loc.far_bg_path == "" or loc.ground_path == "" or loc.structure_path == ""
+	## Sandbox maps (Grass Field) have no building plate on purpose.
+	var missing_structure := loc.structure_path == "" and not loc.sandbox
+	var missing_paths := loc.far_bg_path == "" or loc.ground_path == "" or missing_structure
 	var missing_walk := loc.walkable_max_x <= loc.walkable_min_x or loc.walkable_max_y <= loc.walkable_min_y
 	var casino_stale := loc.id == "casino" and (loc.walkable_min_y < 350.0 or loc.player_min_x > 800.0)
 	var residential_stale := loc.id == "residential" and (
@@ -40,7 +42,26 @@ func _ensure_map_depth(loc: LocationData) -> void:
 		or loc.player_min_x > 500.0
 		or not loc.barricade_ids.has("right")
 	)
-	if missing_paths or missing_walk or casino_stale or residential_stale or test_lanes_stale:
+	var grass_stale := loc.id == "grass_field" and (
+		absf(loc.camera_zoom - 1.35) > 0.01
+		or not str(loc.ground_path).contains("grass_field")
+		or loc.weave_amp < 30.0
+		or loc.survivor_scale < 1.05
+		or not loc.hide_trap_hud_at_night
+		or loc.weapon_scale.is_empty()
+		or loc.trap_scale.is_empty()
+		or loc.overlay_scale < 1.15
+		or loc.gib_scale > 0.9
+		or loc.trap_scale_mul("landmine") < 2.0
+		or loc.weapon_scale_mul("pistol") < 1.25
+		or not loc.barrier_side_view
+		or not loc.hide_weapon_flavor
+		or loc.hud_auto_fire_x < 900.0
+		or loc.spawn_lane_x_step < 20.0
+		or loc.barricade_x > 930.0
+		or loc.wall_diagonal_px < 200.0
+	)
+	if missing_paths or missing_walk or casino_stale or residential_stale or test_lanes_stale or grass_stale:
 		_apply_map_depth_defaults(loc)
 
 
@@ -89,6 +110,28 @@ func get_night(n: int) -> NightData:
 
 func get_location(id: String) -> LocationData:
 	return locations.get(id, locations.get("residential"))
+
+
+func sandbox_location_ids() -> PackedStringArray:
+	## Additive listing so parallel sandbox maps (Grass Field, Test Lanes)
+	## register independently without editing a hardcoded picker.
+	var ids: PackedStringArray = PackedStringArray()
+	for k in locations.keys():
+		var loc: LocationData = locations[k]
+		if loc and loc.sandbox:
+			ids.append(str(loc.id))
+	ids.sort()
+	return ids
+
+
+func campaign_location_ids() -> PackedStringArray:
+	var ids: PackedStringArray = PackedStringArray()
+	for k in locations.keys():
+		var loc: LocationData = locations[k]
+		if loc and not loc.sandbox:
+			ids.append(str(loc.id))
+	ids.sort()
+	return ids
 
 
 func get_barricade_kit(id: String) -> BarricadeKit:
@@ -298,6 +341,7 @@ func _build_defaults() -> void:
 	characters["big_mike"] = _chr("big_mike", "Big Mike", "Neighborhood tough", "Loud enough that the dead might actually listen. This is his street.", Color(0.28, 0.22, 0.2), Color(0.55, 0.18, 0.14), 34, 70)
 
 	locations["residential"] = _loc("residential", "Residential House", "Airline Dr. Highland porch. Zombies cross the open grassy yard below the chain-link; hold the generous right-side porch behind the illustrated wall.", PackedStringArray(["front"]), 6, 656, 1036, 1240, 1256, 388, 648, 40, 8.5, "residential", "res://assets/sprites/world/residential_scene.png", "AIRLINE DR. — SHREVEPORT  •  hold the porch wall")
+	locations["grass_field"] = _loc("grass_field", "Grass Field", "Empty dusk grass. Sandbox for camera zoom, character scale, weave, and trap framing — no buildings.", PackedStringArray(["front"]), 6, 656, 1036, 1240, 1256, 388, 648, 40, 8.5, "residential", "res://assets/sprites/world/grass_field_scene.png", "GRASS FIELD  •  scaling sandbox")
 	locations["commercial"] = _loc("commercial", "Small Commercial Property", "A boarded storefront on Line Ave. Front lot (upper) and alley (lower) — two vertical 6-segment walls.", PackedStringArray(["front", "alley"]), 6, 656, 1044, 1256, 1256, 88, 640, 40, 8.8, "residential")
 	locations["farm"] = _loc("farm", "Rural Farm", "Caddo Parish pasture at dusk. One hay-and-tire wall, six breakable bays, porch defense behind the farmhouse.", PackedStringArray(["front"]), 6, 656, 1044, 1188, 1256, 88, 640, 40, 6.0, "farm", "res://assets/sprites/world/farm_scene.png", "CADDO PARISH FARM  •  hold the hay-and-tire wall")
 	locations["casino"] = _loc("casino", "Riverfront Casino", "Shreveport riverfront valet. Eye-level Last Stand driveway, Red River and the skyline behind the railing, six breakable barricade bays at the porte-cochère.", PackedStringArray(["front"]), 6, 656, 744, 892.8, 1256, 400, 630, 40, 6.2, "casino", "res://assets/sprites/world/casino_scene.png", "RIVERFRONT CASINO — SHREVEPORT  •  hold the valet drop-off")
@@ -616,6 +660,70 @@ func _apply_map_depth_defaults(l: LocationData) -> void:
 			l.far_bg_path = "res://assets/sprites/world/neighborhood_far.png"
 			l.ground_path = "res://assets/sprites/world/neighborhood_ground.png"
 			l.structure_path = "res://assets/sprites/world/neighborhood_structure.png"
+		"grass_field":
+			## Same combat band as Airline Dr. so the sandbox measures the
+			## proposed camera/weave/trap framing without changing other maps.
+			l.sandbox = true
+			l.native_plate = true
+			l.walkable_min_x = 48.0
+			l.walkable_max_x = 980.0
+			l.walkable_min_y = 388.0
+			l.walkable_max_y = 656.0
+			l.zombie_spawn_x = 56.0
+			l.character_scale = 2.28
+			l.player_min_y = 388.0
+			l.player_max_y = 648.0
+			l.barricade_x = 904.0
+			l.wall_top = 388.0
+			l.wall_section_h = 44.0
+			l.camera_zoom = 1.35
+			l.camera_wide_zoom = 1.24
+			## 415 at 1.35 zoom keeps north heads under the title chip and
+			## south feet above the loadout bar.
+			l.camera_center = Vector2(816.0, 415.0)
+			l.weave_amp = 36.0
+			l.spawn_jitter = Vector2(80.0, 24.0)
+			l.spawn_lane_x_step = 56.0
+			l.wall_stagger_px = 0.0
+			l.wall_diagonal_px = 320.0
+			l.trap_origin = Vector2(400.0, 396.0)
+			l.trap_hud_y = 52.0
+			l.hud_lift_px = 0.0
+			l.survivor_scale = 1.06
+			l.zombie_scale = 1.00
+			l.dog_scale = 0.74
+			l.weapon_scale = {
+				"pistol": 1.32,
+				"revolver": 1.28,
+				"luger_p08": 1.18,
+				"hunting_rifle": 1.08,
+				"shotgun": 1.12,
+				"uzi": 1.12,
+				"mp5": 1.12,
+				"grenade": 1.20,
+			}
+			l.trap_scale = {
+				"bear_trap": 0.95,
+				"barbed_wire": 1.42,
+				"landmine": 2.20,
+			}
+			l.fx_scale = 1.70
+			l.overlay_scale = 1.28
+			l.gib_scale = 0.62
+			l.barrier_scale = 1.0
+			l.barrier_side_view = true
+			l.hide_weapon_flavor = true
+			l.shadow_strength = 1.75
+			l.hp_bar_gap_px = 3.0
+			l.hp_bar_min_world_y = 222.0
+			l.hud_auto_fire_x = 1008.0
+			l.hud_auto_fire_y = 668.0
+			l.hide_trap_hud_at_night = true
+			l.far_bg_path = "res://assets/sprites/world/grass_field_far.png"
+			l.ground_path = "res://assets/sprites/world/grass_field_ground.png"
+			l.structure_path = ""
+			l.scene_path = "res://assets/sprites/world/grass_field_scene.png"
+			l.map_label = "GRASS FIELD  •  scaling sandbox"
 		_:
 			l.walkable_min_x = 48.0
 			l.walkable_max_x = 980.0

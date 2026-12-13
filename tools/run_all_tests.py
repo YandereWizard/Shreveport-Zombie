@@ -233,6 +233,36 @@ def capture_screenshots() -> None:
         print("fallback art failed", e)
 
 
+def capture_grass_field() -> None:
+    print("== grass field screenshots ==")
+    ARTIFACTS.mkdir(parents=True, exist_ok=True)
+    ## Reimport so new grass_field plates exist; do not wipe .godot/imported
+    ## or sprite/audio ctex files vanish mid-capture.
+    import_project()
+    cmd = [
+        GODOT,
+        "--audio-driver",
+        "Dummy",
+        "--path",
+        str(ROOT),
+        "--quit-after",
+        "120000",
+        "--",
+        "--capture-grass-field",
+        "--out",
+        str(ARTIFACTS),
+    ]
+    xvfb = shutil.which("xvfb-run")
+    if xvfb:
+        cmd = [xvfb, "-a", "-s", "-screen 0 1280x720x24"] + cmd
+    else:
+        cmd = [GODOT, "--headless"] + cmd[1:]
+    try:
+        run(cmd, cwd=ROOT, timeout=180)
+    except Exception as e:
+        print("grass field screenshot error", e)
+
+
 def _mp_checks_ok(blob) -> bool:
     if not blob:
         return False
@@ -275,6 +305,7 @@ def main() -> int:
     run([sys.executable, str(ROOT / "tools" / "gen_art.py")], check=False)
     run([sys.executable, str(ROOT / "tools" / "gen_night_art.py")], check=False)
     run([sys.executable, str(ROOT / "tools" / "gen_residential_art.py")], check=False)
+    run([sys.executable, str(ROOT / "tools" / "gen_grass_field_art.py")], check=False)
     run([sys.executable, str(ROOT / "tools" / "build_skinny_zombie_sheet.py")], check=False)
     run([sys.executable, str(ROOT / "tools" / "extend_skinny_zombie_crawl.py")], check=False)
     run([sys.executable, str(ROOT / "tools" / "extend_skinny_zombie_headshot_death.py")], check=False)
@@ -302,6 +333,7 @@ def main() -> int:
     unit = unit_tests()
     mp = mp_tests()
     capture_screenshots()
+    capture_grass_field()
     return summarize(unit, mp)
 
 

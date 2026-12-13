@@ -79,7 +79,8 @@ func _refresh_visual() -> void:
 	if sprite == null:
 		return
 	var ps := PerspectiveScale.at_y(global_position.y)
-	sprite.scale = Vector2(TrapSystem.DISPLAY_SCALE * ps, TrapSystem.DISPLAY_SCALE * ps)
+	var ds := TrapSystem.display_scale_for(trap_type)
+	sprite.scale = Vector2(ds * ps, ds * ps)
 	sprite.texture = TrapSystem.trap_texture(trap_type, trap_state, blink_on)
 	if trap_state == TrapSystem.STATE_SPENT and trap_type != TrapSystem.BEAR_TRAP:
 		modulate = Color(0.55, 0.55, 0.55, 0.7)

@@ -3,6 +3,8 @@ extends Camera2D
 
 ## Subtle zoom-out when living zombies close on the barricade or players.
 ## Does not follow the player walking toward the house.
+## Rest / wide zoom and center are per-location so a sandbox map can frame
+## larger characters without changing Airline Dr.
 
 const BASE_ZOOM := 1.0
 const WIDE_ZOOM := 0.86
@@ -15,15 +17,39 @@ var shake_time: float = 0.0
 var shake_amp: float = 0.0
 var _rest_pos: Vector2 = Vector2.ZERO
 var base_zoom: float = BASE_ZOOM
+var wide_zoom: float = WIDE_ZOOM
 
 
 func _ready() -> void:
-	position = BarricadeSystem.CAMERA_CENTER
-	_rest_pos = position
+	apply_location_settings()
 	enabled = true
 	make_current()
 	zoom = Vector2(base_zoom, base_zoom)
 	add_to_group(SHAKE_GROUP)
+
+
+func apply_location_settings(location_id: String = "") -> void:
+	var loc: LocationData = _location(location_id)
+	if loc:
+		base_zoom = loc.resolved_camera_zoom()
+		wide_zoom = loc.resolved_camera_wide_zoom()
+		position = loc.resolved_camera_center()
+	else:
+		base_zoom = BASE_ZOOM
+		wide_zoom = WIDE_ZOOM
+		position = BarricadeSystem.CAMERA_CENTER
+	_rest_pos = position
+
+
+func _location(location_id: String = "") -> LocationData:
+	if Catalog == null:
+		return null
+	var lid := location_id
+	if lid == "" and GameState:
+		lid = str(GameState.location_id)
+	if lid == "":
+		return null
+	return Catalog.get_location(lid)
 
 
 func _process(delta: float) -> void:
@@ -55,19 +81,18 @@ static func add_shake(tree: SceneTree, amp: float = 1.0, duration: float = 0.38)
 
 
 func current_target_zoom() -> float:
-	var t := compute_target_zoom(get_tree()) if is_inside_tree() else BASE_ZOOM
-	if absf(base_zoom - BASE_ZOOM) < 0.001:
-		return t
-	return t * (base_zoom / BASE_ZOOM)
+	if not is_inside_tree():
+		return base_zoom
+	return target_zoom_for_distance(min_threat_distance(get_tree()), base_zoom, wide_zoom)
 
 
-static func target_zoom_for_distance(dist: float) -> float:
+static func target_zoom_for_distance(dist: float, base_zoom: float = BASE_ZOOM, wide_zoom: float = WIDE_ZOOM) -> float:
 	if not is_finite(dist) or dist >= FAR_DIST:
-		return BASE_ZOOM
+		return base_zoom
 	if dist <= CLOSE_DIST:
-		return WIDE_ZOOM
+		return wide_zoom
 	var u := (dist - CLOSE_DIST) / (FAR_DIST - CLOSE_DIST)
-	return lerpf(WIDE_ZOOM, BASE_ZOOM, clampf(u, 0.0, 1.0))
+	return lerpf(wide_zoom, base_zoom, clampf(u, 0.0, 1.0))
 
 
 static func min_threat_distance(tree: SceneTree) -> float:
@@ -79,7 +104,12 @@ static func min_threat_distance(tree: SceneTree) -> float:
 		if n is Node2D:
 			walls.append((n as Node2D).global_position.x)
 	if walls.is_empty():
-		walls.append(BarricadeSystem.BARRICADE_X)
+		var bx := BarricadeSystem.BARRICADE_X
+		if Catalog and GameState:
+			var loc: LocationData = Catalog.get_location(str(GameState.location_id))
+			if loc and loc.barricade_x > 1.0:
+				bx = loc.barricade_x
+		walls.append(bx)
 	var players: Array = []
 	for p in tree.get_nodes_in_group("players"):
 		if p is Node2D:
@@ -103,4 +133,11 @@ static func min_threat_distance(tree: SceneTree) -> float:
 
 
 static func compute_target_zoom(tree: SceneTree) -> float:
-	return target_zoom_for_distance(min_threat_distance(tree))
+	var base := BASE_ZOOM
+	var wide := WIDE_ZOOM
+	if Catalog and GameState:
+		var loc: LocationData = Catalog.get_location(str(GameState.location_id))
+		if loc:
+			base = loc.resolved_camera_zoom()
+			wide = loc.resolved_camera_wide_zoom()
+	return target_zoom_for_distance(min_threat_distance(tree), base, wide)

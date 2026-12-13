@@ -892,6 +892,21 @@ func select_location(id: String) -> void:
 	_sync_full()
 
 
+func launch_sandbox(id: String) -> bool:
+	## Jump straight into night defense on a sandbox map (Grass Field, etc.).
+	if Catalog == null or not Catalog.locations.has(id):
+		return false
+	reset_run_economy()
+	location_id = id
+	pending_location_select = false
+	night_index = 1
+	ensure_player(1, "convict")
+	_init_barricades_for_location()
+	location_changed.emit(id)
+	log_event("sandbox_launched", {"id": id})
+	return true
+
+
 func current_map_id() -> String:
 	return location_id
 

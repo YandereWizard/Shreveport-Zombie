@@ -210,7 +210,9 @@ static func weapon_overlay_z(weapon_id: String) -> int:
 static func palm_local(aim_angle: float, scale: float, weapon_id: String = "") -> Vector2:
 	if uses_segmented_arms(weapon_id):
 		var actor := scale / maxf(SurvivorAnimationLibrary.ARM_OVERLAY_SCALE, 0.001)
-		var along := long_gun_stock_along(weapon_id) * actor
+		## Location weapon_scale (Grass Field shotgun 1.12, etc.) grows the
+		## overlay; the trigger hand has to travel the same extra length.
+		var along := long_gun_stock_along(weapon_id) * actor * PerspectiveScale.weapon_mul(weapon_id)
 		return Vector2(-along, 0.0).rotated(SurvivorAnimationLibrary.arm_rotation_for_aim(aim_angle))
 	var rest := (ARM_PALM_PX - SurvivorAnimationLibrary.ARM_PIVOT_PX) * scale
 	return rest.rotated(SurvivorAnimationLibrary.arm_rotation_for_aim(aim_angle))
@@ -386,7 +388,7 @@ static func support_muzzle_local(
 		else:
 			idx = clampi(idx, 0, 3)
 		rest = PISTOL_RELOAD_SUPPORT[idx]
-	var s := maxf(actor_scale, 0.01)
+	var s := maxf(actor_scale, 0.01) * PerspectiveScale.weapon_mul(weapon_id)
 	var y := rest.y * s
 	if facing_left:
 		y = -y

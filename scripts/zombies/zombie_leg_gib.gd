@@ -74,7 +74,8 @@ func _build_visual() -> void:
 	spr.centered = true
 	spr.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	spr.modulate = variant_tint
-	spr.scale = Vector2.ONE * _leg_draw_scale()
+	var sc := _leg_draw_scale() * PerspectiveScale.actor_mul(type_id) * PerspectiveScale.gib_mul()
+	spr.scale = Vector2(sc, sc)
 	add_child(spr)
 
 
@@ -121,8 +122,8 @@ func _spawn_blood(impulse: Vector2) -> void:
 
 func _rest_on_ground() -> void:
 	## Origin is the sprite center while flying. Once it hits the lane,
-	## flatten the jeans and sit the bottom edge on ground_y so the prop
-	## does not hover at hip height.
+	## flatten the jeans and sit the opaque bottom on ground_y so the prop
+	## lies flat in the grass instead of hovering at an angle.
 	grounded = true
 	velocity.y = 0.0
 	angular_velocity = 0.0
@@ -131,8 +132,10 @@ func _rest_on_ground() -> void:
 	var spr: Sprite2D = get_node_or_null("Sprite")
 	if spr == null or spr.texture == null:
 		return
+	spr.rotation = 0.0
 	var th := float(spr.texture.get_height()) * absf(spr.scale.y)
-	spr.position.y = -th * 0.5
+	## Embed a couple of pixels so the hem sits in the turf, not on a hover.
+	spr.position = Vector2(0.0, -th * 0.5 + 3.0)
 
 
 func _process(delta: float) -> void:

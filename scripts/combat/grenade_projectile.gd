@@ -104,7 +104,7 @@ func _build_visual() -> void:
 	sprite.texture = SpriteFactory.weapon_texture("grenade")
 	sprite.centered = true
 	sprite.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
-	var vis := SpriteFactory.weapon_display_scale("grenade") * 1.15
+	var vis := SpriteFactory.weapon_display_scale("grenade") * 1.15 * PerspectiveScale.weapon_mul("grenade") * PerspectiveScale.fx_mul()
 	sprite.scale = Vector2(vis, vis)
 	add_child(sprite)
 	spark = Sprite2D.new()

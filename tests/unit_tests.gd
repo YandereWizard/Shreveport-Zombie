@@ -79,6 +79,7 @@ func run(args: PackedStringArray) -> void:
 	await _test_map_depth_stack()
 	await _test_airline_dr_map()
 	await _test_test_lanes_map()
+	await _test_grass_field_map()
 	await _test_survivor_defender_spacing()
 	await _test_gun_to_hand_all_states()
 	await _test_shared_weapon_groups_and_gunless_sheet()
@@ -9899,6 +9900,286 @@ func _test_test_lanes_map() -> void:
 	await get_tree().process_frame
 	GameState.location_id = "residential"
 
+func _test_grass_field_map() -> void:
+	var loc: LocationData = Catalog.get_location("grass_field")
+	_ok("grass_field_registered", loc != null and loc.id == "grass_field")
+	_ok("grass_field_sandbox", loc != null and loc.sandbox)
+	_ok("grass_field_native_plate", loc != null and loc.native_plate)
+	_ok("grass_field_in_sandbox_list", "grass_field" in Catalog.sandbox_location_ids())
+	_ok("grass_field_not_in_campaign_list", not ("grass_field" in Catalog.campaign_location_ids()))
+	_ok("grass_field_display_name", loc != null and loc.display_name == "Grass Field")
+	_ok(
+		"grass_field_ground_exists",
+		loc != null and ResourceLoader.exists(loc.ground_path) and loc.ground_path.contains("grass_field"),
+		loc.ground_path if loc else ""
+	)
+	_ok("grass_field_no_structure_plate", loc != null and loc.structure_path == "")
+	_ok("grass_field_same_character_scale", loc != null and is_equal_approx(loc.character_scale, 2.28))
+	_ok("grass_field_survivor_scale", loc != null and loc.survivor_scale > 1.04 and loc.survivor_scale < 1.20, "s=%s" % (loc.survivor_scale if loc else -1))
+	_ok("grass_field_zombie_scale", loc != null and loc.zombie_scale > 0.90 and loc.zombie_scale <= 1.05, "s=%s" % (loc.zombie_scale if loc else -1))
+	_ok("grass_field_dog_scale", loc != null and loc.dog_scale > 0.55 and loc.dog_scale < 0.85, "s=%s" % (loc.dog_scale if loc else -1))
+	_ok("grass_field_hide_trap_hud_at_night", loc != null and loc.hide_trap_hud_at_night)
+	_ok("grass_field_pistol_mul", loc != null and loc.weapon_scale_mul("pistol") > 1.25)
+	_ok("grass_field_shotgun_mul", loc != null and loc.weapon_scale_mul("shotgun") > 1.08)
+	_ok("grass_field_rifle_mul", loc != null and loc.weapon_scale_mul("hunting_rifle") > 1.04)
+	_ok("grass_field_landmine_mul", loc != null and loc.trap_scale_mul("landmine") > 2.0)
+	_ok("grass_field_overlay_scale", loc != null and loc.overlay_scale > 1.15 and loc.overlay_scale < 1.6)
+	_ok("grass_field_gib_scale", loc != null and loc.gib_scale > 0.55 and loc.gib_scale < 0.9)
+	_ok("grass_field_camera_zoom", loc != null and absf(loc.camera_zoom - 1.35) < 0.001, "z=%s" % (loc.camera_zoom if loc else -1))
+	_ok("grass_field_camera_wide", loc != null and absf(loc.camera_wide_zoom - 1.24) < 0.001)
+	_ok(
+		"grass_field_camera_center",
+		loc != null and absf(loc.camera_center.x - 816.0) < 0.5 and absf(loc.camera_center.y - 415.0) < 0.5,
+		str(loc.camera_center if loc else Vector2.ZERO)
+	)
+	_ok("grass_field_barrier_scale", loc != null and loc.barrier_scale > 0.85 and loc.barrier_scale < 1.15, "s=%s" % (loc.barrier_scale if loc else -1))
+	_ok("grass_field_barrier_side_view", loc != null and loc.barrier_side_view)
+	_ok(
+		"grass_field_side_barrier_art",
+		ResourceLoader.exists("res://assets/sprites/barricade/grass_field_side_intact.png")
+		and ResourceLoader.exists("res://assets/sprites/barricade/grass_field_side_rubble.png")
+	)
+	_ok("grass_field_hide_weapon_flavor", loc != null and loc.hide_weapon_flavor)
+	_ok("grass_field_shadow_strength", loc != null and loc.shadow_strength > 1.2 and loc.shadow_strength < 2.0)
+	_ok("grass_field_hp_bar_gap", loc != null and loc.hp_bar_gap_px >= 0.0 and loc.hp_bar_gap_px < 8.0)
+	_ok("grass_field_hud_auto_fire_x", loc != null and loc.hud_auto_fire_x > 900.0)
+	_ok("grass_field_barbed_wire_mul", loc != null and loc.trap_scale_mul("barbed_wire") > 1.30)
+	_ok("grass_field_weave_36", loc != null and is_equal_approx(loc.weave_amp, 36.0))
+	_ok("grass_field_spawn_jitter", loc != null and loc.spawn_jitter.x > 60.0 and loc.spawn_jitter.y > 18.0)
+	_ok("grass_field_spawn_lane_x_step", loc != null and loc.spawn_lane_x_step > 30.0)
+	_ok("grass_field_wall_stagger", loc != null and is_equal_approx(loc.wall_stagger_px, 0.0), "stagger=%s" % (loc.wall_stagger_px if loc else -1))
+	_ok("grass_field_wall_diagonal", loc != null and loc.wall_diagonal_px > 200.0, "d=%s" % (loc.wall_diagonal_px if loc else -1))
+	_ok("grass_field_trap_origin", loc != null and loc.trap_origin == Vector2(400.0, 396.0))
+	_ok("grass_field_trap_hud_y", loc != null and loc.trap_hud_y > 0.0 and loc.trap_hud_y < 80.0)
+	_ok("grass_field_wall_band", loc != null and loc.has_custom_wall_band() and is_equal_approx(loc.wall_top, 388.0))
+	var res: LocationData = Catalog.get_location("residential")
+	_ok("residential_camera_untouched", res != null and is_equal_approx(res.camera_zoom, 1.0) and is_equal_approx(res.camera_wide_zoom, 0.86))
+	_ok("residential_weave_untouched", res != null and is_equal_approx(res.resolved_weave_amp(), 22.0))
+	_ok("residential_not_sandbox", res != null and not res.sandbox)
+	_ok("residential_actor_scale_identity", res != null and is_equal_approx(res.survivor_scale, 1.0) and is_equal_approx(res.zombie_scale, 1.0) and is_equal_approx(res.dog_scale, 1.0))
+	_ok("residential_overlay_identity", res != null and is_equal_approx(res.overlay_scale, 1.0) and is_equal_approx(res.gib_scale, 1.0) and is_equal_approx(res.fx_scale, 1.0) and is_equal_approx(res.barrier_scale, 1.0) and not res.barrier_side_view)
+	_ok("residential_trap_hud_stays", res != null and not res.hide_trap_hud_at_night)
+	_ok("residential_flavor_stays", res != null and not res.hide_weapon_flavor)
+	_ok("residential_auto_fire_default", res != null and loc != null and is_equal_approx(res.hud_auto_fire_x, 0.0) and is_equal_approx(res.shadow_strength, 1.0))
+	_ok(
+		"residential_trap_origin_default",
+		TrapSystem.origin_for("residential") == TrapSystem.ORIGIN,
+		str(TrapSystem.origin_for("residential"))
+	)
+	_ok(
+		"grass_field_trap_origin_applied",
+		TrapSystem.origin_for("grass_field") == Vector2(400.0, 396.0)
+	)
+	var saved_loc := GameState.location_id
+	GameState.location_id = "grass_field"
+	_ok("grass_field_barrier_mul", loc != null and absf(PerspectiveScale.barrier_mul() - loc.barrier_scale) < 0.001)
+	GameState.location_id = "residential"
+	_ok("residential_barrier_mul_identity", is_equal_approx(PerspectiveScale.barrier_mul(), 1.0))
+	GameState.location_id = "grass_field"
+	_ok("grass_field_trap_cell0_in_view", TrapSystem.cell_center(0).x >= 400.0 and TrapSystem.cell_center(0).x < 500.0)
+	_ok("grass_field_trap_grid_left_of_wall", TrapSystem.grid_bounds().position.x + TrapSystem.grid_bounds().size.x < BarricadeSystem.BARRICADE_X)
+	GameState.location_id = saved_loc
+	var lay: Dictionary = BarricadeSystem.layout_for("grass_field", "front")
+	_ok("grass_field_wall_x", loc != null and is_equal_approx(float(lay.x), loc.barricade_x) and loc.barricade_x < BarricadeSystem.BARRICADE_X - 90.0, "x=%s" % float(lay.x))
+	_ok("grass_field_wall_top", is_equal_approx(float(lay.top), 388.0))
+	var amp0 := BarricadeSystem.weave_amp_for("residential")
+	var amp1 := BarricadeSystem.weave_amp_for("grass_field")
+	_ok("weave_residential_22", is_equal_approx(amp0, 22.0), "a=%s" % amp0)
+	_ok("weave_grass_36", is_equal_approx(amp1, 36.0), "a=%s" % amp1)
+	var w0 := BarricadeSystem.weave_offset(200.0, 3, amp0)
+	var w1 := BarricadeSystem.weave_offset(200.0, 3, amp1)
+	_ok("weave_grass_larger", absf(w1) > absf(w0) + 5.0, "r=%s g=%s" % [w0, w1])
+	var line := BarricadeSystem.make_line("front")
+	var wall_x := loc.barricade_x if loc else BarricadeSystem.BARRICADE_X
+	var plan0 := BarricadeSystem.plan_zombie_move(
+		Vector2(200, 520), line, wall_x, Vector2(1100, 520), 0, BarricadeSystem.PLAYABLE_BOTTOM,
+		{"location_id": "grass_field", "top": 388.0, "section_h": 44.0, "seed": 0}
+	)
+	var plan5 := BarricadeSystem.plan_zombie_move(
+		Vector2(200, 620), line, wall_x, Vector2(1100, 620), 5, BarricadeSystem.PLAYABLE_BOTTOM,
+		{"location_id": "grass_field", "top": 388.0, "section_h": 44.0, "seed": 5}
+	)
+	var lane_a := BarricadeSystem.approach_lane(200.0, wall_x, 0, line, 0)
+	var lane_b := BarricadeSystem.approach_lane(200.0, wall_x, 5, line, 5)
+	var expect0 := wall_x - BarricadeSystem.attack_standoff() + loc.side_lane_offset(lane_a)
+	var expect5 := wall_x - BarricadeSystem.attack_standoff() + loc.side_lane_offset(lane_b)
+	_ok(
+		"grass_field_approach_follows_diagonal",
+		is_equal_approx(float(plan0.target_x), expect0) and is_equal_approx(float(plan5.target_x), expect5),
+		"p0=%s expect0=%s p5=%s expect5=%s" % [plan0.target_x, expect0, plan5.target_x, expect5]
+	)
+	_ok(
+		"grass_field_diagonal_offsets",
+		loc.side_lane_offset(0) < loc.side_lane_offset(5) - 150.0,
+		"far=%s near=%s" % [loc.side_lane_offset(0), loc.side_lane_offset(5)]
+	)
+	var y_mid := 0.5 * (loc.walkable_min_y + loc.walkable_max_y)
+	var persp := PerspectiveScale.at_y(y_mid)
+	var world_h := ModelScale.HUMAN_STANDING_PX * loc.character_scale * persp * loc.survivor_scale
+	var screen_h := world_h * loc.camera_zoom
+	_ok(
+		"grass_field_human_screen_px",
+		screen_h >= 330.0 and screen_h <= 390.0,
+		"px=%s world=%s persp=%s y=%s" % [screen_h, world_h, persp, y_mid]
+	)
+	_ok(
+		"grass_field_human_screen_frac",
+		screen_h / 720.0 >= 0.46 and screen_h / 720.0 <= 0.55,
+		"frac=%s" % (screen_h / 720.0)
+	)
+	var skinny_h := ModelScale.HUMAN_STANDING_PX * loc.character_scale * persp * loc.zombie_scale
+	_ok(
+		"grass_field_convict_near_skinny",
+		absf(world_h - skinny_h) / maxf(world_h, 1.0) <= 0.22,
+		"convict=%s skinny=%s" % [world_h, skinny_h]
+	)
+	_ok("grass_field_zoom_below_clip", loc.camera_zoom <= 1.45)
+	var res_y := 0.5 * (res.walkable_min_y + res.walkable_max_y)
+	var res_h := ModelScale.HUMAN_STANDING_PX * res.character_scale * PerspectiveScale.at_y(res_y) * res.resolved_camera_zoom()
+	_ok("airline_dr_still_small_on_screen", res_h < 280.0, "px=%s" % res_h)
+	_ok("GameState.launch_sandbox", GameState.launch_sandbox("grass_field") and GameState.location_id == "grass_field")
+	var picker: Node = load("res://scenes/ui/location_select.tscn").instantiate()
+	add_child(picker)
+	await get_tree().process_frame
+	_ok("grass_field_picker_card", picker.find_child("Select_grass_field", true, false) != null)
+	_ok("grass_field_picker_keeps_residential", picker.find_child("Select_residential", true, false) != null)
+	_ok("grass_field_picker_keeps_farm", picker.find_child("Select_farm", true, false) != null)
+	picker.queue_free()
+	await get_tree().process_frame
+	var menu: Node = load("res://scenes/ui/main_menu.tscn").instantiate()
+	add_child(menu)
+	await get_tree().process_frame
+	_ok("grass_field_main_menu_btn", menu.find_child("Sandbox_grass_field", true, false) != null)
+	menu.queue_free()
+	await get_tree().process_frame
+	GameState.reset_run_economy()
+	GameState.test_mode = true
+	GameState.location_id = "grass_field"
+	GameState.night_index = 1
+	GameState.ensure_player(1, "convict")
+	GameState._init_barricades_for_location()
+	GameState.set_phase(GameState.Phase.NIGHT, "night")
+	var night: Node = load("res://scenes/world/night_defense.tscn").instantiate()
+	add_child(night)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var world: Node = night.get_node_or_null("World")
+	_ok("grass_field_world", world != null)
+	if world:
+		for nm in ["Street", "FrontLawn", "Curb", "PorchYard", "HouseFacade", "NeighborhoodBackdrop", "ForegroundStructure"]:
+			_ok("grass_field_no_stray_%s" % nm, world.get_node_or_null(nm) == null)
+		var ground: Sprite2D = world.get_node_or_null("NeighborhoodScene")
+		_ok(
+			"grass_field_ground_node",
+			ground != null and ground.texture != null and str(ground.texture.resource_path).contains("grass_field"),
+			str(ground.texture.resource_path if ground and ground.texture else "missing")
+		)
+		_ok("grass_field_native_1to1", ground != null and is_equal_approx(ground.position.x, 0.0) and is_equal_approx(ground.position.y, 0.0))
+		var far: Sprite2D = world.get_node_or_null("FarBackground")
+		_ok("grass_field_far_optional", far == null or (far.texture != null and str(far.texture.resource_path).contains("grass_field")))
+	var cam: Camera2D = night.get_node_or_null("Camera2D")
+	_ok("grass_field_cam_script", cam != null and cam is ThreatCamera)
+	if cam is ThreatCamera:
+		var tc: ThreatCamera = cam
+		_ok("grass_field_cam_base", absf(tc.base_zoom - 1.35) < 0.001, "z=%s" % tc.base_zoom)
+		_ok("grass_field_cam_wide", absf(tc.wide_zoom - 1.24) < 0.001, "z=%s" % tc.wide_zoom)
+		_ok(
+			"grass_field_cam_pos",
+			absf(tc.position.x - 816.0) < 1.0 and absf(tc.position.y - 415.0) < 1.0,
+			str(tc.position)
+		)
+		_ok("grass_field_cam_idle_rest", absf(tc.current_target_zoom() - 1.35) < 0.02, "z=%s" % tc.current_target_zoom())
+	var z: Node = night.spawn_test_zombie("standard", 2)
+	await get_tree().process_frame
+	_ok("grass_field_zombie_spawned", z != null)
+	if z:
+		_ok("grass_field_zombie_on_yard", loc.walkable_contains(z.global_position), "pos=%s" % z.global_position)
+	var bars: Array = []
+	for n in night.get_tree().get_nodes_in_group("barricades"):
+		if night.is_ancestor_of(n):
+			bars.append(n)
+	_ok("grass_field_wall_present", bars.size() >= 1)
+	if bars.size() >= 1:
+		var wall: Node2D = bars[0].get_node_or_null("SideWall") as Node2D
+		_ok("grass_field_side_wall", wall != null and wall.get_child_count() > 8, "n=%s" % (wall.get_child_count() if wall else 0))
+		var hard_bar := false
+		if wall:
+			for child in wall.get_children():
+				if child is Polygon2D and (child as Polygon2D).color.a > 0.5:
+					hard_bar = true
+		_ok("grass_field_side_no_hard_shadow", not hard_bar)
+		var level := false
+		if wall:
+			for child in wall.get_children():
+				if child is Sprite2D and absf((child as Sprite2D).rotation) < 0.001 and (child as Sprite2D).texture != null:
+					level = true
+					break
+		_ok("grass_field_side_level_sprites", level)
+		var h5: float = bars[0].side_stack_height(5)
+		var y5: float = bars[0].side_stack_ground_y(5)
+		var stand: float = ModelScale.HUMAN_STANDING_PX * loc.character_scale * PerspectiveScale.at_y(y5) * loc.survivor_scale
+		_ok("grass_field_side_hip", stand > 1.0 and absf(h5 / stand - 0.50) < 0.06, "h=%s stand=%s" % [h5, stand])
+		_ok("grass_field_side_not_tower", h5 < stand * 0.62, "h=%s stand=%s" % [h5, stand])
+		var sec0: Node2D = bars[0].get_node_or_null("Section0") as Node2D
+		var sec5: Node2D = bars[0].get_node_or_null("Section5") as Node2D
+		_ok("grass_field_side_far_west", sec0 != null and sec5 != null and sec0.position.x < sec5.position.x - 150.0, "far=%s near=%s" % [sec0.position.x if sec0 else 0, sec5.position.x if sec5 else 0])
+		_ok("grass_field_side_near_on_axis", sec5 != null and absf(sec5.position.x) < 4.0, "x=%s" % (sec5.position.x if sec5 else -1))
+		_ok(
+			"grass_field_side_left_on_collision",
+			sec0 != null and absf(sec0.position.x - loc.side_lane_offset(0)) < 2.0,
+			"holder=%s face=%s" % [sec0.position.x if sec0 else 0, loc.side_lane_offset(0)]
+		)
+	var trap_hud: Node = night.find_child("TrapHud", true, false)
+	_ok("grass_field_trap_hud_hidden_night", trap_hud == null or trap_hud.visible == false)
+	var title_bg: Node = night.find_child("NightLabelBg", true, false)
+	_ok("grass_field_night_title_chip", title_bg != null)
+	var flavor: Node = night.find_child("WeaponFlavorLabel", true, false)
+	_ok("grass_field_weapon_flavor_hidden", flavor == null or flavor.visible == false)
+	var auto_btn: Control = night.find_child("AutoFireButton", true, false)
+	_ok(
+		"grass_field_auto_fire_clear_of_wall",
+		auto_btn != null and auto_btn.position.x >= 960.0,
+		"x=%s" % (auto_btn.position.x if auto_btn else -1)
+	)
+	var saved_for_mul := GameState.location_id
+	GameState.location_id = "residential"
+	var palm_res: float = WeaponGrip.palm_local(PI, 1.0, "shotgun").length()
+	var support_res: float = WeaponGrip.support_muzzle_local("shotgun", true, 1.0).length()
+	GameState.location_id = "grass_field"
+	var palm_gf: float = WeaponGrip.palm_local(PI, 1.0, "shotgun").length()
+	var support_gf: float = WeaponGrip.support_muzzle_local("shotgun", true, 1.0).length()
+	_ok(
+		"grass_field_segmented_tracks_weapon_mul",
+		palm_gf > palm_res * 1.04 and support_gf > support_res * 1.04,
+		"palm %s→%s support %s→%s" % [palm_res, palm_gf, support_res, support_gf]
+	)
+	GameState.location_id = saved_for_mul
+	var convict: Node = null
+	for n in night.get_tree().get_nodes_in_group("players"):
+		if night.is_ancestor_of(n):
+			convict = n
+			break
+	if convict:
+		GameState.unlock_weapon("shotgun")
+		GameState.equip_weapon(int(convict.peer_id), "shotgun")
+		if convict.has_method("refresh_weapon_visual"):
+			convict.refresh_weapon_visual()
+		convict.aim_angle = PI
+		if convict.has_method("_orient_weapon"):
+			convict._orient_weapon()
+		_ok("grass_field_shotgun_segmented", convict.uses_segmented_arms())
+		_ok(
+			"grass_field_shotgun_support_aligned",
+			convict.is_support_arm_aligned(),
+			"err=%s" % convict.support_alignment_error()
+		)
+		var vis_sg: float = SpriteFactory.weapon_overlay_scale("shotgun", convict._arm_scale())
+		var ident_sg: float = SpriteFactory.weapon_display_scale("shotgun") * convict._arm_scale()
+		_ok("grass_field_shotgun_overlay_mul", vis_sg > ident_sg * 1.04, "vis=%s ident=%s" % [vis_sg, ident_sg])
+	night.queue_free()
+	await get_tree().process_frame
+	GameState.set_phase(GameState.Phase.MENU, "menu")
+	GameState.location_id = "residential"
 
 func _assert_idle_crowd_spacing(night: Node, loc_id: String, tag: String) -> void:
 	var pts: Array = []
@@ -10305,7 +10586,7 @@ func _test_live_playtest_batch() -> void:
 		await get_tree().process_frame
 		var vis: Dictionary = ZombieAnimationLibrary.visual_for_type(str(type_id))
 		var want_tint: Color = vis.get("tint", Color.WHITE)
-		var want_scale: float = az.world_scale()
+		var want_scale: float = az.world_scale() * PerspectiveScale.gib_mul()
 		var arms: Array = get_tree().get_nodes_in_group("zombie_arm_gibs")
 		if arms.is_empty():
 			arms = get_tree().get_nodes_in_group("zombie_gibs")

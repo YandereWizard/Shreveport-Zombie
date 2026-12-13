@@ -89,9 +89,19 @@ func _ready() -> void:
 		add_child(t)
 		await t.capture_two_arms(args)
 		return
+	if "--capture-grass-field" in args:
+		var t = load("res://tests/capture_screenshots.gd").new()
+		t.name = "ShotCapture"
+		add_child(t)
+		await t.capture_grass_field_shots(args)
+		return
 	var map_i := args.find("--map")
 	if map_i >= 0 and map_i + 1 < args.size():
 		_debug_jump_to_map(str(args[map_i + 1]))
+		return
+	var loc_id := _user_arg(args, "--location")
+	if loc_id != "":
+		_launch_location(loc_id)
 		return
 	get_tree().change_scene_to_file.call_deferred("res://scenes/ui/main_menu.tscn")
 
@@ -105,6 +115,22 @@ func _debug_jump_to_map(location_id: String) -> void:
 	GameState.night_index = 1
 	GameState.ensure_player(1, "convict")
 	GameState.set_phase(GameState.Phase.NIGHT, "night")
+	get_tree().change_scene_to_file.call_deferred("res://scenes/world/night_defense.tscn")
+
+
+func _user_arg(args: PackedStringArray, key: String) -> String:
+	var i := args.find(key)
+	if i >= 0 and i + 1 < args.size():
+		return str(args[i + 1])
+	return ""
+
+
+func _launch_location(id: String) -> void:
+	if Catalog == null or not Catalog.locations.has(id):
+		push_error("Unknown --location %s" % id)
+		get_tree().change_scene_to_file.call_deferred("res://scenes/ui/main_menu.tscn")
+		return
+	GameState.launch_sandbox(id)
 	get_tree().change_scene_to_file.call_deferred("res://scenes/world/night_defense.tscn")
 
 

@@ -1,0 +1,13 @@
+{
+  "size": [
+    1280,
+    720
+  ],
+  "layers": [
+    "grass_field_far",
+    "grass_field_ground"
+  ],
+  "horizon_y": 318,
+  "grass_y": 360,
+  "notes": "Sandbox scaling map: dusk sky, low tree-line, back fence, turf. One receding 3-row sandbag wall. No collision on scenery."
+}

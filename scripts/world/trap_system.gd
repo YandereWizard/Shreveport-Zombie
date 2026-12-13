@@ -78,29 +78,42 @@ static func is_valid_cell(index: int) -> bool:
 	return index >= 0 and index < CELL_COUNT
 
 
-static func cell_rect(index: int) -> Rect2:
+static func origin_for(location_id: String = "") -> Vector2:
+	var loc: LocationData = null
+	if Catalog:
+		var lid := location_id
+		if lid == "" and GameState:
+			lid = str(GameState.location_id)
+		loc = Catalog.get_location(lid) if lid != "" else null
+	if loc and loc.trap_origin != Vector2.ZERO:
+		return loc.trap_origin
+	return ORIGIN
+
+
+static func cell_rect(index: int, location_id: String = "") -> Rect2:
 	if not is_valid_cell(index):
 		return Rect2()
+	var origin := origin_for(location_id)
 	var row := row_of(index)
 	var col := col_of(index)
 	return Rect2(
-		ORIGIN.x + float(col) * CELL_WIDTH,
-		ORIGIN.y + float(row) * CELL_HEIGHT,
+		origin.x + float(col) * CELL_WIDTH,
+		origin.y + float(row) * CELL_HEIGHT,
 		CELL_WIDTH,
 		CELL_HEIGHT
 	)
 
 
-static func cell_center(index: int) -> Vector2:
-	return cell_rect(index).get_center()
+static func cell_center(index: int, location_id: String = "") -> Vector2:
+	return cell_rect(index, location_id).get_center()
 
 
-static func grid_bounds() -> Rect2:
-	return Rect2(ORIGIN, Vector2(float(COLS) * CELL_WIDTH, float(ROWS) * CELL_HEIGHT))
+static func grid_bounds(location_id: String = "") -> Rect2:
+	return Rect2(origin_for(location_id), Vector2(float(COLS) * CELL_WIDTH, float(ROWS) * CELL_HEIGHT))
 
 
-static func cell_at(world: Vector2) -> int:
-	var local := world - ORIGIN
+static func cell_at(world: Vector2, location_id: String = "") -> int:
+	var local := world - origin_for(location_id)
 	if local.x < 0.0 or local.y < 0.0:
 		return -1
 	var col := int(floor(local.x / CELL_WIDTH))
@@ -132,6 +145,10 @@ static func type_ids() -> Array:
 
 static func display_scale() -> float:
 	return DISPLAY_SCALE
+
+
+static func display_scale_for(type_id: String = "", location_id: String = "") -> float:
+	return DISPLAY_SCALE * PerspectiveScale.trap_mul(type_id, location_id)
 
 
 static func visual_size(_type_id: String = "") -> Vector2:
@@ -322,6 +339,16 @@ static func _px(img: Image, x: int, y: int, w: int, h: int, c: Color) -> void:
 			img.set_pixel(px, py, c)
 
 
+static func _disc(img: Image, cx: int, cy: int, r: int, c: Color) -> void:
+	var r2 := r * r
+	for iy in range(cy - r, cy + r + 1):
+		for ix in range(cx - r, cx + r + 1):
+			var dx := ix - cx
+			var dy := iy - cy
+			if dx * dx + dy * dy <= r2:
+				_px(img, ix, iy, 1, 1, c)
+
+
 static func _draw_bear_trap(img: Image, snapped: bool) -> void:
 	var steel := Color(0.82, 0.84, 0.88, 1)
 	var steel_d := Color(0.38, 0.4, 0.45, 1)
@@ -368,20 +395,25 @@ static func _draw_barbed_wire(img: Image, spent: bool) -> void:
 
 
 static func _draw_landmine(img: Image, detonated: bool, blink_on: bool) -> void:
+	## Round pressure-plate on the grass. Concentric discs only — no plus bars.
+	var cx := 32
+	var cy := 24
 	if detonated:
-		var flash := Color(1.0, 0.72, 0.22, 0.9)
-		_px(img, 16, 8, 16, 16, flash)
-		_px(img, 12, 12, 24, 8, Color(1.0, 0.45, 0.12, 0.85))
-		_px(img, 20, 6, 8, 20, Color(1.0, 0.9, 0.4, 0.7))
+		_disc(img, cx, cy, 14, Color(1.0, 0.72, 0.22, 0.9))
+		_disc(img, cx, cy, 9, Color(1.0, 0.45, 0.12, 0.85))
+		_disc(img, cx, cy, 4, Color(1.0, 0.9, 0.4, 0.7))
 		return
 	var olive := Color(0.32, 0.38, 0.18, 1)
 	var olive_h := Color(0.48, 0.54, 0.26, 1)
-	var rim := Color(0.14, 0.16, 0.1, 1)
-	_px(img, 14, 12, 36, 20, rim)
-	_px(img, 18, 8, 28, 28, olive)
-	_px(img, 22, 10, 20, 24, olive_h)
-	_px(img, 30, 8, 4, 28, rim)
-	_px(img, 14, 20, 36, 4, rim)
-	var led := Color(1.0, 0.22, 0.12, 1) if blink_on else Color(0.35, 0.08, 0.06, 1)
-	_px(img, 29, 17, 6, 6, led)
-	_px(img, 31, 19, 2, 2, Color(1, 0.82, 0.45, 1) if blink_on else led)
+	var rim := Color(0.10, 0.12, 0.07, 1)
+	_disc(img, cx, cy + 2, 16, Color(0.06, 0.05, 0.03, 0.50))
+	_disc(img, cx, cy, 15, rim)
+	_disc(img, cx, cy, 13, olive)
+	_disc(img, cx, cy - 1, 10, olive_h)
+	_disc(img, cx, cy, 8, olive)
+	_disc(img, cx, cy, 5, rim.lightened(0.15))
+	_disc(img, cx, cy, 3, olive)
+	var led := Color(0.95, 0.18, 0.10, 1) if blink_on else Color(0.28, 0.08, 0.06, 1)
+	_disc(img, cx, cy, 2, led)
+	if blink_on:
+		_px(img, cx, cy, 1, 1, Color(1, 0.78, 0.40, 1))

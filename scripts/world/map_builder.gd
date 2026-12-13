@@ -46,12 +46,18 @@ static func world_texture_paths() -> PackedStringArray:
 		NEIGHBORHOOD_FAR_PATH, NEIGHBORHOOD_GROUND_PATH, NEIGHBORHOOD_STRUCTURE_PATH,
 		RESIDENTIAL_SCENE_PATH, RESIDENTIAL_FAR_PATH, RESIDENTIAL_GROUND_PATH,
 		RESIDENTIAL_STRUCTURE_PATH,
+		"res://assets/sprites/world/grass_field_scene.png",
+		"res://assets/sprites/world/grass_field_far.png",
+		"res://assets/sprites/world/grass_field_ground.png",
 	])
 
 
 static func _uses_native_plate(location_id: String) -> bool:
 	## 1280×720 Last Stand plates placed 1:1. Never stretch with ART_MARGIN.
-	return location_id == "casino" or location_id == "residential" or location_id == "test_lanes"
+	if location_id == "casino" or location_id == "residential" or location_id == "test_lanes":
+		return true
+	var loc: LocationData = Catalog.get_location(location_id) if Catalog else null
+	return loc != null and loc.native_plate
 
 
 static func scene_path_for(location_id: String) -> String:
@@ -189,6 +195,9 @@ static func _sky(parent: Node2D, location_id: String) -> void:
 		fill.size = cover
 		if location_id == "residential" or location_id == "test_lanes":
 			fill.color = Color(0.041, 0.054, 0.084, 1)
+		elif location_id == "grass_field":
+			## Dusk navy so zoom margins match the painted sky, not turf.
+			fill.color = Color(0.09, 0.11, 0.20, 1)
 		else:
 			fill.color = Color(0.0, 0.02, 0.067, 1)
 		fill.z_index = MapDepth.FAR_SKY
@@ -211,7 +220,7 @@ static func _sky(parent: Node2D, location_id: String) -> void:
 	var mod := CanvasModulate.new()
 	## Scene plates are already painted — keep a light wash only. Native
 	## Airline Dr. / casino plates stay as illustrated.
-	if location_id == "casino" or location_id == "residential" or location_id == "test_lanes":
+	if location_id == "casino" or location_id == "residential" or location_id == "test_lanes" or location_id == "grass_field":
 		mod.color = Color(1, 1, 1, 1)
 	elif location_id == "farm":
 		mod.color = Color(0.93, 0.90, 0.86, 1)
@@ -240,13 +249,15 @@ static func _scene(parent: Node2D, location_id: String = "residential") -> void:
 		scene.modulate = Color(1, 1, 1, 1)
 		scene.texture_repeat = CanvasItem.TEXTURE_REPEAT_DISABLED
 		return
-	if location_id == "residential" or location_id == "test_lanes":
-		## Native 1280×720 grass plane. Landmarks live on FarBackground.
-		var ground_path := RESIDENTIAL_GROUND_PATH if location_id == "residential" else NEIGHBORHOOD_GROUND_PATH
+	if location_id == "residential" or location_id == "test_lanes" or _uses_native_plate(location_id):
+		## Native 1280×720 grass / Last Stand plane. Landmarks live on FarBackground.
+		var ground_path := RESIDENTIAL_GROUND_PATH if location_id == "residential" else ""
+		if location_id == "test_lanes":
+			ground_path = NEIGHBORHOOD_GROUND_PATH
 		var loc: LocationData = Catalog.get_location(location_id) if Catalog else null
 		if loc and str(loc.ground_path) != "" and ResourceLoader.exists(loc.ground_path):
 			ground_path = loc.ground_path
-		elif not ResourceLoader.exists(ground_path):
+		elif ground_path == "" or not ResourceLoader.exists(ground_path):
 			ground_path = scene_path_for(location_id)
 		var scene := _place_sprite(
 			parent,
@@ -316,6 +327,8 @@ static func _resolved_far_path(location_id: String) -> String:
 	var loc: LocationData = Catalog.get_location(location_id) if Catalog else null
 	if loc and str(loc.far_bg_path) != "" and ResourceLoader.exists(loc.far_bg_path):
 		return loc.far_bg_path
+	if loc and loc.sandbox:
+		return ""
 	if location_id == "casino":
 		return CASINO_FAR_RIVER_PATH
 	if location_id == "farm":
@@ -329,6 +342,9 @@ static func _resolved_structure_path(location_id: String) -> String:
 	var loc: LocationData = Catalog.get_location(location_id) if Catalog else null
 	if loc and str(loc.structure_path) != "" and ResourceLoader.exists(loc.structure_path):
 		return loc.structure_path
+	if loc and loc.sandbox:
+		## Sandbox maps (Grass Field, later Test Lanes) skip the Highland house.
+		return ""
 	if location_id == "casino":
 		return CASINO_STRUCTURE_PATH
 	if location_id == "farm":
@@ -437,7 +453,7 @@ static func _field(parent: Node2D, location_id: String) -> void:
 
 
 static func _house_sprite(parent: Node2D, location_id: String) -> void:
-	if location_id == "casino" or location_id == "farm" or location_id == "residential" or location_id == "test_lanes":
+	if location_id == "casino" or location_id == "farm" or location_id == "residential" or location_id == "test_lanes" or _uses_native_plate(location_id):
 		## Full-plate maps already paint the building. Don't overlay the Highland house.
 		return
 	var hx := BarricadeSystem.HOUSE_X
@@ -647,6 +663,7 @@ static func _add_barricade(parent: Node2D, id: String, location_id: String) -> v
 	b.set("line_top", float(lay.top))
 	b.set("section_h", float(lay.section_h))
 	b.set("approach_dir", float(lay.get("approach_dir", 1.0)))
+	b.set("location_id", location_id)
 	var loc: LocationData = Catalog.get_location(location_id)
 	if loc:
 		b.set("kit_id", loc.barricade_kit_id)

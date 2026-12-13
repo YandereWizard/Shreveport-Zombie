@@ -151,7 +151,7 @@ func base_world_scale() -> float:
 
 
 func world_scale() -> float:
-	return PerspectiveScale.combined(base_world_scale(), global_position.y)
+	return PerspectiveScale.combined(base_world_scale(), global_position.y) * PerspectiveScale.actor_mul(profile_id)
 
 
 func identity_standing_height() -> float:
@@ -179,8 +179,12 @@ func _sync_perspective() -> void:
 		body.position = ModelScale.npc_body_offset(stand) * map_p
 	if name_label:
 		name_label.z_index = 8
+		var ov := PerspectiveScale.overlay_mul()
+		name_label.add_theme_font_size_override("font_size", int(round(12.0 * ov)))
 		name_label.offset_top = -(stand + 10.0) * map_p
 		name_label.offset_bottom = -(stand - 10.0) * map_p
+		name_label.offset_left = -40.0 * ov
+		name_label.offset_right = 40.0 * ov
 	if hp_bar:
 		hp_bar.visible = false
 
@@ -645,10 +649,12 @@ func _refresh_ground_shadow() -> void:
 	ground_shadow.visible = true
 	ground_shadow.position = Vector2(0.0, 2.0)
 	var extra := 1.35 if downed else 1.0
+	var loc := PerspectiveScale.current_location()
+	var stren := loc.shadow_strength if loc and loc.shadow_strength > 0.01 else 1.0
 	ground_shadow.scale = ModelScale.shadow_scale(
-		rendered_standing_height() * PerspectiveScale.map_character_scale(), extra
+		rendered_standing_height() * PerspectiveScale.map_character_scale(), extra * stren
 	)
-	ground_shadow.modulate = Color(0.05, 0.04, 0.03, 0.45 if not downed else 0.28)
+	ground_shadow.modulate = Color(0.05, 0.04, 0.03, clampf((0.45 if not downed else 0.28) * stren, 0.12, 0.78))
 
 
 func _suppress_baked_reload_body() -> void:

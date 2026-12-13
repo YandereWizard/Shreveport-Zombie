@@ -69,7 +69,7 @@ func _build_visual() -> void:
 	spr.centered = true
 	spr.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	spr.modulate = variant_tint
-	var sc := PerspectiveScale.combined(ZombieAnimationLibrary.world_scale_for(type_id), ground_y)
+	var sc := PerspectiveScale.combined(ZombieAnimationLibrary.world_scale_for(type_id), ground_y) * PerspectiveScale.actor_mul(type_id) * PerspectiveScale.gib_mul()
 	spr.scale = Vector2(sc * 1.05, sc * 1.05)
 	add_child(spr)
 

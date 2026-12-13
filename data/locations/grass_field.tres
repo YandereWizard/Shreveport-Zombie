@@ -1,0 +1,77 @@
+[gd_resource type="Resource" script_class="LocationData" format=3]
+
+[ext_resource type="Script" path="res://scripts/data/location_data.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+id = "grass_field"
+display_name = "Grass Field"
+description = "Dusk grass sandbox for camera zoom, character scale, weave, and trap framing — no buildings."
+barricade_ids = PackedStringArray("front")
+lane_count = 6
+ground_y = 656.0
+player_min_x = 1036.0
+player_max_x = 1240.0
+player_min_y = 388.0
+player_max_y = 648.0
+breach_min_x = 40.0
+breach_max_x = 1256.0
+barricade_x = 904.0
+defense_lane_body_widths = 8.5
+barricade_kit_id = "residential"
+scene_path = "res://assets/sprites/world/grass_field_scene.png"
+map_label = "GRASS FIELD  •  scaling sandbox"
+walkable_min_x = 48.0
+walkable_max_x = 980.0
+walkable_min_y = 388.0
+walkable_max_y = 656.0
+zombie_spawn_x = 56.0
+character_scale = 2.28
+far_bg_path = "res://assets/sprites/world/grass_field_far.png"
+ground_path = "res://assets/sprites/world/grass_field_ground.png"
+structure_path = ""
+sandbox = true
+native_plate = true
+camera_zoom = 1.35
+camera_wide_zoom = 1.24
+camera_center = Vector2(816, 415)
+weave_amp = 36.0
+spawn_jitter = Vector2(80, 24)
+spawn_lane_x_step = 56.0
+wall_stagger_px = 0.0
+wall_diagonal_px = 320.0
+wall_top = 388.0
+wall_section_h = 44.0
+trap_origin = Vector2(400, 396)
+trap_hud_y = 52.0
+hud_lift_px = 0.0
+survivor_scale = 1.06
+zombie_scale = 1.0
+dog_scale = 0.74
+weapon_scale = {
+"pistol": 1.32,
+"revolver": 1.28,
+"luger_p08": 1.18,
+"hunting_rifle": 1.08,
+"shotgun": 1.12,
+"uzi": 1.12,
+"mp5": 1.12,
+"grenade": 1.2
+}
+trap_scale = {
+"bear_trap": 0.95,
+"barbed_wire": 1.42,
+"landmine": 2.2
+}
+fx_scale = 1.7
+overlay_scale = 1.28
+gib_scale = 0.62
+barrier_scale = 1.0
+barrier_side_view = true
+hide_weapon_flavor = true
+shadow_strength = 1.75
+hp_bar_gap_px = 3.0
+hp_bar_min_world_y = 222.0
+hud_auto_fire_x = 1008.0
+hud_auto_fire_y = 668.0
+hide_trap_hud_at_night = true
