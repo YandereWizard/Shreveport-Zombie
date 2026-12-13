@@ -215,7 +215,8 @@ func grip_hand_local() -> Vector2:
 		vis,
 		reload_progress(),
 		_reload_frame_index(),
-		_walk_phase() if pose == WeaponGrip.POSE_AIM else 0.0
+		_walk_phase() if pose == WeaponGrip.POSE_AIM else 0.0,
+		equipped_weapon_id()
 	)
 
 
@@ -801,10 +802,13 @@ func refresh_weapon_visual() -> void:
 	if not is_continuous_melee_equipped():
 		set_holding_attack(false)
 	if weapon_sprite:
-		if wid == "crossbow" and reload_left > 0.0:
+		if SpriteFactory.weapon_has_reload_frames(wid) and reload_left > 0.0:
 			weapon_sprite.texture = SpriteFactory.weapon_texture(wid, false, reload_progress())
 		else:
-			weapon_sprite.texture = SpriteFactory.weapon_texture(wid, holding_attack and wid == "chainsaw")
+			weapon_sprite.texture = SpriteFactory.weapon_texture(
+				SpriteFactory.illustrated_visual_id(wid, current_weapon_pose()),
+				holding_attack and wid == "chainsaw"
+			)
 		weapon_sprite.texture_filter = SpriteFactory.weapon_texture_filter(wid)
 	if flash and flash.texture == null:
 		flash.texture = SpriteFactory.muzzle_flash_texture()
@@ -857,7 +861,7 @@ func _orient_weapon() -> void:
 	var progress := reload_progress()
 	_weapon_tucked = reload_left > 0.0 and SurvivorAnimationLibrary.reload_weapon_hidden(progress)
 	var pose := current_weapon_pose()
-	var pose_angle := WeaponGrip.weapon_angle(pose, visual_aim_angle(), left, progress, _reload_frame_index())
+	var pose_angle := WeaponGrip.weapon_angle(pose, visual_aim_angle(), left, progress, _reload_frame_index(), wid)
 	_apply_aim_arms()
 	if muzzle:
 		muzzle.rotation = pose_angle
@@ -868,11 +872,13 @@ func _orient_weapon() -> void:
 		var buzzing := holding_attack and is_continuous_melee_equipped()
 		if wid == "chainsaw" or wid == "chainsaw_buzz":
 			weapon_sprite.texture = SpriteFactory.weapon_texture("chainsaw", buzzing)
-		elif wid == "crossbow":
-			if reload_left > 0.0:
-				weapon_sprite.texture = SpriteFactory.weapon_texture("crossbow", false, progress)
-			else:
-				weapon_sprite.texture = SpriteFactory.weapon_texture("crossbow")
+		elif SpriteFactory.weapon_has_reload_frames(wid):
+			var rp := progress if reload_left > 0.0 else -1.0
+			weapon_sprite.texture = SpriteFactory.weapon_texture(wid, false, rp)
+		else:
+			weapon_sprite.texture = SpriteFactory.weapon_texture(
+				SpriteFactory.illustrated_visual_id(wid, pose), buzzing
+			)
 		weapon_sprite.texture_filter = SpriteFactory.weapon_texture_filter(wid)
 		WeaponGrip.seat_overlay(weapon_sprite, wid, left, melee_swing_rotation() if melee else 0.0, _arm_scale())
 		if buzzing:
@@ -1411,7 +1417,7 @@ func _apply_aim_arms() -> void:
 	shoulder_pivot.position = _shoulder_local()
 	var pose := current_weapon_pose()
 	var left := ShootingFeel.aiming_left(aim_angle)
-	var ang := WeaponGrip.weapon_angle(pose, visual_aim_angle(), left, reload_progress(), _reload_frame_index())
+	var ang := WeaponGrip.weapon_angle(pose, visual_aim_angle(), left, reload_progress(), _reload_frame_index(), equipped_weapon_id())
 	shoulder_pivot.rotation = SurvivorAnimationLibrary.arm_rotation_for_aim(ang)
 	shoulder_pivot.scale = Vector2(s, s)
 	arm_sprite.scale = Vector2(

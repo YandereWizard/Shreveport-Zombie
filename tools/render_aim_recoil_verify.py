@@ -87,7 +87,7 @@ def alpha_over(dst: np.ndarray, src: np.ndarray, x: int, y: int) -> None:
 
 WEAPON_SPEC = {
     "hunting_rifle.png": {"grip": (22.0, 22.0), "on_screen": 41.0, "native_w": 108.0},
-    "pistol.png": {"grip": (12.0, 20.0), "on_screen": 19.0, "native_w": 56.0},
+    "pistol.png": {"grip": (145.0, 228.0), "on_screen": 30.0, "native_w": 648.0},
 }
 
 

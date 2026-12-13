@@ -28,6 +28,8 @@ const FALLBACK_HAND := Vector2(10.0, -36.0)
 const RELOAD_DIP := 0.52
 const LOWERED_DIP := 0.70
 const RELOAD_FRAME_DIP := [0.22, 0.48, 0.72, 0.36]
+## Pistol mag-swap: tilt back (release), dip (mag out), slap in, rack to aim.
+const PISTOL_RELOAD_FRAME_DIP := [0.40, 0.58, 0.46, 0.16]
 const WALK_BOB_PX := 7.0
 
 
@@ -71,14 +73,14 @@ static func reload_hand_at(
 ) -> Vector2:
 	## Reload keeps the grip on the overlay palm. The arm rotates down by
 	## `reload_dip_at`; the gun follows that palm — never a separate chest slot.
-	var ang := weapon_angle(POSE_RELOAD, PI if facing_left else 0.0, facing_left, progress, frame_index)
+	var ang := weapon_angle(POSE_RELOAD, PI if facing_left else 0.0, facing_left, progress, frame_index, "")
 	if shoulder != Vector2.ZERO:
 		return shoulder + palm_local(ang, scale)
 	return fallback_hand(facing_left, scale)
 
 
-static func reload_dip_at(progress: float, frame_index: int = -1) -> float:
-	var keys: Array = RELOAD_FRAME_DIP
+static func reload_dip_at(progress: float, frame_index: int = -1, weapon_id: String = "") -> float:
+	var keys: Array = PISTOL_RELOAD_FRAME_DIP if weapon_id == "pistol" else RELOAD_FRAME_DIP
 	var idx := frame_index
 	if idx < 0:
 		idx = clampi(int(floor(clampf(progress, 0.0, 0.999) * float(keys.size()))), 0, keys.size() - 1)
@@ -111,12 +113,12 @@ static func locomotion_bob(walk_phase: float, scale: float) -> Vector2:
 	return Vector2(0.0, sin(walk_phase * TAU) * WALK_BOB_PX * scale)
 
 
-static func weapon_angle(pose: String, aim_angle: float, facing_left: bool, progress: float = 0.45, frame_index: int = -1) -> float:
+static func weapon_angle(pose: String, aim_angle: float, facing_left: bool, progress: float = 0.45, frame_index: int = -1, weapon_id: String = "") -> float:
 	match pose:
 		POSE_LOWERED:
 			return (PI - LOWERED_DIP) if facing_left else LOWERED_DIP
 		POSE_RELOAD:
-			var dip := reload_dip_at(progress, frame_index)
+			var dip := reload_dip_at(progress, frame_index, weapon_id)
 			return (PI - dip) if facing_left else dip
 		POSE_BOLT:
 			## Working the bolt kicks the rifle a hair off the sight picture.
@@ -138,9 +140,10 @@ static func hand_local(
 	aim_angle: float = PI,
 	progress: float = 0.45,
 	frame_index: int = -1,
-	walk_phase: float = 0.0
+	walk_phase: float = 0.0,
+	weapon_id: String = ""
 ) -> Vector2:
-	var ang := weapon_angle(pose, aim_angle, facing_left, progress, frame_index)
+	var ang := weapon_angle(pose, aim_angle, facing_left, progress, frame_index, weapon_id)
 	var bob := locomotion_bob(walk_phase, scale) if pose == POSE_AIM else Vector2.ZERO
 	if shoulder != Vector2.ZERO:
 		return shoulder + palm_local(ang, scale) + bob

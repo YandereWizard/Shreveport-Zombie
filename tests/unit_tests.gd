@@ -1083,15 +1083,42 @@ func _test_pistol_visual_and_hunting_rifle() -> void:
 	)
 	_ok(
 		"rifle_model_longer_than_pistol",
-		rifle_tex != null and pistol_tex != null and rifle_tex.get_width() > pistol_tex.get_width() + 20,
-		"pistol=%s rifle=%s" % [pistol_tex.get_width() if pistol_tex else 0, rifle_tex.get_width() if rifle_tex else 0]
+		rifle_tex != null and pistol_tex != null
+		and SpriteFactory.weapon_on_screen_length("hunting_rifle")
+		> SpriteFactory.weapon_on_screen_length("pistol") + 8.0,
+		"pistol=%s rifle=%s" % [
+			SpriteFactory.weapon_on_screen_length("pistol"),
+			SpriteFactory.weapon_on_screen_length("hunting_rifle"),
+		]
 	)
 	var pistol_stats := _weapon_tex_stats(pistol_tex)
 	var rifle_stats := _weapon_tex_stats(rifle_tex)
 	_ok("pistol_has_crisp_detail", int(pistol_stats.get("colors", 0)) >= 8, str(pistol_stats))
 	_ok("pistol_has_outline", bool(pistol_stats.get("dark", false)))
 	_ok("pistol_has_metal", bool(pistol_stats.get("metal", false)))
-	_ok("pistol_points_right", float(pistol_stats.get("cx", 0.0)) > float(pistol_tex.get_width()) * 0.42, str(pistol_stats))
+	_ok("pistol_is_illustrated", SpriteFactory.pistol_is_illustrated())
+	_ok("pistol_linear_filter_spec", SpriteFactory.weapon_texture_filter("pistol") == CanvasItem.TEXTURE_FILTER_LINEAR)
+	_ok("pistol_reload_frames", SpriteFactory.pistol_reload_frame_count() == 4)
+	_ok("pistol_has_reload_frames_flag", SpriteFactory.weapon_has_reload_frames("pistol"))
+	var pistol_idle: Texture2D = SpriteFactory.weapon_texture("pistol")
+	var pistol_mag_out: Texture2D = SpriteFactory.weapon_texture("pistol", false, 0.12)
+	var pistol_mag_in: Texture2D = SpriteFactory.weapon_texture("pistol", false, 0.62)
+	var pistol_rack: Texture2D = SpriteFactory.weapon_texture("pistol", false, 0.88)
+	_ok("pistol_reload_visual_distinct", pistol_mag_out != pistol_idle and pistol_mag_out != pistol_mag_in and pistol_mag_in != pistol_rack)
+	_ok(
+		"pistol_reload_illustrated_res",
+		pistol_mag_out != null and pistol_mag_out.get_width() >= 400 and pistol_rack != null and pistol_rack.get_width() >= 400,
+		"w0=%s w3=%s" % [pistol_mag_out.get_width() if pistol_mag_out else 0, pistol_rack.get_width() if pistol_rack else 0]
+	)
+	_ok("pistol_reload_zero_green_fringe", pistol_idle != null and _image_has_no_green_fringe(pistol_idle.get_image()))
+	_ok("pistol_reload_stream_id", AudioDirector.reload_stream_id("pistol") == "reload_pistol")
+	_ok(
+		"pistol_points_right",
+		SpriteFactory.weapon_spec("pistol")["barrel_tip"].x
+		> SpriteFactory.weapon_spec("pistol")["grip"].x + 200.0
+		and float(pistol_stats.get("cx", 0.0)) > SpriteFactory.weapon_spec("pistol")["grip"].x,
+		str(pistol_stats)
+	)
 	_ok("rifle_has_wood", bool(rifle_stats.get("wood", false)), str(rifle_stats))
 	_ok("rifle_has_metal", bool(rifle_stats.get("metal", false)))
 	_ok(
@@ -1109,7 +1136,12 @@ func _test_pistol_visual_and_hunting_rifle() -> void:
 	)
 	_ok(
 		"rifle_barrel_long",
-		SpriteFactory.weapon_barrel_length("hunting_rifle") > SpriteFactory.weapon_barrel_length("pistol") + 20.0
+		SpriteFactory.weapon_on_screen_length("hunting_rifle")
+		> SpriteFactory.weapon_on_screen_length("pistol") + 8.0,
+		"rifle=%s pistol=%s" % [
+			SpriteFactory.weapon_on_screen_length("hunting_rifle"),
+			SpriteFactory.weapon_on_screen_length("pistol"),
+		]
 	)
 
 	GameState.reset_run_economy()
@@ -1139,7 +1171,7 @@ func _test_pistol_visual_and_hunting_rifle() -> void:
 	)
 	_ok(
 		"pistol_not_half_caleb",
-		pistol_px < caleb_h * 0.40 and pistol_px < 28.0,
+		pistol_px < caleb_h * 0.45 and pistol_px <= SpriteFactory.PISTOL_ON_SCREEN_MAX,
 		"px=%s caleb=%s" % [pistol_px, caleb_h]
 	)
 	_ok(
@@ -1215,6 +1247,45 @@ func _test_pistol_visual_and_hunting_rifle() -> void:
 	_ok("pistol_fires_for_kick", player._try_shoot())
 	_ok("pistol_recoil_kickback", player.recoil_kick > kick0, "kick=%s" % player.recoil_kick)
 	_ok("pistol_flash_on_fire", player.muzzle_flash > 0.0 and player.flash != null and player.flash.visible)
+	GameState.ensure_player(1).mag = 0
+	player.reload_left = 0.0
+	AudioDirector.last_played_id = "sentinel"
+	_ok("pistol_reload_starts", player.request_reload())
+	_ok("pistol_reload_sfx", AudioDirector.last_played_id == "reload_pistol", "played=%s" % AudioDirector.last_played_id)
+	player._update_anim(0.016)
+	player._orient_weapon()
+	_ok("pistol_reload_state", player.anim_sm != null and str(player.anim_sm.current_state()) == "reload")
+	var pistol_w: WeaponData = Catalog.get_weapon("pistol")
+	player.reload_left = pistol_w.reload_seconds * (1.0 - 0.12)
+	player._orient_weapon()
+	_ok(
+		"pistol_reload_mag_out_visual",
+		player.weapon_sprite != null and player.weapon_sprite.texture == SpriteFactory.weapon_texture("pistol", false, 0.12)
+	)
+	player.reload_left = pistol_w.reload_seconds * (1.0 - 0.62)
+	player._orient_weapon()
+	_ok(
+		"pistol_reload_mag_in_visual",
+		player.weapon_sprite != null and player.weapon_sprite.texture == SpriteFactory.weapon_texture("pistol", false, 0.62)
+	)
+	player.reload_left = pistol_w.reload_seconds * (1.0 - 0.88)
+	player._orient_weapon()
+	_ok(
+		"pistol_reload_slide_rack_visual",
+		player.weapon_sprite != null and player.weapon_sprite.texture == SpriteFactory.weapon_texture("pistol", false, 0.88)
+	)
+	_ok("pistol_reload_grip_aligned", player.is_weapon_grip_aligned(), "err=%s" % player.grip_alignment_error())
+	_ok(
+		"pistol_reload_linear",
+		player.weapon_sprite != null and player.weapon_sprite.texture_filter == CanvasItem.TEXTURE_FILTER_LINEAR
+	)
+	player.abort_reload()
+	player.reload_left = 0.0
+	player._orient_weapon()
+	_ok(
+		"pistol_reload_returns_to_aim",
+		player.weapon_sprite != null and player.weapon_sprite.texture == SpriteFactory.weapon_texture("pistol")
+	)
 	player.queue_free()
 	await get_tree().process_frame
 
@@ -10854,7 +10925,16 @@ func _test_gun_to_hand_all_states() -> void:
 	)
 	var ar_tex: Texture2D = SpriteFactory.weapon_texture("assault_rifle")
 	var pistol_tex: Texture2D = SpriteFactory.weapon_texture("pistol")
-	_ok("ar_not_pistol_canvas", ar_tex != null and pistol_tex != null and ar_tex.get_width() > pistol_tex.get_width() + 20)
+	_ok(
+		"ar_not_pistol_canvas",
+		ar_tex != null and pistol_tex != null
+		and SpriteFactory.weapon_on_screen_length("assault_rifle")
+		> SpriteFactory.weapon_on_screen_length("pistol"),
+		"ar=%s pistol=%s" % [
+			SpriteFactory.weapon_on_screen_length("assault_rifle"),
+			SpriteFactory.weapon_on_screen_length("pistol"),
+		]
+	)
 	_ok(
 		"ar_on_screen_band",
 		SpriteFactory.weapon_on_screen_length("assault_rifle") >= SpriteFactory.AR_ON_SCREEN_MIN

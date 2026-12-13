@@ -67,7 +67,7 @@ const STREAM_GAIN_DB := {
 	"bat_swing": -3.0,
 	"chainsaw_buzz": -8.0,
 	"reload": -8.0,
-	"reload_pistol": -8.0,
+	"reload_pistol": -6.5,
 	"reload_luger": -7.8,
 	"reload_revolver": -7.5,
 	"reload_shotgun": -6.5,
@@ -380,9 +380,12 @@ func _tone_fallback(id: String) -> AudioStreamWAV:
 		"hit_body":
 			hz = 160.0
 			ms = 50
-		"reload", "reload_pistol", "reload_luger", "reload_revolver", "reload_shotgun", "reload_rifle", "reload_ar", "reload_mp5", "reload_uzi":
+		"reload", "reload_luger", "reload_revolver", "reload_shotgun", "reload_rifle", "reload_ar", "reload_mp5", "reload_uzi":
 			hz = 480.0
 			ms = 150
+		"reload_pistol":
+			hz = 980.0
+			ms = 720
 		"reload_crossbow":
 			hz = 220.0
 			ms = 420

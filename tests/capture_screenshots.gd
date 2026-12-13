@@ -3,6 +3,26 @@ extends Node
 var out_dir: String = "/opt/cursor/artifacts"
 
 
+func capture_pistol_reload(args: PackedStringArray) -> void:
+	var i := args.find("--out")
+	if i >= 0 and i + 1 < args.size():
+		out_dir = args[i + 1]
+	DirAccess.make_dir_recursive_absolute(out_dir)
+	GameState.test_mode = true
+	await _shot_character_porch_closeup("convict", "convict_holding_pistol.png", "pistol", "The Convict", 3.8, Vector2(-36.0, -42.0))
+	await _shot_caleb_weapon("pistol", "caleb_holding_pistol.png", false)
+	await _shot_caleb_weapon("luger_p08", "caleb_holding_luger_vs_pistol.png", false)
+	await _shot_weapon_scale("pistol_scale_vs_character.png")
+	await _shot_pistol_reload_frame(0.32, "pistol_reload_mag_out.png")
+	await _shot_pistol_reload_frame(0.62, "pistol_reload_mag_in.png")
+	await _shot_pistol_reload_frame(0.88, "pistol_reload_slide_rack.png")
+	await _shot_grip_pose("pistol", WeaponGrip.POSE_AIM, "caleb_pistol_grip_idle.png")
+	await _shot_grip_pose("pistol", WeaponGrip.POSE_RELOAD, "caleb_pistol_grip_reload.png")
+	if "--capture-pistol-reload" in args:
+		print("PISTOL RELOAD SCREENSHOTS written to ", out_dir)
+		get_tree().quit(0)
+
+
 func capture_grenade_blast(args: PackedStringArray) -> void:
 	var i := args.find("--out")
 	if i >= 0 and i + 1 < args.size():
@@ -557,6 +577,10 @@ func run(args: PackedStringArray) -> void:
 	await _shot_caleb_weapon("chainsaw", "caleb_chainsaw_buzz.png", true)
 	await _shot_caleb_weapon("crossbow", "caleb_holding_crossbow.png", false)
 	await _shot_caleb_weapon("crossbow", "caleb_firing_crossbow.png", true)
+	await _shot_caleb_weapon("pistol", "caleb_holding_pistol.png", false)
+	await _shot_pistol_reload_frame(0.32, "pistol_reload_mag_out.png")
+	await _shot_pistol_reload_frame(0.62, "pistol_reload_mag_in.png")
+	await _shot_pistol_reload_frame(0.88, "pistol_reload_slide_rack.png")
 	await _shot_crossbow_reload("caleb_reloading_crossbow.png")
 	await _shot_leg_crawl_sequence()
 	await _shot_weapon_grip_proof()
@@ -1307,6 +1331,62 @@ func _shot_uzi_hold_or_fire(filename: String, firing: bool) -> void:
 	await _save_shot(filename)
 	night.queue_free()
 	await get_tree().process_frame
+
+func _shot_pistol_reload_frame(progress: float, filename: String) -> void:
+	GameState.reset_run_economy()
+	GameState.test_mode = true
+	GameState.location_id = "residential"
+	GameState.night_index = 1
+	GameState.ensure_player(1, "convict")
+	GameState.equip_weapon(1, "pistol")
+	var night: Node = load("res://scenes/world/night_defense.tscn").instantiate()
+	add_child(night)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var hud: Node = night.get_node_or_null("HUD")
+	if hud:
+		hud.visible = false
+	var player: Node = null
+	for n in night.get_tree().get_nodes_in_group("players"):
+		player = n
+		break
+	if player:
+		player.global_position = Vector2(BarricadeSystem.DEFENSE_SPAWN_X - 18.0, BarricadeSystem.section_center_y(1))
+		GameState.equip_weapon(int(player.peer_id), "pistol")
+		player.refresh_weapon_visual()
+		player.aim_angle = PI
+		player.facing = -1.0
+		GameState.ensure_player(int(player.peer_id)).mag = 0
+		player.reload_left = 0.0
+		player.request_reload()
+		var pistol: WeaponData = Catalog.get_weapon("pistol")
+		## `progress` is 0→1 through the reload, so remaining time is (1 - progress).
+		player.reload_left = pistol.reload_seconds * (1.0 - progress) if pistol else 0.4
+		if player.anim_sm:
+			player.anim_sm.notify_reload()
+		player.set_process(false)
+		player.set_physics_process(false)
+		player._update_anim(0.016)
+		player._orient_weapon()
+		var cam: Camera2D = night.get_node_or_null("Camera2D")
+		if cam:
+			cam.set_process(false)
+			## Reload dips the arm and drops the mag; keep both in frame.
+			cam.position = player.global_position + Vector2(-22.0, 6.0)
+			cam.zoom = Vector2(3.4, 3.4)
+			cam.enabled = true
+			cam.make_current()
+	await get_tree().process_frame
+	if player:
+		player.aim_angle = PI
+		player.facing = -1.0
+		var pistol_w: WeaponData = Catalog.get_weapon("pistol")
+		player.reload_left = pistol_w.reload_seconds * (1.0 - progress) if pistol_w else 0.4
+		player._orient_weapon()
+	await _save_shot(filename)
+	night.queue_free()
+	await get_tree().process_frame
+
 
 func _shot_crossbow_reload(filename: String) -> void:
 	GameState.reset_run_economy()

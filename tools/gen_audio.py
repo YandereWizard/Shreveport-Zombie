@@ -246,6 +246,59 @@ def reload() -> list[float]:
     return out
 
 
+def pistol_reload() -> list[float]:
+    """Crisp 9mm mag cycle: metallic release, mag slap-in, sharp slide rack."""
+    rng = random.Random(47)
+    n = int(SR * 0.92)
+    out = [0.0] * n
+
+    def add_click(start_s: float, hz: float, ms: int, amp: float, noise_amp: float = 0.18) -> None:
+        start = int(SR * start_s)
+        m = int(SR * ms / 1000)
+        for i in range(m):
+            idx = start + i
+            if idx >= n:
+                break
+            t = i / SR
+            metal = math.sin(2 * math.pi * hz * t) * math.exp(-t * 38)
+            click = math.sin(2 * math.pi * (hz * 2.3) * t) * math.exp(-t * 90)
+            nse = (rng.random() * 2 - 1) * math.exp(-t * 40) * noise_amp
+            out[idx] += (metal * 0.55 + click * 0.4 + nse) * amp
+
+    def add_thump(start_s: float, hz: float, ms: int, amp: float) -> None:
+        start = int(SR * start_s)
+        m = int(SR * ms / 1000)
+        for i in range(m):
+            idx = start + i
+            if idx >= n:
+                break
+            t = i / SR
+            out[idx] += math.sin(2 * math.pi * hz * t) * math.exp(-t * 22) * amp
+
+    # 1. Magazine release / click.
+    add_click(0.02, 2100, 55, 0.88, 0.22)
+    add_thump(0.03, 240, 70, 0.28)
+    # 2. Mag slap-in.
+    add_thump(0.28, 160, 90, 0.58)
+    add_click(0.30, 980, 70, 0.74, 0.16)
+    add_click(0.33, 1460, 40, 0.48, 0.12)
+    # 3. Slide rack — scrape then snap.
+    start = int(SR * 0.52)
+    for i in range(int(SR * 0.14)):
+        idx = start + i
+        if idx >= n:
+            break
+        t = i / SR
+        scrape = math.sin(2 * math.pi * (420 + t * 1800) * t) * math.exp(-t * 12)
+        nse = (rng.random() * 2 - 1) * math.exp(-t * 8) * 0.28
+        out[idx] += (scrape * 0.4 + nse) * 0.72
+    add_click(0.66, 1850, 80, 0.96, 0.2)
+    add_thump(0.67, 280, 80, 0.34)
+    add_click(0.70, 2400, 35, 0.55, 0.1)
+    peak = max(1e-6, max(abs(v) for v in out))
+    return [v / peak * 0.76 for v in out]
+
+
 def luger_gun() -> list[float]:
     """Snappy 9mm Parabellum crack — brighter and shorter than the porch pistol."""
     rng = random.Random(41)
@@ -423,7 +476,6 @@ RECORDED_SFX = {
     "chainsaw_buzz",
     "bat_swing",
     "reload",
-    "reload_pistol",
     "reload_revolver",
     "reload_shotgun",
     "reload_rifle",
@@ -531,6 +583,7 @@ def main() -> None:
         "chainsaw_buzz": chainsaw_buzz(),
         "bat_swing": bat(),
         "reload": reload(),
+        "reload_pistol": pistol_reload(),
         "reload_crossbow": crossbow_wind(),
         "gun_luger": luger_gun(),
         "chainsaw_buzz": chainsaw_buzz(),
