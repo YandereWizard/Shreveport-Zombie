@@ -33,6 +33,9 @@ var phase: int = Phase.MENU
 var night_index: int = 1
 var location_id: String = "residential"
 var test_mode: bool = false
+## Prototype cut-out rig for the default skinny sheet (standard/skinny/armored/armed).
+## Off restores the baked sprite-sheet path. Hoodie / heavy / riot / dog are unchanged.
+var use_paper_doll_skinny: bool = true
 var rng := RandomNumberGenerator.new()
 
 var shared_inventory: Dictionary = {}

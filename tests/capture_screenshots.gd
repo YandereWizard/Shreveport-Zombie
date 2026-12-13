@@ -875,6 +875,9 @@ func run(args: PackedStringArray) -> void:
 		print("AGENT2 SHEETS written to ", out_dir)
 		get_tree().quit(0)
 		return
+	if "--capture-paper-doll" in args:
+		await capture_paper_doll(args)
+		return
 	if "--skinny-verify" in args:
 		await _shot_leg_crawl_sequence()
 		await _shot_skinny_walk_vs_convict()
@@ -4277,3 +4280,283 @@ func _shot_scene(path: String, filename: String, select_id: String = "") -> void
 	await _save_shot(filename)
 	n.queue_free()
 	await get_tree().process_frame
+
+
+func capture_paper_doll(args: PackedStringArray) -> void:
+	var i := args.find("--out")
+	if i >= 0 and i + 1 < args.size():
+		out_dir = args[i + 1]
+	DirAccess.make_dir_recursive_absolute(out_dir)
+	GameState.test_mode = true
+	GameState.use_paper_doll_skinny = true
+	await _shot_paper_doll_walk_strip()
+	await _shot_paper_doll_leg_sequence()
+	await _shot_paper_doll_crawl_strip()
+	print("PAPER DOLL SCREENSHOTS written to ", out_dir)
+	get_tree().quit(0)
+
+
+func _pd_night() -> Dictionary:
+	GameState.reset_run_economy()
+	GameState.test_mode = true
+	GameState.use_paper_doll_skinny = true
+	GameState.location_id = "residential"
+	GameState.night_index = 1
+	GameState.ensure_player(1, "convict")
+	var night: Node = load("res://scenes/world/night_defense.tscn").instantiate()
+	add_child(night)
+	return {"night": night}
+
+
+func _pd_player(night: Node) -> Node:
+	for n in night.get_tree().get_nodes_in_group("players"):
+		return n
+	return null
+
+
+func _pd_gameplay_cam(night: Node) -> void:
+	var cam: Camera2D = night.get_node_or_null("Camera2D")
+	if cam == null:
+		return
+	cam.set_process(false)
+	cam.offset = Vector2.ZERO
+	cam.position = BarricadeSystem.CAMERA_CENTER
+	cam.zoom = Vector2(ThreatCamera.BASE_ZOOM, ThreatCamera.BASE_ZOOM)
+	cam.enabled = true
+	cam.make_current()
+
+
+func _pd_place(n: Node, x: float, y: float) -> void:
+	if n == null:
+		return
+	n.global_position = Vector2(x, y)
+	if n.get("velocity") != null:
+		n.velocity = Vector2.ZERO
+	if n.has_method("_sync_perspective"):
+		n.set("_last_persp", -1.0)
+		n._sync_perspective()
+
+
+func _pd_hide_bars(n: Node) -> void:
+	if n == null:
+		return
+	for nm in ["NameLabel", "HpBar", "HpBarBg"]:
+		var node: Node = n.get_node_or_null(nm)
+		if node:
+			node.visible = false
+
+
+func _pd_grab() -> Image:
+	await get_tree().process_frame
+	await get_tree().process_frame
+	await get_tree().create_timer(0.10).timeout
+	var tex := get_viewport().get_texture()
+	if tex == null:
+		return null
+	return tex.get_image()
+
+
+func _pd_save_img(img: Image, filename: String) -> void:
+	if img == null:
+		return
+	var dest := out_dir.path_join(filename)
+	img.save_png(dest)
+	print("saved ", dest, " ", img.get_width(), "x", img.get_height())
+
+
+func _pd_stitch(frames: Array, filename: String) -> void:
+	var usable: Array = []
+	for f in frames:
+		if f is Image:
+			usable.append(f)
+	if usable.is_empty():
+		print("PAPER DOLL stitch skipped (no frames) ", filename)
+		return
+	var w := 0
+	var h := 0
+	for f in usable:
+		var img: Image = f
+		w += img.get_width()
+		h = maxi(h, img.get_height())
+	var out := Image.create(w, h, false, Image.FORMAT_RGBA8)
+	out.fill(Color(0.04, 0.03, 0.04, 1))
+	var x := 0
+	for f2 in usable:
+		var img2: Image = f2
+		out.blit_rect(img2, Rect2i(0, 0, img2.get_width(), img2.get_height()), Vector2i(x, 0))
+		x += img2.get_width()
+	_pd_save_img(out, filename)
+
+
+func _shot_paper_doll_walk_strip() -> void:
+	var pack := _pd_night()
+	var night: Node = pack["night"]
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_hide_night_chrome(night)
+	var lane := 3
+	var y: float = BarricadeSystem.section_center_y(lane)
+	var zx: float = BarricadeSystem.BARRICADE_X - 200.0
+	var player: Node = _pd_player(night)
+	var z: Node = night.spawn_test_zombie("standard", lane)
+	await get_tree().process_frame
+	_pd_place(player, BarricadeSystem.DEFENSE_SPAWN_X, y)
+	_pd_place(z, zx, y)
+	_pd_hide_bars(z)
+	_pd_gameplay_cam(night)
+	if z.get("paper_doll"):
+		z.paper_doll.set_facing_left(true)
+		z.paper_doll.play_clip("walk", true)
+	if z.get("anim_sm"):
+		z.anim_sm.set_facing_x(-1.0)
+		z.anim_sm.set_moving(true)
+		z.anim_sm.set_running(false)
+	var frames: Array = []
+	if z.get("paper_doll") and z.paper_doll.player:
+		z.paper_doll.player.pause()
+	for i in range(6):
+		_pd_place(z, zx, y)
+		if z.get("paper_doll") and z.paper_doll.player:
+			z.paper_doll.player.seek(float(i) / 6.0 * 0.96, true)
+			z.paper_doll._force_ground_contact()
+		_pd_gameplay_cam(night)
+		_pd_hide_bars(z)
+		frames.append(await _pd_grab())
+	_pd_stitch(frames, "paperdoll_walk_cycle_strip.png")
+	night.queue_free()
+	await get_tree().process_frame
+
+
+func _shot_paper_doll_leg_sequence() -> void:
+	var pack := _pd_night()
+	var night: Node = pack["night"]
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_hide_night_chrome(night)
+	var lane := 3
+	var y: float = BarricadeSystem.section_center_y(lane)
+	var zx: float = BarricadeSystem.BARRICADE_X - 180.0
+	var player: Node = _pd_player(night)
+	var z: Node = night.spawn_test_zombie("standard", lane)
+	await get_tree().process_frame
+	_pd_place(player, BarricadeSystem.DEFENSE_SPAWN_X, y)
+	_pd_place(z, zx, y)
+	_pd_hide_bars(z)
+	_pd_gameplay_cam(night)
+	if z.has_method("_update_anim"):
+		z._update_anim(0.016)
+	await _save_shot("paperdoll_01_standing.png")
+
+	z.hp = 90.0
+	z.take_hit(Catalog.get_weapon("pistol"), "leg", 1)
+	for i in range(8):
+		await get_tree().process_frame
+		_pd_place(z, zx, y)
+		_pd_gameplay_cam(night)
+		_pd_hide_bars(z)
+	await _save_shot("paperdoll_02_leg_detaching.png")
+
+	for i in range(18):
+		await get_tree().process_frame
+		_pd_place(z, zx, y)
+		_pd_gameplay_cam(night)
+		_pd_hide_bars(z)
+	await _save_shot("paperdoll_03_leg_tumbling.png")
+
+	for i in range(90):
+		await get_tree().process_frame
+		_pd_place(z, zx, y)
+		_pd_gameplay_cam(night)
+		_pd_hide_bars(z)
+		if z.is_crawling():
+			var all_down := true
+			var any_gib := false
+			for g in get_tree().get_nodes_in_group("zombie_leg_gibs"):
+				any_gib = true
+				if not bool(g.get("grounded")):
+					all_down = false
+			if any_gib and all_down:
+				break
+	_pd_place(z, zx, y)
+	z.velocity = Vector2.ZERO
+	if z.has_method("_update_anim"):
+		z._update_anim(0.016)
+	if z.get("paper_doll"):
+		z.paper_doll.play_clip("crawl", true)
+		z.paper_doll._force_ground_contact()
+		z.paper_doll._apply_clip_visibility()
+	for g in get_tree().get_nodes_in_group("zombie_leg_gibs"):
+		g.ground_y = y + 2.0
+		g.global_position.x = zx + 90.0
+		if g.has_method("_rest_on_ground"):
+			g._rest_on_ground()
+	_pd_hide_bars(z)
+	_pd_gameplay_cam(night)
+	await get_tree().process_frame
+	if z.get("paper_doll"):
+		z.paper_doll._force_ground_contact()
+		z.paper_doll._apply_clip_visibility()
+	await _save_shot("paperdoll_04_leg_resting_beside_crawler.png")
+
+	z.hp = 1.0
+	z.take_hit(Catalog.get_weapon("pistol"), "body", 1)
+	_pd_place(z, zx, y)
+	for i in range(18):
+		await get_tree().process_frame
+		_pd_place(z, zx, y)
+		if z.get("paper_doll"):
+			z.paper_doll._force_ground_contact()
+			z.paper_doll._apply_clip_visibility()
+		_pd_gameplay_cam(night)
+		_pd_hide_bars(z)
+	if z.get("paper_doll"):
+		z.paper_doll.play_clip("crawl_death", true)
+		z.paper_doll.player.seek(0.75, true)
+		z.paper_doll._force_ground_contact()
+		z.paper_doll._apply_clip_visibility()
+	await _save_shot("paperdoll_06_crawl_death.png")
+	night.queue_free()
+	await get_tree().process_frame
+
+
+func _shot_paper_doll_crawl_strip() -> void:
+	var pack := _pd_night()
+	var night: Node = pack["night"]
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_hide_night_chrome(night)
+	var lane := 3
+	var y: float = BarricadeSystem.section_center_y(lane)
+	var zx: float = BarricadeSystem.BARRICADE_X - 180.0
+	var player: Node = _pd_player(night)
+	var z: Node = night.spawn_test_zombie("standard", lane)
+	await get_tree().process_frame
+	_pd_place(player, BarricadeSystem.DEFENSE_SPAWN_X, y)
+	_pd_place(z, zx, y)
+	z.hp = 90.0
+	z.take_hit(Catalog.get_weapon("pistol"), "leg", 1)
+	for i in range(110):
+		await get_tree().process_frame
+		_pd_place(z, zx, y)
+		if z.is_crawling():
+			break
+	_pd_place(z, zx, y)
+	_pd_hide_bars(z)
+	_pd_gameplay_cam(night)
+	if z.get("paper_doll"):
+		z.paper_doll.play_clip("crawl", true)
+	var frames: Array = []
+	if z.get("paper_doll") and z.paper_doll.player:
+		z.paper_doll.player.pause()
+	for i in range(6):
+		_pd_place(z, zx, y)
+		if z.get("paper_doll") and z.paper_doll.player:
+			z.paper_doll.player.seek(float(i) / 6.0 * 1.20, true)
+			z.paper_doll._force_ground_contact()
+		_pd_gameplay_cam(night)
+		_pd_hide_bars(z)
+		frames.append(await _pd_grab())
+	_pd_stitch(frames, "paperdoll_05_crawl_cycle_strip.png")
+	night.queue_free()
+	await get_tree().process_frame
+

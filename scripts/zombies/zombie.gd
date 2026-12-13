@@ -64,6 +64,7 @@ var hp_bar_bg: ColorRect
 var posture: String = CombatResolver.POSTURE_STANDING
 var _leg_gib_spawned: bool = false
 var leg_severed: bool = false
+var paper_doll: ZombiePaperDoll
 var snagged: bool = false
 var snag_timer: float = 0.0
 var trap_slow_mult: float = 1.0
@@ -236,6 +237,7 @@ func _setup_animation() -> void:
 	_ensure_gore_nodes()
 	_ensure_ground_shadow()
 	_apply_archetype_visual()
+	_setup_paper_doll()
 	_maybe_spawn_bark()
 
 
@@ -405,6 +407,7 @@ func _update_anim(delta: float) -> void:
 	if is_crawling():
 		anim_sm.set_crawling(true)
 	anim_sm.tick(delta)
+	_sync_paper_doll()
 	_refresh_ground_shadow()
 	_sync_gore_overlay_flip()
 	if stomach_gore_level > 0 or arm_severed or leg_severed or last_headshot_kill:
@@ -1256,6 +1259,7 @@ func _tick_death(delta: float) -> void:
 		return
 	if anim_sm:
 		anim_sm.tick(delta)
+	_sync_paper_doll()
 	_refresh_ground_shadow()
 	if _corpse_linger >= 0.0:
 		_corpse_linger -= delta
@@ -1289,6 +1293,8 @@ func _apply_archetype_visual() -> void:
 	if type_id == "armored" and helmet_hp <= 0.0:
 		tint = tint.lightened(0.12)
 	sprite.modulate = tint
+	if paper_doll:
+		sprite.visible = false
 	_apply_helmet_visuals(false)
 	var meta := ZombieAnimationLibrary.sheet_meta(sprite_set_id)
 	if not meta.is_empty():
@@ -1300,6 +1306,7 @@ func _apply_archetype_visual() -> void:
 	_refresh_wounded_sprite()
 	_sync_gore_overlay_flip()
 	_update_hp_bar()
+	_sync_paper_doll()
 
 
 func has_stomach_gore() -> bool:
@@ -1322,6 +1329,8 @@ func overlay_gore_hidden() -> bool:
 
 
 func shows_one_leg() -> bool:
+	if paper_doll and paper_doll.has_any_leg_detached():
+		return true
 	return ZombieWounds.sprite_shows_one_leg(sprite) if sprite else leg_severed
 
 
@@ -1582,7 +1591,11 @@ func _begin_knockdown(broadcast: bool = true) -> void:
 		var origin := to_global(ZombieGore.anchor_local("leg", world_scale(), false, _facing_left()))
 		var away := -1.0 if _facing_left() else 1.0
 		var impulse := Vector2(away * (110.0 if GameState.test_mode else randf_range(90.0, 140.0)), -36.0)
-		ZombieLegGib.spawn(self, origin, impulse, 2.4 * away, global_position.y + 2.0, type_id)
+		var gy := global_position.y + 2.0
+		if paper_doll:
+			paper_doll.detach_part("leg_near", impulse, 2.4 * away, gy)
+		else:
+			ZombieLegGib.spawn(self, origin, impulse, 2.4 * away, gy, type_id)
 	if broadcast and Net.is_server(self):
 		rpc("_net_knockdown")
 		_broadcast_sync()
@@ -1602,6 +1615,7 @@ func _enter_crawl() -> void:
 	_apply_posture_hitboxes()
 	_refresh_wounded_sprite()
 	_sync_gore_overlay_flip()
+	_sync_paper_doll()
 	if Net.is_server(self):
 		_broadcast_sync()
 
@@ -1889,6 +1903,31 @@ func _apply_helmet_visuals(_spawn_prop: bool = false) -> void:
 	if anim_sm:
 		anim_sm.bind(sprite)
 	_refresh_wounded_sprite()
+
+
+func _setup_paper_doll() -> void:
+	if not ZombiePaperDoll.should_use(type_id):
+		if paper_doll and is_instance_valid(paper_doll):
+			paper_doll.queue_free()
+		paper_doll = null
+		if sprite:
+			sprite.visible = true
+		return
+	if paper_doll == null or not is_instance_valid(paper_doll):
+		paper_doll = ZombiePaperDoll.new()
+		paper_doll.name = "PaperDoll"
+		add_child(paper_doll)
+	paper_doll.setup(self)
+	paper_doll.set_world_scale(world_scale())
+	if sprite:
+		sprite.visible = false
+
+
+func _sync_paper_doll() -> void:
+	if paper_doll == null or not is_instance_valid(paper_doll):
+		return
+	paper_doll.set_world_scale(world_scale())
+	paper_doll.sync_from_state_machine(anim_sm)
 
 
 func _knock_helmet_off(spawn_prop: bool) -> void:

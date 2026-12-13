@@ -1,0 +1,160 @@
+{
+  "set_id": "skinny",
+  "source_sheet": "res://assets/sprites/zombies/skinny_zombie_sheet.png",
+  "cell_width": 146,
+  "cell_height": 128,
+  "baseline": 120,
+  "target_standing": 96,
+  "leg_px": 45,
+  "facing": "left",
+  "parts": {
+    "head": {
+      "path": "res://assets/sprites/zombies/paper_doll/head.png",
+      "size": [
+        25,
+        28
+      ],
+      "pivot": [
+        12.5,
+        26.0
+      ]
+    },
+    "torso": {
+      "path": "res://assets/sprites/zombies/paper_doll/torso.png",
+      "size": [
+        27,
+        40
+      ],
+      "pivot": [
+        13.5,
+        37.0
+      ]
+    },
+    "arm_near": {
+      "path": "res://assets/sprites/zombies/paper_doll/arm_near.png",
+      "size": [
+        14,
+        32
+      ],
+      "pivot": [
+        6.5,
+        1.5
+      ]
+    },
+    "arm_far": {
+      "path": "res://assets/sprites/zombies/paper_doll/arm_far.png",
+      "size": [
+        14,
+        32
+      ],
+      "pivot": [
+        6.5,
+        1.5
+      ]
+    },
+    "thigh_near": {
+      "path": "res://assets/sprites/zombies/paper_doll/thigh_near.png",
+      "size": [
+        14,
+        23
+      ],
+      "pivot": [
+        7.0,
+        1.5
+      ]
+    },
+    "shin_near": {
+      "path": "res://assets/sprites/zombies/paper_doll/shin_near.png",
+      "size": [
+        18,
+        31
+      ],
+      "pivot": [
+        8.5,
+        1.5
+      ]
+    },
+    "thigh_far": {
+      "path": "res://assets/sprites/zombies/paper_doll/thigh_far.png",
+      "size": [
+        14,
+        23
+      ],
+      "pivot": [
+        7.0,
+        1.5
+      ]
+    },
+    "shin_far": {
+      "path": "res://assets/sprites/zombies/paper_doll/shin_far.png",
+      "size": [
+        18,
+        31
+      ],
+      "pivot": [
+        8.5,
+        1.5
+      ]
+    },
+    "leg_near": {
+      "path": "res://assets/sprites/zombies/paper_doll/leg_near.png",
+      "size": [
+        18,
+        45
+      ],
+      "pivot": [
+        8.5,
+        1.5
+      ]
+    },
+    "leg_far": {
+      "path": "res://assets/sprites/zombies/paper_doll/leg_far.png",
+      "size": [
+        18,
+        45
+      ],
+      "pivot": [
+        8.5,
+        1.5
+      ]
+    },
+    "stump_hip": {
+      "path": "res://assets/sprites/zombies/paper_doll/stump_hip.png",
+      "size": [
+        16,
+        13
+      ],
+      "pivot": [
+        8.0,
+        6.5
+      ]
+    }
+  },
+  "rest_local": {
+    "hip": [
+      0.0,
+      -42.0
+    ],
+    "neck": [
+      1.0,
+      -32.0
+    ],
+    "shoulder_far": [
+      -4.0,
+      -27.0
+    ],
+    "shoulder_near": [
+      5.0,
+      -25.0
+    ],
+    "thigh_far": [
+      -3.5,
+      0.0
+    ],
+    "thigh_near": [
+      3.5,
+      0.0
+    ],
+    "knee": 18.0
+  }
+}

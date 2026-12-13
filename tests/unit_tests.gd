@@ -43,6 +43,7 @@ func run(args: PackedStringArray) -> void:
 	await _test_skinny_zombie_anims()
 	await _test_zombie_gore_and_dismember()
 	await _test_leg_shot_knockdown_and_crawl()
+	await _test_paper_doll_dismember()
 	await _test_riot_police_enemy()
 	await _test_headshot_death_sequence()
 	await _test_heavy_zombie()
@@ -4381,6 +4382,179 @@ func _test_leg_shot_knockdown_and_crawl() -> void:
 	_ok("rifle_headshot_uses_headshot_clip", head_z.anim_sm == null or str(head_z.anim_sm.current_animation()) == "headshot_death", "anim=%s" % (head_z.anim_sm.current_animation() if head_z.anim_sm else ""))
 	_ok("rifle_headshot_headless_sprite", head_z.last_headshot_kill and head_z.is_sprite_headless())
 	_ok("rifle_headshot_no_overlay", head_z.overlay_gore_hidden())
+
+	night.queue_free()
+	await get_tree().process_frame
+
+
+func _test_paper_doll_dismember() -> void:
+	_ok("paper_doll_flag_default_on", GameState.use_paper_doll_skinny == true)
+	_ok("paper_doll_uses_skinny_set", ZombiePaperDoll.should_use("standard") and ZombiePaperDoll.should_use("skinny"))
+	_ok("paper_doll_skips_hoodie", not ZombiePaperDoll.should_use("hoodie_skinny"))
+	_ok("paper_doll_skips_heavy", not ZombiePaperDoll.should_use("heavy"))
+	_ok("paper_doll_skips_dog", not ZombiePaperDoll.should_use("zombie_dog"))
+	GameState.use_paper_doll_skinny = false
+	_ok("paper_doll_flag_off", not ZombiePaperDoll.should_use("standard"))
+	GameState.use_paper_doll_skinny = true
+
+	var head_tex: Texture2D = load("res://assets/sprites/zombies/paper_doll/head.png")
+	var torso_tex: Texture2D = load("res://assets/sprites/zombies/paper_doll/torso.png")
+	var thigh_tex: Texture2D = load("res://assets/sprites/zombies/paper_doll/thigh_near.png")
+	var shin_tex: Texture2D = load("res://assets/sprites/zombies/paper_doll/shin_near.png")
+	var arm_tex: Texture2D = load("res://assets/sprites/zombies/paper_doll/arm_near.png")
+	var leg_tex: Texture2D = load("res://assets/sprites/zombies/paper_doll/leg_near.png")
+	_ok("paper_doll_head_tex", head_tex != null)
+	_ok("paper_doll_torso_tex", torso_tex != null)
+	_ok("paper_doll_thigh_tex", thigh_tex != null)
+	_ok("paper_doll_shin_tex", shin_tex != null)
+	_ok("paper_doll_arm_tex", arm_tex != null)
+	_ok("paper_doll_whole_leg_tex", leg_tex != null)
+	if head_tex:
+		_ok("paper_doll_head_size", head_tex.get_width() >= 16 and head_tex.get_height() >= 16)
+	if leg_tex:
+		var long_ax := maxi(leg_tex.get_width(), leg_tex.get_height())
+		_ok("paper_doll_leg_matches_stand", long_ax >= 36 and long_ax <= 52, "long=%s" % long_ax)
+
+	GameState.reset_run_economy()
+	GameState.test_mode = true
+	GameState.use_paper_doll_skinny = true
+	GameState.location_id = "residential"
+	GameState.night_index = 1
+	GameState._init_barricades_for_location()
+	var night: Node = load("res://scenes/world/night_defense.tscn").instantiate()
+	add_child(night)
+	await get_tree().process_frame
+	await get_tree().process_frame
+
+	var z: Node = night.spawn_test_zombie("standard", 1)
+	await get_tree().process_frame
+	_ok("paper_doll_spawned", z != null and z.get("paper_doll") != null)
+	var doll: ZombiePaperDoll = z.get("paper_doll")
+	if doll:
+		_ok("paper_doll_has_anim", doll.player != null and doll.player.has_animation("walk"))
+		_ok("paper_doll_has_crawl", doll.player != null and doll.player.has_animation("crawl"))
+		_ok("paper_doll_has_fall", doll.player != null and doll.player.has_animation("fall_down"))
+		_ok("paper_doll_hip", doll.get_node_or_null("Hip") != null)
+		_ok("paper_doll_thigh_near", doll.get_node_or_null("Hip/ThighNear") != null)
+		_ok("paper_doll_shin_near", doll.get_node_or_null("Hip/ThighNear/KneeNear/ShinNear") != null)
+		_ok("paper_doll_head_node", doll.get_node_or_null("Hip/Torso/Neck/Head") != null)
+		if z.sprite:
+			_ok("paper_doll_hides_sheet", z.sprite.visible == false)
+		doll.play_clip("walk", true)
+		_ok("paper_doll_walk_clip", doll.current_clip() == "walk")
+		var walk_anim: Animation = doll.player.get_animation("walk")
+		_ok("paper_doll_walk_loops", walk_anim != null and walk_anim.loop_mode == Animation.LOOP_LINEAR)
+		if walk_anim:
+			var first_rot: Variant = null
+			var last_rot: Variant = null
+			for ti in range(walk_anim.get_track_count()):
+				var path := str(walk_anim.track_get_path(ti))
+				if path.contains("ThighNear:rotation") and walk_anim.track_get_key_count(ti) >= 2:
+					first_rot = walk_anim.track_get_key_value(ti, 0)
+					last_rot = walk_anim.track_get_key_value(ti, walk_anim.track_get_key_count(ti) - 1)
+					break
+			_ok(
+				"paper_doll_walk_no_knee_pop",
+				first_rot != null and last_rot != null and is_equal_approx(float(first_rot), float(last_rot)),
+				"first=%s last=%s" % [first_rot, last_rot]
+			)
+
+	var hoodie: Node = night.spawn_test_zombie("hoodie_skinny", 2)
+	await get_tree().process_frame
+	_ok("hoodie_keeps_sheet", hoodie != null and hoodie.get("paper_doll") == null)
+	if hoodie and hoodie.sprite:
+		_ok("hoodie_sprite_visible", hoodie.sprite.visible == true)
+	if hoodie:
+		hoodie.queue_free()
+		await get_tree().process_frame
+
+	if z == null:
+		night.queue_free()
+		await get_tree().process_frame
+		return
+
+	var gy: float = BarricadeSystem.section_center_y(1)
+	z.global_position = Vector2(400.0, gy)
+	z.hp = 90.0
+	var pistol: WeaponData = Catalog.get_weapon("pistol")
+	z.take_hit(pistol, "leg", 1)
+	await get_tree().process_frame
+	_ok("paper_doll_leg_severed", z.leg_severed == true)
+	_ok("paper_doll_falling", z.is_falling() or (z.anim_sm != null and z.anim_sm.falling))
+	if doll:
+		_ok("paper_doll_leg_detached", doll.is_part_detached("leg_near") or doll.has_any_leg_detached())
+		var thigh_spr: Sprite2D = doll.get_node_or_null("Hip/ThighNear/Sprite")
+		_ok("paper_doll_hides_shot_leg", thigh_spr == null or thigh_spr.visible == false)
+		_ok("paper_doll_shows_one_leg", z.shows_one_leg())
+	var gibs: Array = get_tree().get_nodes_in_group("zombie_leg_gibs")
+	_ok("paper_doll_leg_gib_spawned", gibs.size() >= 1, "n=%s" % gibs.size())
+	var part_gib: Node = null
+	for g in gibs:
+		if g is ZombiePartGib:
+			part_gib = g
+			break
+	_ok("paper_doll_gib_is_part", part_gib != null)
+	if part_gib:
+		_ok("paper_doll_gib_same_type", str(part_gib.get("type_id")) == "standard")
+		var gspr: Sprite2D = part_gib.get_node_or_null("Sprite")
+		_ok("paper_doll_gib_has_same_tex", gspr != null and gspr.texture != null)
+		if gspr and thigh_tex:
+			_ok(
+				"paper_doll_gib_uses_rig_tex",
+				gspr.texture == thigh_tex or gspr.texture == shin_tex or gspr.texture == leg_tex,
+				"tex=%s" % gspr.texture
+			)
+
+	for i in range(100):
+		await get_tree().physics_frame
+		if z.is_crawling():
+			break
+	_ok("paper_doll_enters_crawl", z.is_crawling(), "posture=%s clip=%s" % [z.posture, doll.current_clip() if doll else ""])
+	if doll:
+		_ok("paper_doll_crawl_clip", doll.current_clip() == "crawl" or str(z.anim_sm.current_animation()).begins_with("crawl"))
+		doll.play_clip("crawl", true)
+		doll._apply_clip_visibility()
+		var far_spr: Sprite2D = doll.get_node_or_null("Hip/ThighFar/Sprite")
+		var far_node: Node2D = doll.get_node_or_null("Hip/ThighFar")
+		_ok(
+			"paper_doll_crawl_hides_remaining_leg",
+			(far_spr == null or far_spr.visible == false) and (far_node == null or far_node.visible == false)
+		)
+
+	if part_gib:
+		part_gib.ground_y = gy + 2.0
+		if part_gib.has_method("_rest_on_ground"):
+			part_gib._rest_on_ground()
+		await get_tree().process_frame
+		_ok("paper_doll_gib_grounded", bool(part_gib.get("grounded")) == true)
+		var aabb_bottom: float = part_gib.global_position.y
+		if part_gib.has_method("_local_aabb"):
+			aabb_bottom = part_gib.global_position.y + part_gib._local_aabb().end.y
+		_ok(
+			"paper_doll_gib_rests_on_lane",
+			absf(aabb_bottom - (gy + 2.0)) <= 10.0 or absf(part_gib.global_position.y - gy) <= 12.0,
+			"gib_y=%s gy=%s bottom=%s" % [part_gib.global_position.y, gy, aabb_bottom]
+		)
+
+	## Generic detach API: arm hides without forcing crawl.
+	var crawler_still: bool = z.is_crawling()
+	if doll and not doll.is_part_detached("arm_near"):
+		var arm_gib: ZombiePartGib = doll.detach_part("arm_near", Vector2(-80, -40), 3.0, gy + 2.0)
+		_ok("paper_doll_arm_detach_api", arm_gib != null and doll.is_part_detached("arm_near"))
+		_ok("paper_doll_arm_detach_keeps_crawl", z.is_crawling() == crawler_still)
+		var arm_spr: Sprite2D = doll.get_node_or_null("Hip/Torso/ShoulderNear/ArmNear/Sprite")
+		_ok("paper_doll_hides_arm", arm_spr == null or arm_spr.visible == false)
+
+	## Toggle restores the sheet path.
+	GameState.use_paper_doll_skinny = false
+	var sheet_z: Node = night.spawn_test_zombie("standard", 3)
+	await get_tree().process_frame
+	_ok("paper_doll_toggle_off_no_rig", sheet_z != null and sheet_z.get("paper_doll") == null)
+	if sheet_z and sheet_z.sprite:
+		_ok("paper_doll_toggle_off_shows_sheet", sheet_z.sprite.visible == true)
+	if sheet_z:
+		sheet_z.queue_free()
+	GameState.use_paper_doll_skinny = true
 
 	night.queue_free()
 	await get_tree().process_frame
