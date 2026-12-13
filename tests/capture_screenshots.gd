@@ -505,6 +505,11 @@ func run(args: PackedStringArray) -> void:
 		print("UZI VERIFY written to ", out_dir)
 		get_tree().quit(0)
 		return
+	if "--loot-popup-cycle" in args:
+		await _shot_next_cycle_building_search()
+		print("LOOT POPUP CYCLE written to ", out_dir)
+		get_tree().quit(0)
+		return
 	await _shot_scene("res://scenes/ui/main_menu.tscn", "01_main_menu.png")
 	Net.host_game(24601)
 	Net.set_local_character("convict")
@@ -780,6 +785,50 @@ func _shot_plan_and_recap() -> void:
 	await get_tree().create_timer(0.15).timeout
 	await _save_shot("05_day_recap.png")
 	n.queue_free()
+	await get_tree().process_frame
+
+
+func _shot_next_cycle_building_search() -> void:
+	## After a night, the leftover recap must not block a new building search.
+	GameState.reset_run_economy()
+	GameState.test_mode = true
+	GameState.location_id = "residential"
+	GameState.night_index = 1
+	GameState.ensure_player(1, "convict")
+	GameState._init_barricades_for_location()
+	GameState.phase = GameState.Phase.SCAVENGE
+	var first := "convenience"
+	var second := "diner"
+	var map: Node = load("res://scenes/ui/scavenge_map.tscn").instantiate()
+	add_child(map)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	if map.has_method("select_building"):
+		map.select_building(first)
+	if map.has_method("_confirm_plan"):
+		map._confirm_plan()
+	await get_tree().process_frame
+	GameState.continue_from_recap()
+	if GameState.phase == GameState.Phase.SURVIVOR_SETUP:
+		GameState.start_night_from_setup()
+	GameState.start_night()
+	GameState.resolve_night_end()
+	map.queue_free()
+	await get_tree().process_frame
+	var map2: Node = load("res://scenes/ui/scavenge_map.tscn").instantiate()
+	add_child(map2)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	if map2.has_method("select_building"):
+		map2.select_building(second)
+	if map2.has_method("_search"):
+		map2._search(second)
+	elif map2.has_method("_confirm_plan"):
+		map2._confirm_plan()
+	await get_tree().process_frame
+	await get_tree().create_timer(0.15).timeout
+	await _save_shot("next_cycle_building_search.png")
+	map2.queue_free()
 	await get_tree().process_frame
 
 
