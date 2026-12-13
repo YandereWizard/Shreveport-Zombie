@@ -356,11 +356,14 @@ const ARM_TEXTURES := {
 const ARM_PIVOT_PX := Vector2(72, 24)
 const ARM_TEX_SIZE := Vector2(96, 56)
 const ARM_PALM_PX := Vector2(34, 25)
-## Overlay sleeve is painted at the same 160px-cell scale as the body.
-## ShoulderPivot carries the actor world scale; Arm stays 1.0. Future
-## characters swap the 6×12 sheet + three 96×56 arm PNGs only — same
-## pivot (72, 24) and palm (34, 25), no per-character overlay hacks.
-const ARM_OVERLAY_SCALE := 1.0
+## Human-arm thickness relative to the 160px body cell. ShoulderPivot still
+## carries the actor world scale (~2.28× on Airline Dr.). Weapons are a
+## sibling of the overlay and use actor_scale only — never this factor —
+## so shrinking the sleeve does not bury the pistol. Future characters
+## swap the 6×12 sheet + three 96×56 arm PNGs; same pivot / palm.
+const ARM_OVERLAY_SCALE := 0.60
+const ARM_OVERLAY_SCALE_MIN := 0.56
+const ARM_OVERLAY_SCALE_MAX := 0.65
 
 
 static func overlay_arm_scale(body_scale: float) -> float:

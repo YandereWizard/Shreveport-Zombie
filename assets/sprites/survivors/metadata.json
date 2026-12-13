@@ -14,7 +14,7 @@
   ],
   "muzzle_anchor_note": "chest / palm height for facing-left overlay seating; mirror x (cell_width-1-x) if flipped",
   "foot_anchor_x_px": 90,
-  "source": "Shared 6\u00d712 gunless master + matching aim-arm overlays. Variants are palette/art swaps (same clips, pivot 72,24, palm 34,25). Mike blue plaid; overlay scale 1.0 with the body.",
+  "source": "Shared 6\u00d712 gunless master + matching aim-arm overlays. Variants are palette/art swaps (same clips, pivot 72,24, palm 34,25). Mike blue plaid; overlay scale 0.60 (human arm); guns follow actor scale.",
   "animations": [
     {
       "name": "idle",

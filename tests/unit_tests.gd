@@ -2716,6 +2716,12 @@ func _test_night_scene_smoke() -> void:
 	var level_start_msec := Time.get_ticks_msec() - t0
 	print("LEVEL_START_MSEC ", level_start_msec)
 	_ok("level_start_under_8s", level_start_msec < 8000, "msec=%s" % level_start_msec)
+	var t30 := Time.get_ticks_msec()
+	for _i in range(28):
+		await get_tree().process_frame
+	var first_30_msec := Time.get_ticks_msec() - t0
+	print("LEVEL_FIRST_30_FRAMES_MSEC ", first_30_msec)
+	_ok("level_first_30_frames_under_8s", first_30_msec < 8000, "msec=%s" % first_30_msec)
 	_ok("night_scene_ready", night != null)
 	var info: Dictionary = night.map_info
 	var pspawns: Array = info.get("player_spawns", [])
@@ -6192,7 +6198,19 @@ func _test_rescued_survivors() -> void:
 		"h=%s" % mike_h,
 	)
 	_ok("mike_slightly_taller", mike_h > caleb_h + 1.0, "mike=%s caleb=%s" % [mike_h, caleb_h])
-	_ok("shared_arm_overlay_unity", is_equal_approx(SurvivorAnimationLibrary.ARM_OVERLAY_SCALE, 1.0))
+	_ok(
+		"shared_arm_overlay_human_scale",
+		SurvivorAnimationLibrary.ARM_OVERLAY_SCALE >= SurvivorAnimationLibrary.ARM_OVERLAY_SCALE_MIN
+		and SurvivorAnimationLibrary.ARM_OVERLAY_SCALE <= SurvivorAnimationLibrary.ARM_OVERLAY_SCALE_MAX,
+		"s=%s" % SurvivorAnimationLibrary.ARM_OVERLAY_SCALE
+	)
+	_ok(
+		"weapon_scale_ignores_overlay",
+		is_equal_approx(
+			SpriteFactory.weapon_overlay_scale("pistol", 2.28),
+			SpriteFactory.weapon_display_scale("pistol") * 2.28
+		)
+	)
 	_ok("shared_arm_pivot", SurvivorAnimationLibrary.ARM_PIVOT_PX == Vector2(72, 24))
 	_ok("shared_arm_tex_size", SurvivorAnimationLibrary.ARM_TEX_SIZE == Vector2(96, 56))
 	_ok("shared_arm_palm", SurvivorAnimationLibrary.ARM_PALM_PX == Vector2(34, 25))
@@ -6285,6 +6303,25 @@ func _test_rescued_survivors() -> void:
 	_ok("mike_unused_cells_empty", mike_img == null or _survivor_unused_cells_empty(mike_img))
 	_ok("dee_walk_gunless", dee_img == null or _survivor_gun_forward(dee_img, 1, 1) < 90)
 	_ok("roland_walk_gunless", rol_img == null or _survivor_gun_forward(rol_img, 1, 1) < 90)
+	_ok("caleb_idle_chest_nubs_low", caleb_img == null or _survivor_chest_nubs(caleb_img, 0, 0) < 50, "n=%s" % _survivor_chest_nubs(caleb_img, 0, 0))
+	_ok("mike_idle_chest_nubs_low", mike_img == null or _survivor_chest_nubs(mike_img, 0, 0) < 50, "n=%s" % _survivor_chest_nubs(mike_img, 0, 0))
+	if rol_img:
+		var rol_boot := _boot_mean_color(_sheet_cell(rol_img, 0, 0))
+		_ok(
+			"roland_boots_not_neon",
+			rol_boot.g < rol_boot.r + 0.10,
+			"boot=%s" % rol_boot
+		)
+		_ok(
+			"roland_boot_pixels_not_neon",
+			_boot_neon_pixels(_sheet_cell(rol_img, 0, 0)) == 0,
+			"neon=%s" % _boot_neon_pixels(_sheet_cell(rol_img, 0, 0))
+		)
+	_ok(
+		"survivor_cardinal_pinholes_zero",
+		_survivor_sheets_cardinal_holes() == 0,
+		"n=%s" % _survivor_sheets_cardinal_holes()
+	)
 	_ok("dee_run_face_intact", dee_img == null or _survivor_face_pixels(dee_img, 2, 0) > 120)
 	_ok("roland_run_face_intact", rol_img == null or _survivor_face_pixels(rol_img, 2, 0) > 120)
 	_ok("mike_run_face_intact", mike_img == null or _survivor_face_pixels(mike_img, 2, 0) > 120)
@@ -6397,10 +6434,10 @@ func _test_rescued_survivors() -> void:
 		_ok(
 			"dee_arm_overlay_matches_body",
 			dee_n.arm_sprite != null
-			and is_equal_approx(SurvivorAnimationLibrary.ARM_OVERLAY_SCALE, 1.0)
+			and SurvivorAnimationLibrary.ARM_OVERLAY_SCALE >= SurvivorAnimationLibrary.ARM_OVERLAY_SCALE_MIN
 			and absf(dee_n.arm_sprite.scale.x - SurvivorAnimationLibrary.ARM_OVERLAY_SCALE) < 0.02
 			and dee_n.arm_sprite.texture_filter == CanvasItem.TEXTURE_FILTER_NEAREST,
-			"spr=%s" % (dee_n.arm_sprite.scale if dee_n.arm_sprite else Vector2.ZERO)
+			"spr=%s overlay=%s" % [dee_n.arm_sprite.scale if dee_n.arm_sprite else Vector2.ZERO, SurvivorAnimationLibrary.ARM_OVERLAY_SCALE]
 		)
 		_ok("dee_has_contact_shadow", dee_n.get("ground_shadow") != null)
 	if rol_n:
@@ -6616,6 +6653,96 @@ func _survivor_face_pixels(img: Image, row: int, col: int) -> int:
 			if img.get_pixel(x, y).a > 0.4:
 				n += 1
 	return n
+
+
+func _survivor_chest_nubs(img: Image, row: int, col: int) -> int:
+	## Leftover baked-arm / gun nubs sit in front of the chest on overlay rows.
+	if img == null:
+		return 0
+	if img.is_compressed():
+		img.decompress()
+	var n := 0
+	var x0 := col * 160
+	var y0 := row * 160
+	for y in range(y0 + 46, y0 + 70):
+		for x in range(x0, x0 + 56):
+			if img.get_pixel(x, y).a > 0.35:
+				n += 1
+	return n
+
+
+func _boot_neon_pixels(cell: Image) -> int:
+	## Jacket-hue leftover on the vamp: green channel clearly above red.
+	if cell == null:
+		return -1
+	var n := 0
+	for y in range(128, 148):
+		for x in range(54, 120):
+			var px := cell.get_pixel(x, y)
+			if px.a < 0.5:
+				continue
+			if px.g > px.r + 0.08 and px.g >= px.b - 0.02:
+				n += 1
+	return n
+
+
+func _survivor_sheets_cardinal_holes() -> int:
+	var total := 0
+	var row_frames := [4, 6, 6, 4, 4, 3, 5, 4, 4, 4, 4, 5]
+	for path in [
+		"res://assets/sprites/survivors/survivor_base_sheet.png",
+		"res://assets/sprites/survivors/survivor_mike_sheet.png",
+		"res://assets/sprites/survivors/survivor_dee_sheet.png",
+		"res://assets/sprites/survivors/survivor_roland_sheet.png",
+	]:
+		var tex: Texture2D = load(path)
+		var img: Image = tex.get_image() if tex else null
+		if img == null:
+			continue
+		if img.is_compressed():
+			img.decompress()
+		for row in range(12):
+			for col in range(int(row_frames[row])):
+				total += _count_cardinal_pinholes(_sheet_cell(img, row, col))
+	return total
+
+
+func _count_cardinal_pinholes(cell: Image) -> int:
+	if cell == null:
+		return 0
+	var n := 0
+	var w := cell.get_width()
+	var h := cell.get_height()
+	for y in range(1, h - 1):
+		for x in range(1, w - 1):
+			if cell.get_pixel(x, y).a > 0.09:
+				continue
+			if (
+				cell.get_pixel(x, y - 1).a > 0.09
+				and cell.get_pixel(x, y + 1).a > 0.09
+				and cell.get_pixel(x - 1, y).a > 0.09
+				and cell.get_pixel(x + 1, y).a > 0.09
+			):
+				n += 1
+	return n
+
+
+func _boot_mean_color(cell: Image) -> Color:
+	var acc := Vector3.ZERO
+	var n := 0
+	if cell == null:
+		return Color.BLACK
+	for y in range(128, 148):
+		for x in range(54, 120):
+			var px := cell.get_pixel(x, y)
+			if px.a < 0.5:
+				continue
+			acc += Vector3(px.r, px.g, px.b)
+			n += 1
+	if n == 0:
+		return Color.BLACK
+	acc /= float(n)
+	return Color(acc.x, acc.y, acc.z, 1.0)
 
 
 func _survivor_gun_forward(img: Image, row: int, col: int) -> int:
@@ -10689,9 +10816,10 @@ func _test_shared_weapon_groups_and_gunless_sheet() -> void:
 	)
 	p._apply_aim_arms()
 	_ok(
-		"arm_overlay_matches_body",
-		is_equal_approx(SurvivorAnimationLibrary.ARM_OVERLAY_SCALE, 1.0)
-		and p.arm_sprite != null
+		"arm_overlay_human_scale",
+		p.arm_sprite != null
+		and SurvivorAnimationLibrary.ARM_OVERLAY_SCALE >= SurvivorAnimationLibrary.ARM_OVERLAY_SCALE_MIN
+		and SurvivorAnimationLibrary.ARM_OVERLAY_SCALE <= SurvivorAnimationLibrary.ARM_OVERLAY_SCALE_MAX
 		and absf(p.arm_sprite.scale.x - SurvivorAnimationLibrary.ARM_OVERLAY_SCALE) < 0.02,
 		"overlay=%s spr=%s" % [SurvivorAnimationLibrary.ARM_OVERLAY_SCALE, p.arm_sprite.scale if p.arm_sprite else Vector2.ZERO]
 	)

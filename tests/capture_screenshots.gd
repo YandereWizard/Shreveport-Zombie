@@ -2417,8 +2417,12 @@ func capture_character_fix(args: PackedStringArray, quit_when_done: bool = true)
 		out_dir = args[i + 1]
 	DirAccess.make_dir_recursive_absolute(out_dir)
 	await _shot_character_porch_closeup("convict", "convict_airline_dr_pistol.png", "pistol", "The Convict")
+	await _shot_character_porch_closeup("convict", "convict_airline_dr_rifle.png", "hunting_rifle", "The Convict")
 	await _shot_character_porch_closeup("big_mike", "mike_airline_dr_verify.png", "pistol", "Big Mike")
+	await _shot_character_porch_closeup("big_mike", "mike_airline_dr_rifle.png", "hunting_rifle", "Big Mike")
 	await _shot_character_porch_closeup("dee", "dee_airline_dr_verify.png", "pistol", "Dee")
+	await _shot_character_porch_closeup("dee", "dee_airline_dr_rifle.png", "hunting_rifle", "Dee")
+	await _shot_character_porch_closeup("roland", "roland_airline_dr_pistol.png", "pistol", "Roland")
 	await _shot_character_porch_closeup("roland", "roland_airline_dr_verify.png", "hunting_rifle", "Roland")
 	if quit_when_done:
 		print("CHARACTER FIX SCREENSHOTS written to ", out_dir)

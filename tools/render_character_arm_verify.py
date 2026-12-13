@@ -2,8 +2,8 @@
 """Composite idle body + matching aim-arm for every survivor.
 
 Proves the shared overlay pipeline: same 96×56 sleeve, pivot (72, 24),
-palm (34, 25), per-character shirt/skin recolor. Writes a contact sheet
-under /opt/cursor/artifacts.
+palm (34, 25), ARM_OVERLAY_SCALE 0.60, per-character shirt/skin. Writes
+a contact sheet under /opt/cursor/artifacts.
 """
 from __future__ import annotations
 
@@ -17,6 +17,9 @@ OUT = Path("/opt/cursor/artifacts")
 CW = CH = 160
 ARM_W, ARM_H = 96, 56
 PIVOT = (72, 24)
+# Matches SurvivorAnimationLibrary.ARM_OVERLAY_SCALE — human-arm thickness.
+OVERLAY = 0.60
+SHOULDER = (86, 54)
 
 CHARACTERS = [
     ("Caleb / Convict", SURV / "survivor_base_sheet.png", SURV / "caleb_arm_small.png"),
@@ -47,9 +50,12 @@ def composite(body_path: Path, arm_path: Path) -> Image.Image:
     canvas.alpha_composite(body, (0, 0))
     if arm_path.exists():
         arm = Image.open(arm_path).convert("RGBA")
-        # Shoulder in the 160px cell ≈ metadata shoulder (86, 54).
-        # Arm texture is centered on pivot (72, 24).
-        sx, sy = 86 - PIVOT[0], 54 - PIVOT[1]
+        sw = max(1, int(round(arm.size[0] * OVERLAY)))
+        sh = max(1, int(round(arm.size[1] * OVERLAY)))
+        arm = arm.resize((sw, sh), Image.Resampling.NEAREST)
+        px = int(round(PIVOT[0] * OVERLAY))
+        py = int(round(PIVOT[1] * OVERLAY))
+        sx, sy = SHOULDER[0] - px, SHOULDER[1] - py
         canvas.alpha_composite(arm, (sx, sy))
     return canvas
 
@@ -69,7 +75,7 @@ def main() -> int:
     label = _font(16)
     draw.text(
         (pad, 14),
-        "Shared aim-arm pipeline  —  same pivot / palm / animations, per-character art",
+        "Shared aim-arm pipeline  —  0.60× human sleeve, guns on actor scale",
         fill=(230, 204, 140, 255),
         font=title,
     )

@@ -293,6 +293,7 @@ def main() -> int:
     run([sys.executable, str(ROOT / "tools" / "render_rescued_survivor_shots.py")], check=False)
     run([sys.executable, str(ROOT / "tools" / "render_convict_hole_verify.py")], check=False)
     run([sys.executable, str(ROOT / "tools" / "render_character_arm_verify.py")], check=False)
+    run([sys.executable, str(ROOT / "tools" / "render_survivor_clip_audit.py")], check=False)
     run([sys.executable, str(ROOT / "tools" / "render_aim_recoil_verify.py")], check=False)
     run([sys.executable, str(ROOT / "tools" / "render_animation_audit.py")], check=False)
     run([sys.executable, str(ROOT / "tools" / "render_survivor_variant_audit.py")], check=False)

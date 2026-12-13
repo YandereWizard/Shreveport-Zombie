@@ -6,7 +6,7 @@ import colorsys
 from pathlib import Path
 
 import numpy as np
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFilter
 
 ROOT = Path(__file__).resolve().parents[1]
 SURV = ROOT / "assets/sprites/survivors"
@@ -32,8 +32,8 @@ ANIMS = [
     ("melee_attack", 11, 5),
 ]
 USED = {(r, c) for _n, r, n in ANIMS for c in range(n)}
-# Overlay owns the forward gun-arm on these rows.
-GUNLESS_ROWS = {0, 1, 2, 3, 7, 8, 10}
+# Overlay owns the forward gun-arm on these rows (idle/walk/run/fire/reload).
+GUNLESS_ROWS = {0, 1, 2, 3, 4, 7, 8, 9, 10}
 
 
 def load_rgba(path: Path) -> np.ndarray:
@@ -123,22 +123,29 @@ def erase_aim_limb(img: np.ndarray, waist_y: int = 76, body_left: int | None = N
 
     Never touch the head band (y < HEAD_PROTECT_Y) — run poses lean the face
     forward of the hip line, and a full-column erase clips every variant.
+    Skin on the *forward* limb is erased (that was the baked gun-hand);
+    only the neck column under the chin is kept.
     """
     out = img.copy()
     left = body_left if body_left is not None else torso_left(img)
     a = alpha(out)
     cutoff = left - 4
+    head = head_anchor(out)
+    neck_cx = head[0] if head is not None else left + 16
     for y in range(HEAD_PROTECT_Y, waist_y + 4):
         for x in range(0, max(cutoff, 0)):
-            if a[y, x] > 12 and not _is_skin_or_hair(out[y, x], y):
+            if a[y, x] > 12:
+                # Keep a thin neck column; drop the baked arm/hand.
+                if y < 54 and abs(x - neck_cx) <= 6:
+                    continue
                 out[y, x] = (0, 0, 0, 0)
-        for x in range(max(cutoff, 0), min(left + 8, CW)):
-            if a[y, x] <= 12 or y > 68:
+        for x in range(max(cutoff, 0), min(left + 2, CW)):
+            if a[y, x] <= 12 or y > 70:
                 continue
             px = out[y, x]
-            if _is_skin_or_hair(px, y):
-                continue
-            if is_flash(px) or is_gun_metal(px):
+            # Do not treat dark plaid folds as gunmetal — that punched a
+            # 12px bay through the chest on overlay rows.
+            if is_flash(px):
                 out[y, x] = (0, 0, 0, 0)
     # Drop orphan blobs that sit entirely forward of the torso.
     mask = opaque(out, 24)
@@ -161,10 +168,202 @@ def erase_aim_limb(img: np.ndarray, waist_y: int = 76, body_left: int | None = N
                     if 0 <= ny < h and 0 <= nx < w and mask[ny, nx] and not visited[ny, nx]:
                         visited[ny, nx] = True
                         stack.append((ny, nx))
-            if max_x < left - 6 and len(blob) < 900:
+            if max_x < left - 4 and len(blob) < 900:
                 for cy, cx in blob:
                     out[cy, cx] = (0, 0, 0, 0)
+    return sculpt_chest(out, left)
+
+
+def sculpt_chest(img: np.ndarray, body_left: int | None = None) -> np.ndarray:
+    """Drop nubs forward of the hips and recolor leftover arm-skin as shirt.
+
+    Does not cut the torso silhouette — the chest is wider than the waist.
+    """
+    out = img.copy()
+    left = body_left if body_left is not None else torso_left(out)
+    head = head_anchor(out)
+    neck_cx = head[0] if head is not None else left + 16
+    jacket: list[tuple[int, int, int]] = []
+    for y in range(56, 92):
+        for x in range(max(left + 10, 78), min(left + 36, 110)):
+            r, g, b, a = (int(out[y, x, 0]), int(out[y, x, 1]), int(out[y, x, 2]), int(out[y, x, 3]))
+            if a < 80:
+                continue
+            if classify_px(r, g, b, a, y, x) == "jacket":
+                jacket.append((r, g, b))
+    med = _median_rgb(jacket, (102, 78, 56))
+    jh, js, jv = rgb_hsv(*med)
+    nub = max(left - 10, 0)
+    for y in range(HEAD_PROTECT_Y, 80):
+        for x in range(0, nub):
+            if y < 54 and abs(x - neck_cx) <= 6:
+                continue
+            if out[y, x, 3] > 12:
+                out[y, x] = (0, 0, 0, 0)
+    for y in range(52, 74):
+        for x in range(max(left - 2, 0), min(left + 18, CW)):
+            r, g, b, a = (int(out[y, x, 0]), int(out[y, x, 1]), int(out[y, x, 2]), int(out[y, x, 3]))
+            if a < 40:
+                continue
+            if y < 56 and abs(x - neck_cx) <= 8:
+                continue
+            h, s, v = rgb_hsv(r, g, b)
+            warm = (h < 0.12 or h > 0.92) and s > 0.18 and r > b + 18
+            if not warm:
+                continue
+            rr, gg, bb = hsv_rgb(jh, js, min(1.0, v * 0.40 + jv * 0.60))
+            out[y, x, 0] = rr
+            out[y, x, 1] = gg
+            out[y, x, 2] = bb
+            out[y, x, 3] = 255
+    return drop_islands(inpaint_folded_arm(out, left), 8)
+
+
+def _best_plaid_tile(img: np.ndarray, left: int) -> np.ndarray | None:
+    """Pick the rear-jacket window with the most authored plaid variance."""
+    a = alpha(img)
+    best = None
+    best_std = -1.0
+    for y0 in range(58, 70):
+        for x0 in range(max(left + 14, 86), 100):
+            win = img[y0 : y0 + 12, x0 : x0 + 12]
+            wa = win[:, :, 3] > 80
+            if int(wa.sum()) < 80:
+                continue
+            rgb = win[:, :, :3][wa].astype(np.float32)
+            std = float(rgb.std())
+            if std > best_std:
+                best_std = std
+                best = win.copy()
+    return best if best is not None and best_std > 6.0 else None
+
+
+def inpaint_folded_arm(img: np.ndarray, body_left: int | None = None) -> np.ndarray:
+    """Stamp authored rear plaid across the leftover folded-arm smear.
+
+    Overlay scale 0.60 no longer covers that blob, so the chest has to wear
+    the shirt, not a flat rectangle. Also fills the concave armpit bite so
+    the forward silhouette is a chest, not a chopped sleeve.
+    """
+    out = img.copy()
+    a = alpha(out)
+    left = body_left if body_left is not None else torso_left(out)
+    tile = _best_plaid_tile(out, left)
+    if tile is None:
+        return out
+    th, tw = tile.shape[0], tile.shape[1]
+    tile_rgb = tile[:, :, :3][tile[:, :, 3] > 80]
+    fallback = (
+        tuple(int(round(v)) for v in tile_rgb.mean(axis=0))
+        if len(tile_rgb)
+        else (102, 78, 56)
+    )
+    head = head_anchor(out)
+    neck_cx = head[0] if head is not None else left + 16
+    for y in range(50, 76):
+        xs = np.where(a[y] > 40)[0]
+        if len(xs) < 4:
+            continue
+        x_lo, x_hi = int(xs.min()), int(xs.max())
+        mid = x_lo + int((x_hi - x_lo) * 0.70)
+        for x in range(x_lo, mid):
+            # Neck only. y 50+ is the chest smear the overlay no longer covers.
+            if y < 50 and abs(x - neck_cx) <= 5:
+                continue
+            aa = int(out[y, x, 3])
+            src = tile[(y - 50) % th, (x - x_lo) % tw]
+            if src[3] < 80:
+                src = np.array([fallback[0], fallback[1], fallback[2], 255], dtype=np.uint8)
+            if aa < 40:
+                # Close the leftover armpit bite if the torso continues to the right.
+                if x_hi <= x or not (a[y, x + 1 : min(x_hi + 1, CW)] > 40).any():
+                    continue
+                out[y, x, 0] = int(src[0])
+                out[y, x, 1] = int(src[1])
+                out[y, x, 2] = int(src[2])
+                out[y, x, 3] = 255
+                continue
+            r, g, b = int(out[y, x, 0]), int(out[y, x, 1]), int(out[y, x, 2])
+            kind = classify_px(r, g, b, aa, y, x)
+            h, s, v = rgb_hsv(r, g, b)
+            warm = (h < 0.12 or h > 0.92) and s > 0.18 and r > b + 18
+            if kind not in ("jacket", "skin") and not warm:
+                continue
+            sh, ss, sv = rgb_hsv(int(src[0]), int(src[1]), int(src[2]))
+            rr, gg, bb = hsv_rgb(sh, ss, min(1.0, v * 0.12 + sv * 0.88))
+            out[y, x, 0] = rr
+            out[y, x, 1] = gg
+            out[y, x, 2] = bb
+            out[y, x, 3] = 255
     return out
+
+
+def fill_cardinal_pinholes(img: np.ndarray) -> np.ndarray:
+    """Fill 1px transparent interiors whose 4 cardinal neighbors are body.
+
+    The chroma flood uses opaque_cut=250, so a hole next to alpha-197 fringe
+    is not "enclosed" and stays a see-through pinprick in the face/hair.
+    """
+    out = img.copy()
+    a = out[:, :, 3]
+    h, w = a.shape
+    for y in range(1, h - 1):
+        for x in range(1, w - 1):
+            if a[y, x] > 24:
+                continue
+            n = out[y - 1, x]
+            s = out[y + 1, x]
+            e = out[y, x + 1]
+            west = out[y, x - 1]
+            if n[3] <= 24 or s[3] <= 24 or e[3] <= 24 or west[3] <= 24:
+                continue
+            acc = np.zeros(3, dtype=np.float64)
+            cnt = 0
+            for px in (n, s, e, west):
+                if px[3] >= 80:
+                    acc += px[:3]
+                    cnt += 1
+            if cnt == 0:
+                for px in (n, s, e, west):
+                    acc += px[:3]
+                    cnt += 1
+            out[y, x, :3] = np.clip(acc / max(cnt, 1), 0, 255).astype(np.uint8)
+            out[y, x, 3] = 255
+    return out
+
+
+def leatherize_neon_boots(img: np.ndarray) -> np.ndarray:
+    """Force remaining cool/green vamp pixels at y>=108 onto leather.
+
+    Warm boot highlights used to classify as jacket, so Roland/Dee/Mike
+    inherited the shirt hue on the shoe. Boots-first classify fixes the
+    remap; this catches leftovers after palette + hole-fill.
+    """
+    out = img.copy()
+    for y in range(108, min(152, CH)):
+        for x in range(CW):
+            r, g, b, a = (
+                int(out[y, x, 0]),
+                int(out[y, x, 1]),
+                int(out[y, x, 2]),
+                int(out[y, x, 3]),
+            )
+            if a < 80:
+                continue
+            if not (g > r + 8 and g >= b - 4):
+                continue
+            _h, s, v = rgb_hsv(r, g, b)
+            rr, gg, bb = hsv_rgb(0.07, min(0.48, max(0.22, s * 0.55 + 0.18)), min(0.62, v * 0.88))
+            out[y, x, 0] = rr
+            out[y, x, 1] = gg
+            out[y, x, 2] = bb
+            out[y, x, 3] = 255
+    return out
+
+
+def denoise_face(img: np.ndarray) -> np.ndarray:
+    """Drop 1px chroma specks in the face. Never median-blur the head."""
+    return fill_cardinal_pinholes(drop_specks(drop_chroma_magenta(img)))
 
 
 def erase_guns_anywhere(img: np.ndarray) -> np.ndarray:
@@ -179,6 +378,23 @@ def erase_guns_anywhere(img: np.ndarray) -> np.ndarray:
             if is_flash(px) or is_gun_metal(px):
                 out[y, x] = (0, 0, 0, 0)
     return out
+
+
+def erase_forward_gun(img: np.ndarray) -> np.ndarray:
+    """Strip a leftover rifle forward of the torso without eating dark jeans."""
+    if head_anchor(img) is None:
+        return img
+    left = torso_left(img)
+    out = img.copy()
+    a = alpha(out)
+    for y in range(CH):
+        for x in range(0, max(left - 2, 0)):
+            if a[y, x] < 20:
+                continue
+            px = out[y, x]
+            if is_flash(px) or is_gun_metal(px):
+                out[y, x] = (0, 0, 0, 0)
+    return drop_islands(out, 20)
 
 
 def harden_alpha(img: np.ndarray, floor: int = 32, solid: int = 96) -> np.ndarray:
@@ -326,6 +542,8 @@ def classify_px(r: int, g: int, b: int, a: int, cy: int, cx: int = 80) -> str:
     mn = min(r, g, b)
     if a > 20 and r > 170 and g > 100 and b < 110 and r + g > b * 3:
         return "flash"
+    if cy >= 108:
+        return "boots"
     warm_skin = (h < 0.12 or h > 0.92) and 0.18 < s < 0.72 and 0.28 < v < 0.85 and r > b + 18
     if warm_skin:
         # Face and hands only. Warm plaid stripes on the shirt stay jacket.
@@ -337,11 +555,11 @@ def classify_px(r: int, g: int, b: int, a: int, cy: int, cx: int = 80) -> str:
     dark_flat = mx < 90 and (mx - mn) < 36
     if dark_flat and cx < 64 and 26 <= cy <= 76:
         return "gun"
-    if cy >= 118 and v < 0.48:
+    if cy >= 108:
         return "boots"
     if cy > 102 and s < 0.32 and 0.08 < v < 0.50:
         return "pants"
-    if 34 <= cy <= 112:
+    if 34 <= cy <= 106:
         return "jacket"
     return "other"
 
@@ -475,9 +693,9 @@ def stamp_dee(img: np.ndarray) -> np.ndarray:
         hy = top + 10
         _ellipse(d, (hx, hy, hx + 8, hy + 13), hair, hair_d)
         _ellipse(d, (hx + 2, hy + 11, hx + 7, hy + 24), hair_d)
-        bx, by = cx - 10, 66
-        d.rectangle((bx, by, bx + 5, by + 6), fill=(220, 222, 226, 255))
-        d.rectangle((bx + 1, by + 1, bx + 4, by + 5), fill=(40, 96, 150, 255))
+        # Tiny lapel pin — not a belly-square ID badge.
+        bx, by = cx - 6, 56
+        d.rectangle((bx, by, bx + 2, by + 3), fill=(48, 92, 140, 255))
         return np.array(out, dtype=np.uint8)
     prone = prone_head(img)
     if prone is None:
@@ -502,9 +720,13 @@ def stamp_roland(img: np.ndarray) -> np.ndarray:
         cap_l, cap_r = cx - 8, cx + 7
         d.ellipse((cap_l, top - 3, cap_r, top + 8), fill=cap, outline=cap_b)
         d.rectangle((cap_l - 6, top + 4, cap_l + 2, top + 8), fill=cap_b)
-        bx = min(torso_back_x(img) - 1, CW - 14)
-        d.rounded_rectangle((bx, 64, bx + 12, 96), radius=2, fill=pack, outline=pack_b)
-        d.rectangle((bx + 2, 68, bx + 10, 78), fill=(52, 40, 24, 255))
+        # Compact olive ruck overlapping the jacket, not a floating oval.
+        pack = (40, 46, 28, 255)
+        pack_b = (24, 28, 16, 255)
+        bx = min(max(torso_back_x(img) - 6, cx + 10), CW - 10)
+        d.ellipse((bx, 68, bx + 8, 80), fill=pack_b)
+        d.ellipse((bx + 1, 69, bx + 7, 79), fill=pack)
+        d.line((cx + 6, 52, bx + 3, 68), fill=pack_b, width=1)
         return np.array(out, dtype=np.uint8)
     prone = prone_head(img)
     if prone is None:

@@ -333,9 +333,9 @@ static func weapon_matches_actor_scale(id: String) -> bool:
 
 
 static func weapon_overlay_scale(id: String, actor_scale: float = 1.0) -> float:
-	## Guns ride the same actor scale as the shared body + aim-arm overlay
-	## so they stay seated in the palm at Airline Dr. 2.28×. Spec on-screen
-	## length (weapon_on_screen_length) stays identity for tests.
+	## Guns follow the actor (body) scale, not ARM_OVERLAY_SCALE. The sleeve
+	## is a thinner human-arm overlay; the pistol must stay readable at
+	## Airline Dr. 2.28×. Spec on-screen length stays identity for tests.
 	return weapon_display_scale(id) * maxf(actor_scale, 0.01)
 
 

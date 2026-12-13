@@ -34,14 +34,14 @@ DEE_PALETTE = {
     "pants": {"h": 0.60, "s": 0.30, "v_mul": 0.96},
     "hair": {"h": 0.07, "s": 0.40, "v_mul": 0.72},
     "skin": {"h": 0.07, "s_mul": 1.05, "s_add": 0.02, "v_mul": 1.03},
-    "boots": {"h": 0.07, "s": 0.36, "v_mul": 1.0},
+    "boots": {"h": 0.07, "s": 0.36, "v_mul": 0.88},
 }
 ROLAND_PALETTE = {
     "jacket": {"h": 0.30, "s": 0.52, "v_mul": 0.92, "keep_h_delta": True},
     "pants": {"h": 0.09, "s": 0.44, "v_mul": 0.90},
     "hair": {"h": 0.10, "s": 0.12, "v_mul": 1.22},
     "skin": {"h": 0.06, "s_mul": 1.08, "v_mul": 0.94},
-    "boots": {"h": 0.07, "s": 0.38, "v_mul": 1.0},
+    "boots": {"h": 0.07, "s": 0.40, "v_mul": 0.82},
 }
 MIKE_PALETTE = {
     # Blue plaid flannel — not the magenta/brown leftover from hue 0.02.
@@ -124,8 +124,16 @@ def clean_base(arr: np.ndarray) -> np.ndarray:
                 im = ops.erase_aim_limb(im, body_left=body_left)
                 im = ops.drop_islands(im, 4)
                 stripped += 1
+            elif row == 6:
+                im = ops.erase_forward_gun(im)
+                from chroma_key_flood import fill_interior_rgba
+
+                im = fill_interior_rgba(im)
+            im = ops.denoise_face(im)
+            im = ops.leatherize_neon_boots(im)
             im = ops.drop_chroma_magenta(im)
             im = ops.drop_specks(ops.harden_alpha(im))
+            im = ops.fill_cardinal_pinholes(im)
             ops.put_cell(out, row, col, im)
     cleared = ops.clear_unused(out)
     print(f"base: stripped_gun_rows={stripped} unused_cleared={cleared} body_left={idle_left}")
@@ -147,8 +155,10 @@ def build_variant(src: np.ndarray, palette: dict, stamp, widen: float = 1.0) -> 
             im = ops.remap_cell(im, palette)
             im = ops.apply_head_from_master(im, master, palette)
             im = stamp(im)
+            im = ops.leatherize_neon_boots(im)
             im = ops.drop_chroma_magenta(im)
             im = ops.drop_specks(ops.harden_alpha(im))
+            im = ops.fill_cardinal_pinholes(im)
             ops.put_cell(out, row, col, im)
     return out
 
@@ -186,7 +196,7 @@ def update_metadata() -> None:
     meta["source"] = (
         "Shared 6×12 gunless master + matching aim-arm overlays. "
         "Variants are palette/art swaps (same clips, pivot 72,24, palm 34,25). "
-        "Mike blue plaid; overlay scale 1.0 with the body."
+        "Mike blue plaid; overlay scale 0.60 (human arm); guns follow actor scale."
     )
     META.write_text(json.dumps(meta, indent=2) + "\n")
     print("updated", META)
@@ -197,19 +207,48 @@ def _fill_holes(arr: np.ndarray) -> np.ndarray:
     return filled
 
 
+def resculpt_gunless(arr: np.ndarray) -> np.ndarray:
+    """fill_interior can pour neck-skin into the gun cut — resculpt after."""
+    out = arr.copy()
+    idle_left = ops.torso_left(ops.cell(out, 0, 0))
+    small_left = ops.torso_left(ops.cell(out, 7, 0))
+    melee_left = ops.torso_left(ops.cell(out, 10, 0))
+    for row in ops.GUNLESS_ROWS:
+        n = 6
+        for _name, r, frames in ops.ANIMS:
+            if r == row:
+                n = frames
+                break
+        if row < 7:
+            body_left = idle_left
+        elif row < 10:
+            body_left = small_left
+        else:
+            body_left = melee_left
+        for col in range(n):
+            im = ops.cell(out, row, col)
+            if not ops.opaque(im).any():
+                continue
+            im = ops.sculpt_chest(im, body_left)
+            im = ops.leatherize_neon_boots(im)
+            im = ops.denoise_face(im)
+            ops.put_cell(out, row, col, im)
+    return out
+
+
 def main() -> None:
     if not BASE.exists():
         raise SystemExit(f"missing {BASE}")
     src = ops.load_rgba(BASE)
-    cleaned = _fill_holes(clean_base(src))
+    cleaned = resculpt_gunless(_fill_holes(clean_base(src)))
     ops.save_png(cleaned, BASE)
     update_metadata()
 
-    dee = _fill_holes(build_variant(cleaned, DEE_PALETTE, ops.stamp_dee))
-    roland = _fill_holes(build_variant(cleaned, ROLAND_PALETTE, ops.stamp_roland))
+    dee = resculpt_gunless(_fill_holes(build_variant(cleaned, DEE_PALETTE, ops.stamp_dee)))
+    roland = resculpt_gunless(_fill_holes(build_variant(cleaned, ROLAND_PALETTE, ops.stamp_roland)))
     # No widen: 1.10× + hole-fill shredded Mike's face. Broader frame is
     # the roster scale 1.05 on the shared rig, not a per-cell stretch.
-    mike = _fill_holes(build_variant(cleaned, MIKE_PALETTE, ops.stamp_mike, widen=1.0))
+    mike = resculpt_gunless(_fill_holes(build_variant(cleaned, MIKE_PALETTE, ops.stamp_mike, widen=1.0)))
     dee_path = SURV / "survivor_dee_sheet.png"
     roland_path = SURV / "survivor_roland_sheet.png"
     mike_path = SURV / "survivor_mike_sheet.png"
