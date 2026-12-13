@@ -4505,7 +4505,13 @@ func _shot_grass_field_wide_wave() -> void:
 	_grass_field_place_zombie(night, "standard", 4, Vector2(500.0, y4), true, true)
 	_grass_field_place_zombie(night, "fat", 5, Vector2(420.0, y5))
 	if player:
-		ZombieLegGib.spawn(player, Vector2(820.0, y2 + 10.0), Vector2(-70.0, -90.0), 2.8, y2, "standard")
+		## PR #65 skinny gib — proportional to the packed jeans, not a torso.
+		var gib: Node = ZombieLegGib.spawn(player, Vector2(690.0, y3), Vector2(-18.0, -24.0), 0.6, y3, "skinny")
+		if gib:
+			if gib.has_method("_rest_on_ground"):
+				gib._rest_on_ground()
+			gib.global_position = Vector2(690.0, y3)
+			gib.rotation = 0.32
 	var splatter_host: Node = _grass_field_place_zombie(night, "hoodie_skinny", 2, Vector2(580.0, y2))
 	if splatter_host and splatter_host.has_method("display_standing_height"):
 		HeadshotSplatter.spawn_on(splatter_host, Vector2(8.0, -splatter_host.display_standing_height() * 0.82), Vector2(-1.0, -0.15))
