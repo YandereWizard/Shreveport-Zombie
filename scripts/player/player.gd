@@ -716,7 +716,7 @@ func barrel_tip_global() -> Vector2:
 	if flash and is_instance_valid(flash):
 		return flash.global_position
 	if muzzle:
-		return muzzle.global_position + Vector2.from_angle(aim_angle) * SpriteFactory.weapon_barrel_length(equipped_weapon_id()) * SpriteFactory.weapon_display_scale(equipped_weapon_id())
+		return muzzle.global_position + Vector2.from_angle(aim_angle) * SpriteFactory.weapon_barrel_length(equipped_weapon_id()) * SpriteFactory.weapon_overlay_scale(equipped_weapon_id(), world_scale() / maxf(base_world_scale(), 0.001))
 	return global_position
 
 
@@ -767,7 +767,7 @@ func refresh_weapon_visual() -> void:
 		set_holding_attack(false)
 	if weapon_sprite:
 		weapon_sprite.texture = SpriteFactory.weapon_texture(wid, holding_attack and wid == "chainsaw")
-		weapon_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		weapon_sprite.texture_filter = SpriteFactory.weapon_texture_filter(wid)
 	if flash and flash.texture == null:
 		flash.texture = SpriteFactory.muzzle_flash_texture()
 	_sync_weapon_category()
@@ -785,7 +785,7 @@ func _ensure_weapon_nodes() -> void:
 		weapon_sprite = Sprite2D.new()
 		weapon_sprite.name = "WeaponSprite"
 		weapon_sprite.centered = true
-		weapon_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		weapon_sprite.texture_filter = SpriteFactory.weapon_texture_filter(equipped_weapon_id())
 		muzzle.add_child(weapon_sprite)
 	if flash == null:
 		flash = weapon_sprite.get_node_or_null("Flash")
@@ -828,7 +828,13 @@ func _orient_weapon() -> void:
 		var buzzing := holding_attack and is_continuous_melee_equipped()
 		if wid == "chainsaw" or wid == "chainsaw_buzz":
 			weapon_sprite.texture = SpriteFactory.weapon_texture("chainsaw", buzzing)
-		WeaponGrip.seat_overlay(weapon_sprite, wid, left, melee_swing_rotation() if melee else 0.0)
+		WeaponGrip.seat_overlay(
+			weapon_sprite,
+			wid,
+			left,
+			melee_swing_rotation() if melee else 0.0,
+			world_scale() / maxf(base_world_scale(), 0.001)
+		)
 		if buzzing:
 			buzz_phase += 0.55
 			weapon_sprite.position = Vector2(sin(buzz_phase * 9.0) * 0.6, cos(buzz_phase * 13.0) * 0.4)

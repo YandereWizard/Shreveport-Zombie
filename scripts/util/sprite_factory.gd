@@ -123,13 +123,22 @@ const CHAINSAW_ON_SCREEN_MIN := 36.0
 const CHAINSAW_ON_SCREEN_MAX := 40.0
 const AR_ON_SCREEN_MIN := 36.0
 const AR_ON_SCREEN_MAX := 42.0
-const MOSIN_ON_SCREEN_MIN := 40.0
-const MOSIN_ON_SCREEN_MAX := 46.0
+const MOSIN_ON_SCREEN_MIN := 70.0
+const MOSIN_ON_SCREEN_MAX := 88.0
+const MOSIN_ILLUSTRATED_PATH := "res://assets/sprites/weapons/mosin_nagant.png"
 
 const WEAPON_SPEC := {
 	"pistol": {"size": Vector2i(56, 28), "grip": Vector2(12, 20), "barrel_tip": Vector2(54, 10), "on_screen_length": 19.0},
 	"hunting_rifle": {"size": Vector2i(108, 32), "grip": Vector2(22, 22), "barrel_tip": Vector2(104, 12), "on_screen_length": 41.0},
-	"mosin_nagant": {"size": Vector2i(124, 32), "grip": Vector2(24, 22), "barrel_tip": Vector2(120, 11), "on_screen_length": 44.0},
+	"mosin_nagant": {
+		"size": Vector2i(1218, 177),
+		"grip": Vector2(322, 108),
+		"barrel_tip": Vector2(1215, 49),
+		"on_screen_length": 78.0,
+		"match_actor_scale": true,
+		"filter": "linear",
+		"illustrated_path": MOSIN_ILLUSTRATED_PATH,
+	},
 	"revolver": {"size": Vector2i(58, 30), "grip": Vector2(10, 21), "barrel_tip": Vector2(54, 11), "on_screen_length": 21.0},
 	"shotgun": {"size": Vector2i(108, 32), "grip": Vector2(24, 22), "barrel_tip": Vector2(104, 12), "on_screen_length": 40.0},
 	"mp5": {"size": Vector2i(84, 28), "grip": Vector2(22, 22), "barrel_tip": Vector2(80, 10), "on_screen_length": 34.0},
@@ -174,6 +183,38 @@ static func weapon_drawn_size(id: String) -> Vector2:
 	return Vector2(float(sz.x) * s, float(sz.y) * s)
 
 
+static func weapon_matches_actor_scale(id: String) -> bool:
+	return bool(weapon_spec(id).get("match_actor_scale", false))
+
+
+static func weapon_overlay_scale(id: String, actor_scale: float = 1.0) -> float:
+	var vis := weapon_display_scale(id)
+	if weapon_matches_actor_scale(id):
+		return vis * maxf(actor_scale, 0.01)
+	return vis
+
+
+static func weapon_texture_filter(id: String) -> CanvasItem.TextureFilter:
+	if str(weapon_spec(id).get("filter", "nearest")) == "linear":
+		return CanvasItem.TEXTURE_FILTER_LINEAR
+	return CanvasItem.TEXTURE_FILTER_NEAREST
+
+
+static func _load_illustrated_weapon(path: String) -> Texture2D:
+	if path == "":
+		return null
+	if ResourceLoader.exists(path):
+		var res: Resource = load(path)
+		if res is Texture2D:
+			return res
+		if res is Image:
+			return ImageTexture.create_from_image(res)
+	var img := Image.new()
+	if img.load(path) == OK and img.get_width() > 0:
+		return ImageTexture.create_from_image(img)
+	return null
+
+
 static func weapon_texture(id: String, buzzing: bool = false) -> Texture2D:
 	var key := id
 	if buzzing and (id == "chainsaw" or id == "chainsaw_buzz"):
@@ -181,6 +222,10 @@ static func weapon_texture(id: String, buzzing: bool = false) -> Texture2D:
 	if _weapon_cache.has(key):
 		return _weapon_cache[key]
 	var spec := weapon_spec(key)
+	var illustrated: Texture2D = _load_illustrated_weapon(str(spec.get("illustrated_path", "")))
+	if illustrated != null:
+		_weapon_cache[key] = illustrated
+		return illustrated
 	var sz: Vector2i = spec["size"]
 	var img := Image.create(sz.x, sz.y, false, Image.FORMAT_RGBA8)
 	img.fill(Color(0, 0, 0, 0))

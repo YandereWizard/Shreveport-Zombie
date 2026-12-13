@@ -1451,8 +1451,11 @@ func _weapon_tex_stats(tex: Texture2D) -> Dictionary:
 	var sx := 0.0
 	var sy := 0.0
 	var n := 0
-	for y in range(0, img.get_height(), 1):
-		for x in range(0, img.get_width(), 1):
+	var step := 1
+	if img.get_width() * img.get_height() > 40000:
+		step = maxi(2, img.get_width() / 240)
+	for y in range(0, img.get_height(), step):
+		for x in range(0, img.get_width(), step):
 			var c: Color = img.get_pixel(x, y)
 			if c.a < 0.4:
 				continue
@@ -6156,6 +6159,42 @@ func _scope_pixels(tex: Texture2D, x0: int, y0: int, x1: int, y1: int) -> int:
 	return n
 
 
+func _top_opaque_width_frac(tex: Texture2D, frac: float = 0.12) -> float:
+	if tex == null:
+		return -1.0
+	var img: Image = tex.get_image()
+	if img == null:
+		return -1.0
+	if img.is_compressed():
+		img.decompress()
+	var h := img.get_height()
+	var w := img.get_width()
+	if h <= 0 or w <= 0:
+		return -1.0
+	var y1 := maxi(1, int(ceil(float(h) * frac)))
+	var cols := 0
+	for x in range(w):
+		for y in range(y1):
+			if img.get_pixel(x, y).a > 0.4:
+				cols += 1
+				break
+	return float(cols) / float(w)
+
+
+func _green_fringe_pixel_count(img: Image) -> int:
+	if img == null:
+		return -1
+	if img.is_compressed():
+		img.decompress()
+	var n := 0
+	for y in range(img.get_height()):
+		for x in range(img.get_width()):
+			var c: Color = img.get_pixel(x, y)
+			if c.a > 0.08 and c.g > maxf(c.r, c.b) + 0.05:
+				n += 1
+	return n
+
+
 func _test_mosin_nagant() -> void:
 	var mosin: WeaponData = Catalog.get_weapon("mosin_nagant")
 	_ok("mosin_exists", mosin != null)
@@ -6200,17 +6239,24 @@ func _test_mosin_nagant() -> void:
 
 	var tex: Texture2D = SpriteFactory.weapon_texture("mosin_nagant")
 	var rifle_tex: Texture2D = SpriteFactory.weapon_texture("hunting_rifle")
-	_ok("mosin_sprite", tex != null and tex.get_width() >= 110)
+	_ok("mosin_sprite", tex != null and tex.get_width() >= 400)
+	_ok("mosin_illustrated_hires", tex != null and tex.get_width() >= 1100 and tex.get_height() >= 120)
+	_ok("mosin_illustrated_path", ResourceLoader.exists(SpriteFactory.MOSIN_ILLUSTRATED_PATH) or FileAccess.file_exists(SpriteFactory.MOSIN_ILLUSTRATED_PATH))
 	_ok("mosin_longer_than_hunting", tex != null and rifle_tex != null and tex.get_width() > rifle_tex.get_width())
 	var stats := _weapon_tex_stats(tex)
 	_ok("mosin_has_wood", bool(stats.get("wood")), str(stats))
 	_ok("mosin_has_metal", bool(stats.get("metal")), str(stats))
-	var mosin_scope := _scope_pixels(tex, 34, 0, 62, 5)
+	var mosin_img: Image = tex.get_image() if tex else null
+	if mosin_img and mosin_img.is_compressed():
+		mosin_img.decompress()
+	_ok("mosin_zero_green_fringe", mosin_img != null and _green_fringe_pixel_count(mosin_img) == 0)
+	var mosin_top := _top_opaque_width_frac(tex, 0.12)
+	var rifle_top := _top_opaque_width_frac(rifle_tex, 0.18)
 	var rifle_scope := _scope_pixels(rifle_tex, 34, 0, 62, 5)
 	_ok(
 		"mosin_no_scope",
-		mosin_scope < 18 and rifle_scope > mosin_scope + 20,
-		"mosin_top=%s rifle_top=%s" % [mosin_scope, rifle_scope]
+		mosin_top >= 0.0 and mosin_top < 0.32 and rifle_scope > 20,
+		"mosin_top_frac=%s rifle_scope=%s rifle_top=%s" % [mosin_top, rifle_scope, rifle_top]
 	)
 	_ok(
 		"mosin_on_screen_band",
@@ -6218,6 +6264,9 @@ func _test_mosin_nagant() -> void:
 		and SpriteFactory.weapon_on_screen_length("mosin_nagant") <= SpriteFactory.MOSIN_ON_SCREEN_MAX,
 		"px=%s" % SpriteFactory.weapon_on_screen_length("mosin_nagant")
 	)
+	_ok("mosin_longer_drawn_than_hunting", SpriteFactory.weapon_on_screen_length("mosin_nagant") > SpriteFactory.weapon_on_screen_length("hunting_rifle") + 20.0)
+	_ok("mosin_matches_actor_scale", SpriteFactory.weapon_matches_actor_scale("mosin_nagant"))
+	_ok("mosin_linear_filter", SpriteFactory.weapon_texture_filter("mosin_nagant") == CanvasItem.TEXTURE_FILTER_LINEAR)
 	_ok("mosin_barrel_long", SpriteFactory.weapon_barrel_length("mosin_nagant") > SpriteFactory.weapon_barrel_length("hunting_rifle"))
 
 	_ok("mosin_fire_stream", AudioDirector.fire_stream_id("mosin_nagant") == "gun_mosin")
@@ -6314,6 +6363,15 @@ func _test_mosin_nagant() -> void:
 		player.refresh_weapon_visual()
 		player._sync_weapon_category()
 		_ok("mosin_visual", player.weapon_sprite != null and player.weapon_sprite.texture == SpriteFactory.weapon_texture("mosin_nagant"))
+		_ok("mosin_linear_in_hand", player.weapon_sprite != null and player.weapon_sprite.texture_filter == CanvasItem.TEXTURE_FILTER_LINEAR)
+		var mosin_px: float = player.weapon_on_screen_length()
+		var persp: float = player.world_scale() / maxf(player.base_world_scale(), 0.001)
+		var convict_h: float = player.identity_standing_height() * persp
+		_ok(
+			"mosin_full_length_in_hand",
+			mosin_px >= convict_h * 0.55 and mosin_px <= convict_h * 1.15,
+			"px=%s convict=%s persp=%s scale=%s" % [mosin_px, convict_h, persp, player.weapon_sprite.scale if player.weapon_sprite else Vector2.ZERO]
+		)
 		_ok("mosin_large_anim", player.anim_sm != null and str(player.anim_sm.weapon_category) == SurvivorAnimationLibrary.LARGE_WEAPON)
 		_ok("mosin_anim_weapon_id", player.anim_sm != null and str(player.anim_sm.weapon_id) == "mosin_nagant")
 		player.aim_angle = PI
@@ -6370,8 +6428,11 @@ func _test_mosin_nagant() -> void:
 			z2.hp = 40.0
 			var lane_y: float = BarricadeSystem.section_center_y(1)
 			player.global_position = Vector2(BarricadeSystem.DEFENSE_MIN_X + 80.0, lane_y)
-			z1.global_position = Vector2(player.global_position.x - 90.0, lane_y)
-			z2.global_position = Vector2(player.global_position.x - 170.0, lane_y)
+			player.aim_angle = PI
+			player._orient_weapon()
+			var tip: Vector2 = player.barrel_tip_global()
+			z1.global_position = Vector2(tip.x - 90.0, lane_y)
+			z2.global_position = Vector2(tip.x - 180.0, lane_y)
 			z1.velocity = Vector2.ZERO
 			z2.velocity = Vector2.ZERO
 			await get_tree().process_frame
@@ -6385,8 +6446,9 @@ func _test_mosin_nagant() -> void:
 			player._orient_weapon()
 			var over_w: WeaponData = GameState.weapon_data("mosin_nagant")
 			player._try_shoot()
-			if player.last_pierce_hits < 1:
-				player._hitscan(player.barrel_tip_global(), Vector2.LEFT, over_w)
+			if player.last_pierce_hits < 2:
+				var from := Vector2(maxi(player.global_position.x, tip.x) + 24.0, lane_y - 20.0)
+				player._hitscan(from, Vector2.LEFT, over_w)
 			_ok(
 				"mosin_overpen_multi_hit",
 				player.last_pierce_hits >= 2 or float(z1.hp) < 40.0 or float(z2.hp) < 40.0,

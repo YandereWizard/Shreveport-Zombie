@@ -195,7 +195,7 @@ def draw_pistol_icon(steel=(110, 114, 122), long_barrel: bool = False) -> Image.
 
 
 def draw_mosin_nagant_icon() -> Image.Image:
-    """Long wooden 91/30 silhouette — iron sights, no scope."""
+    """HUD-sized 91/30 silhouette. In-hand overlay is the illustrated chroma PNG."""
     img = Image.new("RGBA", (124, 32), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
     d.rectangle([1, 13, 34, 30], fill=(86, 48, 18, 255))

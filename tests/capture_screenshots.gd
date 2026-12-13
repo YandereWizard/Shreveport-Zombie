@@ -651,10 +651,11 @@ func _shot_caleb_weapon(weapon_id: String, filename: String, firing: bool) -> vo
 		if player.has_method("_sync_weapon_category"):
 			player._sync_weapon_category()
 		if zombie:
-			zombie.global_position = player.global_position + Vector2(-56.0, 6.0)
+			var z_off := Vector2(-240.0, 4.0) if weapon_id == "mosin_nagant" else Vector2(-56.0, 6.0)
+			zombie.global_position = player.global_position + z_off
 			zombie.velocity = Vector2.ZERO
 			zombie.hp = 400.0
-			player.test_aim_point = zombie.global_position + Vector2(0.0, -36.0)
+			player.test_aim_point = zombie.global_position + Vector2(0.0, -24.0)
 			var origin: Vector2 = player.melee_origin_global() if player.has_method("melee_origin_global") else player.global_position
 			player.aim_angle = ShootingFeel.mouse_aim(origin, player.test_aim_point)
 		if player.has_method("_orient_weapon"):
@@ -681,8 +682,9 @@ func _shot_caleb_weapon(weapon_id: String, filename: String, firing: bool) -> vo
 				player._update_anim(0.016)
 		var cam: Camera2D = night.get_node_or_null("Camera2D")
 		if cam:
-			cam.position = player.global_position + Vector2(-28.0, -36.0)
-			cam.zoom = Vector2(3.4, 3.4)
+			var zoom := 2.35 if weapon_id == "mosin_nagant" else 3.4
+			cam.position = player.global_position + Vector2(-48.0 if weapon_id == "mosin_nagant" else -28.0, -36.0)
+			cam.zoom = Vector2(zoom, zoom)
 			cam.enabled = true
 			cam.make_current()
 	await get_tree().process_frame
