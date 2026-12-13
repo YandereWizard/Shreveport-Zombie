@@ -173,6 +173,7 @@ func _run_host() -> void:
 			_mark("host_bat_swing_anim", host_player.anim_sm != null and str(host_player.anim_sm.current_state()) == "attack")
 			_mark("host_bat_hit", float(bat_z.hp) < zhp, "hp=%s was=%s" % [bat_z.hp, zhp])
 			host_player.rpc("_rpc_shot_fx", host_player.melee_origin_global(), host_player.aim_angle, "baseball_bat")
+			bat_z.queue_free()
 		await _wait(0.45)
 		for wid in ["shotgun", "mp5", "uzi", "revolver", "chainsaw"]:
 			GameState.unlock_weapon(wid)
@@ -209,6 +210,7 @@ func _run_host() -> void:
 					break
 			_mark("host_shotgun_hit", float(sh_z.hp) < sh_hp, "hp=%s was=%s" % [sh_z.hp, sh_hp])
 			host_player.rpc("_rpc_shot_fx", host_player.barrel_tip_global(), host_player.aim_angle, "shotgun")
+			sh_z.queue_free()
 		_mark("host_mp5_equip", GameState.equip_weapon(1, "mp5"))
 		host_player.refresh_weapon_visual()
 		_mark("host_mp5_auto", Catalog.get_weapon("mp5") != null and Catalog.get_weapon("mp5").automatic)
@@ -234,6 +236,52 @@ func _run_host() -> void:
 		_mark("host_chainsaw_equip", GameState.equip_weapon(1, "chainsaw"))
 		host_player.refresh_weapon_visual()
 		_mark("host_chainsaw_melee", host_player.anim_sm != null and str(host_player.anim_sm.weapon_category) == SurvivorAnimationLibrary.MELEE_WEAPON)
+		GameState.unlock_weapon("double_barrel")
+		_mark("host_double_barrel_equip", GameState.equip_weapon(1, "double_barrel"))
+		host_player.refresh_weapon_visual()
+		host_player._sync_weapon_category()
+		_mark("host_double_barrel_large", host_player.anim_sm != null and str(host_player.anim_sm.weapon_category) == SurvivorAnimationLibrary.LARGE_WEAPON)
+		_mark("host_double_barrel_mag_two", int(GameState.ensure_player(1).mag) == 2)
+		var db_z: Node = night.spawn_test_zombie("standard", 1) if night else null
+		if db_z:
+			db_z.hp = 300.0
+			var lane_y: float = host_player.global_position.y
+			host_player.global_position = Vector2(BarricadeSystem.DEFENSE_MIN_X + 8.0, lane_y)
+			db_z.global_position = Vector2(BarricadeSystem.BARRICADE_X - 120.0, lane_y)
+			db_z.velocity = Vector2.ZERO
+			db_z.set_physics_process(false)
+			await _wait(0.12)
+			var db_hp: float = float(db_z.hp)
+			var db_w: WeaponData = Catalog.get_weapon("double_barrel")
+			var spr0: float = db_w.spread_degrees if db_w else 0.0
+			var rec0: float = db_w.recoil_degrees if db_w else 0.0
+			if db_w:
+				db_w.spread_degrees = 0.0
+				db_w.recoil_degrees = 0.0
+			var pid := int(host_player.peer_id)
+			GameState.ensure_player(pid).mag = 2
+			var fired := false
+			for _i in range(2):
+				host_player.test_aim_point = db_z.global_position + Vector2(0.0, -40.0)
+				var origin: Vector2 = host_player.muzzle.global_position if host_player.muzzle else host_player.global_position
+				host_player.aim_angle = ShootingFeel.mouse_aim(origin, host_player.test_aim_point)
+				host_player.fire_cooldown = 0.0
+				host_player.reload_left = 0.0
+				host_player._orient_weapon()
+				if host_player._try_shoot():
+					fired = true
+				if float(db_z.hp) < db_hp:
+					break
+			_mark("host_double_barrel_hit", float(db_z.hp) < db_hp, "fired=%s hp=%s was=%s mag=%s" % [fired, db_z.hp, db_hp, GameState.ensure_player(pid).mag])
+			host_player.rpc("_rpc_shot_fx", host_player.barrel_tip_global(), host_player.aim_angle, "double_barrel")
+			if db_w:
+				db_w.spread_degrees = spr0
+				db_w.recoil_degrees = rec0
+			db_z.queue_free()
+		_mark("host_double_barrel_audio", AudioDirector.fire_stream_id("double_barrel") == "gun_double_barrel")
+		GameState.equip_weapon(1, "chainsaw")
+		host_player.refresh_weapon_visual()
+		host_player.set_holding_attack(true)
 		var saw_z: Node = night.spawn_test_zombie("standard", 2) if night else null
 		if saw_z:
 			saw_z.hp = 180.0
@@ -249,6 +297,7 @@ func _run_host() -> void:
 			_mark("host_chainsaw_multi_tick", float(saw_z.hp) < saw_hp - 8.0, "hp=%s was=%s" % [saw_z.hp, saw_hp])
 			_mark("host_chainsaw_not_swing", host_player.anim_sm != null and not str(host_player.anim_sm.current_animation()).contains("attack"), str(host_player.anim_sm.current_animation() if host_player.anim_sm else ""))
 			host_player.rpc("_rpc_shot_fx", host_player.melee_origin_global(), host_player.aim_angle, "chainsaw")
+			saw_z.queue_free()
 		GameState._sync_players()
 		await _wait(0.35)
 		_mark("host_crossbow_equip", GameState.equip_weapon(1, "crossbow"))
@@ -516,10 +565,15 @@ func _run_host() -> void:
 	_park_fast_threats(night)
 	_mark("six_sections_host", GameState.barricades["front"].get("sections", []).size() == 6)
 	if night:
+		for z in night.get_tree().get_nodes_in_group("zombies"):
+			if z and is_instance_valid(z):
+				z.velocity = Vector2.ZERO
+				z.set_physics_process(false)
 		var bars := night.get_tree().get_nodes_in_group("barricades")
 		_mark("vertical_barricade_host", bars.size() >= 1 and bars[0].global_position.x >= BarricadeSystem.BARRICADE_X - 1.0)
 		var sw: Node = night.spawn_test_zombie("standard", 1)
 		if sw:
+			sw.set_physics_process(true)
 			sw.global_position = Vector2(200, 400)
 			await _wait(0.08)
 			var plan_a: Dictionary = sw.last_plan

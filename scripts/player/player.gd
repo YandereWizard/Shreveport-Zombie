@@ -470,6 +470,7 @@ func _try_shoot() -> bool:
 	var w: WeaponData = GameState.effective_weapon(str(res.weapon))
 	if w == null:
 		return false
+	var pellets := int(res.get("pellets", w.pellet_count))
 	fire_cooldown = ShootingFeel.fire_interval(w)
 	var shot_angle := aim_angle
 	var heat := burst_heat
@@ -871,7 +872,7 @@ func _orient_weapon() -> void:
 
 
 @rpc("any_peer", "call_remote", "reliable")
-func server_fire(angle: float, weapon_id: String) -> void:
+func server_fire(angle: float, weapon_id: String, pellets: int = -1) -> void:
 	if not Net.is_server(self):
 		return
 	var mp := Net.api(self)
@@ -882,8 +883,9 @@ func server_fire(angle: float, weapon_id: String) -> void:
 	if w == null:
 		return
 	# Host copy of ammo: consume once on the authority so mag stays synced.
+	var spent_pellets := pellets
 	if sender != 0:
-		GameState.try_fire(peer_id)
+		var fired := GameState.try_fire(peer_id)
 		GameState._sync_players()
 	_resolve_shots(angle, w, burst_heat)
 
@@ -914,8 +916,8 @@ func _resolve_shots(angle: float, w: WeaponData, heat: float = 0.0) -> void:
 		_hitscan(origin, dir, w)
 
 
-func _local_shot_fx(origin: Vector2, angle: float, w: WeaponData) -> void:
-	_spawn_predicted_tracers(origin, angle, w)
+func _local_shot_fx(origin: Vector2, angle: float, w: WeaponData, pellet_override: int = -1) -> void:
+	_spawn_predicted_tracers(origin, angle, w, pellet_override)
 
 
 func _hitscan(origin: Vector2, dir: Vector2, w: WeaponData) -> void:
@@ -1030,7 +1032,7 @@ func _spawn_buzz_gore(at: Vector2, dir: Vector2) -> void:
 	t2.timeout.connect(spark.queue_free)
 
 
-func _spawn_predicted_tracers(origin: Vector2, angle: float, w: WeaponData) -> void:
+func _spawn_predicted_tracers(origin: Vector2, angle: float, w: WeaponData, pellet_override: int = -1) -> void:
 	last_shot_tracers.clear()
 	if w == null or w.is_melee:
 		return
@@ -1047,7 +1049,7 @@ func _spawn_tracer(from: Vector2, to: Vector2, color: Color, _hit: bool, weapon:
 
 
 @rpc("unreliable", "any_peer", "call_remote")
-func _rpc_shot_fx(origin: Vector2, angle: float, weapon_id: String) -> void:
+func _rpc_shot_fx(origin: Vector2, angle: float, weapon_id: String, pellets: int = -1) -> void:
 	if not is_inside_tree() or _is_local_authority():
 		return
 	var w: WeaponData = GameState.effective_weapon(weapon_id)
@@ -1071,7 +1073,7 @@ func _rpc_shot_fx(origin: Vector2, angle: float, weapon_id: String) -> void:
 	## Host already drew accurate hitscan tracers in `_resolve_shots`. Remotes
 	## (and unit tests calling this RPC directly) still need a tracer per pellet.
 	if w and not w.is_melee and not Net.is_server(self):
-		_spawn_predicted_tracers(origin, angle, w)
+		_spawn_predicted_tracers(origin, angle, w, pellets)
 	if w:
 		if w.is_continuous_melee():
 			set_holding_attack(true)

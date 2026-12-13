@@ -384,6 +384,7 @@ func _test_weapon_audio() -> void:
 		"luger_p08": "gun_luger",
 		"revolver": "gun_revolver",
 		"shotgun": "gun_shotgun",
+		"double_barrel": "gun_double_barrel",
 		"assault_rifle": "gun_ar",
 		"hunting_rifle": "gun_rifle",
 		"mosin_nagant": "gun_mosin",
@@ -398,6 +399,7 @@ func _test_weapon_audio() -> void:
 		"luger_p08": "reload_luger",
 		"revolver": "reload_revolver",
 		"shotgun": "reload_shotgun",
+		"double_barrel": "reload_double_barrel",
 		"assault_rifle": "reload_ar",
 		"hunting_rifle": "reload_rifle",
 		"mosin_nagant": "reload_mosin",
@@ -559,6 +561,8 @@ func _test_weapons_and_combat() -> void:
 			_ok("fire:" + id, r.get("ok", false), str(r))
 			if id == "shotgun":
 				_ok("shotgun_pellets", int(r.get("pellets", 0)) >= 5)
+			if id == "double_barrel":
+				_ok("double_barrel_pellets", int(r.get("pellets", 0)) >= 8)
 	var z := {"hp": 90.0, "helmet_hp": 0.0, "helmet_absorb": 0.85}
 	var body := CombatResolver.apply_hit(z.duplicate(), pistol, "body")
 	var head := CombatResolver.apply_hit({"hp": 90.0, "helmet_hp": 0.0, "helmet_absorb": 0.85}, pistol, "head")
@@ -5829,6 +5833,7 @@ func _test_survivor_anims() -> void:
 	_ok("lib_cat_revolver_small", SurvivorAnimationLibrary.category_for_weapon_id("revolver") == SurvivorAnimationLibrary.SMALL_WEAPON)
 	_ok("lib_cat_rifle_large", SurvivorAnimationLibrary.category_for_weapon_id("hunting_rifle") == SurvivorAnimationLibrary.LARGE_WEAPON)
 	_ok("lib_cat_shotgun_large", SurvivorAnimationLibrary.category_for_weapon_id("shotgun") == SurvivorAnimationLibrary.LARGE_WEAPON)
+	_ok("lib_cat_double_barrel_large", SurvivorAnimationLibrary.category_for_weapon_id("double_barrel") == SurvivorAnimationLibrary.LARGE_WEAPON)
 	_ok("lib_cat_ar_large", SurvivorAnimationLibrary.category_for_weapon_id("assault_rifle") == SurvivorAnimationLibrary.LARGE_WEAPON)
 	_ok("lib_cat_mp5_large", SurvivorAnimationLibrary.category_for_weapon_id("mp5") == SurvivorAnimationLibrary.LARGE_WEAPON)
 	_ok("lib_cat_uzi_small", SurvivorAnimationLibrary.category_for_weapon_id("uzi") == SurvivorAnimationLibrary.SMALL_WEAPON)
@@ -10272,6 +10277,7 @@ func _test_shared_weapon_groups_and_gunless_sheet() -> void:
 		"revolver": SurvivorAnimationLibrary.SMALL_WEAPON,
 		"luger_p08": SurvivorAnimationLibrary.SMALL_WEAPON,
 		"shotgun": SurvivorAnimationLibrary.LARGE_WEAPON,
+		"double_barrel": SurvivorAnimationLibrary.LARGE_WEAPON,
 		"assault_rifle": SurvivorAnimationLibrary.LARGE_WEAPON,
 		"hunting_rifle": SurvivorAnimationLibrary.LARGE_WEAPON,
 		"mosin_nagant": SurvivorAnimationLibrary.LARGE_WEAPON,

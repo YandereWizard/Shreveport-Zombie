@@ -237,6 +237,15 @@ def draw_bat_icon() -> Image.Image:
     return img
 
 
+def copy_illustrated_double_barrel() -> None:
+    """HUD/icon copy of the chroma-keyed coach gun — never a blocky toy."""
+    src = os.path.join(ROOT, "assets", "sprites", "weapons", "double_barrel.png")
+    if not os.path.isfile(src):
+        print("skip weapons/double_barrel.png — run tools/extract_double_barrel.py first")
+        return
+    save(Image.open(src).convert("RGBA"), "weapons/double_barrel.png")
+
+
 def draw_shotgun_icon() -> Image.Image:
     img = Image.new("RGBA", (108, 32), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
@@ -339,6 +348,7 @@ def main() -> None:
     save(draw_mosin_nagant_icon(), "weapons/mosin_nagant.png")
     save(draw_revolver_icon(), "weapons/revolver.png")
     save(draw_shotgun_icon(), "weapons/shotgun.png")
+    copy_illustrated_double_barrel()
     save(draw_pistol_icon((70, 74, 68), long_barrel=True), "weapons/assault_rifle.png")
     save(draw_bat_icon(), "weapons/baseball_bat.png")
     save(draw_mp5_icon(), "weapons/mp5.png")

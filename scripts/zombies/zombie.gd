@@ -479,6 +479,31 @@ func _play_attack_sfx() -> void:
 		AudioDirector.play("bang")
 
 
+func ignite(seconds: float, dps: float) -> void:
+	if seconds <= 0.0 or dps <= 0.0 or not alive or dying:
+		return
+	burn_left = maxf(burn_left, seconds)
+	burn_dps = maxf(burn_dps, dps)
+
+
+func _tick_burn(delta: float) -> void:
+	if burn_left <= 0.0 or not alive or dying:
+		return
+	if Net.has_peer(self) and not Net.is_server(self):
+		return
+	var step := minf(delta, burn_left)
+	burn_left = maxf(0.0, burn_left - step)
+	hp = maxf(0.0, hp - burn_dps * step)
+	_update_hp_bar()
+	if burn_left <= 0.0:
+		burn_dps = 0.0
+	if hp <= 0.0:
+		_die()
+		return
+	if Net.is_server(self):
+		_broadcast_sync()
+
+
 func is_crawling() -> bool:
 	return posture == CombatResolver.POSTURE_CRAWLING
 

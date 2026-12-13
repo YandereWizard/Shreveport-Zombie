@@ -1,0 +1,32 @@
+{
+  "grip": [
+    242,
+    135
+  ],
+  "barrel_tip": [
+    946,
+    33
+  ],
+  "hinge": [
+    396,
+    57
+  ],
+  "barrel_top": 11,
+  "size": [
+    950,
+    361
+  ],
+  "on_screen_length": 84.0,
+  "closed_path": "assets/sprites/weapons/double_barrel.png",
+  "reload_path": "assets/sprites/weapons/double_barrel_reload.png",
+  "green_fringe_closed": {
+    "neon": 0,
+    "any": 0
+  },
+  "green_fringe_reload": {
+    "neon": 0,
+    "any": 0
+  },
+  "opaque_closed": 73951,
+  "opaque_reload": 72305
+}

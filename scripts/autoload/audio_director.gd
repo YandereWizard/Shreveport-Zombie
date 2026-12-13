@@ -20,6 +20,7 @@ const FIRE_STREAM := {
 	"hunting_rifle": "gun_rifle",
 	"mosin_nagant": "gun_mosin",
 	"shotgun": "gun_shotgun",
+	"double_barrel": "gun_double_barrel",
 	"mp5": "gun_mp5",
 	"uzi": "gun_uzi",
 	"assault_rifle": "gun_ar",
@@ -36,6 +37,7 @@ const RELOAD_STREAM := {
 	"hunting_rifle": "reload_rifle",
 	"mosin_nagant": "reload_mosin",
 	"shotgun": "reload_shotgun",
+	"double_barrel": "reload_double_barrel",
 	"mp5": "reload_mp5",
 	"uzi": "reload_uzi",
 	"assault_rifle": "reload_ar",
@@ -54,6 +56,7 @@ const STREAM_GAIN_DB := {
 	"gun_luger": -2.0,
 	"gun_revolver": 0.0,
 	"gun_shotgun": 0.5,
+	"gun_double_barrel": 1.2,
 	"gun_rifle": 1.0,
 	"gun_mosin": 1.4,
 	"gun_ar": -5.5,
@@ -66,6 +69,7 @@ const STREAM_GAIN_DB := {
 	"reload_luger": -7.8,
 	"reload_revolver": -7.5,
 	"reload_shotgun": -6.5,
+	"reload_double_barrel": -6.0,
 	"reload_rifle": -7.0,
 	"reload_mosin": -6.5,
 	"bolt_mosin": -5.5,
@@ -317,6 +321,9 @@ func _tone_fallback(id: String) -> AudioStreamWAV:
 		"gun_shotgun":
 			hz = 50.0
 			ms = 140
+		"gun_double_barrel":
+			hz = 36.0
+			ms = 220
 		"gun_ar":
 			hz = 110.0
 			ms = 40

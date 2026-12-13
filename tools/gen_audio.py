@@ -476,6 +476,7 @@ def main() -> None:
         "gun_revolver": gun(2, 130, 70, 1400),
         "gun_rifle": gun(3, 150, 55, 2100),
         "gun_shotgun": gun(4, 180, 48, 900),
+        "gun_double_barrel": gun_double_barrel(),
         "gun_ar": gun(5, 55, 110, 1900),
         "gun_mp5": smg(),
         "gun_uzi": smg(),

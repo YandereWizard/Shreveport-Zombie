@@ -174,6 +174,7 @@ func _build_defaults() -> void:
 	weapons["hunting_rifle"] = _wpn("hunting_rifle", "Hunting Rifle", "Borrowed from a deer lease. One clean headshot drops them.", 68, 3.6, 60, 5, 2.4, 0.22, 1, false, 0, 1600, "ammo_rifle", Color(0.95, 0.9, 0.55), 1.7)
 	weapons["mosin_nagant"] = _wpn("mosin_nagant", "Mosin-Nagant", "Iron-sight 7.62×54R. No glass, no mercy. Work the bolt, thumb the clip.", 86, 3.35, 42, 5, 3.45, 0.32, 1, false, 0, 1480, "ammo_rifle", Color(1.0, 0.72, 0.28), 1.85)
 	weapons["shotgun"] = _wpn("shotgun", "Shotgun", "Pump-action porch-clearer. Six pellets of 00-buck, then you rack another.", 14, 1.65, 62, 6, 2.85, 8.5, 6, false, 0, 380, "ammo_shotgun", Color(1.0, 0.72, 0.28), 1.7)
+	weapons["double_barrel"] = _wpn("double_barrel", "Double-Barrel Shotgun", "Break-action 12-gauge. Two shells of 00-buck that ruin anything on the porch, then you crack it open and start over.", 20, 1.55, 110, 2, 3.55, 10.5, 8, false, 0, 300, "ammo_shotgun", Color(1.0, 0.58, 0.18, 0.96), 1.95)
 	weapons["mp5"] = _wpn("mp5", "MP5", "Tight 9mm burst. Thirty in the mag, none of them polite.", 12, 1.9, 800, 30, 1.55, 1.8, 1, false, 0, 720, "ammo_pistol", Color(1.0, 0.86, 0.42), 0.9)
 	weapons["uzi"] = _wpn("uzi", "One-Handed Uzi", "Open-bolt 9mm, one hand, no manners. Empties the stick before the muzzle comes back down.", 10, 1.85, 1250, 25, 0.55, 8.0, 1, false, 0, 540, "ammo_pistol", Color(1.0, 0.92, 0.55), 0.75)
 	weapons["assault_rifle"] = _wpn("assault_rifle", "Assault Rifle", "Full auto. Sounds like hope until the mag runs dry.", 16, 1.85, 620, 30, 1.85, 4.2, 1, false, 0, 900, "ammo_assault", Color(1.0, 0.78, 0.32), 1.1)
@@ -216,6 +217,12 @@ func _build_defaults() -> void:
 	weapons["shotgun"].projectile_speed = 620.0
 	weapons["shotgun"].falloff_start = 220.0
 	weapons["shotgun"].min_damage_factor = 0.32
+	weapons["double_barrel"].recoil_degrees = 8.8
+	weapons["double_barrel"].projectile_speed = 540.0
+	weapons["double_barrel"].falloff_start = 95.0
+	weapons["double_barrel"].min_damage_factor = 0.16
+	weapons["double_barrel"].shells_per_shot = 1
+	weapons["double_barrel"].knockback = 0.0
 	weapons["mp5"].recoil_degrees = 1.15
 	weapons["mp5"].automatic = true
 	weapons["mp5"].projectile_speed = 1050.0
@@ -380,7 +387,7 @@ func _build_defaults() -> void:
 	})
 	buildings["liquor"] = _bldg("liquor", "Package Store", "The front window is a mosaic. Back room still has cases.", 2, 0.15, {
 		"food": 1.8, "misc": 2.8, "ammo_pistol": 0.8, "materials": 0.5, "weapon": 0.3
-	}, PackedStringArray(["revolver", "baseball_bat"]), Vector2(224, 394), {
+	}, PackedStringArray(["revolver", "baseball_bat", "double_barrel"]), Vector2(224, 394), {
 		"hour_cost": 1, "building_type": "Liquor", "loot_hint": "Bottles, cash drawer, a sawed display",
 		"gun_chance": 0.16, "supplies_min": 4, "supplies_max": 8,
 	})

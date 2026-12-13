@@ -56,6 +56,7 @@ const _FALLOFF_START := {
 	"mp5": 240.0,
 	"uzi": 170.0,
 	"shotgun": 220.0,
+	"double_barrel": 95.0,
 	"revolver": 480.0,
 	"assault_rifle": 520.0,
 	"hunting_rifle": 1100.0,
@@ -67,6 +68,7 @@ const _FALLOFF_MIN := {
 	"mp5": 0.42,
 	"uzi": 0.30,
 	"shotgun": 0.32,
+	"double_barrel": 0.16,
 	"revolver": 0.82,
 	"assault_rifle": 0.80,
 	"hunting_rifle": 0.92,
@@ -350,6 +352,16 @@ static func melee_knockback(weapon: WeaponData) -> float:
 	return DEFAULT_MELEE_KNOCKBACK
 
 
+static func hit_knockback(weapon: WeaponData) -> float:
+	if weapon == null:
+		return 0.0
+	if weapon.is_melee:
+		return melee_knockback(weapon)
+	if "knockback" in weapon:
+		return maxf(float(weapon.knockback), 0.0)
+	return 0.0
+
+
 static func melee_range_of(weapon: WeaponData) -> float:
 	if weapon == null:
 		return 0.0
@@ -576,10 +588,11 @@ static func firearm_intersect(space: PhysicsDirectSpaceState2D, origin: Vector2,
 	return space.intersect_ray(query)
 
 
-static func consume_shot(mag: int, reserve: int, mag_size: int) -> Dictionary:
+static func consume_shot(mag: int, reserve: int, mag_size: int, shells: int = 1) -> Dictionary:
 	if mag <= 0:
-		return {"ok": false, "mag": mag, "reserve": reserve, "reason": "empty"}
-	return {"ok": true, "mag": mag - 1, "reserve": reserve, "reason": "fired"}
+		return {"ok": false, "mag": mag, "reserve": reserve, "spent": 0, "reason": "empty"}
+	var take: int = clampi(maxi(shells, 1), 1, mag)
+	return {"ok": true, "mag": mag - take, "reserve": reserve, "spent": take, "reason": "fired"}
 
 
 static func reload_mag(mag: int, reserve: int, mag_size: int) -> Dictionary:

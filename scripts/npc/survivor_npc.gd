@@ -699,6 +699,8 @@ func _orient_weapon() -> void:
 	muzzle.rotation = WeaponGrip.weapon_angle(pose, vis, left, progress, _reload_frame_index())
 	muzzle.position = grip_hand_local()
 	if weapon_sprite:
+		weapon_sprite.texture = SpriteFactory.weapon_texture(SpriteFactory.illustrated_visual_id(wid, pose))
+		weapon_sprite.texture_filter = SpriteFactory.weapon_filter(wid)
 		WeaponGrip.seat_overlay(weapon_sprite, wid, left)
 		weapon_sprite.texture_filter = (
 			CanvasItem.TEXTURE_FILTER_LINEAR

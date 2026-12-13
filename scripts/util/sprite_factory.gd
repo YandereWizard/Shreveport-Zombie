@@ -126,6 +126,8 @@ const BAT_ON_SCREEN_MIN := 32.0
 const BAT_ON_SCREEN_MAX := 38.0
 const SHOTGUN_ON_SCREEN_MIN := 38.0
 const SHOTGUN_ON_SCREEN_MAX := 42.0
+const DOUBLE_BARREL_ON_SCREEN_MIN := 76.0
+const DOUBLE_BARREL_ON_SCREEN_MAX := 88.0
 const MP5_ON_SCREEN_MIN := 32.0
 const MP5_ON_SCREEN_MAX := 36.0
 const UZI_ON_SCREEN_MIN := 48.0
@@ -158,6 +160,8 @@ const WEAPON_SPEC := {
 	},
 	"revolver": {"size": Vector2i(58, 30), "grip": Vector2(10, 21), "barrel_tip": Vector2(54, 11), "on_screen_length": 21.0},
 	"shotgun": {"size": Vector2i(108, 32), "grip": Vector2(24, 22), "barrel_tip": Vector2(104, 12), "on_screen_length": 40.0},
+	"double_barrel": {"size": Vector2i(950, 361), "grip": Vector2(242, 135), "barrel_tip": Vector2(946, 33), "on_screen_length": 84.0},
+	"double_barrel_reload": {"size": Vector2i(950, 361), "grip": Vector2(242, 135), "barrel_tip": Vector2(946, 33), "on_screen_length": 84.0},
 	"mp5": {"size": Vector2i(84, 28), "grip": Vector2(22, 22), "barrel_tip": Vector2(80, 10), "on_screen_length": 34.0},
 	## High-res chroma-keyed plate (tools/extract_uzi_sprite.py). Grip sits on
 	## the pistol-grip panel; mag hangs below the palm. Drawn ~1.45× the MP5
@@ -169,6 +173,12 @@ const WEAPON_SPEC := {
 	"chainsaw": {"size": Vector2i(92, 34), "grip": Vector2(10, 22), "barrel_tip": Vector2(88, 14), "on_screen_length": 38.0},
 	"chainsaw_buzz": {"size": Vector2i(92, 34), "grip": Vector2(10, 22), "barrel_tip": Vector2(88, 14), "on_screen_length": 38.0},
 	"crossbow": {"size": Vector2i(754, 216), "grip": Vector2(252, 175), "barrel_tip": Vector2(745, 73), "on_screen_length": 56.0},
+}
+
+
+const ILLUSTRATED_WEAPON_PATHS := {
+	"double_barrel": "res://assets/sprites/weapons/double_barrel.png",
+	"double_barrel_reload": "res://assets/sprites/weapons/double_barrel_reload.png",
 }
 
 
@@ -354,6 +364,8 @@ static func weapon_texture(id: String, buzzing: bool = false, reload_progress: f
 			_draw_luger(img)
 		"shotgun":
 			_draw_shotgun(img)
+		"double_barrel", "double_barrel_reload":
+			_draw_double_barrel(img)
 		"mp5":
 			_draw_mp5(img)
 		"uzi":
