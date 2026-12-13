@@ -221,7 +221,7 @@ func grip_hand_local() -> Vector2:
 	var shoulder := _shoulder_local()
 	if is_melee_equipped() and anim_sm and not anim_sm.uses_aim_arms():
 		return anim_sm.muzzle_local()
-	return WeaponGrip.hand_local(
+	return _lean_pt(WeaponGrip.hand_local(
 		pose,
 		left,
 		s,
@@ -231,7 +231,7 @@ func grip_hand_local() -> Vector2:
 		_reload_frame_index(),
 		_walk_phase() if pose == WeaponGrip.POSE_AIM else 0.0,
 		equipped_weapon_id()
-	)
+	))
 
 
 func weapon_grip_local() -> Vector2:
@@ -1608,37 +1608,68 @@ func _seat_arm_bone(
 		spr.scale = Vector2(delta.length() / rest_bone_px, sc)
 
 
+func _rifle_lean() -> float:
+	## Head tilts onto the stock. Negative leans a left-facing cheek forward.
+	if not uses_segmented_arms() or anim_sm == null or not anim_sm.uses_aim_arms():
+		return 0.0
+	return 0.0
+
+
+func _lean_pt(p: Vector2) -> Vector2:
+	var lean := _rifle_lean()
+	if absf(lean) < 0.001:
+		return p
+	return p.rotated(lean)
+
+
+func _apply_cheek_lean() -> void:
+	if sprite == null or anim_sm == null:
+		return
+	var lean := _rifle_lean()
+	var base := anim_sm.sprite_offset()
+	if absf(lean) < 0.001:
+		sprite.rotation = 0.0
+		sprite.position = base
+		return
+	sprite.rotation = lean
+	sprite.position = base.rotated(lean)
+
+
 func _apply_segmented_arms(aim_ang: float, show: bool) -> void:
 	_ensure_segment_nodes()
 	if not show or not uses_segmented_arms():
 		_set_segment_visible(false)
 		return
 	var palm_s := _palm_scale()
-	var fire_upper_len := WeaponGrip.segment_fire_upper_len(palm_s)
-	var fire_lower_len := WeaponGrip.segment_fire_lower_len(palm_s)
-	var support_upper_len := WeaponGrip.segment_upper_len(palm_s)
-	var support_lower_len := WeaponGrip.segment_lower_len(palm_s)
-	var hand_len := WeaponGrip.SEG_HAND_PX * palm_s
-	var fire_shoulder := _shoulder_local()
+	var fire_shoulder := _lean_pt(_shoulder_local())
 	var fire_palm := grip_hand_local()
-	var fire_elbow := WeaponGrip.ik_elbow(fire_shoulder, fire_palm, fire_upper_len, fire_lower_len, true)
-	var to_fire := fire_elbow - fire_palm
-	var fire_wrist := fire_palm + (to_fire.normalized() if to_fire.length_squared() > 0.01 else Vector2(1, 0)) * hand_len
-	var support_shoulder := _far_shoulder_local()
+	var fire_elbow := WeaponGrip.rifle_firing_elbow(fire_shoulder, aim_ang, palm_s)
+	var support_shoulder := _lean_pt(_far_shoulder_local())
 	var support_palm := support_palm_local()
-	var support_elbow := WeaponGrip.ik_elbow(support_shoulder, support_palm, support_upper_len, support_lower_len, true)
-	var to_sup := support_elbow - support_palm
-	var support_wrist := support_palm + (to_sup.normalized() if to_sup.length_squared() > 0.01 else Vector2(1, 0)) * hand_len
-	var muzzle_tip := fire_palm + Vector2.from_angle(aim_ang) * 10.0
+	var reloading := current_weapon_pose() == WeaponGrip.POSE_RELOAD
+	var support_elbow := WeaponGrip.rifle_support_elbow(
+		support_shoulder, support_palm, aim_ang, 8.0 * _arm_scale(), not reloading
+	)
+	var muzzle_tip := fire_palm + Vector2.from_angle(aim_ang) * 12.0
 	var upper_tex := SurvivorAnimationLibrary.arm_segment_texture("upper")
 	var forearm_tex := SurvivorAnimationLibrary.arm_segment_texture("forearm")
-	var hand_tex := SurvivorAnimationLibrary.arm_segment_texture("hand")
+	var trigger_tex := load(WeaponGrip.HAND_TRIGGER_PATH) as Texture2D
+	var support_tex := load(WeaponGrip.HAND_SUPPORT_PATH) as Texture2D
+	var fire_wrist := fire_elbow.lerp(fire_palm, 0.92)
+	var support_wrist := support_elbow.lerp(support_palm, 0.90)
 	_seat_arm_bone(firing_upper, upper_tex, fire_shoulder, fire_elbow, WeaponGrip.SEG_UPPER_PIVOT, WeaponGrip.SEG_UPPER_Z, WeaponGrip.SEG_UPPER_PX)
 	_seat_arm_bone(firing_forearm, forearm_tex, fire_elbow, fire_wrist, WeaponGrip.SEG_FOREARM_PIVOT, WeaponGrip.SEG_FOREARM_Z, WeaponGrip.SEG_FOREARM_PX)
-	_seat_arm_bone(firing_hand, hand_tex, fire_palm, muzzle_tip, WeaponGrip.SEG_HAND_PALM, WeaponGrip.FIRING_ARM_FOREND_Z, 0.0, true)
-	_seat_arm_bone(support_upper, upper_tex, support_shoulder, support_elbow, WeaponGrip.SEG_UPPER_PIVOT, WeaponGrip.SEG_UPPER_Z, WeaponGrip.SEG_UPPER_PX)
+	## Fist sits on the pistol grip, in front of the gun, just behind the trigger guard.
+	_seat_arm_bone(firing_hand, trigger_tex, fire_palm, muzzle_tip, WeaponGrip.HAND_TRIGGER_PIVOT, WeaponGrip.FIRING_ARM_FOREND_Z, 0.0, true)
+	## Off upper arm stays behind the torso. Reload reaches the mag well in front.
+	_seat_arm_bone(support_upper, upper_tex, support_shoulder, support_elbow, WeaponGrip.SEG_UPPER_PIVOT, WeaponGrip.SEG_UPPER_Z if reloading else -1, WeaponGrip.SEG_UPPER_PX)
 	_seat_arm_bone(support_forearm, forearm_tex, support_elbow, support_wrist, WeaponGrip.SEG_FOREARM_PIVOT, WeaponGrip.SEG_FOREARM_Z, WeaponGrip.SEG_FOREARM_PX)
-	_seat_arm_bone(support_hand, hand_tex, support_palm, muzzle_tip, WeaponGrip.SEG_HAND_PALM, WeaponGrip.SUPPORT_FOREND_Z, 0.0, true)
+	## Fingers curl up onto the handguard. Reload keeps the mag-well grip.
+	var up := Vector2.from_angle(aim_ang).rotated(-PI * 0.5)
+	if up.y > 0.0:
+		up = -up
+	var support_tip := muzzle_tip if reloading else support_palm + up * 14.0 + Vector2.from_angle(aim_ang) * 3.0
+	_seat_arm_bone(support_hand, support_tex, support_palm, support_tip, WeaponGrip.HAND_SUPPORT_PIVOT, WeaponGrip.SUPPORT_FOREND_Z, 0.0, true)
 
 
 func _apply_aim_arms() -> void:
@@ -1647,6 +1678,7 @@ func _apply_aim_arms() -> void:
 		return
 	var show := anim_sm != null and anim_sm.uses_aim_arms()
 	var segmented := uses_segmented_arms()
+	_apply_cheek_lean()
 	var pose := current_weapon_pose()
 	var left := ShootingFeel.aiming_left(aim_angle)
 	var ang := WeaponGrip.weapon_angle(pose, visual_aim_angle(), left, reload_progress(), _reload_frame_index(), equipped_weapon_id())

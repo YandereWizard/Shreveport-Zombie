@@ -68,12 +68,22 @@ const SEG_FIRE_LOWER_PX := 32.0
 const SEG_UPPER_PIVOT := Vector2(36, 27)
 const SEG_FOREARM_PIVOT := Vector2(44, 27)
 const SEG_HAND_PALM := Vector2(8, 16)
-const SEG_UPPER_Z := -1
-const SEG_FOREARM_Z := 1
+const SEG_UPPER_Z := 1
+const SEG_FOREARM_Z := 2
+## Butt nudged into the front of the shoulder, bore lifted toward the jaw.
+const RIFLE_POCKET_IN := 0.0
+## Bore sits at the mouth. A bigger lift puts the gun through the face.
+const RIFLE_CHEEK_LIFT := 7.0
+## Upper arm: about 40° down and forward, elbow under the grip at the chest.
+const RIFLE_WING_RAD := 0.70
 const LONG_GUN_SUPPORT_FRAC := 0.60
 const ARM_UPPER_PATH := "res://assets/sprites/survivors/caleb_arm_upper.png"
 const ARM_FOREARM_PATH := "res://assets/sprites/survivors/caleb_arm_forearm.png"
 const ARM_HAND_PATH := "res://assets/sprites/survivors/caleb_arm_hand.png"
+const HAND_TRIGGER_PATH := "res://assets/sprites/survivors/caleb_hand_trigger.png"
+const HAND_SUPPORT_PATH := "res://assets/sprites/survivors/caleb_hand_support.png"
+const HAND_TRIGGER_PIVOT := Vector2(10, 11)
+const HAND_SUPPORT_PIVOT := Vector2(10, 6)
 ## Pistol reload: mag-release, mag-out, mag-in, slide-rack (y below; negative = slide).
 const PISTOL_RELOAD_SUPPORT := [
 	Vector2(1.2, 8.5),
@@ -106,7 +116,12 @@ static func hand_reach_px() -> float:
 
 
 static func uses_segmented_arms(weapon_id: String) -> bool:
-	return support_style(weapon_id) == "forend"
+	## Chainsaw stays a forend overlay. A cheek-welded rifle stance on a saw
+	## puts the bar through the face.
+	var id := weapon_id.to_lower()
+	if id == "chainsaw" or id == "chainsaw_buzz":
+		return false
+	return support_style(id) == "forend"
 
 
 static func long_gun_stock_along(weapon_id: String) -> float:
@@ -210,10 +225,42 @@ static func weapon_overlay_z(weapon_id: String) -> int:
 static func palm_local(aim_angle: float, scale: float, weapon_id: String = "") -> Vector2:
 	if uses_segmented_arms(weapon_id):
 		var actor := scale / maxf(SurvivorAnimationLibrary.ARM_OVERLAY_SCALE, 0.001)
-		var along := long_gun_stock_along(weapon_id) * actor
-		return Vector2(-along, 0.0).rotated(SurvivorAnimationLibrary.arm_rotation_for_aim(aim_angle))
+		## Stock butt sits in the shoulder pocket; the pistol grip is a
+		## hand's width forward and the bore is lifted toward the cheek.
+		var along := (long_gun_stock_along(weapon_id) + RIFLE_POCKET_IN) * actor
+		## Full cheek lift only while the bore is level. A reload dip drops
+		## the stock off the cheek so the gun comes down to the chest.
+		var level := 1.0 - clampf(absf(sin(aim_angle)) * 3.0, 0.0, 1.0)
+		var lift := RIFLE_CHEEK_LIFT * actor * level
+		var along_v := Vector2(-along, 0.0).rotated(SurvivorAnimationLibrary.arm_rotation_for_aim(aim_angle))
+		return along_v + Vector2(0.0, -lift)
 	var rest := (ARM_PALM_PX - SurvivorAnimationLibrary.ARM_PIVOT_PX) * scale
 	return rest.rotated(SurvivorAnimationLibrary.arm_rotation_for_aim(aim_angle))
+
+
+static func rifle_firing_elbow(shoulder: Vector2, aim_angle: float, palm_scale: float) -> Vector2:
+	## Toward the muzzle and down, so the elbow sits under the grip at the
+	## chest instead of a tattooed arm hanging out behind the shirt.
+	var forward := Vector2.from_angle(aim_angle)
+	var wing := forward.rotated(-RIFLE_WING_RAD)
+	if wing.y < 0.0:
+		wing = forward.rotated(RIFLE_WING_RAD)
+	return shoulder + wing * SEG_UPPER_PX * maxf(palm_scale, 0.001) * 0.78
+
+
+static func rifle_support_elbow(shoulder: Vector2, hand: Vector2, aim_angle: float, drop: float, tucked: bool = true) -> Vector2:
+	var down := Vector2.from_angle(aim_angle).rotated(PI * 0.5)
+	if down.y < 0.0:
+		down = -down
+	if not tucked:
+		## Reload: forearm reaches the hand on the mag well.
+		return shoulder.lerp(hand, 0.42) + down * maxf(drop, 0.0)
+	## Aim: forearm climbs ~42° from under the chest to the handguard.
+	## `drop` is 8× actor scale (the reload sag), so reach stays on the body.
+	var back := Vector2.from_angle(aim_angle + PI)
+	var reach := 2.0 * maxf(drop, 1.0)
+	var climb := 0.73
+	return hand + back * cos(climb) * reach + down * sin(climb) * reach
 
 
 static func reload_hand(facing_left: bool, scale: float, shoulder: Vector2 = Vector2.ZERO, weapon_id: String = "") -> Vector2:
@@ -303,7 +350,15 @@ static func hand_local(
 	var ang := weapon_angle(pose, aim_angle, facing_left, progress, frame_index, weapon_id)
 	var bob := locomotion_bob(walk_phase, scale) if pose == POSE_AIM else Vector2.ZERO
 	if shoulder != Vector2.ZERO:
-		return shoulder + palm_local(ang, scale, weapon_id) + bob
+		var hand := shoulder + palm_local(ang, scale, weapon_id) + bob
+		## Reload brings the stock down to the chest so it does not cross the face.
+		var actor := scale / maxf(SurvivorAnimationLibrary.ARM_OVERLAY_SCALE, 0.001)
+		if pose == POSE_RELOAD and uses_segmented_arms(weapon_id):
+			hand += Vector2(0.0, 16.0 * actor)
+		elif pose == POSE_AIM and walk_phase > 0.0 and uses_segmented_arms(weapon_id):
+			## Walk frames drop the head onto the bore. Keep it under the eyes.
+			hand += Vector2(0.0, 10.0 * actor)
+		return hand
 	return fallback_hand(facing_left, scale) + bob
 
 
@@ -366,7 +421,9 @@ static func _forend_offset(weapon_id: String) -> Vector2:
 	var vis := on_screen / maxf(float(sz.x), 1.0)
 	var hold := _forend_hold_px(weapon_id, grip, spec.get("barrel_tip", Vector2(92, 11)))
 	var along := (hold.x - grip.x) * vis
-	return Vector2(clampf(along, SUPPORT_FOREND_X_MIN, SUPPORT_FOREND_X_MAX), 2.6)
+	## Negative Y lifts the support palm onto the handguard, above the pistol grip.
+	## Just under the handguard. A higher value puts the fist on the barrel.
+	return Vector2(clampf(along, SUPPORT_FOREND_X_MIN, SUPPORT_FOREND_X_MAX), -2.2)
 
 
 static func support_muzzle_local(
@@ -379,6 +436,9 @@ static func support_muzzle_local(
 ) -> Vector2:
 	## Muzzle-local pixels (already * actor_scale). +X is toward the muzzle.
 	var rest := support_rest_offset(weapon_id)
+	if pose == POSE_RELOAD and support_style(weapon_id) == "forend":
+		## Mag well, just forward of the pistol grip and below the receiver.
+		rest = Vector2(5.0, 10.0)
 	if pose == POSE_RELOAD and weapon_id == "pistol":
 		var idx := frame_index
 		if idx < 0:

@@ -89,7 +89,11 @@ func _capture_owner_grip_review() -> void:
 		player._setup_animation()
 	if player.name_label:
 		player.name_label.visible = false
-	player.global_position = BarricadeSystem.player_spawn(0)
+	## player_spawn Y is the yard midline, below the painted porch boards
+	## (the deck pixels sit near y=470). Plant the shoes on that deck.
+	var deck := BarricadeSystem.player_spawn(0)
+	deck.y = 464.0
+	player.global_position = deck
 	player.set_process(false)
 	player.set_physics_process(false)
 	var cam: Camera2D = night.get_node_or_null("Camera2D")
@@ -105,6 +109,13 @@ func _capture_owner_grip_review() -> void:
 		["assault_rifle", "idle", "", 0.0],
 		["assault_rifle", "aim", "", 0.0],
 		["assault_rifle", "fire", "fire", 0.0],
+		["assault_rifle", "walk", "walk", 0.0, 2],
+		["assault_rifle", "walk_f0", "walk", 0.0, 0],
+		["assault_rifle", "walk_f1", "walk", 0.0, 1],
+		["assault_rifle", "walk_f2", "walk", 0.0, 2],
+		["assault_rifle", "walk_f3", "walk", 0.0, 3],
+		["assault_rifle", "walk_f4", "walk", 0.0, 4],
+		["assault_rifle", "walk_f5", "walk", 0.0, 5],
 		["assault_rifle", "reload_mag_out", "reload", 0.32],
 		["assault_rifle", "reload_mag_in", "reload", 0.62],
 		["assault_rifle", "reload_slide_rack", "reload", 0.88],
@@ -112,6 +123,13 @@ func _capture_owner_grip_review() -> void:
 		["shotgun", "idle", "", 0.0],
 		["shotgun", "aim", "", 0.0],
 		["shotgun", "fire", "fire", 0.0],
+		["shotgun", "walk", "walk", 0.0, 2],
+		["shotgun", "walk_f0", "walk", 0.0, 0],
+		["shotgun", "walk_f1", "walk", 0.0, 1],
+		["shotgun", "walk_f2", "walk", 0.0, 2],
+		["shotgun", "walk_f3", "walk", 0.0, 3],
+		["shotgun", "walk_f4", "walk", 0.0, 4],
+		["shotgun", "walk_f5", "walk", 0.0, 5],
 		["shotgun", "reload_mag_out", "reload", 0.32],
 		["shotgun", "reload_mag_in", "reload", 0.62],
 		["shotgun", "reload_slide_rack", "reload", 0.88],
@@ -124,13 +142,31 @@ func _capture_owner_grip_review() -> void:
 		["crossbow", "aim", "", 0.0],
 	]
 	for row in shots:
-		await _owner_grip_pose(player, cam, str(row[0]), str(row[2]), float(row[3]))
+		var walk_frame := int(row[4]) if row.size() > 4 else -1
+		await _owner_grip_pose(player, cam, str(row[0]), str(row[2]), float(row[3]), walk_frame)
 		await get_tree().process_frame
 		await _save_shot("convict_grip_%s_%s.png" % [str(row[0]), str(row[1])])
 		await _save_hand_crop(player, "convict_grip_%s_%s_hands.png" % [str(row[0]), str(row[1])])
 	night.queue_free()
 	await get_tree().process_frame
 	print("OWNER GRIP REVIEW written to ", out_dir)
+
+
+func _lock_pose_camera(cam: Camera2D, player: Node) -> void:
+	## Whole Convict in frame, with yard margin, and the view's right edge
+	## kept inside the playfield so the porch side is not a black bar.
+	if cam == null or player == null:
+		return
+	cam.set_process(false)
+	cam.offset = Vector2.ZERO
+	var z := 1.15
+	cam.zoom = Vector2(z, z)
+	var half_w := 640.0 / z
+	var feet: Vector2 = player.global_position
+	var cam_x := minf(feet.x - 60.0, BarricadeSystem.PLAYFIELD_WIDTH - half_w - 12.0)
+	cam.position = Vector2(cam_x, feet.y - 150.0)
+	cam.enabled = true
+	cam.make_current()
 
 
 func _lock_gameplay_camera(cam: Camera2D) -> void:
@@ -172,7 +208,7 @@ func _save_hand_crop(player: Node, filename: String) -> void:
 	print("saved ", dest, " ", crop.get_width(), "x", crop.get_height())
 
 
-func _owner_grip_pose(player: Node, cam: Camera2D, weapon_id: String, mode: String, reload_progress: float) -> void:
+func _owner_grip_pose(player: Node, cam: Camera2D, weapon_id: String, mode: String, reload_progress: float, walk_frame: int = -1) -> void:
 	GameState.unlock_weapon(weapon_id)
 	GameState.equip_weapon(int(player.peer_id), weapon_id)
 	player.abort_reload()
@@ -199,11 +235,22 @@ func _owner_grip_pose(player: Node, cam: Camera2D, weapon_id: String, mode: Stri
 		player.reload_left = dur * (1.0 - reload_progress)
 		if player.anim_sm:
 			player.anim_sm.notify_reload()
+	elif mode == "walk":
+		player.velocity = Vector2(-70.0, 0.0)
+		player.walk_frame = float(walk_frame if walk_frame >= 0 else 2) + 0.2
+		if player.anim_sm:
+			player.anim_sm.moving = true
+			player.anim_sm.set_moving(true)
 	if player.has_method("_sync_weapon_category"):
 		player._sync_weapon_category()
-	player._update_anim(0.0)
+	player._update_anim(0.016)
 	player._orient_weapon()
-	_lock_gameplay_camera(cam)
+	if mode == "walk" and walk_frame >= 0 and player.sprite and player.sprite.sprite_frames:
+		var nwalk: int = player.sprite.sprite_frames.get_frame_count(player.sprite.animation)
+		if nwalk > 0:
+			player.sprite.frame = walk_frame % nwalk
+		player._orient_weapon()
+	_lock_pose_camera(cam, player)
 	await get_tree().process_frame
 
 
