@@ -52,6 +52,8 @@ var ground_shadow: Sprite2D
 @onready var sprite: AnimatedSprite2D = $Sprite
 @onready var shoulder_pivot: Node2D = $ShoulderPivot
 @onready var arm_sprite: Sprite2D = $ShoulderPivot/Arm
+@onready var support_shoulder_pivot: Node2D = get_node_or_null("SupportShoulderPivot")
+@onready var support_arm_sprite: Sprite2D = get_node_or_null("SupportShoulderPivot/Arm")
 @onready var muzzle: Marker2D = $Muzzle
 @onready var weapon_sprite: Sprite2D = $Muzzle/WeaponSprite
 @onready var flash: Sprite2D = $Muzzle/WeaponSprite/Flash
@@ -171,6 +173,11 @@ func visual_aim_angle() -> float:
 
 func _reload_frame_index() -> int:
 	var from_progress := clampi(int(floor(reload_progress() * 4.0)), 0, 3)
+	## Overlay reload plates (pistol mag-swap / slide-rack) follow the ammo
+	## clock, not the body clip — otherwise the support hand stays on mag-out
+	## while the gun is already racking.
+	if SpriteFactory.weapon_has_reload_frames(equipped_weapon_id()):
+		return from_progress
 	if sprite == null or sprite.sprite_frames == null:
 		return from_progress
 	var clip := str(sprite.animation)
@@ -234,6 +241,63 @@ func is_weapon_grip_aligned() -> bool:
 	if weapon_sprite == null or not weapon_sprite.visible or weapon_sprite.modulate.a < 0.5:
 		return false
 	return WeaponGrip.aligned(grip_hand_local(), weapon_grip_local())
+
+
+func uses_support_arm() -> bool:
+	return is_convict() and WeaponGrip.uses_support_arm(equipped_weapon_id())
+
+
+func _far_shoulder_local() -> Vector2:
+	if anim_sm == null:
+		return _shoulder_local() + Vector2(8.0, 6.0)
+	var clip := ""
+	var frame := 0
+	if sprite:
+		clip = str(sprite.animation)
+		frame = int(sprite.frame)
+	return SurvivorAnimationLibrary.far_shoulder_offset(
+		anim_sm.profile_id,
+		anim_sm.facing_left,
+		_arm_scale(),
+		anim_sm.weapon_category,
+		clip,
+		frame
+	)
+
+
+func support_palm_local() -> Vector2:
+	var pose := current_weapon_pose()
+	var left := ShootingFeel.aiming_left(aim_angle)
+	var ang := WeaponGrip.weapon_angle(
+		pose, visual_aim_angle(), left, reload_progress(), _reload_frame_index(), equipped_weapon_id()
+	)
+	return WeaponGrip.support_palm_local(
+		grip_hand_local(),
+		equipped_weapon_id(),
+		left,
+		_arm_scale(),
+		ang,
+		pose,
+		reload_progress(),
+		_reload_frame_index()
+	)
+
+
+func support_alignment_error() -> float:
+	if support_shoulder_pivot == null or support_arm_sprite == null:
+		return 999.0
+	var palm_scale := _palm_scale() * (support_arm_sprite.scale.x / maxf(SurvivorAnimationLibrary.ARM_OVERLAY_SCALE, 0.001))
+	var rest: Vector2 = (WeaponGrip.ARM_PALM_PX - SurvivorAnimationLibrary.ARM_PIVOT_PX) * palm_scale
+	var hand: Vector2 = support_shoulder_pivot.position + rest.rotated(support_shoulder_pivot.rotation)
+	return hand.distance_to(support_palm_local())
+
+
+func is_support_arm_aligned() -> bool:
+	if not uses_support_arm():
+		return true
+	if support_shoulder_pivot == null or not support_shoulder_pivot.visible:
+		return false
+	return support_alignment_error() <= WeaponGrip.GRIP_TOLERANCE_PX
 
 
 func is_ankle_light_on() -> bool:
@@ -1255,6 +1319,23 @@ func _ensure_arm_nodes() -> void:
 		arm_sprite.centered = true
 		arm_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 		shoulder_pivot.add_child(arm_sprite)
+	if support_shoulder_pivot == null:
+		support_shoulder_pivot = get_node_or_null("SupportShoulderPivot")
+	if support_shoulder_pivot == null:
+		support_shoulder_pivot = Node2D.new()
+		support_shoulder_pivot.name = "SupportShoulderPivot"
+		support_shoulder_pivot.z_index = WeaponGrip.SUPPORT_ARM_Z
+		support_shoulder_pivot.z_as_relative = true
+		add_child(support_shoulder_pivot)
+		move_child(support_shoulder_pivot, 0)
+	if support_arm_sprite == null:
+		support_arm_sprite = support_shoulder_pivot.get_node_or_null("Arm")
+	if support_arm_sprite == null:
+		support_arm_sprite = Sprite2D.new()
+		support_arm_sprite.name = "Arm"
+		support_arm_sprite.centered = true
+		support_arm_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		support_shoulder_pivot.add_child(support_arm_sprite)
 
 
 func _arm_scale() -> float:
@@ -1406,6 +1487,7 @@ func _apply_aim_arms() -> void:
 	var show := anim_sm != null and anim_sm.uses_aim_arms()
 	shoulder_pivot.visible = show
 	if not show:
+		_apply_support_arm()
 		return
 	var cat := anim_sm.weapon_category
 	var tex := SurvivorAnimationLibrary.arm_texture(cat, anim_sm.profile_id if anim_sm else character_id)
@@ -1426,6 +1508,42 @@ func _apply_aim_arms() -> void:
 	)
 	arm_sprite.flip_h = false
 	arm_sprite.flip_v = false
+	_apply_support_arm()
+
+
+func _apply_support_arm() -> void:
+	_ensure_arm_nodes()
+	if support_shoulder_pivot == null or support_arm_sprite == null:
+		return
+	var show := uses_support_arm() and anim_sm != null and anim_sm.uses_aim_arms()
+	support_shoulder_pivot.visible = show
+	if not show:
+		return
+	var cat := anim_sm.weapon_category
+	var tex := SurvivorAnimationLibrary.arm_texture(cat, anim_sm.profile_id if anim_sm else character_id)
+	if tex:
+		support_arm_sprite.texture = tex
+	support_arm_sprite.offset = SurvivorAnimationLibrary.arm_sprite_offset()
+	support_arm_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	support_arm_sprite.flip_h = false
+	support_arm_sprite.flip_v = false
+	var actor := _arm_scale()
+	var overlay := SurvivorAnimationLibrary.ARM_OVERLAY_SCALE
+	var palm_scale := overlay * maxf(actor, 0.01)
+	var rest_len := WeaponGrip.ARM_HAND_REACH_PX * palm_scale
+	var shoulder := _far_shoulder_local()
+	var target := support_palm_local()
+	var dist := shoulder.distance_to(target)
+	var stretch := clampf(
+		dist / maxf(rest_len, 0.001),
+		WeaponGrip.SUPPORT_STRETCH_MIN,
+		WeaponGrip.SUPPORT_STRETCH_MAX
+	)
+	support_shoulder_pivot.position = shoulder
+	support_shoulder_pivot.rotation = WeaponGrip.arm_rotation_to_palm(shoulder, target, palm_scale * stretch)
+	support_shoulder_pivot.scale = Vector2(actor, actor)
+	support_arm_sprite.scale = Vector2(overlay * stretch, overlay * stretch)
+	support_shoulder_pivot.z_index = WeaponGrip.SUPPORT_ARM_Z
 
 
 func _maybe_sync_pose() -> void:

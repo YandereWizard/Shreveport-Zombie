@@ -31,6 +31,28 @@ const RELOAD_FRAME_DIP := [0.22, 0.48, 0.72, 0.36]
 ## Pistol mag-swap: tilt back (release), dip (mag out), slap in, rack to aim.
 const PISTOL_RELOAD_FRAME_DIP := [0.40, 0.58, 0.46, 0.16]
 const WALK_BOB_PX := 7.0
+## Convict support-arm overlay sits behind the body (far socket).
+const SUPPORT_ARM_Z := -1
+## One-handed holds — support sleeve stays hidden (pocket pistols, spray SMG, nade).
+const SUPPORT_NONE_IDS := ["grenade", "luger_p08", "revolver", "uzi"]
+## Rest pose (actor_scale 1): x along the barrel from the firing palm, y below.
+## Shared forend pose; `_forend_offset` slides it per weapon so the palm
+## lands on that gun's handguard instead of floating in the same spot.
+const SUPPORT_FOREND := Vector2(9.0, 2.6)
+const SUPPORT_WRAP := Vector2(1.6, 4.6)
+## Bat / chainsaw: second hand further along the grip/front handle.
+const SUPPORT_MELEE := Vector2(7.0, 2.2)
+const SUPPORT_STRETCH_MIN := 0.78
+const SUPPORT_STRETCH_MAX := 1.42
+const SUPPORT_FOREND_X_MIN := 7.0
+const SUPPORT_FOREND_X_MAX := 13.5
+## Pistol reload: mag-release, mag-out, mag-in, slide-rack (y below; negative = slide).
+const PISTOL_RELOAD_SUPPORT := [
+	Vector2(1.2, 8.5),
+	Vector2(0.4, 14.0),
+	Vector2(1.4, 9.2),
+	Vector2(16.5, -5.2),
+]
 
 
 static func all_weapon_ids() -> PackedStringArray:
@@ -148,6 +170,105 @@ static func hand_local(
 	if shoulder != Vector2.ZERO:
 		return shoulder + palm_local(ang, scale) + bob
 	return fallback_hand(facing_left, scale) + bob
+
+
+static func uses_support_arm(weapon_id: String) -> bool:
+	var id := weapon_id.to_lower()
+	if id == "" or id in SUPPORT_NONE_IDS:
+		return false
+	return true
+
+
+static func support_style(weapon_id: String) -> String:
+	var id := weapon_id.to_lower()
+	if not uses_support_arm(id):
+		return "none"
+	if id == "pistol":
+		return "wrap"
+	if id in ["baseball_bat", "chainsaw"] or id.contains("bat") or id.contains("saw"):
+		return "melee"
+	return "forend"
+
+
+static func support_rest_offset(weapon_id: String) -> Vector2:
+	match support_style(weapon_id):
+		"wrap":
+			return SUPPORT_WRAP
+		"melee":
+			return SUPPORT_MELEE
+		"forend":
+			return _forend_offset(weapon_id)
+		_:
+			return Vector2.ZERO
+
+
+static func _forend_offset(weapon_id: String) -> Vector2:
+	## Same support-arm pose for every long gun; only the landing point moves.
+	var spec := SpriteFactory.weapon_spec(weapon_id)
+	var grip: Vector2 = spec.get("grip", Vector2(22, 22))
+	var tip: Vector2 = spec.get("barrel_tip", Vector2(92, 11))
+	var sz: Vector2i = spec.get("size", Vector2i(96, 30))
+	var on_screen := float(spec.get("on_screen_length", 38.0))
+	var along := absf(tip.x - grip.x) / maxf(float(sz.x), 1.0) * on_screen
+	var frac := 0.34
+	match weapon_id.to_lower():
+		"shotgun", "double_barrel", "double_barrel_reload":
+			frac = 0.42
+		"mp5":
+			frac = 0.28
+		"crossbow":
+			frac = 0.30
+		"m14", "mosin_nagant", "hunting_rifle":
+			frac = 0.36
+		"assault_rifle":
+			frac = 0.40
+	return Vector2(clampf(along * frac, SUPPORT_FOREND_X_MIN, SUPPORT_FOREND_X_MAX), SUPPORT_FOREND.y)
+
+
+static func support_muzzle_local(
+	weapon_id: String,
+	facing_left: bool,
+	actor_scale: float,
+	pose: String = POSE_AIM,
+	progress: float = 0.0,
+	frame_index: int = -1
+) -> Vector2:
+	## Muzzle-local pixels (already * actor_scale). +X is toward the muzzle.
+	var rest := support_rest_offset(weapon_id)
+	if pose == POSE_RELOAD and weapon_id == "pistol":
+		var idx := frame_index
+		if idx < 0:
+			idx = clampi(int(floor(clampf(progress, 0.0, 0.999) * 4.0)), 0, 3)
+		else:
+			idx = clampi(idx, 0, 3)
+		rest = PISTOL_RELOAD_SUPPORT[idx]
+	var s := maxf(actor_scale, 0.01)
+	var y := rest.y * s
+	if facing_left:
+		y = -y
+	return Vector2(rest.x * s, y)
+
+
+static func support_palm_local(
+	firing_palm: Vector2,
+	weapon_id: String,
+	facing_left: bool,
+	actor_scale: float,
+	pose_angle: float,
+	pose: String = POSE_AIM,
+	progress: float = 0.0,
+	frame_index: int = -1
+) -> Vector2:
+	var off := support_muzzle_local(weapon_id, facing_left, actor_scale, pose, progress, frame_index)
+	return firing_palm + off.rotated(pose_angle)
+
+
+static func arm_rotation_to_palm(shoulder: Vector2, palm_target: Vector2, palm_scale: float) -> float:
+	var rest: Vector2 = (ARM_PALM_PX - SurvivorAnimationLibrary.ARM_PIVOT_PX) * maxf(palm_scale, 0.001)
+	var delta: Vector2 = palm_target - shoulder
+	if delta.length_squared() < 0.0001:
+		return 0.0
+	return delta.angle() - rest.angle()
 
 
 static func aligned(hand: Vector2, grip: Vector2, tolerance: float = GRIP_TOLERANCE_PX) -> bool:

@@ -23,6 +23,7 @@ func run(args: PackedStringArray) -> void:
 	_test_shooting_feel()
 	await _test_weapon_tracers_and_silent_falloff()
 	await _test_pistol_visual_and_hunting_rifle()
+	await _test_convict_support_arm()
 	await _test_shots_pass_intact_barricade()
 	await _test_wave_zombies_use_updated_sheet()
 	_test_barricade_states()
@@ -1286,6 +1287,7 @@ func _test_pistol_visual_and_hunting_rifle() -> void:
 		"pistol_reload_returns_to_aim",
 		player.weapon_sprite != null and player.weapon_sprite.texture == SpriteFactory.weapon_texture("pistol")
 	)
+	_ok("pistol_support_arm_flag", WeaponGrip.uses_support_arm("pistol") and WeaponGrip.support_style("pistol") == "wrap")
 	player.queue_free()
 	await get_tree().process_frame
 
@@ -1479,6 +1481,177 @@ func _test_pistol_visual_and_hunting_rifle() -> void:
 	np.set_auto_fire(false)
 	night.queue_free()
 	await get_tree().process_frame
+
+
+func _test_convict_support_arm() -> void:
+	_ok("support_none_grenade", not WeaponGrip.uses_support_arm("grenade") and WeaponGrip.support_style("grenade") == "none")
+	_ok("support_none_uzi", not WeaponGrip.uses_support_arm("uzi"))
+	_ok("support_none_luger", not WeaponGrip.uses_support_arm("luger_p08"))
+	_ok("support_none_revolver", not WeaponGrip.uses_support_arm("revolver"))
+	_ok("support_pistol_wrap", WeaponGrip.uses_support_arm("pistol") and WeaponGrip.support_style("pistol") == "wrap")
+	_ok("support_ar_forend", WeaponGrip.uses_support_arm("assault_rifle") and WeaponGrip.support_style("assault_rifle") == "forend")
+	_ok("support_shotgun_forend", WeaponGrip.uses_support_arm("shotgun") and WeaponGrip.support_style("shotgun") == "forend")
+	var wrap_off: Vector2 = WeaponGrip.support_rest_offset("pistol")
+	var ar_off: Vector2 = WeaponGrip.support_rest_offset("assault_rifle")
+	var sg_off: Vector2 = WeaponGrip.support_rest_offset("shotgun")
+	var mp5_off: Vector2 = WeaponGrip.support_rest_offset("mp5")
+	_ok("support_wrap_cups_grip", wrap_off.x < 3.0 and wrap_off.y > ar_off.y)
+	_ok("support_ar_hand_on_forend", ar_off.x > wrap_off.x + 4.0, "ar=%s wrap=%s" % [ar_off, wrap_off])
+	_ok("support_sg_hand_on_forend", sg_off.x > wrap_off.x + 4.0, "sg=%s" % sg_off)
+	_ok("support_forend_per_weapon", absf(ar_off.x - mp5_off.x) > 0.4 or absf(sg_off.x - ar_off.x) > 0.2, "ar=%s sg=%s mp5=%s" % [ar_off, sg_off, mp5_off])
+	_ok("support_rifle_forend", WeaponGrip.uses_support_arm("hunting_rifle") and WeaponGrip.support_style("hunting_rifle") == "forend")
+	_ok("support_mp5_forend", WeaponGrip.uses_support_arm("mp5") and WeaponGrip.support_style("mp5") == "forend")
+	_ok("support_bat_melee", WeaponGrip.uses_support_arm("baseball_bat") and WeaponGrip.support_style("baseball_bat") == "melee")
+	_ok("support_chainsaw_melee", WeaponGrip.uses_support_arm("chainsaw") and WeaponGrip.support_style("chainsaw") == "melee")
+	_ok("support_arm_z_behind_body", WeaponGrip.SUPPORT_ARM_Z < 0)
+	var mag_out: Vector2 = WeaponGrip.support_muzzle_local("pistol", false, 1.0, WeaponGrip.POSE_RELOAD, 0.32, 1)
+	var mag_in: Vector2 = WeaponGrip.support_muzzle_local("pistol", false, 1.0, WeaponGrip.POSE_RELOAD, 0.62, 2)
+	var rack: Vector2 = WeaponGrip.support_muzzle_local("pistol", false, 1.0, WeaponGrip.POSE_RELOAD, 0.88, 3)
+	_ok("support_pistol_reload_mag_drops", mag_out.y > mag_in.y + 2.0, "out=%s in=%s" % [mag_out, mag_in])
+	_ok("support_pistol_reload_rack_forward", rack.x > mag_in.x + 6.0, "rack=%s in=%s" % [rack, mag_in])
+
+	GameState.reset_run_economy()
+	GameState.ensure_player(1, "convict")
+	GameState.equip_weapon(1, "pistol")
+	var player_scn: PackedScene = load("res://scenes/entities/player.tscn")
+	var p: Node = player_scn.instantiate()
+	p.name = "1"
+	p.character_id = "convict"
+	add_child(p)
+	await get_tree().process_frame
+	if p.has_method("_setup_animation"):
+		p._setup_animation()
+	p.refresh_weapon_visual()
+	p.aim_angle = PI
+	p.facing = -1.0
+	p.reload_left = 0.0
+	p._orient_weapon()
+	_ok("convict_uses_support", p.uses_support_arm())
+	_ok("convict_support_nodes", p.support_shoulder_pivot != null and p.support_arm_sprite != null)
+	_ok("convict_support_visible", p.support_shoulder_pivot.visible)
+	_ok("convict_support_behind_near", p.support_shoulder_pivot.z_index < p.shoulder_pivot.z_index)
+	_ok("convict_support_same_tex", p.support_arm_sprite.texture == p.arm_sprite.texture)
+	_ok("convict_support_no_flip", p.support_arm_sprite.flip_h == false and p.support_arm_sprite.flip_v == false)
+	_ok("convict_support_aligned", p.is_support_arm_aligned(), "err=%s" % p.support_alignment_error())
+	var idle_rot: float = p.support_shoulder_pivot.rotation
+	var idle_pos: Vector2 = p.support_shoulder_pivot.position
+	p.anim_sm.moving = true
+	if p.sprite and p.sprite.sprite_frames:
+		p.sprite.frame = 0
+	p._orient_weapon()
+	var bob0: Vector2 = p.support_palm_local()
+	if p.sprite and p.sprite.sprite_frames:
+		var n: int = p.sprite.sprite_frames.get_frame_count(p.sprite.animation)
+		p.sprite.frame = 1 if n > 1 else 0
+	p._orient_weapon()
+	_ok(
+		"convict_support_walk_bob",
+		p.support_palm_local().distance_to(bob0) > 0.2
+		or p.support_shoulder_pivot.position.distance_to(idle_pos) > 0.2,
+		"d=%s" % p.support_palm_local().distance_to(bob0)
+	)
+	_ok("convict_support_aligned_walk", p.is_support_arm_aligned(), "err=%s" % p.support_alignment_error())
+	p.anim_sm.moving = false
+	if p.sprite:
+		p.sprite.frame = 0
+	p._orient_weapon()
+	idle_rot = p.support_shoulder_pivot.rotation
+	idle_pos = p.support_shoulder_pivot.position
+	p.aim_angle = PI - 0.55
+	p._orient_weapon()
+	_ok(
+		"convict_support_tracks_aim_up",
+		absf(angle_difference(p.support_shoulder_pivot.rotation, idle_rot)) > 0.12,
+		"d=%s" % angle_difference(p.support_shoulder_pivot.rotation, idle_rot)
+	)
+	_ok("convict_support_aligned_aim_up", p.is_support_arm_aligned(), "err=%s" % p.support_alignment_error())
+	p.aim_angle = PI + 0.50
+	p._orient_weapon()
+	_ok(
+		"convict_support_tracks_aim_down",
+		absf(angle_difference(p.support_shoulder_pivot.rotation, idle_rot)) > 0.12,
+		"d=%s" % angle_difference(p.support_shoulder_pivot.rotation, idle_rot)
+	)
+	_ok("convict_support_aligned_aim_down", p.is_support_arm_aligned(), "err=%s" % p.support_alignment_error())
+	p.aim_angle = PI
+	p.recoil_kick = 18.0
+	p.muzzle_flash = 0.4
+	p._orient_weapon()
+	_ok("convict_support_aligned_recoil", p.is_support_arm_aligned(), "err=%s" % p.support_alignment_error())
+	_ok(
+		"convict_support_recoil_moves",
+		absf(angle_difference(p.support_shoulder_pivot.rotation, idle_rot)) > 0.04
+		or p.support_shoulder_pivot.position.distance_to(idle_pos) > 0.4,
+		"rot=%s pos=%s" % [angle_difference(p.support_shoulder_pivot.rotation, idle_rot), p.support_shoulder_pivot.position.distance_to(idle_pos)]
+	)
+	p.recoil_kick = 0.0
+	p.muzzle_flash = 0.0
+	p.reload_left = 0.0
+	GameState.ensure_player(1).mag = 0
+	p.request_reload()
+	var pw: WeaponData = Catalog.get_weapon("pistol")
+	p.reload_left = pw.reload_seconds * (1.0 - 0.32)
+	p._orient_weapon()
+	var mag_hand: Vector2 = p.support_palm_local()
+	_ok("convict_support_reload_visible", p.support_shoulder_pivot.visible)
+	_ok("convict_support_aligned_reload", p.is_support_arm_aligned(), "err=%s" % p.support_alignment_error())
+	p.reload_left = pw.reload_seconds * (1.0 - 0.88)
+	p._orient_weapon()
+	var rack_hand: Vector2 = p.support_palm_local()
+	_ok("convict_support_reload_rack_shifts", mag_hand.distance_to(rack_hand) > 6.0, "d=%s" % mag_hand.distance_to(rack_hand))
+	p.abort_reload()
+	p.reload_left = 0.0
+	GameState.unlock_weapon("assault_rifle")
+	GameState.equip_weapon(1, "assault_rifle")
+	p.refresh_weapon_visual()
+	p.aim_angle = PI
+	p._orient_weapon()
+	_ok("convict_ar_support", p.uses_support_arm() and p.support_shoulder_pivot.visible)
+	_ok("convict_ar_support_aligned", p.is_support_arm_aligned(), "err=%s" % p.support_alignment_error())
+	var ar_hand: Vector2 = p.support_palm_local()
+	var ar_grip: Vector2 = p.grip_hand_local()
+	_ok("convict_ar_hand_forward", ar_grip.distance_to(ar_hand) > 4.0, "d=%s" % ar_grip.distance_to(ar_hand))
+	GameState.unlock_weapon("shotgun")
+	GameState.equip_weapon(1, "shotgun")
+	p.refresh_weapon_visual()
+	p._orient_weapon()
+	_ok("convict_sg_support", p.uses_support_arm() and p.is_support_arm_aligned(), "err=%s" % p.support_alignment_error())
+	GameState.unlock_weapon("uzi")
+	GameState.equip_weapon(1, "uzi")
+	p.refresh_weapon_visual()
+	p._orient_weapon()
+	_ok("convict_uzi_one_hand", not p.uses_support_arm() and (p.support_shoulder_pivot == null or not p.support_shoulder_pivot.visible))
+	GameState.unlock_weapon("grenade")
+	GameState.equip_weapon(1, "grenade")
+	p.refresh_weapon_visual()
+	p._orient_weapon()
+	_ok("convict_grenade_one_hand", not p.uses_support_arm())
+	GameState.unlock_weapon("baseball_bat")
+	GameState.equip_weapon(1, "baseball_bat")
+	p.refresh_weapon_visual()
+	p._orient_weapon()
+	_ok("convict_bat_two_hand", p.uses_support_arm() and p.is_support_arm_aligned(), "err=%s" % p.support_alignment_error())
+	p.queue_free()
+	await get_tree().process_frame
+
+	GameState.ensure_player(1, "big_mike")
+	var mike: Node = player_scn.instantiate()
+	mike.name = "1"
+	mike.character_id = "big_mike"
+	add_child(mike)
+	await get_tree().process_frame
+	if mike.has_method("_setup_animation"):
+		mike._setup_animation()
+	GameState.equip_weapon(1, "pistol")
+	mike.refresh_weapon_visual()
+	mike.aim_angle = PI
+	mike._orient_weapon()
+	_ok("mike_no_support_arm", not mike.uses_support_arm())
+	_ok("mike_support_hidden", mike.support_shoulder_pivot == null or not mike.support_shoulder_pivot.visible)
+	mike.queue_free()
+	await get_tree().process_frame
+	GameState.ensure_player(1, "convict")
+	GameState.equip_weapon(1, "pistol")
 
 
 func _test_shots_pass_intact_barricade() -> void:

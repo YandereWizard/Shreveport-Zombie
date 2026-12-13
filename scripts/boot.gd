@@ -83,6 +83,12 @@ func _ready() -> void:
 		add_child(t)
 		await t.capture_pistol_reload(args)
 		return
+	if "--capture-two-arms" in args:
+		var t = load("res://tests/capture_screenshots.gd").new()
+		t.name = "ShotCapture"
+		add_child(t)
+		await t.capture_two_arms(args)
+		return
 	var map_i := args.find("--map")
 	if map_i >= 0 and map_i + 1 < args.size():
 		_debug_jump_to_map(str(args[map_i + 1]))

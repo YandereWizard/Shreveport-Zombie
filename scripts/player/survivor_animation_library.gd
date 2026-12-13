@@ -359,6 +359,10 @@ const ARM_TEXTURES := {
 const ARM_PIVOT_PX := Vector2(90, 27)
 const ARM_TEX_SIZE := Vector2(96, 56)
 const ARM_PALM_PX := Vector2(8, 28)
+## Far (off) socket relative to the near shoulder in left-facing cell space.
+## Positive X is toward the back of the tank top. Kept modest so the
+## support palm can still IK onto a rifle forend without a rubber-arm stretch.
+const FAR_SHOULDER_DELTA_PX := Vector2(5, 5)
 ## Human-arm thickness relative to the 160px body cell. ShoulderPivot still
 ## carries the actor world scale (~2.28× on Airline Dr.). Weapons are a
 ## sibling of the overlay and use actor_scale only — never this factor —
@@ -426,6 +430,23 @@ static func shoulder_offset(character_id: String, facing_left: bool = true, scal
 	var ground_y := float(meta.get("ground_y_px", 148.0))
 	var mx := (shoulder.x - foot_x) * s
 	var my := (shoulder.y - ground_y) * s
+	if facing_left:
+		return Vector2(mx, my)
+	return Vector2(-mx, my)
+
+
+static func far_shoulder_px(character_id: String, category: String = SMALL_WEAPON, clip: String = "", frame: int = 0) -> Vector2:
+	return shoulder_px(character_id, category, clip, frame) + FAR_SHOULDER_DELTA_PX
+
+
+static func far_shoulder_offset(character_id: String, facing_left: bool = true, scale: float = -1.0, category: String = SMALL_WEAPON, clip: String = "", frame: int = 0) -> Vector2:
+	var meta := sheet_meta(character_id)
+	var s := scale if scale > 0.0 else world_scale_for(character_id)
+	var far := far_shoulder_px(character_id, category, clip, frame)
+	var foot_x := float(meta.get("foot_anchor_x_px", 90.0))
+	var ground_y := float(meta.get("ground_y_px", 148.0))
+	var mx := (far.x - foot_x) * s
+	var my := (far.y - ground_y) * s
 	if facing_left:
 		return Vector2(mx, my)
 	return Vector2(-mx, my)

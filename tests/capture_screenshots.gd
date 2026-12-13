@@ -23,6 +23,121 @@ func capture_pistol_reload(args: PackedStringArray) -> void:
 		get_tree().quit(0)
 
 
+func capture_two_arms(args: PackedStringArray) -> void:
+	var i := args.find("--out")
+	if i >= 0 and i + 1 < args.size():
+		out_dir = args[i + 1]
+	DirAccess.make_dir_recursive_absolute(out_dir)
+	GameState.test_mode = true
+	for weapon_id in ["pistol", "assault_rifle", "shotgun"]:
+		await _shot_two_arm(weapon_id, "level", 0.0, "")
+		## Godot 2D Y-down: facing left, PI + positive aims up, PI - positive aims down.
+		await _shot_two_arm(weapon_id, "aim_up", 0.58, "")
+		await _shot_two_arm(weapon_id, "aim_down", -0.52, "")
+		await _shot_two_arm(weapon_id, "fire", 0.0, "fire")
+		await _shot_two_arm(weapon_id, "reload", 0.0, "reload")
+	if weapon_has_pistol_reload():
+		await _shot_two_arm("pistol", "reload_mag_out", 0.0, "reload", 0.32)
+		await _shot_two_arm("pistol", "reload_mag_in", 0.0, "reload", 0.62)
+		await _shot_two_arm("pistol", "reload_slide_rack", 0.0, "reload", 0.88)
+	print("TWO-ARM SCREENSHOTS written to ", out_dir)
+	if "--capture-two-arms" in args:
+		get_tree().quit(0)
+
+
+func weapon_has_pistol_reload() -> bool:
+	return SpriteFactory.weapon_has_reload_frames("pistol")
+
+
+func _shot_two_arm(weapon_id: String, tag: String, aim_delta: float, mode: String, reload_progress: float = 0.45) -> void:
+	GameState.reset_run_economy()
+	GameState.test_mode = true
+	GameState.location_id = "residential"
+	GameState.night_index = 1
+	GameState.ensure_player(1, "convict")
+	GameState.unlock_weapon(weapon_id)
+	GameState.equip_weapon(1, weapon_id)
+	var night: Node = load("res://scenes/world/night_defense.tscn").instantiate()
+	add_child(night)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_hide_night_chrome(night)
+	var player: Node = null
+	for n in night.get_tree().get_nodes_in_group("players"):
+		player = n
+		break
+	if player:
+		player.character_id = "convict"
+		if player.has_method("_setup_animation"):
+			player._setup_animation()
+		player.global_position = Vector2(BarricadeSystem.DEFENSE_SPAWN_X - 18.0, BarricadeSystem.section_center_y(1))
+		GameState.equip_weapon(int(player.peer_id), weapon_id)
+		player.refresh_weapon_visual()
+		player.aim_angle = PI + aim_delta
+		player.facing = -1.0
+		player.test_aim_point = player.global_position + Vector2.from_angle(PI + aim_delta) * 90.0
+		player.reload_left = 0.0
+		player.recoil_kick = 0.0
+		player.muzzle_flash = 0.0
+		player.test_force_pose = ""
+		if mode == "fire":
+			player.test_force_pose = WeaponGrip.POSE_FIRE
+			player.muzzle_flash = 0.55
+			player.recoil_kick = 14.0
+			if player.anim_sm:
+				player.anim_sm.notify_attack()
+		elif mode == "reload":
+			GameState.ensure_player(int(player.peer_id)).mag = 0
+			player.request_reload()
+			var w: WeaponData = Catalog.get_weapon(weapon_id)
+			var dur: float = w.reload_seconds if w and w.reload_seconds > 0.001 else 1.0
+			player.reload_left = dur * (1.0 - reload_progress)
+			if player.anim_sm:
+				player.anim_sm.notify_reload()
+		if player.has_method("_sync_weapon_category"):
+			player._sync_weapon_category()
+		player._update_anim(0.016)
+		player._orient_weapon()
+		var cam: Camera2D = night.get_node_or_null("Camera2D")
+		if cam:
+			cam.set_process(false)
+			cam.zoom = Vector2(3.5, 3.5)
+			cam.enabled = true
+			cam.make_current()
+	await get_tree().process_frame
+	await get_tree().create_timer(0.10).timeout
+	if player:
+		player.aim_angle = PI + aim_delta
+		player.facing = -1.0
+		if mode == "fire":
+			player.test_force_pose = WeaponGrip.POSE_FIRE
+			player.muzzle_flash = 0.55
+			player.recoil_kick = 14.0
+		elif mode == "reload":
+			var w2: WeaponData = Catalog.get_weapon(weapon_id)
+			var dur2: float = w2.reload_seconds if w2 and w2.reload_seconds > 0.001 else 1.0
+			player.reload_left = dur2 * (1.0 - reload_progress)
+		player._update_anim(0.0)
+		player._orient_weapon()
+		player.set_process(false)
+		player.set_physics_process(false)
+		if player.sprite:
+			player.sprite.pause()
+		var cam2: Camera2D = night.get_node_or_null("Camera2D")
+		if cam2:
+			cam2.set_process(false)
+			var aim := PI + aim_delta
+			var cam_off := Vector2(-24.0, -100.0) + Vector2.from_angle(aim) * 46.0
+			cam2.position = player.global_position + cam_off
+			cam2.zoom = Vector2(3.05, 3.05)
+			cam2.enabled = true
+			cam2.make_current()
+	await get_tree().process_frame
+	await _save_shot("convict_twoarm_%s_%s.png" % [weapon_id, tag])
+	night.queue_free()
+	await get_tree().process_frame
+
+
 func capture_grenade_blast(args: PackedStringArray) -> void:
 	var i := args.find("--out")
 	if i >= 0 and i + 1 < args.size():
