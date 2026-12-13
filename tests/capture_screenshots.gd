@@ -4415,7 +4415,7 @@ func _shot_grass_field_wide_wave() -> void:
 	_grass_field_place_zombie(night, "standard", 4, Vector2(560.0, y4), true, true)
 	_grass_field_place_zombie(night, "fat", 5, Vector2(480.0, y5))
 	if player:
-		ZombieLegGib.spawn(player, Vector2(720.0, y3 + 8.0), Vector2(-80.0, -40.0), 2.2, y3, "standard")
+		ZombieLegGib.spawn(player, Vector2(820.0, y2 + 10.0), Vector2(-70.0, -90.0), 2.8, y2, "standard")
 	_grass_field_apply_cam(night)
 	await get_tree().process_frame
 	await get_tree().create_timer(0.18).timeout
@@ -4438,8 +4438,10 @@ func _shot_grass_field_convict_weapon(weapon_id: String, filename: String) -> vo
 	var player: Node = _grass_field_player(night)
 	var ppos := Vector2(loc.defense_spawn_x() - 8.0, y)
 	_grass_field_pose_player(player, weapon_id, ppos)
-	_grass_field_place_zombie(night, "standard", 2, Vector2(ppos.x - 110.0, y + 6.0))
-	_grass_field_apply_cam(night, ppos + Vector2(-48.0, -36.0), 1.38)
+	## Keep the zombie in front of the wall but behind the convict so the gun reads.
+	_grass_field_place_zombie(night, "standard", 2, Vector2(ppos.x - 210.0, y - 18.0))
+	## Same x as gameplay so the native 1280 plate does not flash a zoom margin.
+	_grass_field_apply_cam(night, Vector2(loc.resolved_camera_center().x, ppos.y - 16.0), loc.resolved_camera_zoom())
 	await get_tree().process_frame
 	await get_tree().create_timer(0.16).timeout
 	await _save_shot(filename)

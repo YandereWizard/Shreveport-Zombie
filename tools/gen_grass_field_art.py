@@ -43,12 +43,12 @@ def grass_plane() -> Image.Image:
     dirt = _hash(xx // 9, yy // 8, 7)
     drift = _hash(xx // 40, yy // 18, 501)
 
-    r = 22.0 + 26.0 * shade + (n1 - 0.5) * 10.0
-    g = 28.0 + 30.0 * shade + (n0 - 0.5) * 16.0 + (tuft - 0.45) * 10.0 + (drift - 0.5) * 8.0
-    b = 14.0 + 8.0 * shade + (n2 - 0.5) * 6.0
+    r = 46.0 + 38.0 * shade + (n1 - 0.5) * 14.0
+    g = 72.0 + 46.0 * shade + (n0 - 0.5) * 20.0 + (tuft - 0.45) * 14.0 + (drift - 0.5) * 10.0
+    b = 28.0 + 16.0 * shade + (n2 - 0.5) * 8.0
     blade_mask = blade > 0.62
-    r = np.where(blade_mask, r - 2.0, r)
-    g = np.where(blade_mask, g + 9.0, g)
+    r = np.where(blade_mask, r - 4.0, r)
+    g = np.where(blade_mask, g + 16.0, g)
     dirt_mask = (dirt > 0.84) & (shade > 0.35)
     r = np.where(dirt_mask, r + 14.0, r)
     g = np.where(dirt_mask, g - 6.0, g)

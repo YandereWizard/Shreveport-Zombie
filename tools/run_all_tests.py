@@ -161,37 +161,6 @@ def capture_screenshots() -> None:
         run(cmd, cwd=ROOT, timeout=480)
     except Exception as e:
         print("screenshot capture error", e)
-
-
-def capture_grass_field() -> None:
-    print("== grass field screenshots ==")
-    ARTIFACTS.mkdir(parents=True, exist_ok=True)
-    imported = ROOT / ".godot" / "imported"
-    if imported.exists():
-        shutil.rmtree(imported, ignore_errors=True)
-        print("cleared", imported)
-    cmd = [
-        GODOT,
-        "--audio-driver",
-        "Dummy",
-        "--path",
-        str(ROOT),
-        "--quit-after",
-        "120000",
-        "--",
-        "--capture-grass-field",
-        "--out",
-        str(ARTIFACTS),
-    ]
-    xvfb = shutil.which("xvfb-run")
-    if xvfb:
-        cmd = [xvfb, "-a", "-s", "-screen 0 1280x720x24"] + cmd
-    else:
-        cmd = [GODOT, "--headless"] + cmd[1:]
-    try:
-        run(cmd, cwd=ROOT, timeout=180)
-    except Exception as e:
-        print("grass field screenshot error", e)
     try:
         run([sys.executable, str(ROOT / "tools" / "render_zombie_gore_shots.py")], cwd=ROOT, timeout=30)
     except Exception as e:
@@ -262,6 +231,36 @@ def capture_grass_field() -> None:
                 print("fallback art", dest)
     except Exception as e:
         print("fallback art failed", e)
+
+
+def capture_grass_field() -> None:
+    print("== grass field screenshots ==")
+    ARTIFACTS.mkdir(parents=True, exist_ok=True)
+    ## Reimport so new grass_field plates exist; do not wipe .godot/imported
+    ## or sprite/audio ctex files vanish mid-capture.
+    import_project()
+    cmd = [
+        GODOT,
+        "--audio-driver",
+        "Dummy",
+        "--path",
+        str(ROOT),
+        "--quit-after",
+        "120000",
+        "--",
+        "--capture-grass-field",
+        "--out",
+        str(ARTIFACTS),
+    ]
+    xvfb = shutil.which("xvfb-run")
+    if xvfb:
+        cmd = [xvfb, "-a", "-s", "-screen 0 1280x720x24"] + cmd
+    else:
+        cmd = [GODOT, "--headless"] + cmd[1:]
+    try:
+        run(cmd, cwd=ROOT, timeout=180)
+    except Exception as e:
+        print("grass field screenshot error", e)
 
 
 def _mp_checks_ok(blob) -> bool:
