@@ -1,0 +1,45 @@
+[gd_resource type="Resource" script_class="LocationData" format=3]
+
+[ext_resource type="Script" path="res://scripts/data/location_data.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+id = "grass_field"
+display_name = "Grass Field"
+description = "Empty dusk grass. Sandbox for camera zoom, character scale, weave, and trap framing — no buildings."
+barricade_ids = PackedStringArray("front")
+lane_count = 6
+ground_y = 656.0
+player_min_x = 1036.0
+player_max_x = 1240.0
+player_min_y = 388.0
+player_max_y = 648.0
+breach_min_x = 40.0
+breach_max_x = 1256.0
+barricade_x = 1008.0
+defense_lane_body_widths = 8.5
+barricade_kit_id = "residential"
+scene_path = "res://assets/sprites/world/grass_field_scene.png"
+map_label = "GRASS FIELD  •  scaling sandbox"
+walkable_min_x = 48.0
+walkable_max_x = 980.0
+walkable_min_y = 388.0
+walkable_max_y = 656.0
+zombie_spawn_x = 56.0
+character_scale = 2.28
+far_bg_path = "res://assets/sprites/world/grass_field_far.png"
+ground_path = "res://assets/sprites/world/grass_field_ground.png"
+structure_path = ""
+sandbox = true
+native_plate = true
+camera_zoom = 1.42
+camera_wide_zoom = 1.32
+camera_center = Vector2(816, 492)
+weave_amp = 36.0
+spawn_jitter = Vector2(48, 16)
+wall_stagger_px = 12.0
+wall_top = 388.0
+wall_section_h = 44.0
+trap_origin = Vector2(400, 396)
+trap_hud_y = 52.0
+hud_lift_px = 0.0

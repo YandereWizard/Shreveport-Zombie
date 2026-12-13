@@ -1,0 +1,11 @@
+{
+  "size": [
+    1280,
+    720
+  ],
+  "layers": [
+    "grass_field_far",
+    "grass_field_ground"
+  ],
+  "notes": "Sandbox scaling map: plain dusk grass, no buildings or props."
+}

@@ -79,6 +79,7 @@ func run(args: PackedStringArray) -> void:
 	await _test_map_depth_stack()
 	await _test_airline_dr_map()
 	await _test_test_lanes_map()
+	await _test_grass_field_map()
 	await _test_survivor_defender_spacing()
 	await _test_gun_to_hand_all_states()
 	await _test_shared_weapon_groups_and_gunless_sheet()
@@ -9899,6 +9900,151 @@ func _test_test_lanes_map() -> void:
 	await get_tree().process_frame
 	GameState.location_id = "residential"
 
+func _test_grass_field_map() -> void:
+	var loc: LocationData = Catalog.get_location("grass_field")
+	_ok("grass_field_registered", loc != null and loc.id == "grass_field")
+	_ok("grass_field_sandbox", loc != null and loc.sandbox)
+	_ok("grass_field_native_plate", loc != null and loc.native_plate)
+	_ok("grass_field_in_sandbox_list", "grass_field" in Catalog.sandbox_location_ids())
+	_ok("grass_field_not_in_campaign_list", not ("grass_field" in Catalog.campaign_location_ids()))
+	_ok("grass_field_display_name", loc != null and loc.display_name == "Grass Field")
+	_ok(
+		"grass_field_ground_exists",
+		loc != null and ResourceLoader.exists(loc.ground_path) and loc.ground_path.contains("grass_field"),
+		loc.ground_path if loc else ""
+	)
+	_ok("grass_field_no_structure_plate", loc != null and loc.structure_path == "")
+	_ok("grass_field_same_character_scale", loc != null and is_equal_approx(loc.character_scale, 2.28))
+	_ok("grass_field_camera_zoom", loc != null and absf(loc.camera_zoom - 1.42) < 0.001, "z=%s" % (loc.camera_zoom if loc else -1))
+	_ok("grass_field_camera_wide", loc != null and absf(loc.camera_wide_zoom - 1.32) < 0.001)
+	_ok(
+		"grass_field_camera_center",
+		loc != null and absf(loc.camera_center.x - 816.0) < 0.5 and absf(loc.camera_center.y - 492.0) < 0.5,
+		str(loc.camera_center if loc else Vector2.ZERO)
+	)
+	_ok("grass_field_weave_36", loc != null and is_equal_approx(loc.weave_amp, 36.0))
+	_ok("grass_field_spawn_jitter", loc != null and is_equal_approx(loc.spawn_jitter.x, 48.0) and is_equal_approx(loc.spawn_jitter.y, 16.0))
+	_ok("grass_field_wall_stagger_12", loc != null and is_equal_approx(loc.wall_stagger_px, 12.0))
+	_ok("grass_field_trap_origin", loc != null and loc.trap_origin == Vector2(400.0, 396.0))
+	_ok("grass_field_trap_hud_y", loc != null and loc.trap_hud_y > 0.0 and loc.trap_hud_y < 80.0)
+	_ok("grass_field_wall_band", loc != null and loc.has_custom_wall_band() and is_equal_approx(loc.wall_top, 388.0))
+	var res: LocationData = Catalog.get_location("residential")
+	_ok("residential_camera_untouched", res != null and is_equal_approx(res.camera_zoom, 1.0) and is_equal_approx(res.camera_wide_zoom, 0.86))
+	_ok("residential_weave_untouched", res != null and is_equal_approx(res.resolved_weave_amp(), 22.0))
+	_ok("residential_not_sandbox", res != null and not res.sandbox)
+	_ok(
+		"residential_trap_origin_default",
+		TrapSystem.origin_for("residential") == TrapSystem.ORIGIN,
+		str(TrapSystem.origin_for("residential"))
+	)
+	_ok(
+		"grass_field_trap_origin_applied",
+		TrapSystem.origin_for("grass_field") == Vector2(400.0, 396.0)
+	)
+	var saved_loc := GameState.location_id
+	GameState.location_id = "grass_field"
+	_ok("grass_field_trap_cell0_in_view", TrapSystem.cell_center(0).x >= 400.0 and TrapSystem.cell_center(0).x < 500.0)
+	_ok("grass_field_trap_grid_left_of_wall", TrapSystem.grid_bounds().position.x + TrapSystem.grid_bounds().size.x < BarricadeSystem.BARRICADE_X)
+	GameState.location_id = saved_loc
+	var lay: Dictionary = BarricadeSystem.layout_for("grass_field", "front")
+	_ok("grass_field_wall_x", is_equal_approx(float(lay.x), BarricadeSystem.BARRICADE_X))
+	_ok("grass_field_wall_top", is_equal_approx(float(lay.top), 388.0))
+	var amp0 := BarricadeSystem.weave_amp_for("residential")
+	var amp1 := BarricadeSystem.weave_amp_for("grass_field")
+	_ok("weave_residential_22", is_equal_approx(amp0, 22.0), "a=%s" % amp0)
+	_ok("weave_grass_36", is_equal_approx(amp1, 36.0), "a=%s" % amp1)
+	var w0 := BarricadeSystem.weave_offset(200.0, 3, amp0)
+	var w1 := BarricadeSystem.weave_offset(200.0, 3, amp1)
+	_ok("weave_grass_larger", absf(w1) > absf(w0) + 5.0, "r=%s g=%s" % [w0, w1])
+	var line := BarricadeSystem.make_line("front")
+	var plan0 := BarricadeSystem.plan_zombie_move(
+		Vector2(200, 520), line, BarricadeSystem.BARRICADE_X, Vector2(1100, 520), 0, BarricadeSystem.PLAYABLE_BOTTOM,
+		{"location_id": "grass_field", "top": 388.0, "section_h": 44.0, "seed": 0}
+	)
+	var plan5 := BarricadeSystem.plan_zombie_move(
+		Vector2(200, 620), line, BarricadeSystem.BARRICADE_X, Vector2(1100, 620), 5, BarricadeSystem.PLAYABLE_BOTTOM,
+		{"location_id": "grass_field", "top": 388.0, "section_h": 44.0, "seed": 5}
+	)
+	_ok("grass_field_approach_stagger", float(plan5.target_x) < float(plan0.target_x) - 40.0, "p0=%s p5=%s" % [plan0.target_x, plan5.target_x])
+	var y_mid := 0.5 * (loc.walkable_min_y + loc.walkable_max_y)
+	var persp := PerspectiveScale.at_y(y_mid)
+	var world_h := ModelScale.HUMAN_STANDING_PX * loc.character_scale * persp
+	var screen_h := world_h * loc.camera_zoom
+	_ok(
+		"grass_field_human_screen_px",
+		screen_h >= 340.0 and screen_h <= 365.0,
+		"px=%s world=%s persp=%s y=%s" % [screen_h, world_h, persp, y_mid]
+	)
+	_ok(
+		"grass_field_human_screen_frac",
+		screen_h / 720.0 >= 0.47 and screen_h / 720.0 <= 0.52,
+		"frac=%s" % (screen_h / 720.0)
+	)
+	_ok("grass_field_zoom_below_clip", loc.camera_zoom <= 1.45)
+	var res_y := 0.5 * (res.walkable_min_y + res.walkable_max_y)
+	var res_h := ModelScale.HUMAN_STANDING_PX * res.character_scale * PerspectiveScale.at_y(res_y) * res.resolved_camera_zoom()
+	_ok("airline_dr_still_small_on_screen", res_h < 280.0, "px=%s" % res_h)
+	_ok("GameState.launch_sandbox", GameState.launch_sandbox("grass_field") and GameState.location_id == "grass_field")
+	var picker: Node = load("res://scenes/ui/location_select.tscn").instantiate()
+	add_child(picker)
+	await get_tree().process_frame
+	_ok("grass_field_picker_card", picker.find_child("Select_grass_field", true, false) != null)
+	_ok("grass_field_picker_keeps_residential", picker.find_child("Select_residential", true, false) != null)
+	_ok("grass_field_picker_keeps_farm", picker.find_child("Select_farm", true, false) != null)
+	picker.queue_free()
+	await get_tree().process_frame
+	var menu: Node = load("res://scenes/ui/main_menu.tscn").instantiate()
+	add_child(menu)
+	await get_tree().process_frame
+	_ok("grass_field_main_menu_btn", menu.find_child("Sandbox_grass_field", true, false) != null)
+	menu.queue_free()
+	await get_tree().process_frame
+	GameState.reset_run_economy()
+	GameState.test_mode = true
+	GameState.location_id = "grass_field"
+	GameState.night_index = 1
+	GameState.ensure_player(1, "convict")
+	GameState._init_barricades_for_location()
+	var night: Node = load("res://scenes/world/night_defense.tscn").instantiate()
+	add_child(night)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var world: Node = night.get_node_or_null("World")
+	_ok("grass_field_world", world != null)
+	if world:
+		for nm in ["Street", "FrontLawn", "Curb", "PorchYard", "HouseFacade", "NeighborhoodBackdrop", "ForegroundStructure"]:
+			_ok("grass_field_no_stray_%s" % nm, world.get_node_or_null(nm) == null)
+		var ground: Sprite2D = world.get_node_or_null("NeighborhoodScene")
+		_ok(
+			"grass_field_ground_node",
+			ground != null and ground.texture != null and str(ground.texture.resource_path).contains("grass_field"),
+			str(ground.texture.resource_path if ground and ground.texture else "missing")
+		)
+		_ok("grass_field_native_1to1", ground != null and is_equal_approx(ground.position.x, 0.0) and is_equal_approx(ground.position.y, 0.0))
+		var far: Sprite2D = world.get_node_or_null("FarBackground")
+		_ok("grass_field_far_optional", far == null or (far.texture != null and str(far.texture.resource_path).contains("grass_field")))
+	var cam: Camera2D = night.get_node_or_null("Camera2D")
+	_ok("grass_field_cam_script", cam != null and cam is ThreatCamera)
+	if cam is ThreatCamera:
+		var tc: ThreatCamera = cam
+		_ok("grass_field_cam_base", absf(tc.base_zoom - 1.42) < 0.001, "z=%s" % tc.base_zoom)
+		_ok("grass_field_cam_wide", absf(tc.wide_zoom - 1.32) < 0.001, "z=%s" % tc.wide_zoom)
+		_ok(
+			"grass_field_cam_pos",
+			absf(tc.position.x - 816.0) < 1.0 and absf(tc.position.y - 492.0) < 1.0,
+			str(tc.position)
+		)
+		_ok("grass_field_cam_idle_rest", absf(tc.current_target_zoom() - 1.42) < 0.02, "z=%s" % tc.current_target_zoom())
+	var z: Node = night.spawn_test_zombie("standard", 2)
+	await get_tree().process_frame
+	_ok("grass_field_zombie_spawned", z != null)
+	if z:
+		_ok("grass_field_zombie_on_yard", loc.walkable_contains(z.global_position), "pos=%s" % z.global_position)
+	var bars := night.get_tree().get_nodes_in_group("barricades")
+	_ok("grass_field_wall_present", bars.size() >= 1)
+	night.queue_free()
+	await get_tree().process_frame
+	GameState.location_id = "residential"
 
 func _assert_idle_crowd_spacing(night: Node, loc_id: String, tag: String) -> void:
 	var pts: Array = []

@@ -15,6 +15,7 @@ func _ready() -> void:
 	_card("casino", Vector2(x0 + 2.0 * (w + gap), y), Vector2(w, h), "RIVERFRONT CASINO", "Eye-level valet driveway on the Red River.\nSix breakable barricade bays at the porte-cochère.")
 	_card("commercial", Vector2(x0 + 3.0 * (w + gap), y), Vector2(w, h), "SMALL COMMERCIAL", "Line Avenue storefront.\nFront lot (upper) and alley (lower) — two 6-segment walls.")
 	_card("test_lanes", Vector2(x0 + 4.0 * (w + gap), y), Vector2(w, h), "TEST LANES", "Debug dual-approach yard.\nZombies walk in from BOTH sides.\nHold the center between two walls.")
+	_sandbox_strip()
 
 
 func _card(id: String, pos: Vector2, size: Vector2, title: String, body: String) -> void:
@@ -34,6 +35,25 @@ func _card(id: String, pos: Vector2, size: Vector2, title: String, body: String)
 	btn.pressed.connect(func(): _select(id))
 
 
+func _sandbox_strip() -> void:
+	## Compact top-right row. Does not move the four campaign cards, so a
+	## parallel Test Lanes map can register the same way (sandbox=true).
+	var ids: PackedStringArray = Catalog.sandbox_location_ids() if Catalog else PackedStringArray()
+	if ids.is_empty():
+		return
+	ThemeUtil.label(self, "SANDBOX", Vector2(980, 18), 12, ThemeUtil.DIM)
+	var x := 1060.0
+	for id in ids:
+		var loc: LocationData = Catalog.get_location(id)
+		var title := loc.display_name if loc else id
+		var btn := ThemeUtil.button(self, title, Vector2(x, 12), Vector2(200, 32))
+		btn.name = "Select_%s" % id
+		btn.add_theme_font_size_override("font_size", 13)
+		var captured := id
+		btn.pressed.connect(func(): _select(captured))
+		x += 208.0
+
+
 func _select(id: String) -> void:
 	if Net.has_peer(self) and not Net.is_server(self):
 		rpc_id(1, "_rpc_select", id)
@@ -43,6 +63,12 @@ func _select(id: String) -> void:
 
 @rpc("any_peer", "call_local", "reliable")
 func _rpc_select(id: String) -> void:
+	var loc: LocationData = Catalog.get_location(id) if Catalog else null
+	if loc and loc.sandbox:
+		GameState.launch_sandbox(id)
+		if is_inside_tree():
+			get_tree().change_scene_to_file("res://scenes/world/night_defense.tscn")
+		return
 	GameState.select_location(id)
 	if is_inside_tree():
 		get_tree().change_scene_to_file("res://scenes/ui/scavenge_map.tscn")

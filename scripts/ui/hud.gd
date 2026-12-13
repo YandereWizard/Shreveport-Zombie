@@ -116,6 +116,7 @@ func bind() -> void:
 	auto_fire_button.add_theme_font_size_override("font_size", 18)
 	auto_fire_button.pressed.connect(_on_auto_fire_pressed)
 	_refresh_auto_fire_button()
+	_apply_location_hud_lift(root)
 
 
 func _process(_d: float) -> void:
@@ -234,6 +235,18 @@ func _label_uzi_path(btn: Button, path: String, ranks: Dictionary) -> void:
 	else:
 		btn.text = "%s %d/2" % [short, cur]
 		btn.disabled = true
+
+
+func _apply_location_hud_lift(root: Control) -> void:
+	var loc: LocationData = Catalog.get_location(str(GameState.location_id)) if Catalog and GameState else null
+	var lift := loc.hud_lift_px if loc else 0.0
+	if lift <= 0.01 or root == null:
+		return
+	for child in root.get_children():
+		if child is Control:
+			var c: Control = child
+			if c.position.y >= 490.0:
+				c.position.y -= lift
 
 
 func _equip_btn(root: Control, label: String, node_name: String, pos: Vector2, weapon_id: String) -> Button:

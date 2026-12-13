@@ -457,7 +457,12 @@ static func layout_for(location_id: String, barricade_id: String) -> Dictionary:
 	var wall_x := BARRICADE_X
 	var top := PLAYABLE_TOP
 	var section_h := span / float(SECTION_COUNT)
-	if location_id == "casino":
+	var loc: LocationData = Catalog.get_location(location_id) if Catalog and location_id != "" else null
+	if loc and loc.has_custom_wall_band():
+		wall_x = loc.barricade_x if loc.barricade_x > 1.0 else BARRICADE_X
+		top = loc.wall_top
+		section_h = loc.wall_section_h if loc.wall_section_h > 0.01 else span / float(SECTION_COUNT)
+	elif location_id == "casino":
 		## Eye-level valet drop-off: chest-high wall across the curb, left of
 		## the porte-cochère pillars and luggage cart, on the driveway.
 		wall_x = 708.0
@@ -517,8 +522,21 @@ static func approach_lane(pos_x: float, barricade_x: float, assigned_section: in
 	return int(intact[posmod(assigned_section + phase + seed, intact.size())])
 
 
-static func weave_offset(pos_x: float, seed: int) -> float:
-	return sin(pos_x * 0.045 + float(seed) * 1.7) * WEAVE_AMP
+static func weave_amp_for(location_id: String = "") -> float:
+	var loc: LocationData = null
+	if Catalog:
+		var lid := location_id
+		if lid == "" and GameState:
+			lid = str(GameState.location_id)
+		loc = Catalog.get_location(lid) if lid != "" else null
+	if loc:
+		return loc.resolved_weave_amp()
+	return WEAVE_AMP
+
+
+static func weave_offset(pos_x: float, seed: int, amp: float = -1.0) -> float:
+	var a := amp if amp >= 0.0 else weave_amp_for()
+	return sin(pos_x * 0.045 + float(seed) * 1.7) * a
 
 
 static func attack_standoff() -> float:
@@ -532,12 +550,12 @@ static func melee_reach() -> float:
 	return attack_standoff() + MELEE_REACH_SLACK
 
 
-static func in_melee_range(pos_x: float, barricade_x: float, approach_dir: float = 1.0) -> bool:
+static func in_melee_range(pos_x: float, barricade_x: float, approach_dir: float = 1.0, extra_standoff: float = 0.0) -> bool:
 	## True once the zombie has closed to melee on the approach side.
 	## +1 (campaign default): pos_x >= barricade_x - reach.
 	## -1 (right-hand lane): pos_x <= barricade_x + reach.
 	var dir := 1.0 if approach_dir >= 0.0 else -1.0
-	return dir * (barricade_x - pos_x) <= melee_reach()
+	return dir * (barricade_x - pos_x) <= melee_reach() + maxf(0.0, extra_standoff)
 
 
 static func section_index_at_y(y: float, top: float = PLAYABLE_TOP, height: float = SECTION_HEIGHT) -> int:
@@ -660,13 +678,16 @@ static func plan_zombie_move(pos: Vector2, line: Dictionary, barricade_x: float,
 			"approach_dir": dir,
 		}
 	var attack_i := melee_section_for(pos, line, assigned_section, top, sh)
-	var stop_x: float = barricade_x - dir * attack_standoff()
-	if not in_melee_range(pos.x, barricade_x, dir):
-		var lane_i := approach_lane(pos.x, barricade_x, assigned_section, line, seed)
-		var ty := section_center_y(lane_i, top, sh) + weave_offset(pos.x, seed)
-		var loc_id := str(opts.get("location_id", ""))
-		if loc_id == "" and GameState:
-			loc_id = str(GameState.location_id)
+	var loc_id := str(opts.get("location_id", ""))
+	if loc_id == "" and GameState:
+		loc_id = str(GameState.location_id)
+	var loc: LocationData = Catalog.get_location(loc_id) if Catalog and loc_id != "" else null
+	var wall_stagger := loc.wall_stagger_px if loc else 0.0
+	var lane_i := approach_lane(pos.x, barricade_x, assigned_section, line, seed)
+	var stagger := float(lane_i) * wall_stagger
+	var stop_x: float = barricade_x - dir * (attack_standoff() + stagger)
+	if not in_melee_range(pos.x, barricade_x, dir, stagger):
+		var ty := section_center_y(lane_i, top, sh) + weave_offset(pos.x, seed, weave_amp_for(loc_id))
 		ty = clamp_walkable(Vector2(pos.x, ty), loc_id).y
 		return {
 			"action": "approach",

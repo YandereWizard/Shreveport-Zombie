@@ -118,8 +118,15 @@ func _spawn(type_id: String, lane: int, force_sprinter: bool = false) -> void:
 		var spawns: Array = map_info.get("spawn_points", [])
 		if spawns.size() > 0:
 			sp = spawns[clampi(spawn_lane, 0, spawns.size() - 1)]
-	var jitter := BarricadeSystem.approach_dir_for(loc_id, bid)
-	z.position = BarricadeSystem.clamp_walkable(sp + Vector2(jitter * randf() * 18.0, (randf() - 0.5) * 10.0), loc_id)
+	var jitter := Vector2(randf() * 18.0, (randf() - 0.5) * 10.0)
+	if Catalog:
+		var loc: LocationData = Catalog.get_location(loc_id)
+		if loc:
+			jitter = loc.spawn_jitter_offset()
+	if BarricadeSystem.is_dual_lane(loc_id):
+		var ad := BarricadeSystem.approach_dir_for(loc_id, bid)
+		jitter.x = ad * absf(jitter.x)
+	z.position = BarricadeSystem.clamp_walkable(sp + jitter, loc_id)
 	z.name = "Z_%d" % GameState.zombies_spawned_total
 	var host := get_parent().get_node_or_null("Entities/Zombies")
 	if host == null:

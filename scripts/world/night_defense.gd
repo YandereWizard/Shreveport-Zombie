@@ -51,14 +51,14 @@ func _setup_camera() -> void:
 		cam = ThreatCamera.new()
 		cam.name = "Camera2D"
 		add_child(cam)
-	cam.position = BarricadeSystem.CAMERA_CENTER
-	var z := ThreatCamera.BASE_ZOOM
-	var loc: LocationData = Catalog.get_location(GameState.location_id) if Catalog and GameState else null
-	if loc and loc.camera_zoom > 0.01:
-		z = loc.camera_zoom
-	cam.zoom = Vector2(z, z)
+	var loc: LocationData = Catalog.get_location(GameState.location_id) if Catalog else null
+	var center := loc.resolved_camera_center() if loc else BarricadeSystem.CAMERA_CENTER
 	if cam is ThreatCamera:
-		(cam as ThreatCamera).base_zoom = z
+		(cam as ThreatCamera).apply_location_settings(str(GameState.location_id))
+	else:
+		cam.position = center
+		var z := loc.resolved_camera_zoom() if loc else ThreatCamera.BASE_ZOOM
+		cam.zoom = Vector2(z, z)
 	cam.enabled = true
 	cam.make_current()
 

@@ -78,29 +78,42 @@ static func is_valid_cell(index: int) -> bool:
 	return index >= 0 and index < CELL_COUNT
 
 
-static func cell_rect(index: int) -> Rect2:
+static func origin_for(location_id: String = "") -> Vector2:
+	var loc: LocationData = null
+	if Catalog:
+		var lid := location_id
+		if lid == "" and GameState:
+			lid = str(GameState.location_id)
+		loc = Catalog.get_location(lid) if lid != "" else null
+	if loc and loc.trap_origin != Vector2.ZERO:
+		return loc.trap_origin
+	return ORIGIN
+
+
+static func cell_rect(index: int, location_id: String = "") -> Rect2:
 	if not is_valid_cell(index):
 		return Rect2()
+	var origin := origin_for(location_id)
 	var row := row_of(index)
 	var col := col_of(index)
 	return Rect2(
-		ORIGIN.x + float(col) * CELL_WIDTH,
-		ORIGIN.y + float(row) * CELL_HEIGHT,
+		origin.x + float(col) * CELL_WIDTH,
+		origin.y + float(row) * CELL_HEIGHT,
 		CELL_WIDTH,
 		CELL_HEIGHT
 	)
 
 
-static func cell_center(index: int) -> Vector2:
-	return cell_rect(index).get_center()
+static func cell_center(index: int, location_id: String = "") -> Vector2:
+	return cell_rect(index, location_id).get_center()
 
 
-static func grid_bounds() -> Rect2:
-	return Rect2(ORIGIN, Vector2(float(COLS) * CELL_WIDTH, float(ROWS) * CELL_HEIGHT))
+static func grid_bounds(location_id: String = "") -> Rect2:
+	return Rect2(origin_for(location_id), Vector2(float(COLS) * CELL_WIDTH, float(ROWS) * CELL_HEIGHT))
 
 
-static func cell_at(world: Vector2) -> int:
-	var local := world - ORIGIN
+static func cell_at(world: Vector2, location_id: String = "") -> int:
+	var local := world - origin_for(location_id)
 	if local.x < 0.0 or local.y < 0.0:
 		return -1
 	var col := int(floor(local.x / CELL_WIDTH))

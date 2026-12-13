@@ -48,10 +48,66 @@ extends Resource
 ## Wave split: "alternate" (even/odd spawn index) or "ratio".
 @export var spawn_split: String = "alternate"
 @export var left_spawn_weight: float = 0.5
-## Idle ThreatCamera zoom. 1.0 is the shared Last Stand framing.
+## Sandbox / debug maps. Campaign pickers leave these off; location_select
+## and the main menu list them additively by scanning Catalog.
+@export var sandbox: bool = false
+## 1280×720 plate placed 1:1 (no ART_MARGIN stretch, no Highland house overlay).
+@export var native_plate: bool = false
+## Per-location camera. 1.0 / 0.86 / playfield-center matches the global
+## ThreatCamera defaults so Airline Dr. and other maps stay unchanged.
 @export var camera_zoom: float = 1.0
+@export var camera_wide_zoom: float = 0.86
+@export var camera_center: Vector2 = Vector2(640.0, 360.0)
+## Approach weave amplitude in world px. 22 matches BarricadeSystem.WEAVE_AMP.
+@export var weave_amp: float = 22.0
+## Spawn scatter box (x full range, y peak-to-peak), matching the historical
+## `randf()*jitter.x` / `(randf()-0.5)*jitter.y` formula.
+@export var spawn_jitter: Vector2 = Vector2(18.0, 10.0)
+## Extra world-X offset per lane at the wall so zombies do not stack.
+@export var wall_stagger_px: float = 0.0
+## Optional wall band. Negative top keeps BarricadeSystem.layout_for() hardcoded.
+@export var wall_top: float = -1.0
+@export var wall_section_h: float = 0.0
+## Trap grid origin. (0,0) keeps TrapSystem.ORIGIN.
+@export var trap_origin: Vector2 = Vector2.ZERO
+## Trap HUD screen Y. 0 keeps the existing 268 / casino-72 logic.
+@export var trap_hud_y: float = 0.0
+## Raise the night loadout bar this many screen pixels (HUD overlap with south lane).
+@export var hud_lift_px: float = 0.0
 
 const BODY_WIDTH_PX := 24.0
+const DEFAULT_CAMERA_CENTER := Vector2(640.0, 360.0)
+
+
+func resolved_camera_center() -> Vector2:
+	if camera_center == Vector2.ZERO:
+		return DEFAULT_CAMERA_CENTER
+	return camera_center
+
+
+func resolved_camera_zoom() -> float:
+	return camera_zoom if camera_zoom > 0.01 else 1.0
+
+
+func resolved_camera_wide_zoom() -> float:
+	var wide := camera_wide_zoom if camera_wide_zoom > 0.01 else 0.86
+	var base := resolved_camera_zoom()
+	## Wide is a zoom-out when threats close; never zoom in past the rest pose.
+	return minf(wide, base)
+
+
+func resolved_weave_amp() -> float:
+	return weave_amp if weave_amp > 0.01 else 22.0
+
+
+func spawn_jitter_offset() -> Vector2:
+	var jx := maxf(0.0, spawn_jitter.x)
+	var jy := maxf(0.0, spawn_jitter.y)
+	return Vector2(randf() * jx, (randf() - 0.5) * jy)
+
+
+func has_custom_wall_band() -> bool:
+	return wall_top >= 0.0
 
 
 func defense_lane_width_px() -> float:
