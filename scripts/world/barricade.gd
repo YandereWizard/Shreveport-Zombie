@@ -8,16 +8,10 @@ extends Node2D
 @export var approach_dir: float = 1.0
 @export var location_id: String = ""
 
-## Near-end 3-row height vs Convict at the south ground. Waist-to-chest.
-const SIDE_HEIGHT_FRAC := 0.56
-## Matches tools/gen_grass_field_art.py SIDE_NEAR_BAG_PX.
-const SIDE_NEAR_BAG_PX := 156.0
-const SIDE_STAGE_PATH := {
-	1: "res://assets/sprites/barricade/grass_field_side_intact.png",
-	2: "res://assets/sprites/barricade/grass_field_side_damaged.png",
-	3: "res://assets/sprites/barricade/grass_field_side_collapsing.png",
-	0: "res://assets/sprites/barricade/grass_field_side_rubble.png",
-}
+## Stack height above the local ground = hip of a survivor at that depth.
+const SIDE_HIP_FRAC := 0.50
+## Bag width vs that hip height. Wide and flat, not a tall loaf.
+const SIDE_BAG_W_FRAC := 1.02
 
 var visual: String = "intact"
 var pct: float = 100.0
@@ -106,7 +100,9 @@ func _layout_section(holder: Node2D, index: int) -> void:
 	var bh := BarricadeSystem.section_band_height(index, section_h)
 	var stagger := BarricadeSystem.section_stagger_x(index, _kit())
 	if _uses_side_stack():
-		stagger = 0.0
+		var loc := PerspectiveScale.current_location(location_id)
+		stagger = loc.side_lane_offset(index) if loc else 0.0
+		holder.z_as_relative = false
 	holder.position = Vector2(stagger, BarricadeSystem.section_local_y(index, line_top, section_h))
 	var box: ColorRect = holder.get_node_or_null("Box")
 	if box:
@@ -252,47 +248,190 @@ func _wall_stage() -> int:
 	return worst
 
 
-func _apply_continuous_wall() -> void:
-	## One receding 3-row sandbag wall for the whole lane band. Section
-	## sprites stay hidden; collision boxes still break independently.
-	var spr: Sprite2D = get_node_or_null("WallSprite") as Sprite2D
-	if spr == null:
-		spr = Sprite2D.new()
-		spr.name = "WallSprite"
-		spr.centered = true
-		spr.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
-		add_child(spr)
-	var stage := _wall_stage()
-	var path := str(SIDE_STAGE_PATH.get(stage, SIDE_STAGE_PATH[1]))
-	var tex: Texture2D = load(path) as Texture2D
-	spr.texture = tex
-	spr.visible = tex != null
-	if tex == null:
-		return
-	var tw := float(tex.get_width())
-	var th := float(tex.get_height())
-	var opaque := _texture_opaque_rect(tex)
-	if opaque.size.x < 2.0 or opaque.size.y < 2.0:
-		opaque = Rect2(0, 0, tw, th)
-	spr.region_enabled = true
-	spr.region_rect = opaque
-	var ow := opaque.size.x
-	var oh := opaque.size.y
-	var line_span := section_h * float(BarricadeSystem.SECTION_COUNT)
-	var near_y := line_top + line_span
+func side_stack_ground_y(index: int) -> float:
+	return BarricadeSystem.section_center_y(index, line_top, section_h)
+
+
+func side_stack_height(index: int) -> float:
+	return _survivor_standing(side_stack_ground_y(index)) * SIDE_HIP_FRAC * PerspectiveScale.barrier_mul(location_id)
+
+
+func _survivor_standing(y: float) -> float:
 	var loc := PerspectiveScale.current_location(location_id)
 	var char_s := loc.character_scale if loc else 1.0
 	var surv := loc.actor_scale_mul("survivor") if loc else 1.0
-	var convict_h := ModelScale.HUMAN_STANDING_PX * char_s * PerspectiveScale.at_y(near_y) * surv
-	var target_near := convict_h * SIDE_HEIGHT_FRAC * PerspectiveScale.barrier_mul(location_id)
-	var s := target_near / maxf(8.0, SIDE_NEAR_BAG_PX)
-	spr.scale = Vector2(s, s)
-	## Opaque bottom on the south ground. Left face on the collision box.
-	spr.position.x = -BarricadeSystem.SECTION_WIDTH * 0.5 + ow * 0.5 * s
-	spr.position.y = near_y - oh * 0.5 * s
-	spr.z_index = clampi(int(round(line_top)) - 4, 1, 8)
-	spr.modulate = Color(1, 1, 1, 1)
-	spr.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	return ModelScale.HUMAN_STANDING_PX * char_s * PerspectiveScale.at_y(y) * surv
+
+
+func _apply_continuous_wall() -> void:
+	## Hip-high sandbag wall on a diagonal. Each stack is only hip-tall above
+	## its own ground, and the far end sits west of the near end so the top
+	## edge stays visible. Crisp Polygon2D fills — no filtered texture.
+	var old: Node = get_node_or_null("WallSprite")
+	if old:
+		old.visible = false
+	var root: Node2D = get_node_or_null("SideWall") as Node2D
+	if root == null:
+		root = Node2D.new()
+		root.name = "SideWall"
+		root.z_as_relative = false
+		root.z_index = 0
+		add_child(root)
+	for c in root.get_children():
+		c.free()
+	var stage := _wall_stage()
+	var n := BarricadeSystem.SECTION_COUNT
+	for i in range(n):
+		var rows := _side_rows(i, stage)
+		if rows <= 0:
+			continue
+		_draw_side_stack(root, i, rows, stage)
+	if stage == 3:
+		_draw_fallen_bag(root, n - 1)
+
+
+func _side_rows(index: int, stage: int) -> int:
+	if stage <= 0:
+		return 1 if index % 2 == 0 else 0
+	if stage == 3 and index >= 4:
+		return 1
+	if stage == 2 and index % 3 == 1:
+		return 1
+	return 2
+
+
+func _draw_side_stack(root: Node2D, index: int, rows: int, stage: int) -> void:
+	var ground := side_stack_ground_y(index)
+	var hip := side_stack_height(index)
+	var bag_h := hip / 2.0
+	var bag_w := clampf(hip * SIDE_BAG_W_FRAC, 78.0, 150.0)
+	var face := _side_face_local(index)
+	var z := int(round(ground)) + 8
+	var pal := _side_palette(index, stage)
+	_add_poly(root, _shadow_poly(face, ground, bag_w), Color(0.11, 0.14, 0.06, 1.0), z - 1, "SideBagShadow%d" % index)
+	for row in range(rows):
+		var shift := -6.0 if row == 1 else 0.0
+		var top := ground - float(row + 1) * bag_h + float(row) * 2.0
+		_add_bag(root, Rect2(face + shift, top, bag_w, bag_h), pal, z, "SideBag%d_%d" % [index, row])
+
+
+func _draw_fallen_bag(root: Node2D, index: int) -> void:
+	var ground := side_stack_ground_y(index)
+	var hip := side_stack_height(index)
+	var bag_w := clampf(hip * SIDE_BAG_W_FRAC, 78.0, 150.0)
+	var face := _side_face_local(index) + bag_w * 0.55
+	var h := hip * 0.28
+	var z := int(round(ground)) + 6
+	_add_bag(root, Rect2(face, ground - h, bag_w * 0.85, h), _side_palette(index + 3, 3), z, "SideBagFallen")
+
+
+func side_bag_width(index: int) -> float:
+	return clampf(side_stack_height(index) * SIDE_BAG_W_FRAC, 78.0, 150.0)
+
+
+func side_cover_x(index: int) -> float:
+	## World X inside this stack, so a zombie here is covered to the hip.
+	return global_position.x + _side_face_local(index) + side_bag_width(index) * 0.38
+
+
+func _side_face_local(index: int) -> float:
+	var loc := PerspectiveScale.current_location(location_id)
+	var center := loc.side_lane_offset(index) if loc else 0.0
+	return center - BarricadeSystem.SECTION_WIDTH * 0.5
+
+
+func _side_palette(index: int, stage: int) -> Array:
+	var sets := [
+		[Color(0.84, 0.70, 0.44), Color(0.70, 0.54, 0.30), Color(0.48, 0.34, 0.16)],
+		[Color(0.76, 0.60, 0.36), Color(0.62, 0.46, 0.24), Color(0.42, 0.28, 0.14)],
+		[Color(0.88, 0.74, 0.48), Color(0.74, 0.58, 0.34), Color(0.52, 0.36, 0.18)],
+	]
+	var pal: Array = sets[posmod(index, sets.size())]
+	if stage == 2:
+		pal = [pal[0].darkened(0.12), pal[1].darkened(0.12), pal[2].darkened(0.08)]
+	elif stage <= 0 or stage == 3:
+		pal = [pal[0].darkened(0.22), pal[1].darkened(0.22), pal[2].darkened(0.16)]
+	return pal
+
+
+func _add_bag(root: Node2D, rect: Rect2, pal: Array, z: int, bag_name: String) -> void:
+	var pinch := clampf(rect.size.y * 0.22, 4.0, 10.0)
+	var outline := Color(0.14, 0.07, 0.03, 1.0)
+	var outer := _bag_poly(rect, pinch)
+	_add_poly(root, _expand_poly(outer, 2.5), outline, z, bag_name + "Out")
+	_add_poly(root, outer, pal[1], z, bag_name + "Mid")
+	var top_h := rect.size.y * 0.34
+	var hi := PackedVector2Array([
+		Vector2(rect.position.x + pinch, rect.position.y + 2.0),
+		Vector2(rect.position.x + rect.size.x - pinch, rect.position.y + 2.0),
+		Vector2(rect.position.x + rect.size.x - pinch * 0.35, rect.position.y + top_h),
+		Vector2(rect.position.x + pinch * 0.35, rect.position.y + top_h),
+	])
+	_add_poly(root, hi, pal[0], z, bag_name + "Hi")
+	var bot_y := rect.position.y + rect.size.y * 0.68
+	var lo := PackedVector2Array([
+		Vector2(rect.position.x + pinch * 0.4, bot_y),
+		Vector2(rect.position.x + rect.size.x - pinch * 0.4, bot_y),
+		Vector2(rect.position.x + rect.size.x - pinch, rect.position.y + rect.size.y - 2.0),
+		Vector2(rect.position.x + pinch, rect.position.y + rect.size.y - 2.0),
+	])
+	_add_poly(root, lo, pal[2], z, bag_name + "Lo")
+	var seam_y := rect.position.y + rect.size.y * 0.40
+	var seam := PackedVector2Array([
+		Vector2(rect.position.x + 8.0, seam_y),
+		Vector2(rect.position.x + rect.size.x - 8.0, seam_y),
+		Vector2(rect.position.x + rect.size.x - 8.0, seam_y + 2.5),
+		Vector2(rect.position.x + 8.0, seam_y + 2.5),
+	])
+	_add_poly(root, seam, outline, z, bag_name + "Seam")
+
+
+func _shadow_poly(face: float, ground: float, bag_w: float) -> PackedVector2Array:
+	var y := ground + 1.0
+	var h := 4.0
+	var x0 := face + 4.0
+	var x1 := face + bag_w - 2.0
+	return PackedVector2Array([
+		Vector2(x0, y), Vector2(x1, y),
+		Vector2(x1, y + h), Vector2(x0, y + h),
+	])
+
+
+func _bag_poly(rect: Rect2, pinch: float) -> PackedVector2Array:
+	var x := rect.position.x
+	var y := rect.position.y
+	var w := rect.size.x
+	var h := rect.size.y
+	var c := clampf(pinch, 1.0, minf(w, h) * 0.45)
+	return PackedVector2Array([
+		Vector2(x + c, y), Vector2(x + w - c, y),
+		Vector2(x + w, y + c), Vector2(x + w, y + h - c),
+		Vector2(x + w - c, y + h), Vector2(x + c, y + h),
+		Vector2(x, y + h - c), Vector2(x, y + c),
+	])
+
+
+func _expand_poly(pts: PackedVector2Array, amount: float) -> PackedVector2Array:
+	var c := Vector2.ZERO
+	for p in pts:
+		c += p
+	c /= float(maxi(pts.size(), 1))
+	var out := PackedVector2Array()
+	for p in pts:
+		var d: Vector2 = p - c
+		var length := maxf(d.length(), 0.001)
+		out.append(c + d * ((length + amount) / length))
+	return out
+
+
+func _add_poly(root: Node2D, pts: PackedVector2Array, color: Color, z: int, poly_name: String) -> void:
+	var poly := Polygon2D.new()
+	poly.name = poly_name
+	poly.polygon = pts
+	poly.color = Color(color.r, color.g, color.b, 1.0)
+	poly.z_as_relative = false
+	poly.z_index = z
+	root.add_child(poly)
 
 
 func _apply_per_bay_sprite(spr: Sprite2D, index: int, stage: int, kit: BarricadeKit, tex: Texture2D, tw: float, th: float) -> void:

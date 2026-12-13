@@ -65,6 +65,8 @@ extends Resource
 @export var spawn_jitter: Vector2 = Vector2(18.0, 10.0)
 ## Extra world-X offset per lane at the wall so zombies do not stack.
 @export var wall_stagger_px: float = 0.0
+## Grass Field side wall: far end is this many px west of the near end.
+@export var wall_diagonal_px: float = 0.0
 ## Optional wall band. Negative top keeps BarricadeSystem.layout_for() hardcoded.
 @export var wall_top: float = -1.0
 @export var wall_section_h: float = 0.0
@@ -142,6 +144,16 @@ func spawn_jitter_offset() -> Vector2:
 
 func has_custom_wall_band() -> bool:
 	return wall_top >= 0.0
+
+
+func side_lane_offset(index: int) -> float:
+	## Local X of a side-view lane relative to barricade_x. Near lane is 0.
+	## Far lane is -wall_diagonal_px (west), so the wall recedes on a diagonal.
+	if not barrier_side_view or wall_diagonal_px <= 1.0:
+		return 0.0
+	var n := maxi(BarricadeSystem.SECTION_COUNT - 1, 1)
+	var t := clampf(float(index) / float(n), 0.0, 1.0)
+	return -wall_diagonal_px * (1.0 - t)
 
 
 func defense_lane_width_px() -> float:

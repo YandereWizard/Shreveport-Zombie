@@ -4288,6 +4288,7 @@ func capture_grass_field_shots(args: PackedStringArray) -> void:
 	await _shot_grass_field_lineup()
 	await _shot_grass_field_wide_wave()
 	await _shot_grass_field_barrier()
+	await _shot_grass_field_barrier_near()
 	await _shot_grass_field_convict_weapon("pistol", "grass_field_convict_pistol_closeup.png")
 	await _shot_grass_field_convict_weapon("hunting_rifle", "grass_field_convict_rifle_closeup.png")
 	await _shot_grass_field_convict_weapon("shotgun", "grass_field_convict_shotgun_closeup.png")
@@ -4317,6 +4318,13 @@ func _grass_field_hide_world_labels(night: Node) -> void:
 	for n in night.get_tree().get_nodes_in_group("map_built"):
 		if n is Label:
 			n.visible = false
+
+
+func _grass_field_wall(night: Node) -> Node:
+	for n in night.get_tree().get_nodes_in_group("barricades"):
+		if night.is_ancestor_of(n):
+			return n
+	return null
 
 
 func _grass_field_player(night: Node) -> Node:
@@ -4508,7 +4516,9 @@ func _shot_grass_field_wide_wave() -> void:
 	var y4: float = BarricadeSystem.section_center_y(4, float(lay.top), float(lay.section_h))
 	var y5: float = BarricadeSystem.section_center_y(5, float(lay.top), float(lay.section_h))
 	_grass_field_place_zombie(night, "standard", 0, Vector2(280.0, y0))
-	_grass_field_place_zombie(night, "hoodie_skinny", 1, Vector2(430.0, y1))
+	var wall_n: Node = _grass_field_wall(night)
+	var cover1: float = wall_n.side_cover_x(1) if wall_n and wall_n.has_method("side_cover_x") else loc.barricade_x
+	_grass_field_place_zombie(night, "hoodie_skinny", 1, Vector2(cover1, y1))
 	_grass_field_place_zombie(night, "zombie_dog", 2, Vector2(720.0, y2))
 	_grass_field_place_zombie(night, "standard", 3, Vector2(560.0, y3), true, false)
 	_grass_field_place_zombie(night, "standard", 4, Vector2(340.0, y4), true, true)
@@ -4558,8 +4568,9 @@ func _shot_grass_field_barrier() -> void:
 	var player: Node = _grass_field_player(night)
 	_grass_field_pose_player(player, "pistol", Vector2(loc.defense_spawn_x() + 36.0, y))
 	_grass_field_hide_world_labels(night)
-	## Gameplay stop on this lane: west of the bags, never between wall and Convict.
-	var stop_x: float = loc.barricade_x - BarricadeSystem.attack_standoff()
+	## Inside this lane's stack so the bags cover the zombie to the hip.
+	var wall_n: Node = _grass_field_wall(night)
+	var stop_x: float = wall_n.side_cover_x(lane) if wall_n and wall_n.has_method("side_cover_x") else loc.barricade_x
 	var z: Node = _grass_field_place_zombie(night, "standard", lane, Vector2(stop_x, y))
 	if z:
 		z.velocity = Vector2.ZERO
@@ -4568,6 +4579,35 @@ func _shot_grass_field_barrier() -> void:
 	await get_tree().process_frame
 	await get_tree().create_timer(0.16).timeout
 	await _save_shot("grass_field_barrier_after.png")
+	night.queue_free()
+	await get_tree().process_frame
+
+
+func _shot_grass_field_barrier_near() -> void:
+	## Near-end bags at 2× gameplay zoom, so pixel edges can be checked.
+	var night: Node = _grass_field_night()
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_hide_night_chrome(night)
+	var hud: Node = night.get_node_or_null("HUD")
+	if hud:
+		hud.visible = false
+	var pause: Node = night.get_node_or_null("PauseMenu")
+	if pause:
+		pause.visible = false
+	var loc: LocationData = Catalog.get_location("grass_field")
+	var lay: Dictionary = BarricadeSystem.layout_for("grass_field", "front")
+	var lane := 5
+	var y: float = BarricadeSystem.section_center_y(lane, float(lay.top), float(lay.section_h))
+	var player: Node = _grass_field_player(night)
+	_grass_field_pose_player(player, "pistol", Vector2(loc.defense_spawn_x() + 36.0, y))
+	_grass_field_hide_world_labels(night)
+	var face: float = loc.barricade_x + loc.side_lane_offset(lane) - BarricadeSystem.SECTION_WIDTH * 0.5
+	var look := Vector2(face + 70.0, y - 36.0)
+	_grass_field_apply_cam(night, look, loc.resolved_camera_zoom() * 2.0)
+	await get_tree().process_frame
+	await get_tree().create_timer(0.16).timeout
+	await _save_shot("grass_field_barrier_near_2x.png")
 	night.queue_free()
 	await get_tree().process_frame
 

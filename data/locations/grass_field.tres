@@ -39,6 +39,7 @@ weave_amp = 36.0
 spawn_jitter = Vector2(80, 24)
 spawn_lane_x_step = 56.0
 wall_stagger_px = 0.0
+wall_diagonal_px = 320.0
 wall_top = 388.0
 wall_section_h = 44.0
 trap_origin = Vector2(400, 396)

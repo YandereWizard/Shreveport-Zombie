@@ -59,6 +59,7 @@ func _ensure_map_depth(loc: LocationData) -> void:
 		or loc.hud_auto_fire_x < 900.0
 		or loc.spawn_lane_x_step < 20.0
 		or loc.barricade_x > 930.0
+		or loc.wall_diagonal_px < 200.0
 	)
 	if missing_paths or missing_walk or casino_stale or residential_stale or test_lanes_stale or grass_stale:
 		_apply_map_depth_defaults(loc)
@@ -684,6 +685,7 @@ func _apply_map_depth_defaults(l: LocationData) -> void:
 			l.spawn_jitter = Vector2(80.0, 24.0)
 			l.spawn_lane_x_step = 56.0
 			l.wall_stagger_px = 0.0
+			l.wall_diagonal_px = 320.0
 			l.trap_origin = Vector2(400.0, 396.0)
 			l.trap_hud_y = 52.0
 			l.hud_lift_px = 0.0

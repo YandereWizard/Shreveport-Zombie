@@ -9948,6 +9948,7 @@ func _test_grass_field_map() -> void:
 	_ok("grass_field_spawn_jitter", loc != null and loc.spawn_jitter.x > 60.0 and loc.spawn_jitter.y > 18.0)
 	_ok("grass_field_spawn_lane_x_step", loc != null and loc.spawn_lane_x_step > 30.0)
 	_ok("grass_field_wall_stagger", loc != null and is_equal_approx(loc.wall_stagger_px, 0.0), "stagger=%s" % (loc.wall_stagger_px if loc else -1))
+	_ok("grass_field_wall_diagonal", loc != null and loc.wall_diagonal_px > 200.0, "d=%s" % (loc.wall_diagonal_px if loc else -1))
 	_ok("grass_field_trap_origin", loc != null and loc.trap_origin == Vector2(400.0, 396.0))
 	_ok("grass_field_trap_hud_y", loc != null and loc.trap_hud_y > 0.0 and loc.trap_hud_y < 80.0)
 	_ok("grass_field_wall_band", loc != null and loc.has_custom_wall_band() and is_equal_approx(loc.wall_top, 388.0))
@@ -9998,10 +9999,19 @@ func _test_grass_field_map() -> void:
 		Vector2(200, 620), line, wall_x, Vector2(1100, 620), 5, BarricadeSystem.PLAYABLE_BOTTOM,
 		{"location_id": "grass_field", "top": 388.0, "section_h": 44.0, "seed": 5}
 	)
+	var lane_a := BarricadeSystem.approach_lane(200.0, wall_x, 0, line, 0)
+	var lane_b := BarricadeSystem.approach_lane(200.0, wall_x, 5, line, 5)
+	var expect0 := wall_x - BarricadeSystem.attack_standoff() + loc.side_lane_offset(lane_a)
+	var expect5 := wall_x - BarricadeSystem.attack_standoff() + loc.side_lane_offset(lane_b)
 	_ok(
-		"grass_field_approach_same_face",
-		absf(float(plan5.target_x) - float(plan0.target_x)) < 8.0,
-		"p0=%s p5=%s" % [plan0.target_x, plan5.target_x]
+		"grass_field_approach_follows_diagonal",
+		is_equal_approx(float(plan0.target_x), expect0) and is_equal_approx(float(plan5.target_x), expect5),
+		"p0=%s expect0=%s p5=%s expect5=%s" % [plan0.target_x, expect0, plan5.target_x, expect5]
+	)
+	_ok(
+		"grass_field_diagonal_offsets",
+		loc.side_lane_offset(0) < loc.side_lane_offset(5) - 150.0,
+		"far=%s near=%s" % [loc.side_lane_offset(0), loc.side_lane_offset(5)]
 	)
 	var y_mid := 0.5 * (loc.walkable_min_y + loc.walkable_max_y)
 	var persp := PerspectiveScale.at_y(y_mid)
@@ -10090,27 +10100,24 @@ func _test_grass_field_map() -> void:
 			bars.append(n)
 	_ok("grass_field_wall_present", bars.size() >= 1)
 	if bars.size() >= 1:
-		var spr: Sprite2D = bars[0].get_node_or_null("WallSprite") as Sprite2D
-		_ok("grass_field_side_sprite", spr != null and spr.texture != null)
-		if spr:
-			_ok("grass_field_side_linear", spr.texture_filter == CanvasItem.TEXTURE_FILTER_LINEAR, "f=%s" % spr.texture_filter)
-			_ok(
-				"grass_field_side_uniform_scale",
-				absf(absf(spr.scale.x) - absf(spr.scale.y)) < 0.03,
-				"sx=%s sy=%s" % [spr.scale.x, spr.scale.y]
-			)
-			var rw: float = spr.region_rect.size.x if spr.region_enabled else float(spr.texture.get_width())
-			var left: float = bars[0].global_position.x + spr.position.x - rw * 0.5 * absf(spr.scale.x)
-			var expected_left: float = loc.barricade_x - BarricadeSystem.SECTION_WIDTH * 0.5
-			_ok(
-				"grass_field_side_left_on_collision",
-				absf(left - expected_left) < 14.0,
-				"left=%s expected=%s wall=%s" % [left, expected_left, loc.barricade_x]
-			)
-			var vis_w: float = rw * absf(spr.scale.x)
-			var near_h: float = 156.0 * absf(spr.scale.y)
-			_ok("grass_field_side_character_wide", vis_w > 70.0 and vis_w < 240.0, "w=%s" % vis_w)
-			_ok("grass_field_side_waist_high", near_h > 100.0 and near_h < 200.0, "h=%s" % near_h)
+		var wall: Node2D = bars[0].get_node_or_null("SideWall") as Node2D
+		_ok("grass_field_side_wall", wall != null and wall.get_child_count() > 8, "n=%s" % (wall.get_child_count() if wall else 0))
+		var poly: Polygon2D = wall.get_child(0) as Polygon2D if wall and wall.get_child_count() > 0 else null
+		_ok("grass_field_side_opaque", poly != null and poly.color.a > 0.99, "a=%s" % (poly.color.a if poly else -1))
+		var h5: float = bars[0].side_stack_height(5)
+		var y5: float = bars[0].side_stack_ground_y(5)
+		var stand: float = ModelScale.HUMAN_STANDING_PX * loc.character_scale * PerspectiveScale.at_y(y5) * loc.survivor_scale
+		_ok("grass_field_side_hip", stand > 1.0 and absf(h5 / stand - 0.50) < 0.06, "h=%s stand=%s" % [h5, stand])
+		_ok("grass_field_side_not_tower", h5 < stand * 0.62, "h=%s stand=%s" % [h5, stand])
+		var sec0: Node2D = bars[0].get_node_or_null("Section0") as Node2D
+		var sec5: Node2D = bars[0].get_node_or_null("Section5") as Node2D
+		_ok("grass_field_side_far_west", sec0 != null and sec5 != null and sec0.position.x < sec5.position.x - 150.0, "far=%s near=%s" % [sec0.position.x if sec0 else 0, sec5.position.x if sec5 else 0])
+		_ok("grass_field_side_near_on_axis", sec5 != null and absf(sec5.position.x) < 4.0, "x=%s" % (sec5.position.x if sec5 else -1))
+		_ok(
+			"grass_field_side_left_on_collision",
+			sec0 != null and absf(sec0.position.x - loc.side_lane_offset(0)) < 2.0,
+			"holder=%s face=%s" % [sec0.position.x if sec0 else 0, loc.side_lane_offset(0)]
+		)
 	var trap_hud: Node = night.find_child("TrapHud", true, false)
 	_ok("grass_field_trap_hud_hidden_night", trap_hud == null or trap_hud.visible == false)
 	var title_bg: Node = night.find_child("NightLabelBg", true, false)

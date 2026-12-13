@@ -685,6 +685,8 @@ static func plan_zombie_move(pos: Vector2, line: Dictionary, barricade_x: float,
 	var wall_stagger := loc.wall_stagger_px if loc else 0.0
 	var lane_i := approach_lane(pos.x, barricade_x, assigned_section, line, seed)
 	var stagger := float(lane_i) * wall_stagger
+	if loc and loc.barrier_side_view and loc.wall_diagonal_px > 1.0:
+		stagger = -loc.side_lane_offset(lane_i)
 	var stop_x: float = barricade_x - dir * (attack_standoff() + stagger)
 	if not in_melee_range(pos.x, barricade_x, dir, stagger):
 		var ty := section_center_y(lane_i, top, sh) + weave_offset(pos.x, seed, weave_amp_for(loc_id))
