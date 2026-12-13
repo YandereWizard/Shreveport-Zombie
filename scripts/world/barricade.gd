@@ -13,7 +13,7 @@ const SIDE_HIP_FRAC := 0.50
 ## Bag width vs that hip height. Wide and flat, not a tall loaf.
 const SIDE_BAG_W_FRAC := 1.02
 ## Extra width so neighboring level bags overlap and grass does not show in the step.
-const SIDE_BAG_X_MUL := 1.70
+const SIDE_BAG_X_MUL := 1.90
 const SAND_BAG_PATHS: Array[String] = [
 	"res://assets/sprites/barricade/sandbag_0.png",
 	"res://assets/sprites/barricade/sandbag_1.png",
@@ -274,9 +274,8 @@ func _survivor_standing(y: float) -> float:
 
 
 func _apply_continuous_wall() -> void:
-	## Hip-high sandbag wall on a diagonal. Two brick courses of pillow bags
+	## Hip-high sandbag wall on a diagonal. Two brick courses of painted bags
 	## follow the ground line, overlapping so the top edge is one slope.
-	## Crisp Polygon2D fills — no filtered texture.
 	var old: Node = get_node_or_null("WallSprite")
 	if old:
 		old.visible = false
@@ -312,14 +311,10 @@ func _sand_texture(index: int) -> Texture2D:
 
 
 func _place_level_stack(root: Node2D, index: int, rows: int) -> void:
-	var ground := side_stack_ground_y(index)
 	var course := side_stack_height(index) * 0.5
-	var face := _side_face_local(index)
-	var z := int(round(ground)) + 8
 	var tex0 := _sand_texture(index)
 	var s0 := course / maxf(1.0, tex0.get_height())
 	var vis_w := tex0.get_width() * s0 * SIDE_BAG_X_MUL
-	_add_poly(root, _contact_shadow(face, ground, vis_w), Color(0.10, 0.12, 0.05, 1.0), z - 1, "SandShadow%d" % index)
 	for row in range(rows):
 		var slide := vis_w * 0.08 if row == 1 else 0.0
 		_place_level_bag(root, index, row, index + row * 3, 1.0, slide)
@@ -343,7 +338,7 @@ func _place_level_bag(root: Node2D, index: int, row: int, tex_i: int, height_mul
 	if row > 0:
 		## Crown stays on the hip line. The top bag hangs into the course below.
 		var hip := side_stack_height(index)
-		var overlap := course * 0.22
+		var overlap := course * 0.42
 		var top := ground - hip
 		var bottom := ground - hip * 0.5 + overlap
 		y = (top + bottom) * 0.5
@@ -351,15 +346,6 @@ func _place_level_bag(root: Node2D, index: int, row: int, tex_i: int, height_mul
 	spr.z_as_relative = false
 	spr.z_index = int(round(ground)) + 8
 	root.add_child(spr)
-
-
-func _contact_shadow(face: float, ground: float, bag_w: float) -> PackedVector2Array:
-	var y := ground - 3.0
-	var inset := bag_w * 0.30
-	return PackedVector2Array([
-		Vector2(face + inset, y), Vector2(face + bag_w - inset, y),
-		Vector2(face + bag_w - inset, y + 3.0), Vector2(face + inset, y + 3.0),
-	])
 
 
 func _wall_span() -> Vector2:
@@ -391,8 +377,11 @@ func side_bag_width(index: int) -> float:
 
 
 func side_cover_x(index: int) -> float:
-	## World X inside this stack, so a zombie here is covered to the hip.
-	return global_position.x + _side_face_local(index) + side_bag_width(index) * 0.38
+	## World X inside the painted bag, so a zombie here is covered to the hip.
+	var course := side_stack_height(index) * 0.5
+	var tex := _sand_texture(index)
+	var vis_w := tex.get_width() * (course / maxf(1.0, tex.get_height())) * SIDE_BAG_X_MUL
+	return global_position.x + _side_face_local(index) + vis_w * 0.52
 
 
 func _side_face_local(index: int) -> float:

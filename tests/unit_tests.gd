@@ -10102,8 +10102,12 @@ func _test_grass_field_map() -> void:
 	if bars.size() >= 1:
 		var wall: Node2D = bars[0].get_node_or_null("SideWall") as Node2D
 		_ok("grass_field_side_wall", wall != null and wall.get_child_count() > 8, "n=%s" % (wall.get_child_count() if wall else 0))
-		var poly: Polygon2D = wall.get_child(0) as Polygon2D if wall and wall.get_child_count() > 0 else null
-		_ok("grass_field_side_opaque", poly != null and poly.color.a > 0.99, "a=%s" % (poly.color.a if poly else -1))
+		var hard_bar := false
+		if wall:
+			for child in wall.get_children():
+				if child is Polygon2D and (child as Polygon2D).color.a > 0.5:
+					hard_bar = true
+		_ok("grass_field_side_no_hard_shadow", not hard_bar)
 		var level := false
 		if wall:
 			for child in wall.get_children():
