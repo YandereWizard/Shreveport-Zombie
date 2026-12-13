@@ -19,7 +19,7 @@ ARM_W, ARM_H = 96, 56
 PIVOT = (90, 27)
 # Matches SurvivorAnimationLibrary.ARM_OVERLAY_SCALE — human-arm thickness.
 OVERLAY = 0.64
-SHOULDER = (81, 43)
+SHOULDER = (96, 43)
 
 CHARACTERS = [
     ("Caleb / Convict", SURV / "survivor_base_sheet.png", SURV / "caleb_arm_small.png"),

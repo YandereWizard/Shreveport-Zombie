@@ -151,34 +151,34 @@
     }
   },
   "shoulder_anchor_px": [
-    81,
+    96,
     43
   ],
   "small_shoulder_anchor_px": [
-    81,
+    96,
     43
   ],
   "large_shoulder_anchor_px": [
-    81,
+    96,
     43
   ],
   "melee_shoulder_anchor_px": [
-    81,
+    96,
     43
   ],
   "idle_shoulder_anchor_px": [
-    [81, 43],
-    [82, 43],
-    [81, 43],
-    [81, 43]
+    [96, 43],
+    [97, 43],
+    [96, 43],
+    [96, 43]
   ],
   "walk_shoulder_anchor_px": [
-    [76, 43],
-    [76, 43],
-    [73, 43],
-    [75, 43],
-    [75, 43],
-    [79, 43]
+    [96, 43],
+    [94, 43],
+    [91, 43],
+    [92, 43],
+    [94, 43],
+    [97, 43]
   ],
   "arm_reach_px": 82,
   "arm_pivot_px": {

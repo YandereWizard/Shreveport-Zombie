@@ -429,16 +429,74 @@ def _fill_weak_pinholes(img: np.ndarray) -> np.ndarray:
     return out
 
 
+def _is_gold_chain(r: int, g: int, b: int) -> bool:
+    return r >= 140 and r > g + 12 and g > 70 and b < g + 10
+
+
+def _is_skin_tone(r: int, g: int, b: int) -> bool:
+    return r > 70 and r < 200 and g < r and b < g and (r - b) > 30 and g > 30
+
+
+def erase_empty_sleeve(cell: np.ndarray) -> np.ndarray:
+    """Fill leftover near-side sleeve cuff/crease with tee shading.
+
+    Idle/walk/run plates still carry the illustrated short-sleeve hem on the
+    right of a left-facing torso. The overlay owns that sleeve, so the dark
+    cuff line and vertical crease must not peek when the arm rotates.
+    Death-fall frames are left untouched.
+    """
+    out = cell.copy()
+    h, w = out.shape[:2]
+    for thresh, min_cnt in ((165, 3), (185, 2)):
+        for _pass in range(5):
+            cur = out.copy()
+            changed = 0
+            a = cur[:, :, 3]
+            for y in range(32, 82):
+                hit = np.where(a[y] > 80)[0]
+                if len(hit) < 10:
+                    continue
+                left, right = int(hit[0]), int(hit[-1])
+                x0 = max(left + 10, right - 22)
+                x1 = right - 2
+                for x in range(x0, x1 + 1):
+                    r, g, b, al = map(int, cur[y, x])
+                    if al < 80 or _is_gold_chain(r, g, b) or _is_skin_tone(r, g, b):
+                        continue
+                    luma = 0.2126 * r + 0.7152 * g + 0.0722 * b
+                    if luma >= thresh:
+                        continue
+                    acc = np.zeros(3, dtype=np.float64)
+                    cnt = 0
+                    for dy in range(-2, 3):
+                        for dx in range(-2, 3):
+                            ny, nx = y + dy, x + dx
+                            if 0 <= ny < h and 0 <= nx < w:
+                                rr, gg, bb, aa = map(int, cur[ny, nx])
+                                if aa < 80 or _is_gold_chain(rr, gg, bb) or _is_skin_tone(rr, gg, bb):
+                                    continue
+                                lu = 0.2126 * rr + 0.7152 * gg + 0.0722 * bb
+                                if lu >= 188:
+                                    acc += (rr, gg, bb)
+                                    cnt += 1
+                    if cnt >= min_cnt:
+                        out[y, x, :3] = np.clip(acc / cnt, 0, 255).astype(np.uint8)
+                        out[y, x, 3] = 255
+                        changed += 1
+            if changed == 0:
+                break
+    return out
+
+
 def pack_sheet(body: dict[str, list[np.ndarray]]) -> tuple[np.ndarray, dict]:
     idle = [place_standing(f) for f in body["idle"]]
     walk = [place_standing(f) for f in body["walk"]]
     run = [place_standing(f) for f in body["run"]]
     death = [place_death(f) for f in body["death"]]
-    # Keep the illustrated body intact — no limb-erase hacks. Overlay arms
-    # seat on the measured shoulder; hurt / death hide the overlay.
-    idle = [_finish_cell(c) for c in idle]
-    walk = [_finish_cell(c) for c in walk]
-    run = [_finish_cell(c) for c in run]
+    # Overlay owns the near-side sleeve. Death keeps both illustrated arms.
+    idle = [erase_empty_sleeve(_finish_cell(c)) for c in idle]
+    walk = [erase_empty_sleeve(_finish_cell(c)) for c in walk]
+    run = [erase_empty_sleeve(_finish_cell(c)) for c in run]
     death = [_finish_cell(c) for c in death]
     # Fire / melee-attack are planted gunless idle poses — the overlay owns
     # the aim twitch / swing. Reload is a walk cycle so f1≠f2.
@@ -481,24 +539,22 @@ def pack_sheet(body: dict[str, list[np.ndarray]]) -> tuple[np.ndarray, dict]:
 
 
 def measure_shoulder(idle: np.ndarray) -> tuple[int, int]:
-    """Left-facing shoulder socket for the rotating overlay.
+    """Near-side (right) shoulder socket on a left-facing torso.
 
-    Cream-only detection sits too far inside the tee. Use the opaque
-    silhouette of the upper torso (ink outline + shirt) and inset 2px so
-    the overlay sleeve cap overlaps the outline with no gap or float.
-    Y is the visually tuned sleeve-cap height on the armless idle
-    (close-ups + aim up/down). Walk frames re-measure X because the
-    torso leans while feet stay planted at FOOT_X.
+    The overlay arm is the camera-facing sleeve. Pivot sits inside the
+    right-hand shirt outline so the overlay sleeve cap is flush with the
+    back/top of the near-side shoulder, not the chest/gold-chain front.
+    Walk frames re-measure X because the torso leans while feet stay at FOOT_X.
     """
     al = idle[:, :, 3] > 40
-    lefts: list[int] = []
-    for y in range(40, 52):
+    rights: list[int] = []
+    for y in range(40, 50):
         hit = np.where(al[y])[0]
         if len(hit):
-            lefts.append(int(hit.min()))
-    if not lefts:
-        return 81, 43
-    sx = int(round(float(np.median(lefts)))) + 2
+            rights.append(int(hit.max()))
+    if not rights:
+        return 96, 43
+    sx = int(round(float(np.median(rights)))) - 8
     return sx, 43
 
 

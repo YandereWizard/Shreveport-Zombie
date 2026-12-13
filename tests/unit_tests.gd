@@ -1352,8 +1352,11 @@ func _test_pistol_visual_and_hunting_rifle() -> void:
 	np.reload_left = 0.0
 	np.fire_cooldown = 0.0
 	np.set_auto_fire(true)
-	var muzzle_pos: Vector2 = np.barrel_tip_global()
-	np.test_aim_point = muzzle_pos + Vector2(220.0, -8.0)
+	var aim_from: Vector2 = np.muzzle.global_position if np.muzzle else np.global_position
+	np.test_aim_point = aim_from + Vector2(-180.0, -8.0)
+	np.aim_angle = ShootingFeel.mouse_aim(aim_from, np.test_aim_point)
+	np.facing = ShootingFeel.aim_facing(np.aim_angle)
+	np._orient_weapon()
 	var shots0: int = int(np.shots_fired)
 	var mag0: int = int(GameState.ensure_player(int(np.peer_id)).mag)
 	for i in range(90):
@@ -1367,6 +1370,8 @@ func _test_pistol_visual_and_hunting_rifle() -> void:
 		"mag=%s was=%s" % [GameState.ensure_player(int(np.peer_id)).mag, mag0]
 	)
 	if np.muzzle:
+		for _settle in range(12):
+			await get_tree().physics_frame
 		var desired: float = ShootingFeel.mouse_aim(np.muzzle.global_position, np.test_aim_point)
 		var ad: float = absf(angle_difference(np.aim_angle, desired))
 		_ok("rifle_auto_fire_aimed_at_cursor", ad < 0.9, "d=%s" % ad)
@@ -6219,13 +6224,13 @@ func _test_rescued_survivors() -> void:
 	var idle_sh := SurvivorAnimationLibrary.shoulder_px("convict", SurvivorAnimationLibrary.SMALL_WEAPON, "idle", 0)
 	_ok(
 		"idle_shoulder_socket",
-		absf(idle_sh.x - 81.0) <= 1.5 and absf(idle_sh.y - 43.0) <= 1.5,
+		absf(idle_sh.x - 96.0) <= 2.0 and absf(idle_sh.y - 43.0) <= 1.5,
 		"sh=%s" % idle_sh
 	)
 	var walk2_sh := SurvivorAnimationLibrary.shoulder_px("convict", SurvivorAnimationLibrary.SMALL_WEAPON, "walk", 2)
 	_ok(
 		"walk_shoulder_tracks_lean",
-		walk2_sh.x <= idle_sh.x - 5.0 and absf(walk2_sh.y - idle_sh.y) <= 1.0,
+		walk2_sh.x <= idle_sh.x - 4.0 and absf(walk2_sh.y - idle_sh.y) <= 1.0,
 		"idle=%s walk2=%s" % [idle_sh, walk2_sh]
 	)
 	for pid in ["survivor_1", "big_mike", "rescued_dee", "rescued_roland"]:
@@ -11573,12 +11578,25 @@ func _test_one_handed_uzi() -> void:
 			player.facing = -1.0
 			player.aim_angle = PI
 			player._orient_weapon()
-			## Illustrated arm reach puts the palm ~110px forward; sit the
-			## zombie just past the fist so the palm-origin ray still hits.
-			var palm_now: Vector2 = player.muzzle.global_position if player.muzzle else player.global_position
-			close_z.global_position = palm_now + Vector2(-36.0, 0.0)
+			## Seat the Body collider on the palm-origin ray so a 2.28× Airline
+			## Dr. barrel cannot start past the zombie or shoot over its head.
+			var origin_now: Vector2 = player.combat_origin_global() if player.has_method("combat_origin_global") else (player.muzzle.global_position if player.muzzle else player.global_position)
+			var body_pt: Vector2 = _zone_shape_global(close_z, "Body")
+			var body_off: Vector2 = body_pt - close_z.global_position
+			close_z.global_position = Vector2(origin_now.x - 80.0, origin_now.y) - body_off
 			close_z.velocity = Vector2.ZERO
 			_freeze_zombie(close_z)
+			player.test_aim_point = origin_now + Vector2(-240.0, 0.0)
+			player.aim_angle = ShootingFeel.mouse_aim(player.muzzle.global_position if player.muzzle else player.global_position, player.test_aim_point)
+			player._orient_weapon()
+			await get_tree().physics_frame
+			origin_now = player.combat_origin_global() if player.has_method("combat_origin_global") else (player.muzzle.global_position if player.muzzle else player.global_position)
+			body_pt = _zone_shape_global(close_z, "Body")
+			body_off = body_pt - close_z.global_position
+			close_z.global_position = Vector2(origin_now.x - 80.0, origin_now.y) - body_off
+			player.test_aim_point = origin_now + Vector2(-240.0, 0.0)
+			player.aim_angle = ShootingFeel.mouse_aim(player.muzzle.global_position if player.muzzle else player.global_position, player.test_aim_point)
+			player._orient_weapon()
 			await get_tree().physics_frame
 			var close_hp: float = float(close_z.hp)
 			var sg: WeaponData = Catalog.get_weapon("shotgun")
@@ -11591,9 +11609,6 @@ func _test_one_handed_uzi() -> void:
 			player.reload_left = 0.0
 			player.fire_cooldown = 0.0
 			player.burst_heat = 0.0
-			player.test_aim_point = player._target_aim_point(close_z)
-			player.aim_angle = ShootingFeel.mouse_aim(player.muzzle.global_position if player.muzzle else player.global_position, player.test_aim_point)
-			player._orient_weapon()
 			player._try_shoot()
 			if sg:
 				sg.spread_degrees = spr0

@@ -386,7 +386,7 @@ static func shoulder_px(character_id: String, category: String = SMALL_WEAPON, c
 	var meta := sheet_meta(character_id)
 	var cat := resolve_category(category)
 	var key := "%s_shoulder_anchor_px" % category_prefix(cat)
-	var fallback := _pair_to_vec2(meta.get(key, meta.get("shoulder_anchor_px", [81, 43])), Vector2(81, 43))
+	var fallback := _pair_to_vec2(meta.get(key, meta.get("shoulder_anchor_px", [96, 43])), Vector2(96, 43))
 	if clip == "":
 		return fallback
 	var list_key := "walk_shoulder_anchor_px" if _clip_uses_walk_shoulder(clip) else "idle_shoulder_anchor_px"

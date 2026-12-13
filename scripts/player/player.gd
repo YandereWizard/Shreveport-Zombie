@@ -383,6 +383,7 @@ func _physics_process(delta: float) -> void:
 	sprinting = bool(stam.sprinting)
 	velocity = MovementFeel.apply_planar(velocity, wish, sprinting, delta)
 	walk_frame += MovementFeel.walk_frame_delta(velocity.length(), delta)
+	_aim_from_mouse()
 	_update_anim(delta)
 	move_and_slide()
 	global_position.x = clampf(global_position.x, min_x, max_x)
@@ -1160,6 +1161,7 @@ func _setup_animation() -> void:
 		sprite.sprite_frames = SpriteFactory.survivor_sprite_frames(profile_id)
 		sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 		sprite.centered = true
+		sprite.z_index = 0
 		var sc := world_scale()
 		sprite.scale = Vector2(sc, sc)
 		var profile := SurvivorAnimationLibrary.profile_for(profile_id)
@@ -1237,6 +1239,7 @@ func _ensure_arm_nodes() -> void:
 		shoulder_pivot = Node2D.new()
 		shoulder_pivot.name = "ShoulderPivot"
 		shoulder_pivot.z_index = 2
+		shoulder_pivot.z_as_relative = true
 		add_child(shoulder_pivot)
 	if arm_sprite == null:
 		arm_sprite = shoulder_pivot.get_node_or_null("Arm")
