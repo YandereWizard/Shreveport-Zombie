@@ -107,8 +107,8 @@ func _ready() -> void:
 	_refresh()
 	if GameState.recap_pending and not GameState.last_day_recap.is_empty():
 		_show_recap(GameState.last_day_recap)
-	elif not GameState.last_search_result.is_empty() and bool(GameState.last_search_result.get("ok", false)) and GameState.last_search_result.has("buildings_searched"):
-		_show_recap(GameState.last_search_result)
+	else:
+		_hide_results()
 
 
 func get_map_zoom() -> float:
@@ -705,13 +705,14 @@ func _on_relocated() -> void:
 
 
 func _on_loot(loot: Dictionary) -> void:
-	if loot.has("buildings_searched") or loot.has("building_count"):
+	if GameState.recap_pending and (loot.has("buildings_searched") or loot.has("building_count")):
 		_show_recap(loot)
 	_refresh()
 
 
 func _on_day_recap(recap: Dictionary) -> void:
-	_show_recap(recap)
+	if GameState.recap_pending:
+		_show_recap(recap)
 	_refresh()
 
 
@@ -722,21 +723,22 @@ func _on_plan_changed() -> void:
 func _on_snapshot() -> void:
 	if GameState.recap_pending and not GameState.last_day_recap.is_empty():
 		_show_recap(GameState.last_day_recap)
+	else:
+		_hide_results()
 	_refresh()
 
 
 func _on_phase(name: String) -> void:
-	if name == "day_recap" and not GameState.last_day_recap.is_empty():
+	if name == "day_recap" and GameState.recap_pending and not GameState.last_day_recap.is_empty():
 		_show_recap(GameState.last_day_recap)
-	elif name == "survivor_setup":
+		_refresh()
+		return
+	_hide_results()
+	if name == "survivor_setup":
 		if GameState.test_mode:
-			_hide_results()
 			return
 		if is_inside_tree():
 			get_tree().change_scene_to_file("res://scenes/ui/survivor_setup.tscn")
-		return
-	elif name == "night" and GameState.test_mode:
-		_hide_results()
 		return
 	_refresh()
 

@@ -671,7 +671,14 @@ func try_reload(peer_id: int) -> Dictionary:
 	return res
 
 
+func dismiss_day_recap() -> void:
+	## Recap is a one-shot daylight modal. Night (and the following day) must
+	## not keep recap_pending or the search-results overlay will block looting.
+	recap_pending = false
+
+
 func start_night() -> void:
+	dismiss_day_recap()
 	night_active = true
 	night_survived_pending = false
 	wave_index = 0
@@ -739,6 +746,7 @@ func confirm_night_survived() -> String:
 
 
 func resolve_night_end() -> String:
+	dismiss_day_recap()
 	night_survived_pending = false
 	settle_survival()
 	night_active = false
@@ -1260,7 +1268,7 @@ func confirm_day_plan() -> Dictionary:
 
 
 func continue_from_recap() -> void:
-	recap_pending = false
+	dismiss_day_recap()
 	apply_survivor_setup_defaults()
 	set_phase(Phase.SURVIVOR_SETUP, "survivor_setup")
 	log_event("day_recap_continue", {"night": night_index, "setup": true, "survivors": alive_survivor_count()})
@@ -1289,6 +1297,7 @@ func _rpc_request_equip_player_weapon(weapon_id: String) -> void:
 
 
 func start_night_from_setup() -> void:
+	dismiss_day_recap()
 	apply_survivor_setup_defaults()
 	set_phase(Phase.NIGHT, "night")
 	log_event("survivor_setup_confirmed", {"count": alive_survivor_count()})

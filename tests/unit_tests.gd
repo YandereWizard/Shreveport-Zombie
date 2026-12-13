@@ -35,6 +35,7 @@ func run(args: PackedStringArray) -> void:
 	_test_scavenge_and_survivors()
 	await _test_daytime_map_and_daylight_loop()
 	await _test_day_plan_multiselect_and_recap()
+	await _test_loot_popup_clears_after_night()
 	await _test_trap_system_groundwork()
 	_test_nights_and_locations()
 	_test_pause_does_not_freeze()
@@ -2620,6 +2621,91 @@ func _test_day_plan_multiselect_and_recap() -> void:
 	_ok("ui_continue_to_night", GameState.phase == GameState.Phase.NIGHT)
 	_ok("ui_recap_hides_on_continue", recap_panel == null or recap_panel.visible == false)
 	map.queue_free()
+	await get_tree().process_frame
+	GameState.reset_run_economy()
+	GameState.phase = GameState.Phase.MENU
+
+
+func _test_loot_popup_clears_after_night() -> void:
+	## Search → loot recap → night → next daylight: the recap overlay must not
+	## come back and block another building search.
+	GameState.test_mode = true
+	GameState.reset_run_economy()
+	GameState.seed_rng(44)
+	GameState.location_id = "residential"
+	GameState._init_barricades_for_location()
+	GameState.ensure_player(1, "convict")
+	GameState.night_index = 1
+	GameState.phase = GameState.Phase.SCAVENGE
+	var first := _first_building_with_cost(1)
+	var second := _first_unsearched_except([first])
+	_ok("loot_popup_cycle_has_two_buildings", first != "" and second != "" and first != second, "first=%s second=%s" % [first, second])
+	var map: Node = load("res://scenes/ui/scavenge_map.tscn").instantiate()
+	add_child(map)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	map.select_building(first)
+	map._confirm_plan()
+	await get_tree().process_frame
+	var panel: Node = map.get_node_or_null("SearchResultsPanel")
+	var dimmer: CanvasItem = map.get_node_or_null("RecapDimmer")
+	_ok("loot_popup_visible_after_search", panel != null and panel.visible)
+	_ok("loot_dimmer_blocks_after_search", dimmer != null and dimmer.visible)
+	_ok("loot_popup_recap_pending", GameState.recap_pending)
+	var first_name: String = ""
+	var b1: BuildingData = Catalog.get_building(first)
+	if b1:
+		first_name = b1.display_name
+	var rb0: Label = panel.find_child("RecapBuildingsLabel", true, false) if panel else null
+	_ok(
+		"loot_popup_shows_first_building",
+		rb0 != null and first_name != "" and str(rb0.text).contains(first_name),
+		str(rb0.text if rb0 else "missing")
+	)
+	GameState.continue_from_recap()
+	if GameState.phase == GameState.Phase.SURVIVOR_SETUP:
+		GameState.start_night_from_setup()
+	GameState.start_night()
+	await get_tree().process_frame
+	_ok("loot_popup_hidden_when_night_starts", panel == null or panel.visible == false)
+	_ok("loot_dimmer_hidden_when_night_starts", dimmer == null or dimmer.visible == false)
+	_ok("loot_recap_not_pending_on_night", GameState.recap_pending == false)
+	_ok("loot_night_clears_recap_lock", GameState.can_plan_building(second), GameState.last_plan_error)
+	var night_res := GameState.resolve_night_end()
+	_ok("loot_night_returns_to_scavenge", night_res == "advance" and GameState.phase == GameState.Phase.SCAVENGE, "result=%s phase=%s" % [night_res, GameState.phase])
+	await get_tree().process_frame
+	map.queue_free()
+	await get_tree().process_frame
+	var map2: Node = load("res://scenes/ui/scavenge_map.tscn").instantiate()
+	add_child(map2)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var panel2: Node = map2.get_node_or_null("SearchResultsPanel")
+	var dimmer2: CanvasItem = map2.get_node_or_null("RecapDimmer")
+	_ok("loot_popup_gone_next_cycle", panel2 != null and panel2.visible == false)
+	_ok("loot_dimmer_gone_next_cycle", dimmer2 == null or dimmer2.visible == false)
+	_ok("loot_next_cycle_can_plan", GameState.can_plan_building(second), GameState.last_plan_error)
+	_ok("loot_next_cycle_unsearched", GameState.is_building_searched(second) == false)
+	map2.select_building(second)
+	_ok("loot_next_cycle_selects", GameState.is_building_planned(second), "sel=%s planned=%s" % [map2.get_selected_building_id(), GameState.get_planned_building_ids()])
+	map2._search(second)
+	await get_tree().process_frame
+	_ok("loot_next_cycle_search_applies", GameState.is_building_searched(second))
+	_ok("loot_next_cycle_shows_own_result", panel2 != null and panel2.visible)
+	var b2: BuildingData = Catalog.get_building(second)
+	var rb2: Label = panel2.find_child("RecapBuildingsLabel", true, false) if panel2 else null
+	_ok(
+		"loot_next_cycle_result_is_new_building",
+		rb2 != null and b2 != null and str(rb2.text).contains(b2.display_name),
+		str(rb2.text if rb2 else "missing")
+	)
+	if first_name != "" and b2 != null and b2.display_name != first_name:
+		_ok(
+			"loot_next_cycle_not_stale_first_building",
+			rb2 != null and not (str(rb2.text).contains(first_name) and int(GameState.last_day_recap.get("building_count", 0)) == 1),
+			str(rb2.text if rb2 else "missing")
+		)
+	map2.queue_free()
 	await get_tree().process_frame
 	GameState.reset_run_economy()
 	GameState.phase = GameState.Phase.MENU
