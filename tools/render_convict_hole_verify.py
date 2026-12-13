@@ -85,7 +85,10 @@ def before_after_closeup(after: np.ndarray) -> None:
     canvas.paste(right, (pad + left.width + gap, label_h + 18))
     dest = OUT / "convict_before_after_closeup.png"
     canvas.save(dest)
+    review = OUT / "convict_review_before_after_closeup.png"
+    canvas.save(review)
     print("wrote", dest, canvas.size)
+    print("wrote", review)
 
 
 def animation_contact_sheet(after: np.ndarray) -> None:
@@ -121,7 +124,10 @@ def animation_contact_sheet(after: np.ndarray) -> None:
         y += CH * scale + pad
     dest = OUT / "convict_animation_contact_sheet.png"
     canvas.save(dest)
+    review = OUT / "convict_review_contact_sheet.png"
+    canvas.save(review)
     print("wrote", dest, canvas.size)
+    print("wrote", review)
 
 
 def _load_plate() -> Image.Image:
@@ -153,8 +159,18 @@ def airline_dr_verify(after: np.ndarray) -> None:
     d.text((24, 18), "Airline Dr.  —  The Convict  (zero interior holes)", fill=(245, 236, 210), font=_font(22))
     d.text((x + 40, y + 8), "The Convict", fill=(245, 245, 245), font=_font(28))
     dest = OUT / "convict_airline_dr_verify.png"
+    review = OUT / "convict_review_airline_dr.png"
+    ## Do not clobber a live Godot porch capture with this sprite composite.
+    if dest.exists() and dest.stat().st_size > 200_000:
+        print("keep existing Godot", dest)
+        if not review.exists():
+            rgb.save(review)
+            print("wrote", review)
+        return
     rgb.save(dest)
+    rgb.save(review)
     print("wrote", dest, rgb.size)
+    print("wrote", review)
 
 
 def main() -> int:

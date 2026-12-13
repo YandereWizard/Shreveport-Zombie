@@ -171,7 +171,8 @@ def chroma_key_magenta_flood(rgb: np.ndarray) -> np.ndarray:
         axis=2,
     )
     out[a8 == 0] = 0
-    return fill_interior_rgba(out)
+    out = fill_interior_rgba(out)
+    return drop_orphan_specks(out, max_size=12)
 
 
 def fill_interior_rgba(
@@ -197,23 +198,17 @@ def fill_interior_rgba(
     core = binary_erode(filled, erode_iter) if erode_iter else filled
     interior_weak = core & (a < opaque_cut)
     if interior_weak.any():
-        snap = interior_weak & (a >= 16)
-        out[:, :, 3] = np.where(snap, np.uint8(255), out[:, :, 3])
-        empty = interior_weak & (a < 16)
-        if empty.any():
-            _inpaint_empty(out, empty, rgba, body_cut, opaque_cut)
+        # Snap alpha AND restore RGB from opaque neighbours. The original
+        # global key unmixed magenta into these pixels; keeping that RGB
+        # (Pass 1) left muddy olive / magenta-tainted skin.
+        _inpaint_empty(out, interior_weak, rgba, body_cut, opaque_cut)
     # Snapping the core can newly enclose leftover fringe specks. Keep
     # iterating until alpha < opaque_cut is only reachable from the border.
     for _ in range(6):
         enc = enclosed_transparent_mask(out, opaque_cut)
         if not enc.any():
             break
-        semi = enc & (out[:, :, 3] >= 16)
-        out[:, :, 3] = np.where(semi, np.uint8(255), out[:, :, 3])
-        hollow = enc & (out[:, :, 3] < 16)
-        if hollow.any():
-            _inpaint_empty(out, hollow, out, body_cut, opaque_cut)
-            out[:, :, 3] = np.where(hollow, np.uint8(255), out[:, :, 3])
+        _inpaint_empty(out, enc, out, body_cut, opaque_cut)
     return out
 
 
@@ -258,6 +253,207 @@ def count_enclosed_holes(rgba: np.ndarray, opaque_cut: int = OPAQUE_CUT) -> int:
     return int(enclosed_transparent_mask(rgba, opaque_cut).sum())
 
 
+def label_cc8(mask: np.ndarray) -> tuple[np.ndarray, int]:
+    """8-connected component labels for a boolean mask."""
+    h, w = mask.shape
+    lab = np.zeros((h, w), dtype=np.int32)
+    n = 0
+    ys, xs = np.nonzero(mask)
+    for y, x in zip(ys.tolist(), xs.tolist()):
+        if lab[y, x]:
+            continue
+        n += 1
+        stack = [(y, x)]
+        lab[y, x] = n
+        while stack:
+            cy, cx = stack.pop()
+            for dy in (-1, 0, 1):
+                for dx in (-1, 0, 1):
+                    if dy == 0 and dx == 0:
+                        continue
+                    ny, nx = cy + dy, cx + dx
+                    if 0 <= ny < h and 0 <= nx < w and mask[ny, nx] and lab[ny, nx] == 0:
+                        lab[ny, nx] = n
+                        stack.append((ny, nx))
+    return lab, n
+
+
+def drop_orphan_specks(rgba: np.ndarray, max_size: int = 8, min_main: int = 40) -> np.ndarray:
+    """Erase 1–N px dust islands that are not the body silhouette."""
+    out = rgba.copy()
+    a = out[:, :, 3] > 16
+    if not a.any():
+        return out
+    lab, n = label_cc8(a)
+    if n <= 1:
+        return out
+    sizes = np.bincount(lab.ravel())
+    sizes[0] = 0
+    main = int(sizes.max())
+    if main < min_main:
+        return out
+    for i in range(1, n + 1):
+        if 0 < int(sizes[i]) <= max_size and int(sizes[i]) < main * 0.02:
+            out[lab == i] = (0, 0, 0, 0)
+    return out
+
+
+def magenta_fringe_mask(rgba: np.ndarray) -> np.ndarray:
+    """Opaque pixels that still look like raspberry chroma spill."""
+    r = rgba[:, :, 0].astype(np.int16)
+    g = rgba[:, :, 1].astype(np.int16)
+    b = rgba[:, :, 2].astype(np.int16)
+    a = rgba[:, :, 3]
+    return (
+        (a >= 40)
+        & (r > 140)
+        & (g < 110)
+        & (b > 48)
+        & (r > g + 40)
+        & (b > g - 12)
+        & (r - g > (g - b) + 20)
+    )
+
+
+def contaminated_skin_mask(rgba: np.ndarray) -> np.ndarray:
+    """Face/neck pixels whose RGB is olive-muddy or magenta-tainted, not hair."""
+    r = rgba[:, :, 0].astype(np.int16)
+    g = rgba[:, :, 1].astype(np.int16)
+    b = rgba[:, :, 2].astype(np.int16)
+    a = rgba[:, :, 3]
+    luma = (0.2126 * r + 0.7152 * g + 0.0722 * b).astype(np.float32)
+    # Hair / outline ink: very dark, low chroma — leave alone.
+    hair = (a >= 80) & (luma < 48) & ((r - b) < 28)
+    warm = (a >= 80) & (r > 118) & (g > 72) & (b > 38) & (r > g + 12) & (g > b + 4) & ((r - g) < 80)
+    magenta = magenta_fringe_mask(rgba)
+    olive = (
+        (a >= 80)
+        & ~hair
+        & (luma >= 48)
+        & (luma < 150)
+        & (g >= r - 10)
+        & (g > b + 6)
+        & (r < 150)
+    )
+    dark_mottle = (
+        (a >= 80)
+        & ~hair
+        & (luma >= 48)
+        & (luma < 100)
+        & (r < 125)
+        & (g > r - 16)
+        & (g > b)
+        & ((r - b) < 36)
+    )
+    return (magenta | olive | dark_mottle) & ~warm
+
+
+def inpaint_rgb_mask(
+    out: np.ndarray,
+    mask: np.ndarray,
+    donor: np.ndarray | None = None,
+    donor_cut: int = 200,
+) -> np.ndarray:
+    """Replace RGB (keep alpha) of mask pixels from nearby donor-opaque pixels."""
+    src = donor if donor is not None else out
+    h, w = mask.shape
+    ys, xs = np.where(mask)
+    for y, x in zip(ys.tolist(), xs.tolist()):
+        acc = np.zeros(3, dtype=np.float64)
+        n = 0
+        for rad in (2, 4, 6):
+            for dy in range(-rad, rad + 1):
+                for dx in range(-rad, rad + 1):
+                    ny, nx = y + dy, x + dx
+                    if not (0 <= ny < h and 0 <= nx < w):
+                        continue
+                    if mask[ny, nx]:
+                        continue
+                    if src[ny, nx, 3] < donor_cut:
+                        continue
+                    acc += src[ny, nx, :3]
+                    n += 1
+            if n:
+                break
+        if n:
+            out[y, x, :3] = np.clip(acc / n, 0, 255).astype(np.uint8)
+    return out
+
+
+def reattach_or_drop_islands(
+    rgba: np.ndarray,
+    min_keep: int = 80,
+    max_gap: int = 18,
+) -> np.ndarray:
+    """Translate a detached mid-size island toward the body, else drop it.
+
+    Death-row packing left a 100-px head hovering above-left of the corpse.
+    If the island is a plausible body piece, slide it until it 8-connects;
+    tiny dust is dropped by drop_orphan_specks instead.
+    """
+    out = rgba.copy()
+    a = out[:, :, 3] > 40
+    if not a.any():
+        return out
+    lab, n = label_cc8(a)
+    if n <= 1:
+        return out
+    sizes = np.bincount(lab.ravel())
+    sizes[0] = 0
+    main_id = int(np.argmax(sizes))
+    main_size = int(sizes[main_id])
+    my, mx = np.where(lab == main_id)
+    main_cy, main_cx = float(my.mean()), float(mx.mean())
+    for i in range(1, n + 1):
+        if i == main_id:
+            continue
+        sz = int(sizes[i])
+        if sz <= 8 or sz >= main_size:
+            continue
+        ys, xs = np.where(lab == i)
+        cy, cx = float(ys.mean()), float(xs.mean())
+        # Too small / too far: drop (dust, leftover gun nub).
+        dist = abs(cy - main_cy) + abs(cx - main_cx)
+        if sz < min_keep or dist > 70:
+            out[lab == i] = (0, 0, 0, 0)
+            continue
+        # Slide toward the main body up to max_gap+size steps.
+        blob = out[ys.min() : ys.max() + 1, xs.min() : xs.max() + 1].copy()
+        out[lab == i] = (0, 0, 0, 0)
+        ty = int(round(main_cy - cy))
+        tx = int(round(main_cx - cx))
+        steps = max(abs(ty), abs(tx), 1)
+        placed = False
+        h, w = out.shape[:2]
+        bh, bw = blob.shape[:2]
+        y0, x0 = int(ys.min()), int(xs.min())
+        for s in range(1, min(steps, 48) + 1):
+            dy = int(round(ty * s / steps))
+            dx = int(round(tx * s / steps))
+            ny0, nx0 = y0 + dy, x0 + dx
+            if ny0 < 0 or nx0 < 0 or ny0 + bh > h or nx0 + bw > w:
+                continue
+            dest = out[ny0 : ny0 + bh, nx0 : nx0 + bw]
+            # Collision / adjacency with remaining body?
+            body = dest[:, :, 3] > 40
+            island = blob[:, :, 3] > 40
+            if not island.any():
+                continue
+            dil = binary_dilate(island, 1)
+            if (dil & body).any() or (island & body).any():
+                # Composite island, body wins on overlap.
+                mix = island & ~body
+                dest_rgba = dest.copy()
+                dest_rgba[mix] = blob[mix]
+                out[ny0 : ny0 + bh, nx0 : nx0 + bw] = dest_rgba
+                placed = True
+                break
+        if not placed:
+            # Put it back if we failed; caller may replace the whole frame.
+            out[ys, xs] = rgba[ys, xs]
+    return out
+
+
 def fill_sheet_cells(
     sheet: np.ndarray,
     cell_w: int = 160,
@@ -283,10 +479,13 @@ def fill_sheet_cells(
             filled_px += max(0, before - after) + int(
                 ((cell[:, :, 3] < OPAQUE_CUT) & (fixed[:, :, 3] >= OPAQUE_CUT)).sum()
             )
+            fixed = drop_orphan_specks(fixed, max_size=8)
             out[y0 : y0 + cell_h, x0 : x0 + cell_w] = fixed
             if after:
                 # Second pass in case inpaint left a 1 px gap.
-                out[y0 : y0 + cell_h, x0 : x0 + cell_w] = fill_interior_rgba(fixed)
+                out[y0 : y0 + cell_h, x0 : x0 + cell_w] = drop_orphan_specks(
+                    fill_interior_rgba(fixed), max_size=8
+                )
     return out, filled_px
 
 

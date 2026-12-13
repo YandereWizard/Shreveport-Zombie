@@ -187,6 +187,14 @@ def capture_screenshots() -> None:
     except Exception as e:
         print("animation audit stills error", e)
     try:
+        run([sys.executable, str(ROOT / "tools" / "render_convict_hole_verify.py")], cwd=ROOT, timeout=20)
+    except Exception as e:
+        print("convict hole stills error", e)
+    try:
+        run([sys.executable, str(ROOT / "tools" / "render_aim_recoil_verify.py")], cwd=ROOT, timeout=20)
+    except Exception as e:
+        print("aim recoil stills error", e)
+    try:
         run([sys.executable, str(ROOT / "tools" / "render_integrated_smoke.py")], cwd=ROOT, timeout=30)
     except Exception as e:
         print("integrated smoke stills error", e)
@@ -261,10 +269,11 @@ def main() -> int:
     run([sys.executable, str(ROOT / "tools" / "build_riot_police_sheet.py")], check=False)
     run([sys.executable, str(ROOT / "tools" / "rebuild_aim_arms.py")], check=False)
     run([sys.executable, str(ROOT / "tools" / "fix_survivor_interior_holes.py")], check=False)
-    run([sys.executable, str(ROOT / "tools" / "build_rescued_survivor_sheets.py")], check=False)
+    run([sys.executable, str(ROOT / "tools" / "fix_survivor_pass2_cleanup.py")], check=False)
     run([sys.executable, str(ROOT / "tools" / "render_crawl_proof.py")], check=False)
     run([sys.executable, str(ROOT / "tools" / "render_rescued_survivor_shots.py")], check=False)
     run([sys.executable, str(ROOT / "tools" / "render_convict_hole_verify.py")], check=False)
+    run([sys.executable, str(ROOT / "tools" / "render_aim_recoil_verify.py")], check=False)
     run([sys.executable, str(ROOT / "tools" / "render_animation_audit.py")], check=False)
     import_project()
     unit = unit_tests()

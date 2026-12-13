@@ -319,6 +319,7 @@ func run(args: PackedStringArray) -> void:
 	GameState.phase = GameState.Phase.SCAVENGE
 	await _shot_plan_and_recap()
 	await _shot_rescued_survivors()
+	await _shot_aim_vs_recoil()
 	GameState.night_index = 3
 	GameState.pending_location_select = true
 	await _shot_scene("res://scenes/ui/location_select.tscn", "05_location_select.png")
@@ -1764,12 +1765,92 @@ func _shot_map_preview(location_id: String, filename: String) -> void:
 	GameState.location_id = saved
 
 
+func _shot_aim_vs_recoil() -> void:
+	## Zoomed idle-aim vs mid-recoil for The Convict, Dee, and Roland.
+	await _shot_subject_aim_recoil("player", "hunting_rifle", "aim_recoil_player_idle.png", "aim_recoil_player_kick.png")
+	await _shot_subject_aim_recoil("dee", "pistol", "aim_recoil_dee_idle.png", "aim_recoil_dee_kick.png")
+	await _shot_subject_aim_recoil("roland", "hunting_rifle", "aim_recoil_roland_idle.png", "aim_recoil_roland_kick.png")
+
+
+func _shot_subject_aim_recoil(who: String, weapon_id: String, idle_file: String, kick_file: String) -> void:
+	GameState.reset_run_economy()
+	GameState.test_mode = true
+	GameState.location_id = "residential"
+	GameState.night_index = 1
+	GameState.ensure_player(1, "convict")
+	GameState.unlock_weapon(weapon_id)
+	GameState.equip_weapon(1, weapon_id)
+	if who != "player":
+		GameState.recruit_survivor(who)
+		GameState.assign_survivor(who, SurvivorPosts.default_slot_id(0))
+		GameState.assign_survivor_weapon(who, weapon_id)
+	var night: Node = load("res://scenes/world/night_defense.tscn").instantiate()
+	add_child(night)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var hud: Node = night.get_node_or_null("HUD")
+	if hud:
+		hud.visible = false
+	var subject: Node = null
+	if who == "player":
+		for n in night.get_tree().get_nodes_in_group("players"):
+			subject = n
+			break
+	else:
+		for n in night.get_tree().get_nodes_in_group("survivor_npcs"):
+			if str(n.get("survivor_id")) == who:
+				subject = n
+				break
+	if subject:
+		subject.global_position = Vector2(BarricadeSystem.DEFENSE_SPAWN_X, BarricadeSystem.section_center_y(1))
+		if who == "player":
+			GameState.equip_weapon(int(subject.peer_id), weapon_id)
+			if subject.has_method("refresh_weapon_visual"):
+				subject.refresh_weapon_visual()
+		else:
+			subject.behavior = "holding"
+			if subject.has_method("_sync_weapon_category"):
+				subject._sync_weapon_category()
+			if subject.has_method("_refresh_weapon_visual"):
+				subject._refresh_weapon_visual()
+		subject.aim_angle = PI
+		subject.facing = -1.0
+		subject.recoil_kick = 0.0
+		subject.muzzle_flash = 0.0
+		if "reload_left" in subject:
+			subject.reload_left = 0.0
+		if subject.has_method("_update_anim"):
+			subject._update_anim(0.0)
+		if subject.has_method("_orient_weapon"):
+			subject._orient_weapon()
+		var cam: Camera2D = night.get_node_or_null("Camera2D")
+		if cam:
+			cam.position = subject.global_position + Vector2(-24.0, -40.0)
+			cam.zoom = Vector2(3.8, 3.8)
+			cam.enabled = true
+			cam.make_current()
+	await get_tree().process_frame
+	await get_tree().create_timer(0.10).timeout
+	await _save_shot(idle_file)
+	if subject:
+		subject.recoil_kick = 18.0
+		subject.muzzle_flash = 0.25
+		if subject.has_method("_orient_weapon"):
+			subject._orient_weapon()
+	await get_tree().process_frame
+	await get_tree().create_timer(0.08).timeout
+	await _save_shot(kick_file)
+	night.queue_free()
+	await get_tree().process_frame
+
+
 func capture_convict_holes(args: PackedStringArray) -> void:
 	var i := args.find("--out")
 	if i >= 0 and i + 1 < args.size():
 		out_dir = args[i + 1]
 	DirAccess.make_dir_recursive_absolute(out_dir)
 	await _shot_convict_porch_closeup("convict_airline_dr_verify.png")
+	await _shot_aim_vs_recoil()
 	get_tree().quit(0)
 
 

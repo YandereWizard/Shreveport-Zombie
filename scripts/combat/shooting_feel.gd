@@ -55,6 +55,19 @@ static func kick_pixels(weapon: WeaponData) -> float:
 	return recoil_degrees(weapon) * 2.2
 
 
+static func kick_pixels_to_degrees(kick: float) -> float:
+	return kick / 2.2
+
+
+## Extra muzzle/arm rotation from the decaying visual kick. Shared by the
+## player and rescued survivors so the overlay sleeve and the gun climb
+## together; never translate the weapon sprite for recoil.
+static func visual_aim(aim: float, kick_pixels: float, facing: float) -> float:
+	if kick_pixels <= 0.001:
+		return aim
+	return apply_recoil(aim, kick_pixels_to_degrees(kick_pixels), facing)
+
+
 static func aiming_left(angle: float) -> bool:
 	return absf(angle_difference(angle, 0.0)) > PI * 0.5
 
