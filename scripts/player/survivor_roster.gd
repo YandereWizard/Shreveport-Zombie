@@ -2,10 +2,10 @@ class_name SurvivorRoster
 extends RefCounted
 
 ## Playable-character registry used by SurvivorAnimationLibrary.
-## Character #1 (Caleb) ships with a 6×N sheet (7-row large_weapon master,
-## 12-row when small/melee strips are packed). Characters #2–#4 register
-## the same animation layout with their own sheet, tint, or scale — no
-## state-machine rework. Weapon categories swap on the same rig.
+## Every survivor shares one animation + aim-arm + weapon overlay pipeline.
+## Adding a character is an art swap: same 6×12 sheet layout, same clips,
+## same 96×56 arm PNGs (pivot 72,24 / palm 34,25), `inherits: survivor_1`.
+## No per-character overlay hacks — only sheet path, arm_prefix, palette.
 
 const DEFAULT_ID := "survivor_1"
 
@@ -47,7 +47,7 @@ const CHARACTER_PROFILES := {
 		"id": "big_mike",
 		"display_name": "Big Mike",
 		"title": "Playable Character #2",
-		"bio": "Neighborhood tough. Dark work jacket, broader frame, same rig.",
+		"bio": "Neighborhood tough. Blue plaid flannel, broader frame, same rig.",
 		"sheet": "res://assets/sprites/survivors/survivor_mike_sheet.png",
 		"meta": META,
 		"inherits": "survivor_1",

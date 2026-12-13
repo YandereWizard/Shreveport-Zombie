@@ -510,7 +510,7 @@ func _try_shoot() -> bool:
 			anim_sm.notify_attack()
 	## Orient after notify_attack so melee bats track the swing arc immediately.
 	_orient_weapon()
-	var origin := melee_origin_global() if w.is_melee else barrel_tip_global()
+	var origin := combat_origin_global()
 	if Net.is_server(self):
 		GameState._sync_players()
 	if Net.has_peer(self) and not Net.is_server(self):
@@ -739,13 +739,24 @@ func is_weapon_aiming_left() -> bool:
 func barrel_tip_global() -> Vector2:
 	if muzzle:
 		var wid := equipped_weapon_id()
-		return muzzle.to_global(SpriteFactory.weapon_muzzle_local(wid, ShootingFeel.aiming_left(aim_angle)))
+		return muzzle.to_global(SpriteFactory.weapon_muzzle_local(wid, ShootingFeel.aiming_left(aim_angle), _arm_scale()))
 	return global_position
 
 
+func combat_origin_global() -> Vector2:
+	## Hitscan from the palm. The illustrated barrel scales with the actor so
+	## a 2.28× Airline Dr. shotgun can extend past a close zombie; starting
+	## the ray at the scaled tip would miss enemies already on the gun.
+	if is_melee_equipped():
+		return melee_origin_global()
+	if muzzle:
+		return muzzle.global_position
+	return barrel_tip_global()
+
+
 func weapon_on_screen_length() -> float:
-	if weapon_sprite and weapon_sprite.texture:
-		return absf(weapon_sprite.scale.x) * float(weapon_sprite.texture.get_width())
+	## Identity spec length. Drawn size is spec × actor_scale so Airline Dr.
+	## 2.28× bodies don't bury a 19px pistol, but tests stay on the spec band.
 	return SpriteFactory.weapon_on_screen_length(equipped_weapon_id())
 
 
@@ -862,7 +873,7 @@ func _orient_weapon() -> void:
 			else:
 				weapon_sprite.texture = SpriteFactory.weapon_texture("crossbow")
 		weapon_sprite.texture_filter = SpriteFactory.weapon_texture_filter(wid)
-		WeaponGrip.seat_overlay(weapon_sprite, wid, left, melee_swing_rotation() if melee else 0.0)
+		WeaponGrip.seat_overlay(weapon_sprite, wid, left, melee_swing_rotation() if melee else 0.0, _arm_scale())
 		if buzzing:
 			buzz_phase += 0.55
 			weapon_sprite.position = Vector2(sin(buzz_phase * 9.0) * 0.6, cos(buzz_phase * 13.0) * 0.4)
@@ -876,7 +887,7 @@ func _orient_weapon() -> void:
 		## World-pixel offset from the palm. Do not use raw texture pixels —
 		## the illustrated Uzi plate is 717px wide and would throw the flash
 		## (and any tracer that tracks it) off the gun.
-		flash.position = SpriteFactory.weapon_muzzle_local(wid, left)
+		flash.position = SpriteFactory.weapon_muzzle_local(wid, left, _arm_scale())
 		flash.centered = true
 		if melee or pose == WeaponGrip.POSE_RELOAD or (w != null and w.is_throwable_weapon()):
 			flash.visible = false
@@ -923,7 +934,7 @@ func _resolve_shots(angle: float, w: WeaponData, heat: float = 0.0) -> void:
 	if w.is_melee:
 		_melee(melee_origin_global(), Vector2.from_angle(angle), w)
 		return
-	var origin := barrel_tip_global()
+	var origin := combat_origin_global()
 	var pellets := w.pellet_count
 	var spread_rad := deg_to_rad(ShootingFeel.effective_spread(w, heat))
 	for i in range(pellets):

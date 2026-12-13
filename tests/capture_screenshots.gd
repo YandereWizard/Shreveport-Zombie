@@ -507,6 +507,7 @@ func run(args: PackedStringArray) -> void:
 	GameState.night_index = 1
 	await _shot_airline_dr_verify("airline_dr_residential.png", false)
 	await _shot_convict_porch_closeup("convict_airline_dr_verify.png")
+	await capture_character_fix(args, false)
 	await _shot_airline_dr_verify("airline_dr_scale_fence.png", false)
 	await _shot_airline_dr_verify("airline_dr_scale_fence_hud.png", true)
 	await _shot_default_map_preview("default_map_last_stand_preview.png")
@@ -2410,15 +2411,35 @@ func capture_convict_holes(args: PackedStringArray) -> void:
 	get_tree().quit(0)
 
 
+func capture_character_fix(args: PackedStringArray, quit_when_done: bool = true) -> void:
+	var i := args.find("--out")
+	if i >= 0 and i + 1 < args.size():
+		out_dir = args[i + 1]
+	DirAccess.make_dir_recursive_absolute(out_dir)
+	await _shot_character_porch_closeup("convict", "convict_airline_dr_pistol.png", "pistol", "The Convict")
+	await _shot_character_porch_closeup("big_mike", "mike_airline_dr_verify.png", "pistol", "Big Mike")
+	await _shot_character_porch_closeup("dee", "dee_airline_dr_verify.png", "pistol", "Dee")
+	await _shot_character_porch_closeup("roland", "roland_airline_dr_verify.png", "hunting_rifle", "Roland")
+	if quit_when_done:
+		print("CHARACTER FIX SCREENSHOTS written to ", out_dir)
+		get_tree().quit(0)
+
+
 func _shot_convict_porch_closeup(filename: String) -> void:
-	## Zoomed Airline Dr. porch: The Convict against lit yellow siding, no HUD.
+	await _shot_character_porch_closeup("convict", filename, "mp5", "The Convict")
+
+
+func _shot_character_porch_closeup(character_id: String, filename: String, weapon_id: String, label: String) -> void:
+	## Zoomed Airline Dr. porch: shared aim-arm pipeline, per-character art.
 	GameState.reset_run_economy()
 	GameState.test_mode = true
 	GameState.location_id = "residential"
 	GameState.night_index = 1
-	GameState.ensure_player(1, "convict")
-	GameState.unlock_weapon("mp5")
-	GameState.equip_weapon(1, "mp5")
+	if Net.has_method("set_local_character"):
+		Net.set_local_character(character_id)
+	GameState.ensure_player(1, character_id)
+	GameState.unlock_weapon(weapon_id)
+	GameState.equip_weapon(1, weapon_id)
 	var night: Node = load("res://scenes/world/night_defense.tscn").instantiate()
 	add_child(night)
 	await get_tree().process_frame
@@ -2452,7 +2473,10 @@ func _shot_convict_porch_closeup(filename: String) -> void:
 			loc.defense_spawn_x() - 8.0,
 			BarricadeSystem.section_center_y(2, float(lay.top), float(lay.section_h))
 		)
-		GameState.equip_weapon(int(player.peer_id), "mp5")
+		player.character_id = character_id
+		if player.has_method("_setup_animation"):
+			player._setup_animation()
+		GameState.equip_weapon(int(player.peer_id), weapon_id)
 		player.refresh_weapon_visual()
 		player.aim_angle = PI
 		player.facing = -1.0
@@ -2469,7 +2493,7 @@ func _shot_convict_porch_closeup(filename: String) -> void:
 		if nametag:
 			nametag.visible = true
 			if nametag is Label:
-				nametag.text = "The Convict"
+				nametag.text = label
 		if player.anim_sm:
 			player.anim_sm.notify_attack()
 			if player.has_method("_orient_weapon"):

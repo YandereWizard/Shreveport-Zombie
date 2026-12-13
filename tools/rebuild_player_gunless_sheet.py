@@ -644,9 +644,23 @@ def paint_arm(kind: str) -> Image.Image:
     out = im.resize((96, 56), Image.BOX)
     # Soften a hair then snap back so edges are painted, not rectangles.
     out = out.filter(ImageFilter.MedianFilter(size=3))
-    # Re-zero fully transparent noise.
+    # Re-zero fully transparent noise and any chroma-smear from the filter.
     arr = np.array(out)
     arr[arr[:, :, 3] < 18] = (0, 0, 0, 0)
+    r = arr[:, :, 0].astype(np.int16)
+    g = arr[:, :, 1].astype(np.int16)
+    b = arr[:, :, 2].astype(np.int16)
+    a = arr[:, :, 3]
+    mag = (
+        (a >= 40)
+        & (r > 140)
+        & (g < 110)
+        & (b > 48)
+        & (r > g + 40)
+        & (b > g - 12)
+        & (r - g > (g - b) + 20)
+    )
+    arr[mag] = (0, 0, 0, 0)
     # Guarantee the far-left 4 columns have no gunmetal (unit test).
     left = arr[:, :4]
     for y in range(left.shape[0]):

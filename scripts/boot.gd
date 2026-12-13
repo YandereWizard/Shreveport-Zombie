@@ -65,6 +65,12 @@ func _ready() -> void:
 		add_child(t)
 		await t.capture_convict_holes(args)
 		return
+	if "--capture-character-fix" in args:
+		var t = load("res://tests/capture_screenshots.gd").new()
+		t.name = "ShotCapture"
+		add_child(t)
+		await t.capture_character_fix(args)
+		return
 	get_tree().change_scene_to_file.call_deferred("res://scenes/ui/main_menu.tscn")
 
 

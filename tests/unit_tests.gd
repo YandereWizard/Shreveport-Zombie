@@ -2708,10 +2708,14 @@ func _test_night_scene_smoke() -> void:
 	GameState.test_mode = true
 	GameState.location_id = "residential"
 	GameState.night_index = 1
+	var t0 := Time.get_ticks_msec()
 	var night: Node = load("res://scenes/world/night_defense.tscn").instantiate()
 	add_child(night)
 	await get_tree().process_frame
 	await get_tree().process_frame
+	var level_start_msec := Time.get_ticks_msec() - t0
+	print("LEVEL_START_MSEC ", level_start_msec)
+	_ok("level_start_under_8s", level_start_msec < 8000, "msec=%s" % level_start_msec)
 	_ok("night_scene_ready", night != null)
 	var info: Dictionary = night.map_info
 	var pspawns: Array = info.get("player_spawns", [])
@@ -4948,6 +4952,12 @@ func _test_zombie_dog() -> void:
 	_ok("dog_sheet_loads", tex != null)
 	var img: Image = tex.get_image() if tex else null
 	_ok("dog_sheet_has_size", img != null and img.get_width() > 8 and img.get_height() > 8)
+	var dog_meta: Dictionary = ZombieAnimationLibrary.sheet_meta("zombie_dog")
+	_ok(
+		"dog_atlas_downsampled",
+		int(dog_meta.get("cell_width", 384)) <= 192 and (img == null or img.get_width() <= 1200),
+		"cell=%s w=%s" % [dog_meta.get("cell_width", -1), img.get_width() if img else -1]
+	)
 	_ok("dog_sheet_transparent_corner", img != null and img.get_pixel(0, 0).a < 0.08)
 	var fringe := 0
 	if img:
@@ -6182,6 +6192,94 @@ func _test_rescued_survivors() -> void:
 		"h=%s" % mike_h,
 	)
 	_ok("mike_slightly_taller", mike_h > caleb_h + 1.0, "mike=%s caleb=%s" % [mike_h, caleb_h])
+	_ok("shared_arm_overlay_unity", is_equal_approx(SurvivorAnimationLibrary.ARM_OVERLAY_SCALE, 1.0))
+	_ok("shared_arm_pivot", SurvivorAnimationLibrary.ARM_PIVOT_PX == Vector2(72, 24))
+	_ok("shared_arm_tex_size", SurvivorAnimationLibrary.ARM_TEX_SIZE == Vector2(96, 56))
+	_ok("shared_arm_palm", SurvivorAnimationLibrary.ARM_PALM_PX == Vector2(34, 25))
+	for pid in ["survivor_1", "big_mike", "rescued_dee", "rescued_roland"]:
+		var rec: Dictionary = SurvivorRoster.profile_for(pid)
+		_ok(
+			"%s_shared_sheet_layout" % pid,
+			int(rec.get("cell_width", 0)) == 160 and int(rec.get("cell_height", 0)) == 160
+			and int(rec.get("columns", 0)) == 6 and int(rec.get("rows", 0)) == 12,
+			str(rec)
+		)
+		_ok("%s_arm_prefix" % pid, str(rec.get("arm_prefix", "")) != "")
+		var small_p := SurvivorAnimationLibrary.arm_texture_path(SurvivorAnimationLibrary.SMALL_WEAPON, pid)
+		_ok("%s_arm_asset" % pid, ResourceLoader.exists(small_p), small_p)
+	if mike_img:
+		var mike_idle := _sheet_cell(mike_img, 0, 0)
+		var jacket := _torso_mean_color(mike_idle)
+		_ok(
+			"mike_jacket_blue",
+			jacket.b > jacket.r + 0.015 and jacket.b > jacket.g - 0.08,
+			"jacket=%s" % jacket
+		)
+		var weak_mike := 0
+		for y in range(22, 50):
+			for x in range(66, 94):
+				var px := mike_idle.get_pixel(x, y)
+				if px.a > 0.12 and px.a < 0.980:
+					weak_mike += 1
+		_ok("mike_idle_face_core_opaque", weak_mike < 80, "weak=%s" % weak_mike)
+		var mag_mike := 0
+		for y in range(160):
+			for x in range(160):
+				var px2 := mike_idle.get_pixel(x, y)
+				if px2.a > 0.04 and px2.r > 0.72 and px2.b > 0.62 and px2.g < 0.38:
+					mag_mike += 1
+		_ok("mike_idle_no_magenta_fringe", mag_mike == 0, "mag=%s" % mag_mike)
+		var mike_arm: Texture2D = load("res://assets/sprites/survivors/mike_arm_small.png")
+		var mike_ai: Image = mike_arm.get_image() if mike_arm else null
+		if mike_ai and mike_ai.is_compressed():
+			mike_ai.decompress()
+		var arm_col := _arm_sleeve_mean(mike_ai)
+		_ok(
+			"mike_arm_matches_blue_flannel",
+			mike_ai != null and arm_col.b >= arm_col.r and jacket.b > jacket.r + 0.02,
+			"arm=%s jacket=%s" % [arm_col, jacket]
+		)
+	if caleb_img:
+		var caleb_idle := _sheet_cell(caleb_img, 0, 0)
+		var caleb_jacket := _torso_mean_color(caleb_idle)
+		var caleb_arm: Texture2D = load("res://assets/sprites/survivors/caleb_arm_small.png")
+		var caleb_ai: Image = caleb_arm.get_image() if caleb_arm else null
+		if caleb_ai and caleb_ai.is_compressed():
+			caleb_ai.decompress()
+		var caleb_sleeve := _arm_sleeve_mean(caleb_ai)
+		_ok(
+			"caleb_arm_matches_brown_plaid",
+			caleb_ai != null and caleb_jacket.r >= caleb_jacket.b and caleb_sleeve.r >= caleb_sleeve.b,
+			"arm=%s jacket=%s" % [caleb_sleeve, caleb_jacket]
+		)
+	if dee_img:
+		var dee_idle := _sheet_cell(dee_img, 0, 0)
+		var dee_jacket := _torso_mean_color(dee_idle)
+		var dee_arm: Texture2D = load("res://assets/sprites/survivors/dee_arm_small.png")
+		var dee_ai: Image = dee_arm.get_image() if dee_arm else null
+		if dee_ai and dee_ai.is_compressed():
+			dee_ai.decompress()
+		var dee_sleeve := _arm_sleeve_mean(dee_ai)
+		_ok(
+			"dee_arm_matches_teal_jacket",
+			dee_ai != null and dee_jacket.g > dee_jacket.r and dee_jacket.b > dee_jacket.r
+			and dee_sleeve.g >= dee_sleeve.r and dee_sleeve.b >= dee_sleeve.r,
+			"arm=%s jacket=%s" % [dee_sleeve, dee_jacket]
+		)
+	if rol_img:
+		var rol_idle := _sheet_cell(rol_img, 0, 0)
+		var rol_jacket := _torso_mean_color(rol_idle)
+		var rol_arm: Texture2D = load("res://assets/sprites/survivors/roland_arm_small.png")
+		var rol_ai: Image = rol_arm.get_image() if rol_arm else null
+		if rol_ai and rol_ai.is_compressed():
+			rol_ai.decompress()
+		var rol_sleeve := _arm_sleeve_mean(rol_ai)
+		_ok(
+			"roland_arm_matches_olive_jacket",
+			rol_ai != null and rol_jacket.g > rol_jacket.r and rol_jacket.g > rol_jacket.b
+			and rol_sleeve.g >= rol_sleeve.r,
+			"arm=%s jacket=%s" % [rol_sleeve, rol_jacket]
+		)
 	_ok("dee_unused_cells_empty", dee_img == null or _survivor_unused_cells_empty(dee_img))
 	_ok("roland_unused_cells_empty", rol_img == null or _survivor_unused_cells_empty(rol_img))
 	_ok("mike_unused_cells_empty", mike_img == null or _survivor_unused_cells_empty(mike_img))
@@ -6297,8 +6395,9 @@ func _test_rescued_survivors() -> void:
 		if dee_n.has_method("_apply_aim_arms"):
 			dee_n._apply_aim_arms()
 		_ok(
-			"dee_arm_overlay_slim",
+			"dee_arm_overlay_matches_body",
 			dee_n.arm_sprite != null
+			and is_equal_approx(SurvivorAnimationLibrary.ARM_OVERLAY_SCALE, 1.0)
 			and absf(dee_n.arm_sprite.scale.x - SurvivorAnimationLibrary.ARM_OVERLAY_SCALE) < 0.02
 			and dee_n.arm_sprite.texture_filter == CanvasItem.TEXTURE_FILTER_NEAREST,
 			"spr=%s" % (dee_n.arm_sprite.scale if dee_n.arm_sprite else Vector2.ZERO)
@@ -6559,6 +6658,52 @@ func _sheet_cell(img: Image, row: int, col: int) -> Image:
 	var cell := Image.create(160, 160, false, Image.FORMAT_RGBA8)
 	cell.blit_rect(img, Rect2i(col * 160, row * 160, 160, 160), Vector2i.ZERO)
 	return cell
+
+
+func _torso_mean_color(cell: Image) -> Color:
+	var acc := Vector3.ZERO
+	var n := 0
+	if cell == null:
+		return Color.BLACK
+	for y in range(56, 92):
+		for x in range(68, 104):
+			var px := cell.get_pixel(x, y)
+			if px.a < 0.5:
+				continue
+			acc += Vector3(px.r, px.g, px.b)
+			n += 1
+	if n == 0:
+		return Color.BLACK
+	acc /= float(n)
+	return Color(acc.x, acc.y, acc.z, 1.0)
+
+
+func _arm_sleeve_mean(img: Image) -> Color:
+	var acc := Vector3.ZERO
+	var n := 0
+	if img == null:
+		return Color.BLACK
+	## Sleeve cylinder is the right half of the shared 96×56 overlay
+	## (pivot 72,24 / palm 34,25). Skip fist skin and outline ink.
+	var y0 := 8
+	var y1 := mini(48, img.get_height())
+	var x0 := 40
+	var x1 := mini(88, img.get_width())
+	for y in range(y0, y1):
+		for x in range(x0, x1):
+			var px := img.get_pixel(x, y)
+			if px.a < 0.5:
+				continue
+			if maxf(px.r, maxf(px.g, px.b)) < 0.14:
+				continue
+			if px.r > px.b + 0.12 and px.r > px.g and px.g > px.b:
+				continue
+			acc += Vector3(px.r, px.g, px.b)
+			n += 1
+	if n == 0:
+		return Color.BLACK
+	acc /= float(n)
+	return Color(acc.x, acc.y, acc.z, 1.0)
 
 
 func _opaque_in_kick_zone(cell: Image) -> int:
@@ -9019,6 +9164,11 @@ func _test_threat_camera_zoom() -> void:
 		_ok("no_porch_crop", world.get_node_or_null("PorchYard") == null)
 		_ok("no_highland_backdrop", world.get_node_or_null("NeighborhoodBackdrop") == null)
 		_ok("layout_x_unchanged", is_equal_approx(float(night.map_info.get("barricade_x", 0)), BarricadeSystem.BARRICADE_X))
+	for leftover in night.get_tree().get_nodes_in_group("zombies"):
+		if leftover and leftover.has_method("queue_free"):
+			leftover.set("alive", false)
+			leftover.queue_free()
+	await get_tree().process_frame
 	var z: Node = night.spawn_test_zombie("standard", 0)
 	await get_tree().process_frame
 	_ok("cam_zombie_spawned", z != null)
@@ -10539,9 +10689,8 @@ func _test_shared_weapon_groups_and_gunless_sheet() -> void:
 	)
 	p._apply_aim_arms()
 	_ok(
-		"arm_overlay_slimmer_than_body",
-		SurvivorAnimationLibrary.ARM_OVERLAY_SCALE <= 0.62
-		and SurvivorAnimationLibrary.ARM_OVERLAY_SCALE >= 0.45
+		"arm_overlay_matches_body",
+		is_equal_approx(SurvivorAnimationLibrary.ARM_OVERLAY_SCALE, 1.0)
 		and p.arm_sprite != null
 		and absf(p.arm_sprite.scale.x - SurvivorAnimationLibrary.ARM_OVERLAY_SCALE) < 0.02,
 		"overlay=%s spr=%s" % [SurvivorAnimationLibrary.ARM_OVERLAY_SCALE, p.arm_sprite.scale if p.arm_sprite else Vector2.ZERO]
@@ -11210,10 +11359,18 @@ func _test_one_handed_uzi() -> void:
 		player._orient_weapon()
 		var palm: Vector2 = player.muzzle.global_position if player.muzzle else player.global_position
 		var tipg: Vector2 = player.barrel_tip_global()
+		var actor_s: float = maxf(player._arm_scale() if player.has_method("_arm_scale") else 1.0, 0.01)
+		var tip_d: float = palm.distance_to(tipg) / actor_s
 		_ok(
 			"uzi_barrel_tip_on_gun",
-			palm.distance_to(tipg) >= 28.0 and palm.distance_to(tipg) <= 46.0,
-			"d=%s palm=%s tip=%s" % [palm.distance_to(tipg), palm, tipg]
+			tip_d >= 28.0 and tip_d <= 46.0,
+			"d=%s scaled=%s s=%s palm=%s tip=%s" % [palm.distance_to(tipg), tip_d, actor_s, palm, tipg]
+		)
+		_ok(
+			"combat_origin_is_palm",
+			player.has_method("combat_origin_global")
+			and player.combat_origin_global().distance_to(palm) < 1.5,
+			"origin=%s palm=%s tip=%s" % [player.combat_origin_global() if player.has_method("combat_origin_global") else Vector2.ZERO, palm, tipg]
 		)
 		if player.flash:
 			_ok(
@@ -11255,6 +11412,45 @@ func _test_one_handed_uzi() -> void:
 		_ok("uzi_auto_reload_no_button", player.is_reloading() and player.reload_left <= uzi.reload_seconds + 0.05)
 		_ok("uzi_reload_snappy", player.reload_left <= 0.70, "left=%s" % player.reload_left)
 		_ok("no_manual_reload_action", not InputMap.has_action("reload") or InputMap.action_get_events("reload").is_empty())
+		GameState.unlock_weapon("shotgun")
+		_ok("close_shotgun_equip", GameState.equip_weapon(int(player.peer_id), "shotgun"))
+		player.refresh_weapon_visual()
+		player._orient_weapon()
+		for leftover in night.get_tree().get_nodes_in_group("zombies"):
+			if leftover and night.is_ancestor_of(leftover):
+				leftover.queue_free()
+		await get_tree().process_frame
+		var close_z: Node = night.spawn_test_zombie("standard", 1) if night.has_method("spawn_test_zombie") else null
+		if close_z:
+			close_z.hp = 200.0
+			close_z.global_position = player.global_position + Vector2(-70.0, 0.0)
+			close_z.velocity = Vector2.ZERO
+			_freeze_zombie(close_z)
+			await get_tree().physics_frame
+			var close_hp: float = float(close_z.hp)
+			var sg: WeaponData = Catalog.get_weapon("shotgun")
+			var spr0: float = sg.spread_degrees if sg else 0.0
+			var rec0: float = sg.recoil_degrees if sg else 0.0
+			if sg:
+				sg.spread_degrees = 0.0
+				sg.recoil_degrees = 0.0
+			GameState.ensure_player(int(player.peer_id)).mag = 8
+			player.reload_left = 0.0
+			player.fire_cooldown = 0.0
+			player.burst_heat = 0.0
+			player.test_aim_point = player._target_aim_point(close_z)
+			player.aim_angle = ShootingFeel.mouse_aim(player.muzzle.global_position if player.muzzle else player.global_position, player.test_aim_point)
+			player._orient_weapon()
+			player._try_shoot()
+			if sg:
+				sg.spread_degrees = spr0
+				sg.recoil_degrees = rec0
+			_ok(
+				"close_shotgun_hits_from_palm",
+				float(close_z.hp) < close_hp,
+				"hp=%s was=%s origin=%s tip=%s z=%s" % [close_z.hp, close_hp, player.combat_origin_global() if player.has_method("combat_origin_global") else Vector2.ZERO, player.barrel_tip_global(), close_z.global_position]
+			)
+			close_z.queue_free()
 	night.queue_free()
 	await get_tree().process_frame
 	GameState.reset_progression()

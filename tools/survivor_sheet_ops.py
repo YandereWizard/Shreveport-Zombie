@@ -346,8 +346,23 @@ def classify_px(r: int, g: int, b: int, a: int, cy: int, cx: int = 80) -> str:
     return "other"
 
 
+def apply_palette_spec(h: float, s: float, v: float, spec: dict) -> tuple[int, int, int]:
+    nh = float(spec.get("h", h))
+    if "h" in spec and spec.get("keep_h_delta"):
+        nh = (nh + (h - 0.08) * 0.18) % 1.0
+    if "s" in spec:
+        ns = s * (float(spec["s"]) / 0.40)
+    else:
+        ns = s * float(spec.get("s_mul", 1.0)) + float(spec.get("s_add", 0.0))
+    nv = v * float(spec.get("v_mul", 1.0)) + float(spec.get("v_add", 0.0))
+    return hsv_rgb(nh, ns, nv)
+
+
 def remap_cell(img: np.ndarray, palette: dict) -> np.ndarray:
-    """Hue-shift clothing while keeping Caleb's authored luminance/folds."""
+    """Hue-shift clothing while keeping Caleb's authored luminance/folds.
+
+    Never changes alpha — holes and sockets stay where the master put them.
+    """
     out = img.copy()
     px = out
     for y in range(CH):
@@ -356,23 +371,77 @@ def remap_cell(img: np.ndarray, palette: dict) -> np.ndarray:
             kind = classify_px(r, g, b, a, y, x)
             if kind == "empty" or kind == "flash" or kind == "gun":
                 continue
-            h, s, v = rgb_hsv(r, g, b)
             spec = palette.get(kind)
             if spec is None:
                 continue
-            nh = float(spec.get("h", h))
-            if "h" in spec and spec.get("keep_h_delta"):
-                nh = (nh + (h - 0.08) * 0.18) % 1.0
-            if "s" in spec:
-                ref_s = 0.40
-                ns = s * (float(spec["s"]) / ref_s)
-            else:
-                ns = s * float(spec.get("s_mul", 1.0)) + float(spec.get("s_add", 0.0))
-            nv = v * float(spec.get("v_mul", 1.0)) + float(spec.get("v_add", 0.0))
-            rr, gg, bb = hsv_rgb(nh, ns, nv)
+            h, s, v = rgb_hsv(r, g, b)
+            rr, gg, bb = apply_palette_spec(h, s, v, spec)
             out[y, x, 0] = rr
             out[y, x, 1] = gg
             out[y, x, 2] = bb
+            if a >= 80:
+                out[y, x, 3] = 255
+    return out
+
+
+HEAD_COPY_Y = 52
+
+
+def apply_head_from_master(dst: np.ndarray, master: np.ndarray, palette: dict) -> np.ndarray:
+    """Replace the variant's head with the master's intact silhouette, remapped.
+
+    Palette + hole-fill + widen must not punch the face. Accessories stamp
+    on top of this restored head afterwards.
+    """
+    out = dst.copy()
+    for y in range(HEAD_COPY_Y):
+        for x in range(CW):
+            r, g, b, a = (
+                int(master[y, x, 0]),
+                int(master[y, x, 1]),
+                int(master[y, x, 2]),
+                int(master[y, x, 3]),
+            )
+            if a < 16:
+                out[y, x] = (0, 0, 0, 0)
+                continue
+            kind = classify_px(r, g, b, a, y, x)
+            if kind in ("empty", "flash", "gun"):
+                out[y, x] = (0, 0, 0, 0)
+                continue
+            spec = palette.get(kind)
+            if spec is None:
+                out[y, x, 0] = r
+                out[y, x, 1] = g
+                out[y, x, 2] = b
+            else:
+                h, s, v = rgb_hsv(r, g, b)
+                rr, gg, bb = apply_palette_spec(h, s, v, spec)
+                out[y, x, 0] = rr
+                out[y, x, 1] = gg
+                out[y, x, 2] = bb
+            out[y, x, 3] = 255 if a >= 80 else a
+    return out
+
+
+def drop_chroma_magenta(img: np.ndarray) -> np.ndarray:
+    """Erase leftover raspberry chroma-key pixels (not warm skin)."""
+    out = img.copy()
+    r = out[:, :, 0].astype(np.int16)
+    g = out[:, :, 1].astype(np.int16)
+    b = out[:, :, 2].astype(np.int16)
+    a = out[:, :, 3]
+    mag = (
+        (a >= 40)
+        & (r > 140)
+        & (g < 110)
+        & (b > 48)
+        & (r > g + 40)
+        & (b > g - 12)
+        & (r - g > (g - b) + 20)
+    )
+    skin = (a >= 80) & (r > 118) & (g > 72) & (b > 38) & (r > b + 18) & (g > b + 4) & (r > g)
+    out[mag & ~skin] = (0, 0, 0, 0)
     return out
 
 
@@ -448,15 +517,26 @@ def stamp_roland(img: np.ndarray) -> np.ndarray:
 
 
 def stamp_mike(img: np.ndarray) -> np.ndarray:
+    """Short beard by darkening existing jaw pixels — never stamp into empty space."""
     head = head_anchor(img)
     if head is None:
         return img
-    cx, top, _left, _right = head
-    out = Image.fromarray(img, "RGBA")
-    d = ImageDraw.Draw(out)
-    # Short beard only — hair is already remapped darker.
-    d.ellipse((cx - 5, 34, cx + 5, 44), fill=(48, 30, 24, 200))
-    return np.array(out, dtype=np.uint8)
+    cx, _top, _left, _right = head
+    out = img.copy()
+    y0, y1 = 34, 46
+    x0, x1 = max(0, cx - 7), min(CW, cx + 8)
+    for y in range(y0, y1):
+        for x in range(x0, x1):
+            r, g, b, a = (int(out[y, x, 0]), int(out[y, x, 1]), int(out[y, x, 2]), int(out[y, x, 3]))
+            if a < 80:
+                continue
+            if max(r, g, b) < 48:
+                continue
+            out[y, x, 0] = int(r * 0.52)
+            out[y, x, 1] = int(g * 0.48)
+            out[y, x, 2] = int(b * 0.45)
+            out[y, x, 3] = 255
+    return out
 
 
 def recolor_arm(src: Image.Image, jacket_hsv: tuple[float, float, float]) -> Image.Image:
@@ -478,7 +558,85 @@ def recolor_arm(src: Image.Image, jacket_hsv: tuple[float, float, float]) -> Ima
             arr[y, x, 0] = rr
             arr[y, x, 1] = gg
             arr[y, x, 2] = bb
+            if a >= 80:
+                arr[y, x, 3] = 255
     return Image.fromarray(arr, "RGBA")
+
+
+def _median_rgb(pixels: list[tuple[int, int, int]], fallback: tuple[int, int, int]) -> tuple[int, int, int]:
+    if not pixels:
+        return fallback
+    arr = np.array(pixels, dtype=np.float32)
+    return tuple(int(round(v)) for v in np.median(arr, axis=0))
+
+
+def sample_jacket_and_skin(cell_img: np.ndarray) -> tuple[tuple[int, int, int], tuple[int, int, int]]:
+    """Median jacket (torso) and skin (face/hand) from a 160px idle cell."""
+    jacket: list[tuple[int, int, int]] = []
+    skin: list[tuple[int, int, int]] = []
+    for y in range(CH):
+        for x in range(CW):
+            r, g, b, a = (
+                int(cell_img[y, x, 0]),
+                int(cell_img[y, x, 1]),
+                int(cell_img[y, x, 2]),
+                int(cell_img[y, x, 3]),
+            )
+            kind = classify_px(r, g, b, a, y, x)
+            if kind == "skin":
+                skin.append((r, g, b))
+            elif kind == "jacket":
+                jacket.append((r, g, b))
+    return _median_rgb(jacket, (102, 78, 56)), _median_rgb(skin, (172, 122, 92))
+
+
+def recolor_arm_from_body(
+    src: Image.Image,
+    jacket_rgb: tuple[int, int, int],
+    skin_rgb: tuple[int, int, int],
+) -> Image.Image:
+    """Retint the shared Caleb sleeve/hand so it matches a variant's shirt + skin.
+
+    Geometry (pivot 72,24 / palm 34,25 / 96×56) is unchanged — future characters
+    are an art swap of this same layout.
+    """
+    arr = np.array(src.convert("RGBA"), dtype=np.uint8)
+    jh, js, jv = rgb_hsv(*jacket_rgb)
+    sh, ss, sv = rgb_hsv(*skin_rgb)
+    h, w = arr.shape[0], arr.shape[1]
+    for y in range(h):
+        for x in range(w):
+            r, g, b, a = (int(arr[y, x, 0]), int(arr[y, x, 1]), int(arr[y, x, 2]), int(arr[y, x, 3]))
+            if a < 16:
+                continue
+            hh, ss0, vv = rgb_hsv(r, g, b)
+            if max(r, g, b) < 40 or vv < 0.12:
+                continue
+            # Shared 96×56 layout: palm at (34, 25), sleeve to the right.
+            # Warm plaid on the sleeve must NOT count as skin or Mike's
+            # overlay keeps Caleb-brown stripes instead of blue flannel.
+            in_hand = x < 42
+            is_skin = (
+                in_hand
+                and (hh < 0.12 or hh > 0.92)
+                and ss0 > 0.18
+                and vv > 0.28
+                and r > b + 18
+            )
+            if is_skin:
+                shade = max(0.72, min(1.10, vv / 0.62))
+                rr, gg, bb = hsv_rgb(sh, min(1.0, ss * 0.90 + ss0 * 0.10), min(1.0, sv * shade))
+            else:
+                ns = min(1.0, js * 0.85 + ss0 * 0.15)
+                nv = min(1.0, max(0.08, jv * 0.55 + vv * 0.45))
+                nh = jh
+                rr, gg, bb = hsv_rgb(nh, ns, nv)
+            arr[y, x, 0] = rr
+            arr[y, x, 1] = gg
+            arr[y, x, 2] = bb
+            if a >= 80:
+                arr[y, x, 3] = 255
+    return Image.fromarray(drop_chroma_magenta(arr), "RGBA")
 
 
 def write_import_if_missing(path: Path, uid: str) -> None:
