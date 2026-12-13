@@ -4339,7 +4339,8 @@ func capture_sheet_fall(args: PackedStringArray) -> void:
 		else:
 			z.pose_sheet_fall(u)
 		if gib:
-			if n == 0:
+			if n < 2:
+				## Hit frame keeps the leg inside the burst. It leaves on the next frame.
 				gib.visible = false
 			else:
 				## Launch clear of the torso and land one body-width behind him.

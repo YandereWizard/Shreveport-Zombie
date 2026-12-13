@@ -1669,6 +1669,9 @@ func _clear_sheet_fall_visual() -> void:
 		return
 	sprite.rotation = 0.0
 	sprite.modulate.a = 1.0
+	sprite.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	if sprite.has_meta("crawl_frames_src"):
+		sprite.sprite_frames = sprite.get_meta("crawl_frames_src")
 	var sc := world_scale()
 	sprite.scale = Vector2(sc, sc)
 	var meta := ZombieAnimationLibrary.sheet_meta(sprite_set_id)
@@ -1687,11 +1690,179 @@ func pose_sheet_fall(u: float) -> void:
 	_apply_sheet_fall()
 
 
+func _strip_crawl_fringe() -> void:
+	## Build a crawl-only copy with the bright silhouette rim removed.
+	## The shared sheet stays untouched and is restored once the body is flat.
+	if sprite == null or sprite.sprite_frames == null:
+		return
+	if sprite.has_meta("crawl_frames_clean"):
+		return
+	var src: SpriteFrames = sprite.sprite_frames
+	var sf := src.duplicate(true) as SpriteFrames
+	if sf == null:
+		return
+	for anim in ["crawl_right", "crawl_left"]:
+		if not sf.has_animation(anim):
+			continue
+		var count := sf.get_frame_count(anim)
+		for i in range(count):
+			var tex: Texture2D = sf.get_frame_texture(anim, i)
+			var cleaned := _fringe_cleaned_texture(tex)
+			if cleaned == null:
+				continue
+			sf.set_frame(anim, i, cleaned, sf.get_frame_duration(anim, i))
+	sprite.set_meta("crawl_frames_src", src)
+	sprite.set_meta("crawl_frames_clean", sf)
+
+
+func _use_crawl_frames(cleaned: bool) -> void:
+	if sprite == null:
+		return
+	_strip_crawl_fringe()
+	if not sprite.has_meta("crawl_frames_clean"):
+		return
+	var want: SpriteFrames = sprite.get_meta("crawl_frames_clean") if cleaned else sprite.get_meta("crawl_frames_src")
+	if want == null or sprite.sprite_frames == want:
+		return
+	var anim := String(sprite.animation)
+	var frame := sprite.frame
+	sprite.sprite_frames = want
+	if want.has_animation(anim):
+		sprite.animation = anim
+		sprite.frame = mini(frame, want.get_frame_count(anim) - 1)
+
+
+func _fringe_cleaned_texture(tex: Texture2D) -> Texture2D:
+	## The light halo is the tank's outer white rim plus the partial-alpha ring.
+	## Drop the ring, recolor the rim that touches empty, and bleed body color
+	## into the transparent texels a rotation would otherwise sample.
+	if tex == null:
+		return null
+	var img := tex.get_image()
+	if img == null:
+		return null
+	img = img.duplicate()
+	if img.is_compressed():
+		img.decompress()
+	if img.get_format() != Image.FORMAT_RGBA8:
+		img.convert(Image.FORMAT_RGBA8)
+	var w := img.get_width()
+	var h := img.get_height()
+	for y in range(h):
+		for x in range(w):
+			if img.get_pixel(x, y).a < 0.98:
+				img.set_pixel(x, y, Color(0, 0, 0, 0))
+	for _pass in range(2):
+		var rim: Array[Vector2i] = []
+		for y in range(h):
+			for x in range(w):
+				var c := img.get_pixel(x, y)
+				if _is_fringe_light(c) and _pixel_touches_empty(img, x, y):
+					rim.append(Vector2i(x, y))
+		for p in rim:
+			img.set_pixel(p.x, p.y, _nearest_body_color(img, p.x, p.y))
+	_drop_light_specks(img)
+	var dirs: Array[Vector2i] = [Vector2i(-1, 0), Vector2i(1, 0), Vector2i(0, -1), Vector2i(0, 1)]
+	for _bleed in range(2):
+		var nxt := img.duplicate()
+		for y in range(h):
+			for x in range(w):
+				if img.get_pixel(x, y).a > 0.2:
+					continue
+				var sr := 0.0
+				var sg := 0.0
+				var sb := 0.0
+				var n := 0
+				for d in dirs:
+					var xx: int = x + d.x
+					var yy: int = y + d.y
+					if xx < 0 or yy < 0 or xx >= w or yy >= h:
+						continue
+					var s := img.get_pixel(xx, yy)
+					if s.a < 0.85:
+						continue
+					sr += s.r
+					sg += s.g
+					sb += s.b
+					n += 1
+				if n > 0:
+					nxt.set_pixel(x, y, Color(sr / float(n), sg / float(n), sb / float(n), 0.0))
+		img = nxt
+	return ImageTexture.create_from_image(img)
+
+
+func _is_fringe_light(c: Color) -> bool:
+	return c.a > 0.78 and c.r > 0.72 and c.g > 0.66 and c.b > 0.60 and absf(c.r - c.b) < 0.22
+
+
+func _pixel_touches_empty(img: Image, x: int, y: int) -> bool:
+	var w := img.get_width()
+	var h := img.get_height()
+	var dirs: Array[Vector2i] = [Vector2i(-1, 0), Vector2i(1, 0), Vector2i(0, -1), Vector2i(0, 1)]
+	for d in dirs:
+		var xx: int = x + d.x
+		var yy: int = y + d.y
+		if xx < 0 or yy < 0 or xx >= w or yy >= h:
+			return true
+		if img.get_pixel(xx, yy).a < 0.31:
+			return true
+	return false
+
+
+func _nearest_body_color(img: Image, x: int, y: int) -> Color:
+	var w := img.get_width()
+	var h := img.get_height()
+	for rad in range(1, 7):
+		for yy in range(y - rad, y + rad + 1):
+			for xx in range(x - rad, x + rad + 1):
+				if xx < 0 or yy < 0 or xx >= w or yy >= h:
+					continue
+				var c := img.get_pixel(xx, yy)
+				if c.a < 0.78 or _is_fringe_light(c):
+					continue
+				return c
+	var keep := img.get_pixel(x, y)
+	keep.r *= 0.45
+	keep.g *= 0.40
+	keep.b *= 0.38
+	return keep
+
+
+func _drop_light_specks(img: Image) -> void:
+	var w := img.get_width()
+	var h := img.get_height()
+	var seen := {}
+	var dirs: Array[Vector2i] = [Vector2i(-1, 0), Vector2i(1, 0), Vector2i(0, -1), Vector2i(0, 1)]
+	for y in range(h):
+		for x in range(w):
+			var start := Vector2i(x, y)
+			if seen.has(start) or not _is_fringe_light(img.get_pixel(x, y)):
+				continue
+			var stack: Array[Vector2i] = [start]
+			var comp: Array[Vector2i] = []
+			seen[start] = true
+			while stack.size() > 0:
+				var p: Vector2i = stack.pop_back()
+				comp.append(p)
+				for d in dirs:
+					var q := Vector2i(p.x + d.x, p.y + d.y)
+					if q.x < 0 or q.y < 0 or q.x >= w or q.y >= h:
+						continue
+					if seen.has(q) or not _is_fringe_light(img.get_pixel(q.x, q.y)):
+						continue
+					seen[q] = true
+					stack.append(q)
+			if comp.size() <= 6:
+				for speck in comp:
+					img.set_pixel(speck.x, speck.y, Color(0, 0, 0, 0))
+
+
 func _apply_sheet_fall() -> void:
 	if sprite == null or sprite.sprite_frames == null:
 		return
 	if _sheet_fall_anim == "":
 		_remember_sheet_fall_frame()
+	_strip_crawl_fringe()
 	var u := clampf(_fall_u, 0.0, 1.0)
 	## Ease-in around the planted stump: hang, then accelerate onto the chest.
 	var ease := u * u
@@ -1706,6 +1877,8 @@ func _apply_sheet_fall() -> void:
 	var sy := sc * (1.0 - squash * 0.65)
 	var sx := sc * (1.0 + squash)
 	var crawl := "crawl_left" if _facing_left() else "crawl_right"
+	## Trimmed cells only while the sprite is turned. Flat crawl stays the sheet.
+	_use_crawl_frames(absf(rot) > 0.02)
 	if sprite.sprite_frames.has_animation(crawl):
 		sprite.animation = crawl
 		sprite.frame = 0
@@ -1716,6 +1889,8 @@ func _apply_sheet_fall() -> void:
 	sprite.modulate = tint
 	sprite.scale = Vector2(sx, sy)
 	sprite.rotation = rot
+	## Linear filtering turns the cell's edge texels into a light halo once rotated.
+	sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST if absf(rot) > 0.02 else CanvasItem.TEXTURE_FILTER_LINEAR
 	var meta := ZombieAnimationLibrary.sheet_meta(sprite_set_id)
 	var cell_h := float(meta.get("cell_height", 128.0))
 	var baseline := float(meta.get("baseline", cell_h - 8.0))
@@ -1860,56 +2035,136 @@ func _ensure_hit_burst() -> Node2D:
 	burst.z_index = 8
 	burst.visible = false
 	add_child(burst)
-	var dust := Sprite2D.new()
-	dust.name = "Dust"
-	dust.centered = true
-	dust.texture = SpriteFactory.blast_dust_texture()
-	dust.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-	dust.scale = Vector2(1.15, 0.85)
-	dust.position = Vector2(3, 2)
-	burst.add_child(dust)
+	## Mist, blurred and faded at the rim so the cut reads as paint, not a red square.
 	var mist := Sprite2D.new()
 	mist.name = "Mist"
 	mist.centered = true
-	mist.texture = SpriteFactory.blood_mist_texture()
-	mist.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-	mist.scale = Vector2(0.9, 0.8)
+	mist.texture = _soft_burst_texture()
+	mist.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	mist.scale = Vector2(0.42, 0.36)
+	mist.position = Vector2(0, -4)
 	burst.add_child(mist)
-	var mist_b := Sprite2D.new()
-	mist_b.name = "MistB"
-	mist_b.centered = true
-	mist_b.texture = SpriteFactory.blood_mist_texture()
-	mist_b.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-	mist_b.scale = Vector2(0.7, 0.65)
-	mist_b.rotation = 0.9
-	mist_b.position = Vector2(-4, -2)
-	burst.add_child(mist_b)
-	var frames := SpriteFactory.blood_spray_frames()
-	var spray := Sprite2D.new()
-	spray.name = "Spray"
-	spray.centered = true
-	spray.texture = frames.get_frame_texture("spray", 3)
-	spray.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-	spray.scale = Vector2(0.48, 0.42)
-	spray.rotation = PI
-	spray.position = Vector2(-3, 0)
-	burst.add_child(spray)
-	var drop_tex := SpriteFactory.blood_droplet_texture()
+	var drop_tex := _soft_droplet_texture()
 	var spots: Array[Vector2] = [
-		Vector2(-12, -5), Vector2(9, -7), Vector2(-5, 6),
-		Vector2(11, 4), Vector2(-14, 2),
+		Vector2(-16, -12), Vector2(14, -14), Vector2(-10, 8), Vector2(12, 6), Vector2(2, -18),
 	]
 	for i in range(spots.size()):
 		var d := Sprite2D.new()
 		d.name = "Drop%d" % i
 		d.centered = true
 		d.texture = drop_tex
-		d.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-		d.scale = Vector2(1.15, 1.15)
+		d.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+		d.scale = Vector2(0.32, 0.32)
 		d.position = spots[i]
 		d.rotation = float(i) * 0.9
+		d.modulate = Color(0.55, 0.08, 0.06, 0.95)
 		burst.add_child(d)
 	return burst
+
+
+func _soft_burst_texture() -> Texture2D:
+	var mist := SpriteFactory.blood_mist_texture()
+	if mist == null:
+		return mist
+	var src := mist.get_image()
+	if src == null:
+		return mist
+	src = src.duplicate()
+	if src.is_compressed():
+		src.decompress()
+	var canvas := Image.create(80, 80, false, Image.FORMAT_RGBA8)
+	canvas.fill(Color(0, 0, 0, 0))
+	var src_rect := Rect2i(0, 0, src.get_width(), src.get_height())
+	canvas.blend_rect(src, src_rect, Vector2i(22, 22))
+	canvas.blend_rect(src, src_rect, Vector2i(10, 28))
+	canvas.blend_rect(src, src_rect, Vector2i(32, 12))
+	canvas.resize(160, 160, Image.INTERPOLATE_BILINEAR)
+	canvas = _blur_image(canvas, 4)
+	var w := canvas.get_width()
+	var h := canvas.get_height()
+	for y in range(h):
+		for x in range(w):
+			var c := canvas.get_pixel(x, y)
+			var nx := (float(x) + 0.5) / float(w) - 0.5
+			var ny := (float(y) + 0.5) / float(h) - 0.5
+			var d := sqrt(nx * nx * 2.56 + ny * ny * 4.0)
+			var t := clampf((0.48 - d) / 0.34, 0.0, 1.0)
+			var fall := t * t * (3.0 - 2.0 * t)
+			var grain := 0.90 + 0.10 * float((x * 13 + y * 7) % 5) / 5.0
+			var a := minf(0.96, c.a * 1.8 * fall * grain)
+			var core := clampf(1.0 - d / 0.16, 0.0, 1.0)
+			core *= core
+			a = maxf(a, 0.90 * core)
+			var r := c.r
+			var g := c.g
+			var b := c.b
+			if core > 0.2:
+				r = maxf(r, 0.58 * core)
+				g = maxf(g, 0.07 * core)
+				b = maxf(b, 0.06 * core)
+			canvas.set_pixel(x, y, Color(r, g, b, a))
+	return ImageTexture.create_from_image(canvas)
+
+
+func _soft_droplet_texture() -> Texture2D:
+	var drop := SpriteFactory.blood_droplet_texture()
+	if drop == null:
+		return drop
+	var img := drop.get_image()
+	if img == null:
+		return drop
+	img = img.duplicate()
+	if img.is_compressed():
+		img.decompress()
+	img.resize(img.get_width() * 4, img.get_height() * 4, Image.INTERPOLATE_BILINEAR)
+	img = _blur_image(img, 1)
+	var w := img.get_width()
+	var h := img.get_height()
+	for y in range(h):
+		for x in range(w):
+			var c := img.get_pixel(x, y)
+			var nx := (float(x) + 0.5) / float(w) - 0.5
+			var ny := (float(y) + 0.5) / float(h) - 0.5
+			var d := sqrt(nx * nx * 4.0 + ny * ny * 1.96)
+			var t := clampf((1.0 - d) / 0.6, 0.0, 1.0)
+			var fall := t * t * (3.0 - 2.0 * t)
+			img.set_pixel(x, y, Color(c.r * 0.75, c.g * 0.6, c.b * 0.6, minf(1.0, c.a * fall * 1.2)))
+	return ImageTexture.create_from_image(img)
+
+
+func _blur_image(img: Image, radius: int) -> Image:
+	## Separable box blur on premultiplied color so the mist edge fades instead of stepping.
+	var current := img
+	for _axis in range(2):
+		var horizontal := _axis == 0
+		var w := current.get_width()
+		var h := current.get_height()
+		var out := Image.create(w, h, false, Image.FORMAT_RGBA8)
+		for y in range(h):
+			for x in range(w):
+				var sr := 0.0
+				var sg := 0.0
+				var sb := 0.0
+				var sa := 0.0
+				var n := 0
+				for k in range(-radius, radius + 1):
+					var xx: int = x + (k if horizontal else 0)
+					var yy: int = y + (0 if horizontal else k)
+					xx = clampi(xx, 0, w - 1)
+					yy = clampi(yy, 0, h - 1)
+					var c := current.get_pixel(xx, yy)
+					sr += c.r * c.a
+					sg += c.g * c.a
+					sb += c.b * c.a
+					sa += c.a
+					n += 1
+				var a := sa / float(n)
+				if a < 0.004:
+					out.set_pixel(x, y, Color(0, 0, 0, 0))
+				else:
+					out.set_pixel(x, y, Color(sr / sa, sg / sa, sb / sa, a))
+		current = out
+	return current
 
 
 func _ensure_impact_mark() -> Node2D:
