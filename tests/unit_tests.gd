@@ -1678,13 +1678,13 @@ func _test_convict_support_arm() -> void:
 	var ar_sh: Vector2 = p.firing_upper.position if p.firing_upper else p._shoulder_local()
 	var wing: Vector2 = ar_elbow - ar_sh
 	_ok(
-		"convict_ar_elbow_back",
-		wing.y > 2.0 and wing.dot(Vector2.from_angle(PI)) < -2.0,
+		"convict_ar_elbow_under_grip",
+		wing.y > 4.0 and wing.dot(Vector2.from_angle(PI)) > 2.0,
 		"elbow=%s shoulder=%s grip=%s wing=%s" % [ar_elbow, ar_sh, ar_grip, wing]
 	)
 	_ok(
 		"convict_ar_chicken_wing",
-		absf(angle_difference(wing.angle(), 0.50)) < 0.55,
+		absf(angle_difference(wing.angle(), PI - 0.70)) < 0.45,
 		"ang=%s" % wing.angle()
 	)
 	_ok(

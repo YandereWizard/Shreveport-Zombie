@@ -74,9 +74,8 @@ const SEG_FOREARM_Z := 2
 const RIFLE_POCKET_IN := 0.0
 ## Bore sits at the mouth. A bigger lift puts the gun through the face.
 const RIFLE_CHEEK_LIFT := 7.0
-## Upper arm: down and only slightly back, so the elbow sits at the ribs
-## instead of a horizontal stick out past the shirt.
-const RIFLE_WING_RAD := 0.95
+## Upper arm: about 40° down and forward, elbow under the grip at the chest.
+const RIFLE_WING_RAD := 0.70
 const LONG_GUN_SUPPORT_FRAC := 0.60
 const ARM_UPPER_PATH := "res://assets/sprites/survivors/caleb_arm_upper.png"
 const ARM_FOREARM_PATH := "res://assets/sprites/survivors/caleb_arm_forearm.png"
@@ -240,13 +239,13 @@ static func palm_local(aim_angle: float, scale: float, weapon_id: String = "") -
 
 
 static func rifle_firing_elbow(shoulder: Vector2, aim_angle: float, palm_scale: float) -> Vector2:
-	## Upper arm leaves the shoulder down and only slightly back.
-	var back := Vector2.from_angle(aim_angle + PI)
-	var wing := back.rotated(RIFLE_WING_RAD)
+	## Toward the muzzle and down, so the elbow sits under the grip at the
+	## chest instead of a tattooed arm hanging out behind the shirt.
+	var forward := Vector2.from_angle(aim_angle)
+	var wing := forward.rotated(-RIFLE_WING_RAD)
 	if wing.y < 0.0:
-		wing = back.rotated(-RIFLE_WING_RAD)
-	## Long enough to reach the ribs, short enough to stay at the torso line.
-	return shoulder + wing * SEG_UPPER_PX * maxf(palm_scale, 0.001) * 0.62
+		wing = forward.rotated(RIFLE_WING_RAD)
+	return shoulder + wing * SEG_UPPER_PX * maxf(palm_scale, 0.001) * 0.78
 
 
 static func rifle_support_elbow(shoulder: Vector2, hand: Vector2, aim_angle: float, drop: float, tucked: bool = true) -> Vector2:
@@ -256,10 +255,12 @@ static func rifle_support_elbow(shoulder: Vector2, hand: Vector2, aim_angle: flo
 	if not tucked:
 		## Reload: forearm reaches the hand on the mag well.
 		return shoulder.lerp(hand, 0.42) + down * maxf(drop, 0.0)
-	## Aim: elbow sits just behind the receiver, level with the handguard,
-	## so the forearm stays behind the gun instead of hanging under the barrel.
-	var elbow := shoulder.lerp(hand, 0.28)
-	return Vector2(elbow.x, hand.y) + down * 4.0
+	## Aim: forearm climbs ~42° from under the chest to the handguard.
+	## `drop` is 8× actor scale (the reload sag), so reach stays on the body.
+	var back := Vector2.from_angle(aim_angle + PI)
+	var reach := 2.0 * maxf(drop, 1.0)
+	var climb := 0.73
+	return hand + back * cos(climb) * reach + down * sin(climb) * reach
 
 
 static func reload_hand(facing_left: bool, scale: float, shoulder: Vector2 = Vector2.ZERO, weapon_id: String = "") -> Vector2:

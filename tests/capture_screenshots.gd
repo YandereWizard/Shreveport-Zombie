@@ -109,7 +109,13 @@ func _capture_owner_grip_review() -> void:
 		["assault_rifle", "idle", "", 0.0],
 		["assault_rifle", "aim", "", 0.0],
 		["assault_rifle", "fire", "fire", 0.0],
-		["assault_rifle", "walk", "walk", 0.0],
+		["assault_rifle", "walk", "walk", 0.0, 2],
+		["assault_rifle", "walk_f0", "walk", 0.0, 0],
+		["assault_rifle", "walk_f1", "walk", 0.0, 1],
+		["assault_rifle", "walk_f2", "walk", 0.0, 2],
+		["assault_rifle", "walk_f3", "walk", 0.0, 3],
+		["assault_rifle", "walk_f4", "walk", 0.0, 4],
+		["assault_rifle", "walk_f5", "walk", 0.0, 5],
 		["assault_rifle", "reload_mag_out", "reload", 0.32],
 		["assault_rifle", "reload_mag_in", "reload", 0.62],
 		["assault_rifle", "reload_slide_rack", "reload", 0.88],
@@ -117,7 +123,13 @@ func _capture_owner_grip_review() -> void:
 		["shotgun", "idle", "", 0.0],
 		["shotgun", "aim", "", 0.0],
 		["shotgun", "fire", "fire", 0.0],
-		["shotgun", "walk", "walk", 0.0],
+		["shotgun", "walk", "walk", 0.0, 2],
+		["shotgun", "walk_f0", "walk", 0.0, 0],
+		["shotgun", "walk_f1", "walk", 0.0, 1],
+		["shotgun", "walk_f2", "walk", 0.0, 2],
+		["shotgun", "walk_f3", "walk", 0.0, 3],
+		["shotgun", "walk_f4", "walk", 0.0, 4],
+		["shotgun", "walk_f5", "walk", 0.0, 5],
 		["shotgun", "reload_mag_out", "reload", 0.32],
 		["shotgun", "reload_mag_in", "reload", 0.62],
 		["shotgun", "reload_slide_rack", "reload", 0.88],
@@ -130,7 +142,8 @@ func _capture_owner_grip_review() -> void:
 		["crossbow", "aim", "", 0.0],
 	]
 	for row in shots:
-		await _owner_grip_pose(player, cam, str(row[0]), str(row[2]), float(row[3]))
+		var walk_frame := int(row[4]) if row.size() > 4 else -1
+		await _owner_grip_pose(player, cam, str(row[0]), str(row[2]), float(row[3]), walk_frame)
 		await get_tree().process_frame
 		await _save_shot("convict_grip_%s_%s.png" % [str(row[0]), str(row[1])])
 		await _save_hand_crop(player, "convict_grip_%s_%s_hands.png" % [str(row[0]), str(row[1])])
@@ -195,7 +208,7 @@ func _save_hand_crop(player: Node, filename: String) -> void:
 	print("saved ", dest, " ", crop.get_width(), "x", crop.get_height())
 
 
-func _owner_grip_pose(player: Node, cam: Camera2D, weapon_id: String, mode: String, reload_progress: float) -> void:
+func _owner_grip_pose(player: Node, cam: Camera2D, weapon_id: String, mode: String, reload_progress: float, walk_frame: int = -1) -> void:
 	GameState.unlock_weapon(weapon_id)
 	GameState.equip_weapon(int(player.peer_id), weapon_id)
 	player.abort_reload()
@@ -224,7 +237,7 @@ func _owner_grip_pose(player: Node, cam: Camera2D, weapon_id: String, mode: Stri
 			player.anim_sm.notify_reload()
 	elif mode == "walk":
 		player.velocity = Vector2(-70.0, 0.0)
-		player.walk_frame = 2.2
+		player.walk_frame = float(walk_frame if walk_frame >= 0 else 2) + 0.2
 		if player.anim_sm:
 			player.anim_sm.moving = true
 			player.anim_sm.set_moving(true)
@@ -232,6 +245,11 @@ func _owner_grip_pose(player: Node, cam: Camera2D, weapon_id: String, mode: Stri
 		player._sync_weapon_category()
 	player._update_anim(0.016)
 	player._orient_weapon()
+	if mode == "walk" and walk_frame >= 0 and player.sprite and player.sprite.sprite_frames:
+		var nwalk: int = player.sprite.sprite_frames.get_frame_count(player.sprite.animation)
+		if nwalk > 0:
+			player.sprite.frame = walk_frame % nwalk
+		player._orient_weapon()
 	_lock_pose_camera(cam, player)
 	await get_tree().process_frame
 

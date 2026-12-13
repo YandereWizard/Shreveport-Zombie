@@ -1655,19 +1655,20 @@ func _apply_segmented_arms(aim_ang: float, show: bool) -> void:
 	var forearm_tex := SurvivorAnimationLibrary.arm_segment_texture("forearm")
 	var trigger_tex := load(WeaponGrip.HAND_TRIGGER_PATH) as Texture2D
 	var support_tex := load(WeaponGrip.HAND_SUPPORT_PATH) as Texture2D
-	var fire_wrist := fire_elbow.lerp(fire_palm, 0.90)
-	var support_wrist := support_elbow.lerp(support_palm, 0.90 if reloading else 0.86)
+	var fire_wrist := fire_elbow.lerp(fire_palm, 0.92)
+	var support_wrist := support_elbow.lerp(support_palm, 0.90)
 	_seat_arm_bone(firing_upper, upper_tex, fire_shoulder, fire_elbow, WeaponGrip.SEG_UPPER_PIVOT, WeaponGrip.SEG_UPPER_Z, WeaponGrip.SEG_UPPER_PX)
 	_seat_arm_bone(firing_forearm, forearm_tex, fire_elbow, fire_wrist, WeaponGrip.SEG_FOREARM_PIVOT, WeaponGrip.SEG_FOREARM_Z, WeaponGrip.SEG_FOREARM_PX)
-	## Rear arm and rear hand sit behind the gun. The support fist draws over it.
-	_seat_arm_bone(firing_hand, trigger_tex, fire_palm, muzzle_tip, WeaponGrip.HAND_TRIGGER_PIVOT, WeaponGrip.SEG_FOREARM_Z, 0.0, true)
-	## Off arm stays behind the torso while aiming. Reload reaches the mag well.
+	## Fist sits on the pistol grip, in front of the gun, just behind the trigger guard.
+	_seat_arm_bone(firing_hand, trigger_tex, fire_palm, muzzle_tip, WeaponGrip.HAND_TRIGGER_PIVOT, WeaponGrip.FIRING_ARM_FOREND_Z, 0.0, true)
+	## Off upper arm stays behind the torso. Reload reaches the mag well in front.
 	_seat_arm_bone(support_upper, upper_tex, support_shoulder, support_elbow, WeaponGrip.SEG_UPPER_PIVOT, WeaponGrip.SEG_UPPER_Z if reloading else -1, WeaponGrip.SEG_UPPER_PX)
 	_seat_arm_bone(support_forearm, forearm_tex, support_elbow, support_wrist, WeaponGrip.SEG_FOREARM_PIVOT, WeaponGrip.SEG_FOREARM_Z, WeaponGrip.SEG_FOREARM_PX)
-	if support_forearm and not reloading:
-		## Thin enough to stay inside the gun silhouette. The fist stays full size.
-		support_forearm.scale.y = palm_s * 0.42
-	var support_tip := muzzle_tip if reloading else support_palm + Vector2.from_angle(aim_ang) * 12.0
+	## Fingers curl up onto the handguard. Reload keeps the mag-well grip.
+	var up := Vector2.from_angle(aim_ang).rotated(-PI * 0.5)
+	if up.y > 0.0:
+		up = -up
+	var support_tip := muzzle_tip if reloading else support_palm + up * 14.0 + Vector2.from_angle(aim_ang) * 3.0
 	_seat_arm_bone(support_hand, support_tex, support_palm, support_tip, WeaponGrip.HAND_SUPPORT_PIVOT, WeaponGrip.SUPPORT_FOREND_Z, 0.0, true)
 
 
