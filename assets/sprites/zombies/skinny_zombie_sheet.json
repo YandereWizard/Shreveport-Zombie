@@ -29,7 +29,8 @@
     ]
   },
   "leg_gib": {
-    "path": "res://assets/sprites/zombies/skinny_zombie_leg_gib.png"
+    "path": "res://assets/sprites/zombies/skinny_zombie_leg_gib.png",
+    "standing_leg_px": 45
   },
   "animations": {
     "walk_left": {
