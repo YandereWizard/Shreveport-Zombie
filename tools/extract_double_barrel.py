@@ -294,7 +294,7 @@ def main() -> int:
     meta.update(
         {
             "size": [int(W), int(H)],
-            "on_screen_length": 52.0,
+            "on_screen_length": 84.0,
             "closed_path": str(CLOSED_PATH.relative_to(ROOT)),
             "reload_path": str(RELOAD_PATH.relative_to(ROOT)),
             "green_fringe_closed": {"neon": n1, "any": g1},

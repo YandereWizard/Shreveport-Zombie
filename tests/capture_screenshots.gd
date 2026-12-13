@@ -267,6 +267,15 @@ func run(args: PackedStringArray) -> void:
 		print("AGENT2 SHEETS written to ", out_dir)
 		get_tree().quit(0)
 		return
+	if "--only-double-barrel" in args:
+		await _shot_caleb_weapon("double_barrel", "caleb_holding_double_barrel.png", false)
+		await _shot_caleb_weapon("double_barrel", "caleb_firing_double_barrel.png", true)
+		await _shot_grip_pose("double_barrel", WeaponGrip.POSE_AIM, "caleb_double_barrel_grip_idle.png")
+		await _shot_grip_pose("double_barrel", WeaponGrip.POSE_RELOAD, "caleb_double_barrel_grip_reload.png")
+		await _shot_grip_pose("double_barrel", WeaponGrip.POSE_RELOAD, "caleb_reloading_double_barrel.png")
+		print("DOUBLE BARREL SHOTS written to ", out_dir)
+		get_tree().quit(0)
+		return
 	await _shot_scene("res://scenes/ui/main_menu.tscn", "01_main_menu.png")
 	Net.host_game(24601)
 	Net.set_local_character("convict")

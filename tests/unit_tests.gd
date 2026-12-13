@@ -6330,6 +6330,18 @@ func _test_double_barrel_shotgun() -> void:
 	player._sync_weapon_category()
 	_ok("db_equipped_large", player.anim_sm != null and str(player.anim_sm.weapon_category) == SurvivorAnimationLibrary.LARGE_WEAPON)
 	_ok("db_visual", player.weapon_sprite != null and player.weapon_sprite.texture == SpriteFactory.weapon_texture("double_barrel"))
+	var db_px: float = player.weapon_on_screen_length()
+	_ok(
+		"db_held_scale",
+		db_px >= SpriteFactory.DOUBLE_BARREL_ON_SCREEN_MIN
+		and db_px <= SpriteFactory.DOUBLE_BARREL_ON_SCREEN_MAX,
+		"px=%s" % db_px
+	)
+	_ok(
+		"db_longer_than_pump",
+		db_px > SpriteFactory.weapon_on_screen_length("shotgun") + 20.0,
+		"db=%s pump=%s" % [db_px, SpriteFactory.weapon_on_screen_length("shotgun")]
+	)
 	_ok("db_no_manual_reload_action", not InputMap.has_action("reload"))
 	GameState.ensure_player(int(player.peer_id)).mag = 0
 	player.reload_left = 0.0
