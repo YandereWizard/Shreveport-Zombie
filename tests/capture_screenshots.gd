@@ -4398,6 +4398,9 @@ func _grass_field_place_zombie(night: Node, type_id: String, lane: int, pos: Vec
 		z._update_anim(0.016)
 	if z.has_method("_refresh_wounded_sprite"):
 		z._refresh_wounded_sprite()
+	var nametag: Node = z.get_node_or_null("NameLabel")
+	if nametag:
+		nametag.visible = false
 	DepthSort.apply(z)
 	return z
 
@@ -4504,12 +4507,12 @@ func _shot_grass_field_wide_wave() -> void:
 	var y3: float = BarricadeSystem.section_center_y(3, float(lay.top), float(lay.section_h))
 	var y4: float = BarricadeSystem.section_center_y(4, float(lay.top), float(lay.section_h))
 	var y5: float = BarricadeSystem.section_center_y(5, float(lay.top), float(lay.section_h))
-	_grass_field_place_zombie(night, "standard", 0, Vector2(430.0, y0))
-	_grass_field_place_zombie(night, "hoodie_skinny", 1, Vector2(540.0, y1))
-	_grass_field_place_zombie(night, "zombie_dog", 2, Vector2(650.0, y2))
-	_grass_field_place_zombie(night, "standard", 3, Vector2(680.0, y3), true, false)
-	_grass_field_place_zombie(night, "standard", 4, Vector2(500.0, y4), true, true)
-	_grass_field_place_zombie(night, "fat", 5, Vector2(490.0, y5))
+	_grass_field_place_zombie(night, "standard", 0, Vector2(280.0, y0))
+	_grass_field_place_zombie(night, "hoodie_skinny", 1, Vector2(430.0, y1))
+	_grass_field_place_zombie(night, "zombie_dog", 2, Vector2(720.0, y2))
+	_grass_field_place_zombie(night, "standard", 3, Vector2(560.0, y3), true, false)
+	_grass_field_place_zombie(night, "standard", 4, Vector2(340.0, y4), true, true)
+	_grass_field_place_zombie(night, "fat", 5, Vector2(500.0, y5))
 	if player:
 		## PR #65 skinny gib — proportional jeans, planted in open grass
 		## next to the legless crawler (west of the sandbag column).
@@ -4524,7 +4527,7 @@ func _shot_grass_field_wide_wave() -> void:
 			if gspr:
 				gspr.rotation = 0.0
 			gib.set_process(false)
-	var splatter_host: Node = _grass_field_place_zombie(night, "hoodie_skinny", 2, Vector2(580.0, y2))
+	var splatter_host: Node = _grass_field_place_zombie(night, "hoodie_skinny", 1, Vector2(200.0, y1))
 	if splatter_host and splatter_host.has_method("display_standing_height"):
 		HeadshotSplatter.spawn_on(splatter_host, Vector2(8.0, -splatter_host.display_standing_height() * 0.82), Vector2(-1.0, -0.15))
 	_grass_field_apply_cam(night)
@@ -4553,9 +4556,10 @@ func _shot_grass_field_barrier() -> void:
 	var lane := 2
 	var y: float = BarricadeSystem.section_center_y(lane, float(lay.top), float(lay.section_h))
 	var player: Node = _grass_field_player(night)
-	_grass_field_pose_player(player, "pistol", Vector2(loc.defense_spawn_x() + 16.0, y))
+	_grass_field_pose_player(player, "pistol", Vector2(loc.defense_spawn_x() + 36.0, y))
+	_grass_field_hide_world_labels(night)
 	## Gameplay stop on this lane: west of the bags, never between wall and Convict.
-	var stop_x: float = BarricadeSystem.BARRICADE_X - BarricadeSystem.attack_standoff() - float(lane) * loc.wall_stagger_px
+	var stop_x: float = loc.barricade_x - BarricadeSystem.attack_standoff()
 	var z: Node = _grass_field_place_zombie(night, "standard", lane, Vector2(stop_x, y))
 	if z:
 		z.velocity = Vector2.ZERO

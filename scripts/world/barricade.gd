@@ -8,12 +8,10 @@ extends Node2D
 @export var approach_dir: float = 1.0
 @export var location_id: String = ""
 
-## Waist-high vs Convict at the same Y. Grass Field side-view only.
-const SIDE_HEIGHT_FRAC := 0.50
-## About one character across. Cap without squash so sacks stay side-on.
-const SIDE_WIDTH_FRAC := 1.12
-## Far lanes keep a little extra shrink so the line recedes in depth.
-const SIDE_FAR_SCALE := 0.86
+## Near-end 3-row height vs Convict at the south ground. Waist-to-chest.
+const SIDE_HEIGHT_FRAC := 0.56
+## Matches tools/gen_grass_field_art.py SIDE_NEAR_BAG_PX.
+const SIDE_NEAR_BAG_PX := 156.0
 const SIDE_STAGE_PATH := {
 	1: "res://assets/sprites/barricade/grass_field_side_intact.png",
 	2: "res://assets/sprites/barricade/grass_field_side_damaged.png",
@@ -108,7 +106,7 @@ func _layout_section(holder: Node2D, index: int) -> void:
 	var bh := BarricadeSystem.section_band_height(index, section_h)
 	var stagger := BarricadeSystem.section_stagger_x(index, _kit())
 	if _uses_side_stack():
-		stagger = _side_lane_stagger(index)
+		stagger = 0.0
 	holder.position = Vector2(stagger, BarricadeSystem.section_local_y(index, line_top, section_h))
 	var box: ColorRect = holder.get_node_or_null("Box")
 	if box:
@@ -166,7 +164,7 @@ func _apply_sections() -> void:
 		holder.set_meta("section_hp", hp)
 		if box:
 			box.color = BOX_COLORS.get(vis, BOX_COLORS["intact"])
-			box.visible = spr == null or spr.texture == null
+			box.visible = not _uses_side_stack() and (spr == null or spr.texture == null)
 			if box.visible:
 				var bh := BarricadeSystem.section_band_height(i, section_h)
 				box.size.y = 8.0 if vis == "destroyed" else bh - 4.0
@@ -195,19 +193,14 @@ func _uses_side_stack() -> bool:
 	return PerspectiveScale.barrier_side_view(id)
 
 
-func _side_lane_stagger(index: int) -> float:
-	## Same X as zombie stop: near lanes sit further west so each bay is
-	## its own fighting position, not one east-receding column.
-	var loc := PerspectiveScale.current_location(location_id)
-	var ws := loc.wall_stagger_px if loc else 0.0
-	return -float(index) * ws
-
-
 func _apply_section_sprite(spr: Sprite2D, index: int, stage: int) -> void:
 	if spr == null:
 		return
 	if _uses_side_stack():
-		_apply_side_stack_sprite(spr, index, stage)
+		if spr:
+			spr.visible = false
+		if index == 0:
+			_apply_continuous_wall()
 		return
 	var kit := _kit()
 	var path := BarricadeSystem.section_sprite_path(index, stage, kit)
@@ -250,51 +243,54 @@ func _apply_section_sprite(spr: Sprite2D, index: int, stage: int) -> void:
 		_ensure_ground_shadow()
 
 
-func _apply_side_stack_sprite(spr: Sprite2D, index: int, stage: int) -> void:
-	## One low sandbag wall per lane, side-on. Uniform scale keeps the sacks
-	## elongated. Left face sits on this lane's collision box so zombies press
-	## the bags from the west. Far bays sit higher (their lane ground), shrink
-	## slightly, and draw behind via Y-sort.
+func _wall_stage() -> int:
+	var worst := 1
+	for s in section_stages:
+		var st := int(s)
+		if st < worst:
+			worst = st
+	return worst
+
+
+func _apply_continuous_wall() -> void:
+	## One receding 3-row sandbag wall for the whole lane band. Section
+	## sprites stay hidden; collision boxes still break independently.
+	var spr: Sprite2D = get_node_or_null("WallSprite") as Sprite2D
+	if spr == null:
+		spr = Sprite2D.new()
+		spr.name = "WallSprite"
+		spr.centered = true
+		spr.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+		add_child(spr)
+	var stage := _wall_stage()
 	var path := str(SIDE_STAGE_PATH.get(stage, SIDE_STAGE_PATH[1]))
 	var tex: Texture2D = load(path) as Texture2D
-	var intact: Texture2D = load(str(SIDE_STAGE_PATH[1])) as Texture2D
 	spr.texture = tex
 	spr.visible = tex != null
-	spr.centered = true
 	if tex == null:
 		return
 	var tw := float(tex.get_width())
 	var th := float(tex.get_height())
-	var holder := spr.get_parent() as Node2D
-	var y := holder.global_position.y if holder else BarricadeSystem.section_center_y(index, line_top, section_h)
-	var loc := PerspectiveScale.current_location(location_id)
-	var char_s := loc.character_scale if loc else 1.0
-	var surv := loc.actor_scale_mul("survivor") if loc else 1.0
-	var convict_h := ModelScale.HUMAN_STANDING_PX * char_s * PerspectiveScale.at_y(y) * surv
-	var target_h := convict_h * SIDE_HEIGHT_FRAC * PerspectiveScale.barrier_mul(location_id)
 	var opaque := _texture_opaque_rect(tex)
-	if opaque.size.x < 2.0 or opaque.size.y < 2.0:
-		opaque = _texture_opaque_rect(intact) if intact else Rect2(0, 0, tw, th)
 	if opaque.size.x < 2.0 or opaque.size.y < 2.0:
 		opaque = Rect2(0, 0, tw, th)
 	spr.region_enabled = true
 	spr.region_rect = opaque
-	var oh := opaque.size.y
 	var ow := opaque.size.x
-	var lane_t := clampf(float(index) / maxf(1.0, float(BarricadeSystem.SECTION_COUNT - 1)), 0.0, 1.0)
-	var s := target_h / maxf(8.0, oh)
-	s *= lerpf(SIDE_FAR_SCALE, 1.0, lane_t)
-	var max_w := convict_h * SIDE_WIDTH_FRAC
-	if ow * s > max_w:
-		s = max_w / ow
+	var oh := opaque.size.y
+	var line_span := section_h * float(BarricadeSystem.SECTION_COUNT)
+	var near_y := line_top + line_span
+	var loc := PerspectiveScale.current_location(location_id)
+	var char_s := loc.character_scale if loc else 1.0
+	var surv := loc.actor_scale_mul("survivor") if loc else 1.0
+	var convict_h := ModelScale.HUMAN_STANDING_PX * char_s * PerspectiveScale.at_y(near_y) * surv
+	var target_near := convict_h * SIDE_HEIGHT_FRAC * PerspectiveScale.barrier_mul(location_id)
+	var s := target_near / maxf(8.0, SIDE_NEAR_BAG_PX)
 	spr.scale = Vector2(s, s)
-	var bh := BarricadeSystem.section_band_height(index, section_h)
-	## Region is centered. Plant the opaque bottom on this lane's south edge.
-	spr.position.y = bh * 0.5 - oh * 0.5 * s
-	## Collision box left face is -SECTION_WIDTH/2. Holder X already carries
-	## the per-lane wall_stagger so visual and hit share one west face.
+	## Opaque bottom on the south ground. Left face on the collision box.
 	spr.position.x = -BarricadeSystem.SECTION_WIDTH * 0.5 + ow * 0.5 * s
-	spr.z_index = -1 if stage <= 0 else 0
+	spr.position.y = near_y - oh * 0.5 * s
+	spr.z_index = clampi(int(round(line_top)) - 4, 1, 8)
 	spr.modulate = Color(1, 1, 1, 1)
 	spr.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 

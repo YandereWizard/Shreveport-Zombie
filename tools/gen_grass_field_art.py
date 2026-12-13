@@ -174,14 +174,31 @@ def far_plane(scene: Image.Image) -> Image.Image:
     return Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8), "RGBA")
 
 
-def _stamp_bag(rgba: np.ndarray, cx: float, cy: float, rx: float, ry: float, seed: int, dark: bool = False) -> None:
-    """Side-on burlap sandbag: stadium body, cinched left tie, painted fill.
+## Near 3-row stack height in the 1× PNG. Godot scales this to ~56% Convict.
+SIDE_NEAR_BAG_PX = 156
+SIDE_CANVAS = (200, 448)
+SIDE_SPAN_PX = 264  # matches grass_field 6×44 lane band
+## Plump sack size at the near end (1× px). 3 rows with overlap → 156.
+SIDE_BAG_W = 72
+SIDE_BAG_H = 66
+SIDE_BAG_OVX = 26
+SIDE_BAG_OVY = 21
 
-    Not an end-on oval / log-end. Long axis is horizontal so a 2–3 bag
-    wall reads as sacks lying on their sides.
-    """
+
+def _stamp_bag(
+    rgba: np.ndarray,
+    cx: float,
+    cy: float,
+    rx: float,
+    ry: float,
+    seed: int,
+    dark: bool = False,
+    dirt: bool = False,
+    tie: bool = False,
+) -> None:
+    """Painted plump burlap sack. No per-bag cartoon ring — silhouette is stroked later."""
     h, w = rgba.shape[:2]
-    pad = int(max(rx, ry) + 6)
+    pad = int(max(rx, ry) + 10)
     x0, x1 = max(0, int(cx) - pad), min(w, int(cx) + pad + 1)
     y0, y1 = max(0, int(cy) - pad), min(h, int(cy) + pad + 1)
     if x1 <= x0 or y1 <= y0:
@@ -189,135 +206,204 @@ def _stamp_bag(rgba: np.ndarray, cx: float, cy: float, rx: float, ry: float, see
     yy, xx = np.mgrid[y0:y1, x0:x1]
     x = xx.astype(np.float64) - cx
     y = yy.astype(np.float64) - cy
+    ## Superellipse: stuffed sack, not a stadium oval.
+    nx = x / max(rx, 1.0)
+    ny = y / max(ry, 1.0)
+    n = 2.45
+    sack = (np.abs(nx) ** n + np.abs(ny) ** n) <= 1.0
     t = np.clip((x + rx) / max(2.0 * rx, 1.0), 0.0, 1.0)
-    ## Gathered left end, full belly, rounded right. Stadium, not ellipse.
-    cinch = 0.48 + 0.52 * np.clip((t - 0.06) / 0.20, 0.0, 1.0)
-    belly = 1.0 + 0.10 * np.sin(np.clip(t, 0.0, 1.0) * np.pi)
-    local_ry = np.maximum(ry * cinch * belly, 2.0)
-    inner = max(rx - ry, 1.0)
-    ax = np.abs(x)
-    body = (ax <= inner) & (np.abs(y) <= local_ry)
-    dx = ax - inner
-    caps = (ax > inner) & (dx * dx + y * y <= local_ry * local_ry)
-    sack = body | caps
-    ## Outline = sack minus a 1.6px erosion.
-    erode = np.maximum(local_ry - 1.65, 0.5)
-    body_i = (ax <= inner) & (np.abs(y) <= erode)
-    caps_i = (ax > inner) & (dx * dx + y * y <= erode * erode)
-    inner_s = body_i | caps_i
-    ring = sack & (~inner_s)
 
-    n = _hash(xx, yy, seed)
-    n2 = _hash(xx // 2, yy // 2, seed + 9)
-    weave = _hash(xx // 3, yy, seed + 21)
+    palettes = (
+        (168.0, 134.0, 78.0),
+        (158.0, 122.0, 68.0),
+        (176.0, 140.0, 84.0),
+        (150.0, 118.0, 64.0),
+        (162.0, 128.0, 72.0),
+        (144.0, 112.0, 58.0),
+    )
+    br, bg, bb = palettes[seed % len(palettes)]
+    jitter = ((seed * 13) % 15) - 7
+    br += jitter
+    bg += jitter * 0.55
+    bb += jitter * 0.22
     if dark:
-        br, bg, bb = 118.0, 92.0, 52.0
-    else:
-        br, bg, bb = 168.0, 136.0, 78.0
-    light = np.clip(0.58 - 0.22 * (x / max(rx, 1.0)) - 0.55 * (y / max(ry, 1.0)), 0.0, 1.0)
-    grain = (n - 0.5) * 14.0 + (n2 - 0.5) * 8.0 + (weave - 0.5) * 6.0
-    fold = np.sin(t * 7.4 + seed * 0.2) * np.sin((y / max(ry, 1.0) + 0.15) * 3.4) * 5.0
-    r = br + 36.0 * light + grain + fold
-    g = bg + 26.0 * light + grain * 0.72 + fold * 0.4
-    b = bb + 12.0 * light + grain * 0.38
-    out_r, out_g, out_b = 28, 16, 8
+        br, bg, bb = br * 0.78, bg * 0.76, bb * 0.72
+
+    n0 = _hash(xx, yy, seed)
+    fiber_u = _hash(xx, yy // 2, seed + 21)
+    fiber_v = _hash(xx // 2, yy, seed + 44)
+    hatch_a = np.sin((x * 0.42 + y * 0.08) + seed * 0.07)
+    hatch_b = np.sin((y * 0.48 - x * 0.06) + seed * 0.11)
+    weave = (fiber_u - 0.5) * 14.0 + (fiber_v - 0.5) * 10.0 + hatch_a * 5.5 + hatch_b * 4.5
+    weave += (n0 - 0.5) * 6.0
+    fold = np.sin(t * 5.4 + seed * 0.19) * np.sin((ny + 0.15) * 2.6) * 5.0
+    ## Top-lit: sky on the upper face, contact dark on the belly.
+    light = np.clip(0.58 - 0.78 * ny - 0.10 * nx, 0.0, 1.15)
+    shade = np.clip(0.22 + 0.55 * ny + 0.08 * nx, 0.0, 1.0)
+    dirt_n = _hash(xx // 2, yy // 2, seed + 71)
+    dirt_m = dirt & (ny > 0.08) & (dirt_n > 0.48)
+    r = br + 46.0 * light - 28.0 * shade + weave + fold - np.where(dirt_m, 26.0 + 14.0 * dirt_n, 0.0)
+    g = bg + 32.0 * light - 22.0 * shade + weave * 0.72 + fold * 0.4 - np.where(dirt_m, 18.0 + 10.0 * dirt_n, 0.0)
+    b = bb + 12.0 * light - 10.0 * shade + weave * 0.32 - np.where(dirt_m, 8.0, 0.0)
 
     ch = rgba[y0:y1, x0:x1]
     ch[..., 0] = np.where(sack, np.clip(r, 0, 255).astype(np.uint8), ch[..., 0])
     ch[..., 1] = np.where(sack, np.clip(g, 0, 255).astype(np.uint8), ch[..., 1])
     ch[..., 2] = np.where(sack, np.clip(b, 0, 255).astype(np.uint8), ch[..., 2])
     ch[..., 3] = np.where(sack, 255, ch[..., 3])
-    ch[..., 0] = np.where(ring, out_r, ch[..., 0])
-    ch[..., 1] = np.where(ring, out_g, ch[..., 1])
-    ch[..., 2] = np.where(ring, out_b, ch[..., 2])
 
-    ## Twine wrap just inside the cinched left end.
-    wrap = sack & (np.abs(t - 0.16) < 0.028) & (np.abs(y) < local_ry * 0.82)
-    ch[..., 0] = np.where(wrap, 86, ch[..., 0])
-    ch[..., 1] = np.where(wrap, 64, ch[..., 1])
-    ch[..., 2] = np.where(wrap, 36, ch[..., 2])
-    ## Knot blob on the left face (zombie side).
-    kx = cx - rx * 0.96
-    kn = ((xx - kx) / max(ry * 0.38, 1.0)) ** 2 + ((yy - cy) / max(ry * 0.48, 1.0)) ** 2
-    knot = kn <= 1.0
-    knot_ring = (kn <= 1.0) & (kn >= 0.55)
-    ch[..., 0] = np.where(knot, np.clip(r - 22.0, 0, 255).astype(np.uint8), ch[..., 0])
-    ch[..., 1] = np.where(knot, np.clip(g - 18.0, 0, 255).astype(np.uint8), ch[..., 1])
-    ch[..., 2] = np.where(knot, np.clip(b - 12.0, 0, 255).astype(np.uint8), ch[..., 2])
+    ## Darker stitched seam along the top third — painted, not a stroke.
+    seam = sack & (np.abs(ny + 0.42) < 0.055) & (t > 0.12) & (t < 0.88)
+    stitch = seam & ((_hash(xx, np.zeros_like(yy), seed + 3) > 0.38) | (np.abs(ny + 0.42) < 0.02))
+    ch[..., 0] = np.where(stitch, np.clip(r - 42, 0, 255).astype(np.uint8), ch[..., 0])
+    ch[..., 1] = np.where(stitch, np.clip(g - 34, 0, 255).astype(np.uint8), ch[..., 1])
+    ch[..., 2] = np.where(stitch, np.clip(b - 18, 0, 255).astype(np.uint8), ch[..., 2])
+    ## Soft west-face AO so the wall reads as a mass, not a pile of ends.
+    ao = sack & (t < 0.16)
+    ch[..., 0] = np.where(ao, np.clip(r - 18, 0, 255).astype(np.uint8), ch[..., 0])
+    ch[..., 1] = np.where(ao, np.clip(g - 14, 0, 255).astype(np.uint8), ch[..., 1])
+    ch[..., 2] = np.where(ao, np.clip(b - 8, 0, 255).astype(np.uint8), ch[..., 2])
+
+    if not tie:
+        return
+    ## Small gathered tie on the west short end — solid knot, not a hollow ring.
+    wrap = sack & (np.abs(t - 0.10) < 0.018) & (np.abs(ny) < 0.72)
+    ch[..., 0] = np.where(wrap, np.clip(br - 48, 0, 255).astype(np.uint8), ch[..., 0])
+    ch[..., 1] = np.where(wrap, np.clip(bg - 40, 0, 255).astype(np.uint8), ch[..., 1])
+    ch[..., 2] = np.where(wrap, np.clip(bb - 22, 0, 255).astype(np.uint8), ch[..., 2])
+    kx = cx - rx * 0.92
+    knx = (xx.astype(np.float64) - kx) / max(ry * 0.22, 1.0)
+    kny = (yy.astype(np.float64) - cy) / max(ry * 0.28, 1.0)
+    knot = (knx * knx + kny * kny) <= 1.0
+    ch[..., 0] = np.where(knot, np.clip(br - 36, 0, 255).astype(np.uint8), ch[..., 0])
+    ch[..., 1] = np.where(knot, np.clip(bg - 28, 0, 255).astype(np.uint8), ch[..., 1])
+    ch[..., 2] = np.where(knot, np.clip(bb - 16, 0, 255).astype(np.uint8), ch[..., 2])
     ch[..., 3] = np.where(knot, 255, ch[..., 3])
-    ch[..., 0] = np.where(knot_ring, out_r, ch[..., 0])
-    ch[..., 1] = np.where(knot_ring, out_g, ch[..., 1])
-    ch[..., 2] = np.where(knot_ring, out_b, ch[..., 2])
-    ## Top stitch so the sack has a seam, not a smooth barrel.
-    seam = sack & (np.abs(y + local_ry * 0.42) < 1.35) & (t > 0.18) & (t < 0.92)
-    ch[..., 0] = np.where(seam, 48, ch[..., 0])
-    ch[..., 1] = np.where(seam, 30, ch[..., 1])
-    ch[..., 2] = np.where(seam, 16, ch[..., 2])
+
+
+def _stroke_silhouette(rgba: np.ndarray, radius: int = 3) -> None:
+    """One actor-weight outline around the stacked wall, not around every sack."""
+    solid = rgba[..., 3] >= 200
+    if not np.any(solid):
+        return
+    dil = solid.copy()
+    h, w = solid.shape
+    for dy in range(-radius, radius + 1):
+        for dx in range(-radius, radius + 1):
+            if dx * dx + dy * dy > radius * radius:
+                continue
+            if dx == 0 and dy == 0:
+                continue
+            y0, y1 = max(0, dy), min(h, h + dy)
+            x0, x1 = max(0, dx), min(w, w + dx)
+            sy0, sy1 = y0 - dy, y1 - dy
+            sx0, sx1 = x0 - dx, x1 - dx
+            dil[y0:y1, x0:x1] |= solid[sy0:sy1, sx0:sx1]
+    ring = dil & ~solid
+    rgba[..., 0] = np.where(ring, 42, rgba[..., 0])
+    rgba[..., 1] = np.where(ring, 28, rgba[..., 1])
+    rgba[..., 2] = np.where(ring, 16, rgba[..., 2])
+    rgba[..., 3] = np.where(ring, 255, rgba[..., 3])
 
 
 def paint_side_barrier(stage: str) -> Image.Image:
-    """One lane's low sandbag wall, camera from the side.
+    """One continuous side-view sandbag wall receding down the lane depth.
 
-    3 rows × 2–3 elongated burlap sacks. No crate, no posts, no end-on
-    ovals. Wide canvas so uniform in-game scale stays waist-high and
-    about a character across. Painted at 4× then LANCZOS.
+    3-row brickwork the whole length, near end largest, smooth falloff.
+    Contact shadow hugs the base. Painted at 3× then LANCZOS.
     """
-    ss = 4
-    out_w, out_h = 320, 148
+    ss = 3
+    out_w, out_h = SIDE_CANVAS
     w, h = out_w * ss, out_h * ss
     rgba = np.zeros((h, w, 4), dtype=np.uint8)
     rubble = stage == "rubble"
     collapsing = stage == "collapsing"
     damaged = stage == "damaged"
 
-    ## Tight contact shadow under the wall — not a detached south blob.
+    far_ground = 96.0 * ss
+    near_ground = (96.0 + float(SIDE_SPAN_PX)) * ss
+    left = 16.0 * ss
+    n_along = 4 if rubble else 12
+    n_cols = 2
+    n_rows = 1 if rubble else 3
+
+    def station_scale(t):
+        tt = np.clip(t, 0.0, 1.0)
+        return 0.56 + 0.44 * (0.22 * tt * tt + 0.78 * tt)
+
+    ## Soft contact shadow hugging the ground line under the whole wall.
     yy, xx = np.mgrid[0:h, 0:w]
-    shx = (xx.astype(np.float64) - w * 0.50) / (w * 0.42)
-    shy = (yy.astype(np.float64) - (h - 18.0 * ss)) / (10.0 * ss)
-    sh = shx * shx + shy * shy < 1.0
-    sh_a = np.clip(96.0 * (1.0 - (shx * shx + shy * shy)), 0, 96).astype(np.uint8)
+    t_line = np.clip((yy.astype(np.float64) - far_ground) / max(near_ground - far_ground, 1.0), 0.0, 1.0)
+    s_line = station_scale(t_line)
+    ground_y = far_ground + t_line * (near_ground - far_ground)
+    width_at = (float(SIDE_BAG_W * 2 - SIDE_BAG_OVX) * ss) * s_line
+    dx = (xx.astype(np.float64) - (left + width_at * 0.50)) / np.maximum(width_at * 0.55, 1.0)
+    dy = (yy.astype(np.float64) - (ground_y + 4.0 * ss * s_line)) / np.maximum(6.0 * ss * s_line, 1.0)
+    sh_d = dx * dx + dy * dy
+    sh = sh_d < 1.0
+    sh_a = np.clip(78.0 * (1.0 - sh_d), 0, 78).astype(np.uint8)
     if rubble:
-        sh_a = (sh_a.astype(np.float64) * 0.55).astype(np.uint8)
+        sh_a = (sh_a.astype(np.float64) * 0.42).astype(np.uint8)
     rgba[..., 0] = np.where(sh, 14, rgba[..., 0])
     rgba[..., 1] = np.where(sh, 9, rgba[..., 1])
     rgba[..., 2] = np.where(sh, 5, rgba[..., 2])
     rgba[..., 3] = np.where(sh, sh_a, rgba[..., 3])
 
-    def bag_center(col: int, row: int, n_cols: int) -> tuple[float, float, float, float]:
-        ## ~2.3:1 side-on sack. Two bags across ≈ one character; 3 rows stay low.
-        bw, bh = 112.0 * ss, 50.0 * ss
-        overlap_x = 48.0 * ss
-        overlap_y = 22.0 * ss
-        total_w = n_cols * bw - (n_cols - 1) * overlap_x
-        x0 = (w - total_w) * 0.5 + col * (bw - overlap_x)
-        ground = h - 22.0 * ss
-        y1 = ground - row * (bh - overlap_y)
-        y0 = y1 - bh
-        x0 += (9.0 * ss) if row % 2 else 0.0
-        return x0 + bw * 0.5, (y0 + y1) * 0.5, bw * 0.5, bh * 0.5
+    def place_bag(t: float, row: int, col: int) -> None:
+        s = station_scale(t)
+        gy = far_ground + t * (near_ground - far_ground)
+        bw = float(SIDE_BAG_W) * ss * s
+        bh = float(SIDE_BAG_H) * ss * s
+        ovx = float(SIDE_BAG_OVX) * ss * s
+        ovy = float(SIDE_BAG_OVY) * ss * s
+        brick = (0.34 * bw) if (row % 2) else 0.0
+        cx = left + brick + col * (bw - ovx) + bw * 0.5
+        cy = gy - row * (bh - ovy) - bh * 0.5
+        seed = 17 + int(round(t * 80.0)) * 13 + row * 31 + col * 11
+        _stamp_bag(
+            rgba, cx, cy, bw * 0.5, bh * 0.5, seed,
+            dark=(row == 0 and (col == 0 or t < 0.18)),
+            dirt=(row == 0),
+            tie=(col == 0 and row != 1),
+        )
 
-    def draw_bag(col: int, row: int, n_cols: int, dark: bool = False) -> None:
-        cx, cy, rx, ry = bag_center(col, row, n_cols)
-        _stamp_bag(rgba, cx, cy, rx, ry, seed=11 + col * 17 + row * 31, dark=dark)
+    for i in range(n_along):
+        t = i / float(max(n_along - 1, 1))
+        rows = n_rows
+        skip_mid = collapsing and t > 0.62
+        skip_top = (damaged and i % 5 == 2) or (collapsing and t > 0.78)
+        if skip_top:
+            rows = min(rows, 2)
+        for row in range(rows):
+            if skip_mid and row == 1:
+                continue
+            cols = n_cols
+            if rubble:
+                cols = 2
+            ## Odd rows brick-shift along depth so courses interlock.
+            t_row = t
+            if row % 2 == 1 and n_along > 1:
+                t_row = min(1.0, t + 0.5 / float(n_along))
+            for col in range(cols):
+                place_bag(t_row, row, col)
 
-    if rubble:
-        draw_bag(0, 0, 2, True)
-        cx, cy, rx, ry = bag_center(1, 0, 2)
-        _stamp_bag(rgba, cx + 8, cy + 10, rx, ry * 0.92, seed=77, dark=False)
-        return Image.fromarray(rgba, "RGBA").resize((out_w, out_h), Image.Resampling.LANCZOS)
-
-    rows = [(0, 3), (1, 2), (2, 2)]
-    if damaged:
-        rows = [(0, 3), (1, 2), (2, 1)]
     if collapsing:
-        rows = [(0, 3), (1, 2)]
-    for row, n_cols in rows:
-        for col in range(n_cols):
-            draw_bag(col, row, n_cols, dark=(col == 0 and row == 0) or (collapsing and row == 1))
-    if collapsing:
-        cx, cy, rx, ry = bag_center(1, 1, 2)
-        _stamp_bag(rgba, cx + 18, cy + 28, rx, ry * 0.88, seed=99, dark=True)
+        t = 0.86
+        s = station_scale(t)
+        gy = far_ground + t * (near_ground - far_ground)
+        _stamp_bag(
+            rgba,
+            left + float(SIDE_BAG_W) * ss * s * 1.15,
+            gy - 6.0 * ss,
+            0.42 * float(SIDE_BAG_W) * ss * s,
+            0.36 * float(SIDE_BAG_H) * ss * s,
+            seed=201,
+            dark=True,
+            dirt=True,
+            tie=True,
+        )
 
+    _stroke_silhouette(rgba, radius=3)
     return Image.fromarray(rgba, "RGBA").resize((out_w, out_h), Image.Resampling.LANCZOS)
 
 
@@ -341,7 +427,7 @@ def emit() -> dict:
         "layers": ["grass_field_far", "grass_field_ground"],
         "horizon_y": HORIZON_Y,
         "grass_y": GRASS_Y,
-        "notes": "Sandbox scaling map: dusk sky, low tree-line, back fence, turf. Side-on sandbag bays (no crate). No collision on scenery.",
+        "notes": "Sandbox scaling map: dusk sky, low tree-line, back fence, turf. One receding 3-row sandbag wall. No collision on scenery.",
     }
     (WORLD / "grass_field_art.json").write_text(json.dumps(meta, indent=2) + "\n")
     print("wrote", (WORLD / "grass_field_art.json").relative_to(ROOT))

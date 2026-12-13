@@ -58,6 +58,7 @@ func _ensure_map_depth(loc: LocationData) -> void:
 		or not loc.hide_weapon_flavor
 		or loc.hud_auto_fire_x < 900.0
 		or loc.spawn_lane_x_step < 20.0
+		or loc.barricade_x > 930.0
 	)
 	if missing_paths or missing_walk or casino_stale or residential_stale or test_lanes_stale or grass_stale:
 		_apply_map_depth_defaults(loc)
@@ -671,7 +672,7 @@ func _apply_map_depth_defaults(l: LocationData) -> void:
 			l.character_scale = 2.28
 			l.player_min_y = 388.0
 			l.player_max_y = 648.0
-			l.barricade_x = BarricadeSystem.BARRICADE_X
+			l.barricade_x = 904.0
 			l.wall_top = 388.0
 			l.wall_section_h = 44.0
 			l.camera_zoom = 1.35
@@ -680,9 +681,9 @@ func _apply_map_depth_defaults(l: LocationData) -> void:
 			## south feet above the loadout bar.
 			l.camera_center = Vector2(816.0, 415.0)
 			l.weave_amp = 36.0
-			l.spawn_jitter = Vector2(72.0, 22.0)
-			l.spawn_lane_x_step = 48.0
-			l.wall_stagger_px = 28.0
+			l.spawn_jitter = Vector2(80.0, 24.0)
+			l.spawn_lane_x_step = 56.0
+			l.wall_stagger_px = 0.0
 			l.trap_origin = Vector2(400.0, 396.0)
 			l.trap_hud_y = 52.0
 			l.hud_lift_px = 0.0
@@ -712,7 +713,7 @@ func _apply_map_depth_defaults(l: LocationData) -> void:
 			l.hide_weapon_flavor = true
 			l.shadow_strength = 1.75
 			l.hp_bar_gap_px = 3.0
-			l.hp_bar_min_world_y = 208.0
+			l.hp_bar_min_world_y = 222.0
 			l.hud_auto_fire_x = 1008.0
 			l.hud_auto_fire_y = 668.0
 			l.hide_trap_hud_at_night = true
