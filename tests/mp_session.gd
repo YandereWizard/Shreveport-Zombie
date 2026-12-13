@@ -248,6 +248,22 @@ func _run_host() -> void:
 		GameState.ensure_player(1).mag = 1
 		host_player._try_shoot()
 		_mark("host_crossbow_fire_sfx", AudioDirector.last_played_id == "gun_crossbow" or AudioDirector.fire_stream_id("crossbow") == "gun_crossbow")
+		GameState.unlock_weapon("luger_p08")
+		_mark("host_luger_catalog", Catalog.get_weapon("luger_p08") != null)
+		_mark("host_luger_equip", GameState.equip_weapon(1, "luger_p08"))
+		host_player.refresh_weapon_visual()
+		host_player._sync_weapon_category()
+		_mark("host_luger_small", host_player.anim_sm != null and str(host_player.anim_sm.weapon_category) == SurvivorAnimationLibrary.SMALL_WEAPON)
+		_mark("host_luger_semi", Catalog.get_weapon("luger_p08") != null and not Catalog.get_weapon("luger_p08").automatic)
+		host_player.fire_cooldown = 0.0
+		host_player.reload_left = 0.0
+		GameState.ensure_player(1).mag = Catalog.get_weapon("luger_p08").mag_size
+		host_player._try_shoot()
+		host_player.rpc("_rpc_shot_fx", host_player.barrel_tip_global() if host_player.has_method("barrel_tip_global") else host_player.global_position, host_player.aim_angle, "luger_p08")
+		GameState.xp_total = 20
+		var up := GameState.purchase_weapon_upgrade("luger_p08", WeaponUpgrades.PATH_ARTILLERY)
+		_mark("host_luger_upgrade", bool(up.get("ok", false)), str(up))
+		GameState._sync_full()
 		GameState.equip_weapon(1, "pistol")
 		host_player.refresh_weapon_visual()
 		GameState._sync_players()
@@ -859,6 +875,20 @@ func _run_join() -> void:
 	_mark("join_uzi_registered", Catalog.get_weapon("uzi") != null and AudioDirector.fire_stream_id("uzi") == "gun_uzi")
 	_mark("join_uzi_ranks_key", GameState._snapshot().has("weapon_upgrade_ranks"))
 	_mark("join_sees_crossbow", GameState.has_weapon("crossbow") or Catalog.get_weapon("crossbow") != null)
+	_mark("join_sees_new_weapons", saw_new or GameState.has_weapon("shotgun") or GameState.has_weapon("mp5") or GameState.has_weapon("chainsaw") or GameState.has_weapon("revolver"))
+	_mark("join_luger_catalog", Catalog.get_weapon("luger_p08") != null)
+	_mark(
+		"join_sees_luger",
+		GameState.has_weapon("luger_p08") or str(GameState.player_runtime.get(1, {}).get("weapon", "")) == "luger_p08"
+	)
+	var saw_luger_up := false
+	var up_t0 := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - up_t0 < 8000:
+		if int(GameState.weapon_upgrade_ranks("luger_p08").get(WeaponUpgrades.PATH_ARTILLERY, 0)) >= 1:
+			saw_luger_up = true
+			break
+		await get_tree().process_frame
+	_mark("join_luger_upgrade_sync", saw_luger_up, str(GameState.weapon_upgrade_ranks("luger_p08")))
 	if me:
 		_mark("client_player_on_right", me.global_position.x > BarricadeSystem.BARRICADE_X, "x=%s" % me.global_position.x)
 		var x0: float = me.global_position.x

@@ -15,6 +15,7 @@ const WEAPONS_BUS := "Weapons"
 
 const FIRE_STREAM := {
 	"pistol": "gun_pistol",
+	"luger_p08": "gun_luger",
 	"revolver": "gun_revolver",
 	"hunting_rifle": "gun_rifle",
 	"shotgun": "gun_shotgun",
@@ -28,6 +29,7 @@ const FIRE_STREAM := {
 
 const RELOAD_STREAM := {
 	"pistol": "reload_pistol",
+	"luger_p08": "reload_luger",
 	"revolver": "reload_revolver",
 	"hunting_rifle": "reload_rifle",
 	"shotgun": "reload_shotgun",
@@ -41,6 +43,7 @@ const RELOAD_STREAM := {
 ## quieter so overlapping MP5/AR voices stay under the Weapons limiter.
 const STREAM_GAIN_DB := {
 	"gun_pistol": -1.5,
+	"gun_luger": -2.0,
 	"gun_revolver": 0.0,
 	"gun_shotgun": 0.5,
 	"gun_rifle": 1.0,
@@ -51,6 +54,7 @@ const STREAM_GAIN_DB := {
 	"chainsaw_buzz": -8.0,
 	"reload": -8.0,
 	"reload_pistol": -8.0,
+	"reload_luger": -7.8,
 	"reload_revolver": -7.5,
 	"reload_shotgun": -6.5,
 	"reload_rifle": -7.0,
@@ -251,8 +255,8 @@ func stop_loop(id: String = "") -> void:
 
 func _load_streams() -> void:
 	var names := [
-		"gun_pistol", "gun_revolver", "gun_rifle", "gun_shotgun", "gun_mp5", "gun_uzi", "gun_ar", "gun_crossbow", "bat_swing",
-		"chainsaw_buzz", "reload", "reload_pistol", "reload_revolver", "reload_shotgun", "reload_rifle",
+		"gun_pistol", "gun_luger", "gun_revolver", "gun_rifle", "gun_shotgun", "gun_mp5", "gun_uzi", "gun_ar", "gun_crossbow", "bat_swing",
+		"chainsaw_buzz", "reload", "reload_pistol", "reload_luger", "reload_revolver", "reload_shotgun", "reload_rifle",
 		"reload_ar", "reload_mp5", "reload_uzi", "reload_crossbow", "groan", "groan_fat", "scream", "bang", "pager", "radio_static", "hit_body", "hit_head",
 		"headshot", "helmet_break", "vest_ricochet", "breach", "night_ambience", "reel_spin",
 		"dog_bark",
@@ -276,6 +280,9 @@ func _tone_fallback(id: String) -> AudioStreamWAV:
 		"gun_pistol", "gun_revolver":
 			hz = 90.0
 			ms = 70
+		"gun_luger":
+			hz = 125.0
+			ms = 62
 		"gun_rifle":
 			hz = 70.0
 			ms = 110
@@ -333,7 +340,7 @@ func _tone_fallback(id: String) -> AudioStreamWAV:
 		"hit_body":
 			hz = 160.0
 			ms = 50
-		"reload", "reload_pistol", "reload_revolver", "reload_shotgun", "reload_rifle", "reload_ar", "reload_mp5", "reload_uzi":
+		"reload", "reload_pistol", "reload_luger", "reload_revolver", "reload_shotgun", "reload_rifle", "reload_ar", "reload_mp5", "reload_uzi":
 			hz = 480.0
 			ms = 150
 		"reload_crossbow":

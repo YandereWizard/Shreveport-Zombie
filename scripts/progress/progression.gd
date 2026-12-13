@@ -60,8 +60,8 @@ static func save(path: String, xp_total: int, total_seconds: float, levels: Dict
 		var ranks = upgrades[wid]
 		if ranks is Dictionary:
 			var section := "upgrade.%s" % wid
-			cfg.set_value(section, "control", int(ranks.get("control", 0)))
-			cfg.set_value(section, "spray", int(ranks.get("spray", 0)))
+			for rk in ranks.keys():
+				cfg.set_value(section, str(rk), int(ranks.get(rk, 0)))
 	for weapon_id in listed_upgrades.keys():
 		var ids: Array = []
 		for u in listed_upgrades[weapon_id]:
@@ -91,10 +91,10 @@ static func load_from(path: String) -> Dictionary:
 			}
 		elif str(section).begins_with("upgrade."):
 			var wid := str(section).substr(8)
-			upgrades[wid] = {
-				"control": int(cfg.get_value(section, "control", 0)),
-				"spray": int(cfg.get_value(section, "spray", 0)),
-			}
+			var rec := {}
+			for rk in cfg.get_section_keys(section):
+				rec[str(rk)] = int(cfg.get_value(section, rk, 0))
+			upgrades[wid] = rec
 	if cfg.has_section("upgrades"):
 		for weapon_id in cfg.get_section_keys("upgrades"):
 			var raw := str(cfg.get_value("upgrades", weapon_id, ""))

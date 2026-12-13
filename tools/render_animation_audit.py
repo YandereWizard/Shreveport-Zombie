@@ -103,12 +103,14 @@ def annotate_player_grid() -> None:
         "mp5",
         "baseball_bat",
         "chainsaw",
+        "luger_p08",
     ):
         labels.append(f"{name} AIM")
         labels.append(f"{name} RELOAD" if name not in ("baseball_bat", "chainsaw") else f"{name} SWING")
     cols = 4
+    rows = max(1, (len(labels) + cols - 1) // cols)
     cell_w = img.width // cols
-    cell_h = img.height // 4
+    cell_h = img.height // rows
     fnt = font(13)
     for i, label in enumerate(labels):
         gx = (i % cols) * cell_w

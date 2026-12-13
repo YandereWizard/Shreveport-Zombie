@@ -25,6 +25,7 @@ var chainsaw_button: Button
 var uzi_ctrl_button: Button
 var uzi_spray_button: Button
 var crossbow_button: Button
+var luger_button: Button
 var auto_fire_fallback: bool = false
 var _auto_fire_button_lit: int = -1
 
@@ -78,6 +79,7 @@ func bind() -> void:
 	bat_button = _equip_btn(root, "7  BAT", "EquipBatButton", Vector2(540, 688), "baseball_bat")
 	chainsaw_button = _equip_btn(root, "8  SAW", "EquipChainsawButton", Vector2(626, 688), "chainsaw")
 	crossbow_button = _equip_btn(root, "9  XBOW", "EquipCrossbowButton", Vector2(712, 688), "crossbow")
+	luger_button = _equip_btn(root, "0  P08", "EquipLugerButton", Vector2(798, 688), "luger_p08")
 	uzi_ctrl_button = _upgrade_btn(root, "CTRL+", "UziControlButton", Vector2(24, 620), WeaponUpgrades.PATH_CONTROL)
 	uzi_spray_button = _upgrade_btn(root, "SPRAY+", "UziSprayButton", Vector2(118, 620), WeaponUpgrades.PATH_SPRAY)
 	mag_bar_bg = ColorRect.new()

@@ -202,6 +202,9 @@ def capture_screenshots() -> None:
         run([sys.executable, str(ROOT / "tools" / "render_crossbow_preview.py")], cwd=ROOT, timeout=20)
     except Exception as e:
         print("crossbow preview error", e)
+        run([sys.executable, str(ROOT / "tools" / "render_luger_p08.py")], cwd=ROOT, timeout=20)
+    except Exception as e:
+        print("luger p08 still error", e)
     try:
         from PIL import Image
 
@@ -264,6 +267,7 @@ def main() -> int:
     run([sys.executable, str(ROOT / "tools" / "gen_uzi_audio.py")], check=False)
     run([sys.executable, str(ROOT / "tools" / "extract_uzi_sprite.py")], check=False)
     run([sys.executable, str(ROOT / "tools" / "render_uzi_preview.py")], check=False)
+    run([sys.executable, str(ROOT / "tools" / "extract_luger_p08.py")], check=False)
     run([sys.executable, str(ROOT / "tools" / "gen_art.py")], check=False)
     run([sys.executable, str(ROOT / "tools" / "gen_night_art.py")], check=False)
     run([sys.executable, str(ROOT / "tools" / "gen_residential_art.py")], check=False)

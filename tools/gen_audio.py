@@ -200,6 +200,41 @@ def reload() -> list[float]:
     return out
 
 
+def luger_gun() -> list[float]:
+    """Snappy 9mm Parabellum crack — brighter and shorter than the porch pistol."""
+    rng = random.Random(41)
+    n = int(SR * 0.085)
+    s = lowpass(noise(n, 1.0, rng), 0.40)
+    out = []
+    for i, v in enumerate(s):
+        t = i / SR
+        e = math.exp(-t * 38)
+        crack = math.sin(2 * math.pi * 2450 * t) * math.exp(-t * 110)
+        whip = math.sin(2 * math.pi * 3100 * t) * math.exp(-t * 160)
+        rumble = math.sin(2 * math.pi * 108 * t) * e
+        out.append((v * 0.48 + rumble * 0.32 + crack * 0.55 + whip * 0.28) * e)
+    peak = max(1e-6, max(abs(v) for v in out))
+    return [v / peak * 0.84 for v in out]
+
+
+def luger_reload() -> list[float]:
+    """Magazine drop + insert + toggle-lock clack."""
+    out: list[float] = []
+    rng = random.Random(43)
+    events = ((720, 45), (380, 70), (1450, 35), (980, 50))
+    for hz, ms in events:
+        n = int(SR * ms / 1000)
+        for i in range(n):
+            t = i / SR
+            metal = math.sin(2 * math.pi * hz * t) * 0.32
+            click = math.sin(2 * math.pi * (hz * 1.7) * t) * math.exp(-t * 55) * 0.22
+            nse = (rng.random() * 2 - 1) * 0.12
+            out.append((metal + click + nse) * math.exp(-t * 28))
+        out.extend([0.0] * int(SR * 0.035))
+    peak = max(1e-6, max(abs(v) for v in out) if out else 1.0)
+    return [v / peak * 0.72 for v in out]
+
+
 def smg() -> list[float]:
     rng = random.Random(17)
     n = int(SR * 0.055)
@@ -367,6 +402,11 @@ def main() -> None:
         "bat_swing": bat(),
         "reload": reload(),
         "reload_crossbow": crossbow_wind(),
+        "gun_luger": luger_gun(),
+        "chainsaw_buzz": chainsaw_buzz(),
+        "bat_swing": bat(),
+        "reload": reload(),
+        "reload_luger": luger_reload(),
         "groan": groan(6),
         "groan_fat": groan_fat(),
         "scream": scream(7),

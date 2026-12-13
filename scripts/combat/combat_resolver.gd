@@ -45,13 +45,14 @@ const HEADSHOT_HIGH_OVERKILL_THRESHOLD := 16.0
 
 ## Silent damage-over-distance: never drive HUD badges, range rings, or dimmed tracers.
 const FALLOFF_VISUAL_CUES := false
-const RANGED_WEAPON_IDS := ["pistol", "revolver", "shotgun", "assault_rifle", "hunting_rifle", "mp5", "uzi", "crossbow"]
+const RANGED_WEAPON_IDS := ["pistol", "revolver", "shotgun", "assault_rifle", "hunting_rifle", "mp5", "uzi", "crossbow", "luger_p08"]
 const MELEE_WEAPON_IDS := ["baseball_bat", "chainsaw"]
 
 ## Derived falloff when WeaponData leaves start/factor unset (tres defaults).
 ## Pistol / SMG / buckshot drop sooner; heavy rifles hold damage farther out.
 const _FALLOFF_START := {
 	"pistol": 280.0,
+	"luger_p08": 420.0,
 	"mp5": 240.0,
 	"uzi": 170.0,
 	"shotgun": 220.0,
@@ -62,6 +63,7 @@ const _FALLOFF_START := {
 }
 const _FALLOFF_MIN := {
 	"pistol": 0.48,
+	"luger_p08": 0.62,
 	"mp5": 0.42,
 	"uzi": 0.30,
 	"shotgun": 0.32,

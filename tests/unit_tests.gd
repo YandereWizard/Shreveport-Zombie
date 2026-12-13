@@ -56,6 +56,7 @@ func run(args: PackedStringArray) -> void:
 	await _test_baseball_bat_melee()
 	await _test_four_new_weapons()
 	await _test_crossbow()
+	await _test_luger_p08()
 	await _test_zombie_walk_run_pacing()
 	await _test_zombie_barricade_attack_and_death()
 	await _test_live_night_defense_melee_breaks_section()
@@ -115,6 +116,21 @@ func _image_has_no_green_fringe(img: Image) -> bool:
 			x += step
 		y += step
 	return true
+
+
+func _image_has_transparent(img: Image) -> bool:
+	if img == null:
+		return false
+	var step := maxi(1, mini(img.get_width(), img.get_height()) / 24)
+	var y := 0
+	while y < img.get_height():
+		var x := 0
+		while x < img.get_width():
+			if img.get_pixel(x, y).a < 0.08:
+				return true
+			x += step
+		y += step
+	return false
 
 
 func _test_scene_boot() -> void:
@@ -182,6 +198,8 @@ func _test_unlocks_menu() -> void:
 	_ok("unlocks_path_crank", unlocks.find_child("PathQuickCrank", true, false) != null)
 	_ok("unlocks_path_demo", unlocks.find_child("PathDemolition", true, false) != null)
 	_ok("unlocks_xp_label", unlocks.get_node_or_null("XpLabel") != null)
+	_ok("unlocks_empty_no_items", unlocks.get_node_or_null("ItemList") == null and unlocks.get_node_or_null("UnlockList") == null)
+	_ok("unlocks_has_upgrade_tree", unlocks.get_node_or_null("UpgradeTree") != null)
 	unlocks.queue_free()
 	await get_tree().process_frame
 
@@ -334,6 +352,7 @@ func _wav_file_stats(path: String) -> Dictionary:
 func _test_weapon_audio() -> void:
 	var fire_ids := {
 		"pistol": "gun_pistol",
+		"luger_p08": "gun_luger",
 		"revolver": "gun_revolver",
 		"shotgun": "gun_shotgun",
 		"assault_rifle": "gun_ar",
@@ -346,6 +365,7 @@ func _test_weapon_audio() -> void:
 	}
 	var reload_ids := {
 		"pistol": "reload_pistol",
+		"luger_p08": "reload_luger",
 		"revolver": "reload_revolver",
 		"shotgun": "reload_shotgun",
 		"assault_rifle": "reload_ar",
@@ -408,7 +428,7 @@ func _test_weapon_audio_ingame() -> void:
 	await get_tree().process_frame
 	p.reload_left = 0.0
 	p.aim_angle = PI
-	for weapon_id in ["pistol", "revolver", "shotgun", "assault_rifle", "hunting_rifle", "mp5", "uzi", "baseball_bat", "crossbow"]:
+	for weapon_id in ["pistol", "revolver", "shotgun", "assault_rifle", "hunting_rifle", "mp5", "uzi", "baseball_bat", "crossbow", "luger_p08"]:
 		GameState.unlock_weapon(weapon_id)
 		GameState.equip_weapon(int(p.peer_id), weapon_id)
 		p._sync_weapon_category()
@@ -457,7 +477,7 @@ func _test_weapon_audio_ingame() -> void:
 
 
 func _test_weapons_and_combat() -> void:
-	var ids := ["pistol", "revolver", "hunting_rifle", "shotgun", "mp5", "uzi", "assault_rifle", "baseball_bat", "chainsaw", "crossbow"]
+	var ids := ["pistol", "revolver", "hunting_rifle", "shotgun", "mp5", "uzi", "assault_rifle", "baseball_bat", "chainsaw", "crossbow", "luger_p08"]
 	for id in ids:
 		var w: WeaponData = Catalog.get_weapon(id)
 		_ok("weapon_exists:" + id, w != null)
@@ -472,6 +492,7 @@ func _test_weapons_and_combat() -> void:
 	_ok("starts_with_revolver", GameState.has_weapon("revolver"))
 	_ok("starts_with_chainsaw", GameState.has_weapon("chainsaw"))
 	_ok("starts_with_crossbow", GameState.has_weapon("crossbow"))
+	_ok("starts_with_luger_p08", GameState.has_weapon("luger_p08"))
 	_ok("not_all_unlocked_at_start", GameState.unlocked_weapons.size() == GameState.STARTER_WEAPONS.size())
 	_ok("assault_rifle_still_loot_only", not GameState.has_weapon("assault_rifle"))
 	for id in ids:
@@ -694,7 +715,7 @@ func _test_shooting_feel() -> void:
 
 
 func _test_weapon_tracers_and_silent_falloff() -> void:
-	var ranged := ["pistol", "revolver", "shotgun", "assault_rifle", "hunting_rifle", "mp5", "uzi", "crossbow"]
+	var ranged := ["pistol", "revolver", "shotgun", "assault_rifle", "hunting_rifle", "mp5", "uzi", "crossbow", "luger_p08"]
 	var melee := ["baseball_bat", "chainsaw"]
 	_ok("catalog_eight_weapons", Catalog.all_weapon_ids().size() >= 8)
 	_ok("no_falloff_visual_flag", not CombatResolver.emits_range_falloff_visuals())
@@ -2972,7 +2993,7 @@ func _test_auto_fire_and_reload() -> void:
 
 
 func _test_automatic_reload_all_weapons() -> void:
-	var firearms: Array = ["pistol", "revolver", "shotgun", "assault_rifle", "hunting_rifle", "mp5", "uzi", "crossbow"]
+	var firearms: Array = ["pistol", "revolver", "shotgun", "assault_rifle", "hunting_rifle", "mp5", "uzi", "crossbow", "luger_p08"]
 	var melee_ids: Array = ["baseball_bat", "chainsaw"]
 	GameState.reset_run_economy()
 	GameState.ensure_player(1, "convict")
@@ -7418,6 +7439,183 @@ func _test_crossbow() -> void:
 	GameState.reset_progression()
 
 	GameState.test_mode = true
+func _test_luger_p08() -> void:
+	GameState.reset_progression()
+	GameState.reset_run_economy()
+	GameState.ensure_player(1, "convict")
+	var luger: WeaponData = Catalog.base_weapon("luger_p08")
+	if luger == null:
+		luger = Catalog.get_weapon("luger_p08")
+	_ok("luger_exists", luger != null)
+	if luger == null:
+		return
+	var pistol: WeaponData = Catalog.base_weapon("pistol")
+	if pistol == null:
+		pistol = Catalog.get_weapon("pistol")
+	var revolver: WeaponData = Catalog.base_weapon("revolver")
+	if revolver == null:
+		revolver = Catalog.get_weapon("revolver")
+	_ok("luger_semi", not luger.automatic and not ShootingFeel.is_automatic(luger))
+	_ok("luger_not_melee", not luger.is_melee and CombatResolver.is_ranged_firearm(luger))
+	_ok("luger_ammo_pistol", str(luger.ammo_key) == "ammo_pistol")
+	_ok("luger_mag_eight", luger.mag_size == 8)
+	_ok("luger_damage_band", luger.damage >= 20.0 and luger.damage <= 28.0, "dmg=%s" % luger.damage)
+	_ok("luger_harder_than_pistol", pistol != null and luger.damage > pistol.damage)
+	_ok("luger_softer_than_revolver", revolver != null and luger.damage < revolver.damage)
+	_ok("luger_moderate_rpm", luger.rounds_per_minute >= 210.0 and luger.rounds_per_minute <= 280.0, "rpm=%s" % luger.rounds_per_minute)
+	_ok("luger_faster_than_pistol", pistol != null and luger.rounds_per_minute > pistol.rounds_per_minute)
+	_ok("luger_slower_than_mp5", Catalog.get_weapon("mp5") != null and luger.rounds_per_minute < Catalog.get_weapon("mp5").rounds_per_minute)
+	_ok("luger_crisp_spread", luger.spread_degrees <= 1.2 and luger.spread_degrees < pistol.spread_degrees, "spread=%s" % luger.spread_degrees)
+	_ok("luger_tighter_than_revolver", revolver != null and luger.spread_degrees < revolver.spread_degrees)
+	_ok("luger_reload_toggle", luger.reload_seconds >= 1.2 and luger.reload_seconds <= 1.6, "reload=%s" % luger.reload_seconds)
+	_ok("luger_headshot_crisp", luger.headshot_multiplier >= 2.5 and luger.headshot_multiplier > pistol.headshot_multiplier)
+	_ok("luger_not_instant_base", not CombatResolver.is_instant_headshot_weapon(luger))
+	_ok("luger_small_cat", SurvivorAnimationLibrary.category_for_weapon(luger) == SurvivorAnimationLibrary.SMALL_WEAPON)
+	_ok("luger_pref_small_idle", SurvivorAnimationLibrary.preferred_clip(SurvivorAnimationLibrary.SMALL_WEAPON, "idle") == "small_idle")
+	_ok("luger_pref_small_reload", SurvivorAnimationLibrary.preferred_clip(SurvivorAnimationLibrary.SMALL_WEAPON, "reload") == "small_reload")
+	_ok("hotkey_10_luger", Catalog.hotkey_weapon_ids().size() >= 10 and str(Catalog.hotkey_weapon_ids()[9]) == "luger_p08")
+	_ok("luger_starter", GameState.has_weapon("luger_p08"))
+	_ok("luger_lootable", GameState.weapon_in_any_loot_table("luger_p08"))
+	_ok("luger_in_grip", "luger_p08" in WeaponGrip.all_weapon_ids() and "luger_p08" in WeaponGrip.firearm_ids())
+	_ok("luger_tree_exists", WeaponUpgrades.has_tree("luger_p08"))
+
+	var tex: Texture2D = SpriteFactory.weapon_texture("luger_p08")
+	var st: Dictionary = _weapon_tex_stats(tex)
+	_ok("luger_illustrated_asset", SpriteFactory.luger_is_illustrated() and ResourceLoader.exists(SpriteFactory.LUGER_ILLUSTRATED_PATH))
+	_ok("luger_model_crisp", tex != null and tex.get_width() >= 400 and tex.get_height() >= 160 and int(st.get("colors", 0)) >= 24, str(st))
+	_ok("luger_not_procedural_toy", tex != null and not (tex.get_width() == 64 and tex.get_height() == 32), "size=%sx%s" % [tex.get_width() if tex else 0, tex.get_height() if tex else 0])
+	_ok("luger_has_metal", bool(st.get("metal", false)), str(st))
+	_ok("luger_has_wood_grip", bool(st.get("wood", false)), str(st))
+	var luger_img: Image = tex.get_image() if tex else null
+	_ok("luger_chroma_keyed", luger_img != null and _image_has_transparent(luger_img))
+	_ok("luger_zero_green_fringe", luger_img != null and _image_has_no_green_fringe(luger_img))
+	_ok(
+		"luger_on_screen_band",
+		SpriteFactory.weapon_on_screen_length("luger_p08") >= SpriteFactory.LUGER_ON_SCREEN_MIN
+		and SpriteFactory.weapon_on_screen_length("luger_p08") <= SpriteFactory.LUGER_ON_SCREEN_MAX,
+		"px=%s" % SpriteFactory.weapon_on_screen_length("luger_p08")
+	)
+	_ok("luger_barrel_ahead", SpriteFactory.weapon_barrel_length("luger_p08") >= 200.0)
+	var lspec: Dictionary = SpriteFactory.weapon_spec("luger_p08")
+	_ok("luger_points_right", float((lspec["barrel_tip"] as Vector2).x) > float(tex.get_width()) * 0.80, str(lspec))
+	_ok(
+		"luger_grip_on_walnut",
+		float((lspec["grip"] as Vector2).x) < float(tex.get_width()) * 0.40
+		and float((lspec["grip"] as Vector2).y) > float(tex.get_height()) * 0.40,
+		str(lspec)
+	)
+
+	_ok("luger_fire_stream", AudioDirector.fire_stream_id("luger_p08") == "gun_luger")
+	_ok("luger_reload_stream", AudioDirector.reload_stream_id("luger_p08") == "reload_luger")
+	_ok("luger_fire_asset", ResourceLoader.exists("res://audio/sfx/gun_luger.wav"))
+	_ok("luger_reload_asset", ResourceLoader.exists("res://audio/sfx/reload_luger.wav"))
+	AudioDirector.play_weapon("luger_p08")
+	_ok("luger_fire_triggers", AudioDirector.last_played_id == "gun_luger", "played=%s" % AudioDirector.last_played_id)
+	AudioDirector.play_reload("luger_p08")
+	_ok("luger_reload_triggers", AudioDirector.last_played_id == "reload_luger", "played=%s" % AudioDirector.last_played_id)
+
+	_ok("equip_luger", GameState.equip_weapon(1, "luger_p08"))
+	_ok("luger_mag_full", int(GameState.ensure_player(1).mag) == 8)
+	var fire := GameState.try_fire(1)
+	_ok("luger_fire", fire.get("ok", false) and fire.get("weapon") == "luger_p08", str(fire))
+	_ok("luger_ammo_eats", int(GameState.ensure_player(1).mag) == 7)
+	GameState.ensure_player(1).mag = 0
+	var rel := GameState.try_reload(1)
+	_ok("luger_reload_fills", rel.get("ok", false) and int(GameState.ensure_player(1).mag) == 8, str(rel))
+	var body := CombatResolver.apply_hit({"hp": 90.0, "helmet_hp": 0.0, "helmet_absorb": 0.85}, luger, "body")
+	var head := CombatResolver.apply_hit({"hp": 90.0, "helmet_hp": 0.0, "helmet_absorb": 0.85}, luger, "head")
+	_ok("luger_headshot_more", float(head.damage) > float(body.damage))
+	_ok("luger_headshot_uses_mult", absf(float(head.damage) - luger.damage * luger.headshot_multiplier) < 0.05)
+	_ok("luger_close_full_dmg", is_equal_approx(CombatResolver.damage_at_distance(luger, 80.0), luger.damage))
+	var luger_far := CombatResolver.damage_at_distance(luger, luger.max_range)
+	var pistol_far := CombatResolver.damage_at_distance(pistol, pistol.max_range)
+	_ok("luger_far_silent_reduced", luger_far < luger.damage * 0.70 and luger_far > luger.damage * 0.50)
+	_ok("luger_holds_farther_than_pistol", CombatResolver.damage_factor_at_distance(luger, 600.0) > CombatResolver.damage_factor_at_distance(pistol, 600.0))
+	_ok("luger_tracer_full", is_equal_approx(ShootingFeel.tracer_travel(luger), luger.max_range))
+	var close_c := ShootingFeel.tracer_color_for_shot(luger, 40.0)
+	var long_c := ShootingFeel.tracer_color_for_shot(luger, luger.max_range)
+	_ok("luger_tracer_not_dimmed", is_equal_approx(close_c.a, long_c.a) and close_c.a >= ShootingFeel.TRACER_MIN_ALPHA)
+
+	var tree: Dictionary = WeaponUpgrades.tree_for("luger_p08")
+	_ok("luger_two_paths", tree.has("paths") and (tree.paths as Dictionary).has(WeaponUpgrades.PATH_ARTILLERY) and (tree.paths as Dictionary).has(WeaponUpgrades.PATH_SNAIL))
+	var blocked := GameState.purchase_weapon_upgrade("luger_p08", WeaponUpgrades.PATH_ARTILLERY)
+	_ok("luger_upgrade_needs_xp", not blocked.get("ok", true) and str(blocked.get("reason", "")) == "xp", str(blocked))
+	GameState.xp_total = 100
+	var t1a := GameState.purchase_weapon_upgrade("luger_p08", WeaponUpgrades.PATH_ARTILLERY)
+	_ok("luger_artillery_t1", t1a.get("ok", false) and int(t1a.get("tier", 0)) == 1, str(t1a))
+	var live_a1: WeaponData = Catalog.get_weapon("luger_p08")
+	_ok("luger_artillery_tightens_spread", live_a1.spread_degrees <= 0.40, "spread=%s" % live_a1.spread_degrees)
+	_ok("luger_artillery_range", live_a1.max_range >= 1300.0)
+	_ok("luger_artillery_not_instant_yet", not CombatResolver.is_instant_headshot_weapon(live_a1))
+	var t1b := GameState.purchase_weapon_upgrade("luger_p08", WeaponUpgrades.PATH_SNAIL)
+	_ok("luger_snail_t1_crosspath", t1b.get("ok", false) and int(t1b.get("tier", 0)) == 1, str(t1b))
+	var live_cross: WeaponData = Catalog.get_weapon("luger_p08")
+	_ok("luger_snail_mag_32", live_cross.mag_size == 32)
+	_ok("luger_snail_reload_slower", live_cross.reload_seconds >= 1.9)
+	_ok("luger_crosspath_keeps_barrel", live_cross.spread_degrees <= 0.40 and live_cross.max_range >= 1300.0)
+	GameState.xp_total = 80
+	var t2a := GameState.purchase_weapon_upgrade("luger_p08", WeaponUpgrades.PATH_ARTILLERY)
+	_ok("luger_precision_t2", t2a.get("ok", false) and int(t2a.get("tier", 0)) == 2, str(t2a))
+	var live_hs: WeaponData = Catalog.get_weapon("luger_p08")
+	_ok("luger_precision_headshot", live_hs.headshot_multiplier >= 3.7 and CombatResolver.is_instant_headshot_weapon(live_hs))
+	var hs_z := {"hp": 90.0, "helmet_hp": 0.0, "helmet_absorb": 0.85}
+	var hs := CombatResolver.apply_hit(hs_z, live_hs, "head")
+	_ok("luger_precision_instant_kill", bool(hs.get("killed", false)) and bool(hs.get("instant_kill", false)), str(hs))
+	var t2b := GameState.purchase_weapon_upgrade("luger_p08", WeaponUpgrades.PATH_SNAIL)
+	_ok("luger_capstone_exclusive", not t2b.get("ok", true) and str(t2b.get("reason", "")) == "capstone_exclusive", str(t2b))
+	_ok("luger_xp_spent", GameState.xp_total == 80 - 40, "xp=%s" % GameState.xp_total)
+
+	GameState.reset_progression()
+	GameState.reset_run_economy()
+	GameState.ensure_player(1, "convict")
+	GameState.xp_total = 55
+	GameState.equip_weapon(1, "luger_p08")
+	_ok("luger_snail_t1_fresh", GameState.purchase_weapon_upgrade("luger_p08", WeaponUpgrades.PATH_SNAIL).get("ok", false))
+	_ok("luger_rapid_t2", GameState.purchase_weapon_upgrade("luger_p08", WeaponUpgrades.PATH_SNAIL).get("ok", false))
+	var live_auto: WeaponData = Catalog.get_weapon("luger_p08")
+	_ok("luger_rapid_auto", live_auto.automatic and ShootingFeel.is_automatic(live_auto))
+	_ok("luger_rapid_rpm", live_auto.rounds_per_minute >= 450.0)
+	_ok("luger_rapid_mag_stays_32", live_auto.mag_size == 32)
+	GameState.try_reload(1)
+	_ok("luger_rapid_reload_32", int(GameState.ensure_player(1).mag) == 32)
+
+	var path := ProjectSettings.globalize_path("res://test_results/luger_upgrades.cfg")
+	DirAccess.make_dir_recursive_absolute(path.get_base_dir())
+	_ok("luger_upgrades_save", GameState.save_progression(path) == OK)
+	GameState.reset_progression()
+	_ok("luger_reset_clears_ranks", int(GameState.weapon_upgrade_ranks("luger_p08").get(WeaponUpgrades.PATH_SNAIL, 1)) == 0)
+	GameState.load_progression(path)
+	_ok("luger_upgrades_load", int(GameState.weapon_upgrade_ranks("luger_p08").get(WeaponUpgrades.PATH_SNAIL, 0)) == 2)
+
+	var hud: CanvasLayer = load("res://scenes/ui/hud.tscn").instantiate()
+	add_child(hud)
+	await get_tree().process_frame
+	if hud.has_method("bind"):
+		hud.bind()
+	_ok("hud_luger_btn", hud.find_child("EquipLugerButton", true, false) != null)
+	_ok("hud_keeps_pistol_with_luger", hud.find_child("EquipPistolButton", true, false) != null)
+	if hud.has_method("equip_weapon_id"):
+		hud.equip_weapon_id("luger_p08")
+	_ok("hud_equips_luger", str(GameState.ensure_player(Net.local_id()).weapon) == "luger_p08")
+	hud.queue_free()
+	await get_tree().process_frame
+
+	GameState.reset_progression()
+	GameState.xp_total = 30
+	GameState.reset_run_economy()
+	GameState.ensure_player(1, "convict")
+	var unlocks: Node = load("res://scenes/ui/unlocks.tscn").instantiate()
+	add_child(unlocks)
+	await get_tree().process_frame
+	_ok("unlocks_tree_panel", unlocks.get_node_or_null("UpgradeTree") != null)
+	var buy: Button = unlocks.find_child("Buy_luger_p08_artillery_1", true, false)
+	_ok("unlocks_artillery_t1_btn", buy != null)
+	if buy:
+		buy.emit_signal("pressed")
+	_ok("unlocks_buys_artillery", int(GameState.weapon_upgrade_ranks("luger_p08").get(WeaponUpgrades.PATH_ARTILLERY, 0)) == 1)
+	unlocks.queue_free()
+	await get_tree().process_frame
+
 	GameState.location_id = "residential"
 	GameState.night_index = 1
 	GameState.reset_run_economy()
@@ -7435,7 +7633,7 @@ func _test_crossbow() -> void:
 		night.queue_free()
 		await get_tree().process_frame
 		return
-	_ok("select_slot_8_crossbow", player.select_loadout_slot(8) and str(player.equipped_weapon_id()) == "crossbow")
+	_ok("select_slot_9_crossbow", player.select_loadout_slot(9) and str(player.equipped_weapon_id()) == "crossbow")
 	player.refresh_weapon_visual()
 	player._sync_weapon_category()
 	_ok("crossbow_equipped_large", player.anim_sm != null and str(player.anim_sm.weapon_category) == SurvivorAnimationLibrary.LARGE_WEAPON)
@@ -7543,6 +7741,48 @@ func _test_crossbow() -> void:
 	await get_tree().process_frame
 	GameState.reset_run_economy()
 	GameState.reset_progression()
+	_ok("luger_player", player != null)
+	if player:
+		_ok("select_slot_10_luger", player.select_loadout_slot(10) and str(player.equipped_weapon_id()) == "luger_p08")
+		player.refresh_weapon_visual()
+		player._sync_weapon_category()
+		_ok("luger_equipped_small", player.anim_sm != null and str(player.anim_sm.weapon_category) == SurvivorAnimationLibrary.SMALL_WEAPON)
+		_ok("luger_visual", player.weapon_sprite != null and player.weapon_sprite.texture == SpriteFactory.weapon_texture("luger_p08"))
+		var px: float = player.weapon_on_screen_length()
+		_ok("luger_held_scale", px >= SpriteFactory.LUGER_ON_SCREEN_MIN and px <= SpriteFactory.LUGER_ON_SCREEN_MAX, "px=%s" % px)
+		player.aim_angle = 0.0
+		player._orient_weapon()
+		_ok("luger_aim_right_upright", player.weapon_sprite != null and player.weapon_sprite.scale.y > 0.0)
+		var wlive: WeaponData = Catalog.get_weapon("luger_p08")
+		GameState.ensure_player(int(player.peer_id)).mag = 0
+		player.reload_left = 0.0
+		player.idle_reload_timer = 0.0
+		AudioDirector.last_played_id = ""
+		player._maybe_auto_reload()
+		_ok("luger_empty_auto_reload", player.reload_left > 0.0 and player.is_reloading())
+		_ok("luger_reload_duration", player.reload_left > wlive.reload_seconds * 0.5, "left=%s want=%s" % [player.reload_left, wlive.reload_seconds])
+		_ok("luger_reload_sfx_ingame", AudioDirector.last_played_id == "reload_luger", "played=%s" % AudioDirector.last_played_id)
+		player._update_anim(0.016)
+		_ok(
+			"luger_reload_anim",
+			player.anim_sm != null and str(player.anim_sm.current_state()) == "reload",
+			"state=%s" % (player.anim_sm.current_state() if player.anim_sm else "none")
+		)
+		_ok("luger_no_manual_reload_action", not InputMap.has_action("reload") or InputMap.action_get_events("reload").is_empty())
+		player.abort_reload()
+		GameState.try_reload(int(player.peer_id))
+		player.reload_left = 0.0
+		player.fire_cooldown = 0.0
+		AudioDirector.last_played_id = ""
+		player.test_aim_point = Vector2(-200.0, player.global_position.y)
+		_ok("luger_live_fire", player._try_shoot())
+		_ok("luger_live_fire_sfx", AudioDirector.last_played_id == "gun_luger", "played=%s" % AudioDirector.last_played_id)
+		_ok("luger_grip_aligned", player.is_weapon_grip_aligned(), "err=%s" % player.grip_alignment_error())
+	if night:
+		night.queue_free()
+	await get_tree().process_frame
+	GameState.reset_progression()
+	GameState.reset_run_economy()
 	GameState.ensure_player(1, "convict")
 	GameState.phase = GameState.Phase.MENU
 
@@ -9990,6 +10230,7 @@ func _test_shared_weapon_groups_and_gunless_sheet() -> void:
 	var groups := {
 		"pistol": SurvivorAnimationLibrary.SMALL_WEAPON,
 		"revolver": SurvivorAnimationLibrary.SMALL_WEAPON,
+		"luger_p08": SurvivorAnimationLibrary.SMALL_WEAPON,
 		"shotgun": SurvivorAnimationLibrary.LARGE_WEAPON,
 		"assault_rifle": SurvivorAnimationLibrary.LARGE_WEAPON,
 		"hunting_rifle": SurvivorAnimationLibrary.LARGE_WEAPON,
@@ -10048,6 +10289,7 @@ func _test_shared_weapon_groups_and_gunless_sheet() -> void:
 	_ok("header_pistol_is_small", "pistol" in SurvivorAnimationLibrary.SMALL_WEAPON_IDS)
 	_ok("header_revolver_is_small", "revolver" in SurvivorAnimationLibrary.SMALL_WEAPON_IDS)
 	_ok("header_uzi_is_small", "uzi" in SurvivorAnimationLibrary.SMALL_WEAPON_IDS)
+	_ok("header_luger_is_small", "luger_p08" in SurvivorAnimationLibrary.SMALL_WEAPON_IDS)
 	_ok("header_bat_is_melee", "baseball_bat" in SurvivorAnimationLibrary.MELEE_WEAPON_IDS)
 
 	var tex: Texture2D = load("res://assets/sprites/survivors/survivor_base_sheet.png")

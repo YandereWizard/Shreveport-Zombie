@@ -112,6 +112,9 @@ static func survivor_texture(id: String) -> Texture2D:
 
 static var _weapon_cache: Dictionary = {}
 static var _fx_cache: Dictionary = {}
+static var _luger_img = null
+static var _luger_img_tried: bool = false
+static var _luger_spec_cache: Dictionary = {}
 
 ## Grip is the hand attach point in texture pixels. Barrel tip is the muzzle.
 ## `on_screen_length` is the drawn width in world pixels next to Caleb.
@@ -129,6 +132,10 @@ const UZI_ON_SCREEN_MIN := 48.0
 const UZI_ON_SCREEN_MAX := 52.0
 const REVOLVER_ON_SCREEN_MIN := 20.0
 const REVOLVER_ON_SCREEN_MAX := 22.0
+const LUGER_ON_SCREEN_MIN := 32.0
+const LUGER_ON_SCREEN_MAX := 40.0
+const LUGER_ILLUSTRATED_PATH := "res://assets/sprites/weapons/luger_p08.png"
+const LUGER_SPEC_PATH := "res://assets/sprites/weapons/luger_p08_spec.json"
 const CHAINSAW_ON_SCREEN_MIN := 36.0
 const CHAINSAW_ON_SCREEN_MAX := 40.0
 const AR_ON_SCREEN_MIN := 36.0
@@ -138,6 +145,7 @@ const CROSSBOW_ON_SCREEN_MAX := 60.0
 
 const WEAPON_SPEC := {
 	"pistol": {"size": Vector2i(56, 28), "grip": Vector2(12, 20), "barrel_tip": Vector2(54, 10), "on_screen_length": 19.0},
+	"luger_p08": {"size": Vector2i(487, 269), "grip": Vector2(94.0, 154.0), "barrel_tip": Vector2(480.0, 44.0), "on_screen_length": 36.0},
 	"hunting_rifle": {"size": Vector2i(108, 32), "grip": Vector2(22, 22), "barrel_tip": Vector2(104, 12), "on_screen_length": 41.0},
 	"revolver": {"size": Vector2i(58, 30), "grip": Vector2(10, 21), "barrel_tip": Vector2(54, 11), "on_screen_length": 21.0},
 	"shotgun": {"size": Vector2i(108, 32), "grip": Vector2(24, 22), "barrel_tip": Vector2(104, 12), "on_screen_length": 40.0},
@@ -159,10 +167,58 @@ static func weapon_spec(id: String) -> Dictionary:
 		return WEAPON_SPEC["chainsaw"]
 	if id.begins_with("crossbow"):
 		return WEAPON_SPEC["crossbow"]
+	if id == "luger_p08":
+		var illustrated := _luger_illustrated_spec()
+		if not illustrated.is_empty():
+			return illustrated
 	if WEAPON_SPEC.has(id):
 		return WEAPON_SPEC[id]
 	return WEAPON_SPEC["pistol"]
 
+
+static func luger_is_illustrated() -> bool:
+	return FileAccess.file_exists(LUGER_ILLUSTRATED_PATH) or ResourceLoader.exists(LUGER_ILLUSTRATED_PATH)
+
+
+static func _luger_illustrated_spec() -> Dictionary:
+	if not _luger_spec_cache.is_empty():
+		return _luger_spec_cache
+	if not luger_is_illustrated():
+		return {}
+	var spec: Dictionary = WEAPON_SPEC["luger_p08"].duplicate()
+	if FileAccess.file_exists(LUGER_SPEC_PATH):
+		var parsed = JSON.parse_string(FileAccess.get_file_as_string(LUGER_SPEC_PATH))
+		if parsed is Dictionary:
+			var sz = parsed.get("size", [487, 269])
+			spec["size"] = Vector2i(int(sz[0]), int(sz[1]))
+			var g = parsed.get("grip", [94.0, 154.0])
+			spec["grip"] = Vector2(float(g[0]), float(g[1]))
+			var tip = parsed.get("barrel_tip", [480.0, 44.0])
+			spec["barrel_tip"] = Vector2(float(tip[0]), float(tip[1]))
+			spec["on_screen_length"] = float(parsed.get("on_screen_length", 36.0))
+	var img := _luger_illustrated_image()
+	if img:
+		spec["size"] = Vector2i(img.get_width(), img.get_height())
+	_luger_spec_cache = spec
+	return spec
+
+
+static func _luger_illustrated_image() -> Image:
+	if _luger_img_tried:
+		return _luger_img
+	_luger_img_tried = true
+	if not luger_is_illustrated():
+		return null
+	if ResourceLoader.exists(LUGER_ILLUSTRATED_PATH):
+		var res = load(LUGER_ILLUSTRATED_PATH)
+		if res is Texture2D:
+			var from_tex: Image = (res as Texture2D).get_image()
+			if from_tex:
+				if from_tex.is_compressed():
+					from_tex.decompress()
+				_luger_img = from_tex
+				return from_tex
+	return null
 
 static func weapon_barrel_world_length(id: String) -> float:
 	return weapon_barrel_length(id) * weapon_display_scale(id)
@@ -207,6 +263,8 @@ static func weapon_drawn_size(id: String) -> Vector2:
 static func illustrated_weapon_path(id: String) -> String:
 	if id == "uzi":
 		return "res://art/weapons/uzi.png"
+	if id == "luger_p08":
+		return "res://assets/sprites/weapons/luger_p08.png"
 	if id == "crossbow" or id.begins_with("crossbow"):
 		return "res://assets/sprites/weapons/%s.png" % id
 	return ""
@@ -271,6 +329,13 @@ static func weapon_texture(id: String, buzzing: bool = false, reload_progress: f
 			_draw_hunting_rifle(img)
 		"revolver":
 			_draw_revolver(img)
+		"luger_p08":
+			var illustrated := _luger_illustrated_image()
+			if illustrated:
+				var tex_hi := ImageTexture.create_from_image(illustrated)
+				_weapon_cache[key] = tex_hi
+				return tex_hi
+			_draw_luger(img)
 		"shotgun":
 			_draw_shotgun(img)
 		"mp5":
@@ -1212,6 +1277,55 @@ static func _draw_baseball_bat(img: Image) -> void:
 	_rect(img, 71, 14, 8, 3, wood_d)
 	_rect(img, 78, 9, 3, 6, wood_d)
 	_rect(img, 79, 10, 2, 4, Color(0.22, 0.12, 0.06, 1))
+
+
+static func _draw_luger(img: Image) -> void:
+	## Toggle-lock P08: steep angled grip, slender barrel, raised knuckle.
+	var outline := Color(0.05, 0.05, 0.06, 1)
+	var steel := Color(0.28, 0.32, 0.36, 1)
+	var steel_h := Color(0.62, 0.68, 0.72, 1)
+	var steel_d := Color(0.14, 0.16, 0.18, 1)
+	var blue := Color(0.18, 0.22, 0.28, 1)
+	var grip := Color(0.38, 0.22, 0.10, 1)
+	var grip_h := Color(0.55, 0.34, 0.16, 1)
+	var grip_d := Color(0.24, 0.13, 0.06, 1)
+	# Steep walnut grip — the P08 tell, dropping away from the frame.
+	_rect(img, 2, 15, 12, 16, outline)
+	_rect(img, 3, 16, 5, 4, grip_h)
+	_rect(img, 4, 19, 7, 5, grip)
+	_rect(img, 5, 23, 8, 4, grip_d)
+	_rect(img, 6, 26, 7, 4, grip.darkened(0.12))
+	_rect(img, 4, 17, 2, 11, grip_h)
+	_rect(img, 8, 21, 1, 7, grip_d)
+	# Mag floorplate peeking from the grip heel.
+	_rect(img, 6, 30, 7, 2, steel_d)
+	# Frame / trigger guard.
+	_rect(img, 12, 12, 16, 10, outline)
+	_rect(img, 14, 18, 12, 8, outline)
+	_rect(img, 15, 19, 10, 6, Color(0.10, 0.11, 0.13, 1))
+	_rect(img, 17, 20, 6, 4, Color(0, 0, 0, 0))
+	_rect(img, 19, 19, 2, 5, steel_d)
+	# Toggle-lock knuckle — raised joint behind the barrel.
+	_rect(img, 16, 2, 16, 12, outline)
+	_rect(img, 17, 3, 14, 10, blue)
+	_rect(img, 18, 3, 12, 3, steel_h)
+	_rect(img, 20, 6, 8, 5, steel)
+	_rect(img, 22, 7, 4, 3, steel_d)
+	_rect(img, 24, 4, 3, 2, steel_h)
+	# Receiver / rear sight.
+	_rect(img, 12, 6, 8, 8, outline)
+	_rect(img, 13, 7, 6, 6, steel_d)
+	_rect(img, 14, 6, 4, 2, steel_h)
+	# Slender barrel + front sight (mass sits forward of the toggle).
+	_rect(img, 30, 7, 33, 8, outline)
+	_rect(img, 31, 8, 31, 3, steel_h)
+	_rect(img, 31, 11, 31, 3, steel_d)
+	_rect(img, 48, 8, 14, 2, steel_h)
+	_rect(img, 58, 8, 5, 5, blue)
+	_rect(img, 61, 6, 3, 3, steel_h)
+	_rect(img, 62, 9, 2, 3, Color(0.08, 0.08, 0.09, 1))
+	# Ejection port under the toggle.
+	_rect(img, 26, 10, 6, 3, Color(0.08, 0.08, 0.09, 1))
 
 
 static func _draw_pistol(img: Image) -> void:

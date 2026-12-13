@@ -14,6 +14,7 @@ signal daylight_changed(hours: int)
 signal survivor_recruited(id: String)
 signal location_changed(id: String)
 signal weapon_unlocked(id: String)
+signal weapon_upgraded(weapon_id: String, path: String, tier: int)
 signal snapshot_applied
 signal progression_changed
 signal weapon_upgrades_changed(weapon_id: String)
@@ -35,8 +36,8 @@ var test_mode: bool = false
 var rng := RandomNumberGenerator.new()
 
 var shared_inventory: Dictionary = {}
-const STARTER_WEAPONS: Array = ["pistol", "hunting_rifle", "baseball_bat", "revolver", "shotgun", "mp5", "uzi", "chainsaw", "crossbow"]
-var unlocked_weapons: Array = ["pistol", "hunting_rifle", "baseball_bat", "revolver", "shotgun", "mp5", "uzi", "chainsaw", "crossbow"]
+const STARTER_WEAPONS: Array = ["pistol", "hunting_rifle", "baseball_bat", "revolver", "shotgun", "mp5", "uzi", "chainsaw", "crossbow", "luger_p08"]
+var unlocked_weapons: Array = ["pistol", "hunting_rifle", "baseball_bat", "revolver", "shotgun", "mp5", "uzi", "chainsaw", "crossbow", "luger_p08"]
 ## Career purchases for ID-list trees (crossbow): weapon_id -> Array of upgrade ids.
 var weapon_upgrades: Dictionary = {}
 var barricades: Dictionary = {}
@@ -99,8 +100,8 @@ var current_level_key: String = ""
 var last_awarded_xp: int = 0
 var survival_by_level: Dictionary = {}
 var _survival_awarded: bool = false
-## Career weapon-tree ranks: { weapon_id: { "control": int, "spray": int } }.
-var weapon_upgrade_ranks: Dictionary = {}
+## Career weapon-tree ranks keyed by weapon id (control/spray, artillery/snail, …).
+var weapon_tree_ranks: Dictionary = {}
 
 ## Magazines are finite; reserve ammo is unlimited for now.
 const INFINITE_RESERVE := true
@@ -460,18 +461,11 @@ func equip_weapon(peer_id: int, weapon_id: String) -> bool:
 
 
 func weapon_ranks(weapon_id: String) -> Dictionary:
-	return WeaponUpgrades.normalize_ranks(weapon_upgrade_ranks.get(weapon_id, {}))
+	return WeaponUpgrades.normalize_ranks(weapon_tree_ranks.get(weapon_id, {}), weapon_id)
 
 
 func effective_weapon(weapon_id: String) -> WeaponData:
-	var base: WeaponData = Catalog.get_weapon(weapon_id)
-	if base == null:
-		return null
-	if WeaponUpgrades.has_tree(weapon_id):
-		return WeaponUpgrades.apply(base, weapon_ranks(weapon_id))
-	if WeaponUpgrades.has_listed_tree(weapon_id):
-		return WeaponUpgrades.apply(base, purchased_upgrades_for(weapon_id))
-	return base
+	return Catalog.get_weapon(weapon_id)
 
 
 func buy_weapon_upgrade(weapon_id: String, path_or_id: String) -> Dictionary:
@@ -481,7 +475,8 @@ func buy_weapon_upgrade(weapon_id: String, path_or_id: String) -> Dictionary:
 			return gate
 		var cost := int(gate.get("cost", 0))
 		xp_total = maxi(0, xp_total - cost)
-		weapon_upgrade_ranks[weapon_id] = WeaponUpgrades.apply_purchase(weapon_ranks(weapon_id), path_or_id)
+		weapon_tree_ranks[weapon_id] = WeaponUpgrades.apply_purchase(weapon_ranks(weapon_id), path_or_id)
+		weapon_upgraded.emit(weapon_id, path_or_id, int(weapon_ranks(weapon_id).get(path_or_id, 0)))
 		for pid in player_runtime.keys():
 			var p: Dictionary = player_runtime[pid]
 			if str(p.get("weapon", "")) != weapon_id:
@@ -730,7 +725,7 @@ func reset_progression() -> void:
 	current_level_key = ""
 	last_awarded_xp = 0
 	survival_by_level.clear()
-	weapon_upgrade_ranks.clear()
+	weapon_tree_ranks.clear()
 	weapon_upgrades.clear()
 	_survival_awarded = false
 	progression_changed.emit()
@@ -738,7 +733,7 @@ func reset_progression() -> void:
 
 
 func save_progression(path: String = Progression.SAVE_PATH) -> Error:
-	return Progression.save(path, xp_total, total_survival_seconds, survival_by_level, weapon_upgrade_ranks, weapon_upgrades)
+	return Progression.save(path, xp_total, total_survival_seconds, survival_by_level, weapon_tree_ranks, weapon_upgrades)
 
 
 func load_progression(path: String = Progression.SAVE_PATH) -> void:
@@ -746,9 +741,9 @@ func load_progression(path: String = Progression.SAVE_PATH) -> void:
 	xp_total = int(data.get("xp_total", 0))
 	total_survival_seconds = float(data.get("total_seconds", 0.0))
 	survival_by_level = data.get("levels", {})
-	weapon_upgrade_ranks = data.get("upgrades", {})
-	if weapon_upgrade_ranks == null:
-		weapon_upgrade_ranks = {}
+	weapon_tree_ranks = data.get("upgrades", {})
+	if weapon_tree_ranks == null:
+		weapon_tree_ranks = {}
 	weapon_upgrades = data.get("listed_upgrades", data.get("weapon_upgrades", {}))
 	if weapon_upgrades == null:
 		weapon_upgrades = {}
@@ -770,6 +765,18 @@ func purchased_upgrades_for(weapon_id: String) -> Array:
 
 func resolved_weapon(weapon_id: String) -> WeaponData:
 	return effective_weapon(weapon_id)
+
+
+func weapon_upgrade_ranks(weapon_id: String) -> Dictionary:
+	return weapon_ranks(weapon_id)
+
+
+func purchase_weapon_upgrade(weapon_id: String, path: String) -> Dictionary:
+	return buy_weapon_upgrade(weapon_id, path)
+
+
+func can_purchase_weapon_upgrade(weapon_id: String, path: String) -> Dictionary:
+	return WeaponUpgrades.can_purchase(weapon_id, path, weapon_ranks(weapon_id), xp_total, has_weapon(weapon_id))
 
 
 func select_location(id: String) -> void:
@@ -1750,7 +1757,7 @@ func _snapshot() -> Dictionary:
 		"current_level_key": current_level_key,
 		"survival_by_level": survival_by_level,
 		"last_awarded_xp": last_awarded_xp,
-		"weapon_upgrade_ranks": weapon_upgrade_ranks,
+		"weapon_upgrade_ranks": weapon_tree_ranks,
 		"weapon_upgrades": weapon_upgrades,
 		"trap_inventory": trap_inventory,
 		"placed_traps": placed_traps,
@@ -1811,9 +1818,9 @@ func _apply_snapshot(data: Dictionary) -> void:
 	current_level_key = str(data.get("current_level_key", current_level_key))
 	survival_by_level = data.get("survival_by_level", survival_by_level)
 	last_awarded_xp = int(data.get("last_awarded_xp", last_awarded_xp))
-	weapon_upgrade_ranks = data.get("weapon_upgrade_ranks", weapon_upgrade_ranks)
-	if weapon_upgrade_ranks == null:
-		weapon_upgrade_ranks = {}
+	weapon_tree_ranks = data.get("weapon_upgrade_ranks", weapon_tree_ranks)
+	if weapon_tree_ranks == null:
+		weapon_tree_ranks = {}
 	weapon_upgrades = data.get("weapon_upgrades", weapon_upgrades)
 	if weapon_upgrades == null:
 		weapon_upgrades = {}

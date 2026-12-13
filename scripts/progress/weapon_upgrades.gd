@@ -1,13 +1,13 @@
 class_name WeaponUpgrades
 extends RefCounted
 
-## Two upgrade boards live here:
-## 1) Rank trees (Uzi and later rifles): two paths, 2-1 / 1-2 crosspath cap.
-## 2) Listed trees (Crossbow): three paths, two owned max, one specialization.
+## Rank trees (Uzi, Luger, later rifles) plus listed Crossbow upgrades.
 
 const PATH_CONTROL := "control"
 const PATH_SPRAY := "spray"
-const PATHS := [PATH_CONTROL, PATH_SPRAY]
+const PATH_ARTILLERY := "artillery"
+const PATH_SNAIL := "snail"
+const PATHS := [PATH_CONTROL, PATH_SPRAY, PATH_ARTILLERY, PATH_SNAIL]
 const MAX_TIER := 2
 const CROSSPATH_CAP := 1
 
@@ -21,46 +21,60 @@ const PATH_DEMO := "demolition"
 const TREES := {
 	"uzi": {
 		"display_name": "One-Handed Uzi",
+		"flavor": "Open-bolt 9mm. Recoil Control vs Spray.",
 		"paths": {
 			PATH_CONTROL: {
+				"id": PATH_CONTROL,
 				"name": "Recoil Control",
 				"short": "CTRL",
+				"blurb": "Tame the climb.",
 				"tiers": [
-					{
-						"id": "compensator",
-						"name": "Compensator",
-						"cost": 10,
-						"blurb": "Muzzle brake tames the climb. One-handed still kicks, but the first burst stays on a torso.",
-					},
-					{
-						"id": "folding_stock",
-						"name": "Folding Stock",
-						"cost": 20,
-						"blurb": "Stock unfolds against the shoulder. Recoil almost civilized; cadence pays a tax.",
-					},
+					{"id": "compensator", "name": "Compensator", "cost": 10, "blurb": "Muzzle brake tames the climb. One-handed still kicks, but the first burst stays on a torso."},
+					{"id": "folding_stock", "name": "Folding Stock", "cost": 20, "blurb": "Stock unfolds against the shoulder. Recoil almost civilized; cadence pays a tax."},
 				],
 			},
 			PATH_SPRAY: {
+				"id": PATH_SPRAY,
 				"name": "Spray",
 				"short": "SPRAY",
+				"blurb": "Empty the stick.",
 				"tiers": [
-					{
-						"id": "extended_drum",
-						"name": "Extended Drum",
-						"cost": 10,
-						"blurb": "Stick mag swapped for a 40-round drum. Heavier, hungrier, still one hand.",
-					},
-					{
-						"id": "overclock",
-						"name": "Overclocked Bolt",
-						"cost": 20,
-						"blurb": "Open bolt running hot. The mag empties before you blink, and the muzzle walks the ceiling.",
-					},
+					{"id": "extended_drum", "name": "Extended Drum", "cost": 10, "blurb": "Stick mag swapped for a 40-round drum. Heavier, hungrier, still one hand."},
+					{"id": "overclock", "name": "Overclocked Bolt", "cost": 20, "blurb": "Open bolt running hot. The mag empties before you blink, and the muzzle walks the ceiling."},
+				],
+			},
+		},
+	},
+	"luger_p08": {
+		"weapon_id": "luger_p08",
+		"display_name": "Luger P08",
+		"flavor": "WWII German toggle-lock. Two specialist paths — pick a capstone.",
+		"paths": {
+			PATH_ARTILLERY: {
+				"id": PATH_ARTILLERY,
+				"name": "Artillery",
+				"blurb": "Long barrel, toggle-lock precision.",
+				"tiers": [
+					{"id": "artillery_barrel", "name": "Artillery Barrel", "cost": 15, "blurb": "Longer 9mm barrel. Tight cone, holds damage farther than the starter pistol."},
+					{"id": "precision_toggle", "name": "Precision Toggle", "cost": 40, "blurb": "Headshot multiplier. Clean cranial hits drop walkers the way the hunting rifle does."},
+				],
+			},
+			PATH_SNAIL: {
+				"id": PATH_SNAIL,
+				"name": "Snail Drum",
+				"blurb": "Trommelmagazin volume, then a rapid toggle.",
+				"tiers": [
+					{"id": "snail_drum", "name": "Snail-Drum Mag", "cost": 15, "blurb": "32-round snail drum. Slow toggle reload, porch-clearing magazine."},
+					{"id": "rapid_toggle", "name": "Rapid Toggle Fire", "cost": 40, "blurb": "The lock cycles as fast as you can mash. Semi becomes a snappy auto burst."},
 				],
 			},
 		},
 	},
 }
+
+
+static func trees() -> Dictionary:
+	return TREES
 
 
 static func has_tree(weapon_id: String) -> bool:
@@ -84,24 +98,9 @@ static func listed_tree_for(weapon_id: String) -> Dictionary:
 			"display_name": "Crossbow",
 			"blurb": "Line them up. Crank. Loose. Pick a branch — you cannot master every path.",
 			"paths": [
-				{
-					"id": PATH_BROADHEAD,
-					"name": "Broadhead",
-					"tag": "Pierce",
-					"upgrades": [_u("crossbow_broadhead_1"), _u("crossbow_broadhead_2")],
-				},
-				{
-					"id": PATH_CRANK,
-					"name": "Quick-Crank",
-					"tag": "Tempo / Fire",
-					"upgrades": [_u("crossbow_crank_1"), _u("crossbow_crank_2")],
-				},
-				{
-					"id": PATH_DEMO,
-					"name": "Demolition",
-					"tag": "Explosive",
-					"upgrades": [_u("crossbow_demo_1"), _u("crossbow_demo_2")],
-				},
+				{"id": PATH_BROADHEAD, "name": "Broadhead", "tag": "Pierce", "upgrades": [_u("crossbow_broadhead_1"), _u("crossbow_broadhead_2")]},
+				{"id": PATH_CRANK, "name": "Quick-Crank", "tag": "Tempo / Fire", "upgrades": [_u("crossbow_crank_1"), _u("crossbow_crank_2")]},
+				{"id": PATH_DEMO, "name": "Demolition", "tag": "Explosive", "upgrades": [_u("crossbow_demo_1"), _u("crossbow_demo_2")]},
 			],
 		}
 	return {}
@@ -117,44 +116,59 @@ static func path_ids(weapon_id: String) -> PackedStringArray:
 	return out
 
 
-static func empty_ranks() -> Dictionary:
-	return {PATH_CONTROL: 0, PATH_SPRAY: 0}
+static func empty_ranks(weapon_id: String = "") -> Dictionary:
+	if weapon_id != "" and TREES.has(weapon_id):
+		var out := {}
+		for p in TREES[weapon_id].get("paths", {}).keys():
+			out[p] = 0
+		return out
+	return {PATH_CONTROL: 0, PATH_SPRAY: 0, PATH_ARTILLERY: 0, PATH_SNAIL: 0}
 
 
-static func normalize_ranks(ranks: Dictionary) -> Dictionary:
-	var out := empty_ranks()
-	for p in PATHS:
-		out[p] = clampi(int(ranks.get(p, 0)), 0, MAX_TIER)
+static func normalize_ranks(ranks = null, weapon_id: String = "") -> Dictionary:
+	var out := empty_ranks(weapon_id)
+	if ranks is Dictionary:
+		for k in out.keys():
+			out[k] = clampi(int(ranks.get(k, 0)), 0, MAX_TIER)
 	return out
 
 
 static func path_name(weapon_id: String, path: String) -> String:
-	var tree: Dictionary = TREES.get(weapon_id, {})
-	var spec: Dictionary = tree.get("paths", {}).get(path, {})
+	var spec: Dictionary = TREES.get(weapon_id, {}).get("paths", {}).get(path, {})
 	return str(spec.get("name", path))
 
 
 static func path_short(weapon_id: String, path: String) -> String:
-	var tree: Dictionary = TREES.get(weapon_id, {})
-	var spec: Dictionary = tree.get("paths", {}).get(path, {})
+	var spec: Dictionary = TREES.get(weapon_id, {}).get("paths", {}).get(path, {})
 	return str(spec.get("short", path.to_upper()))
 
 
 static func tier_spec(weapon_id: String, path: String, tier: int) -> Dictionary:
-	var tree: Dictionary = TREES.get(weapon_id, {})
-	var tiers: Array = tree.get("paths", {}).get(path, {}).get("tiers", [])
+	var tiers: Array = TREES.get(weapon_id, {}).get("paths", {}).get(path, {}).get("tiers", [])
 	if tier < 1 or tier > tiers.size():
 		return {}
 	return tiers[tier - 1]
 
 
+static func tier_info(weapon_id: String, path: String, tier: int) -> Dictionary:
+	return tier_spec(weapon_id, path, tier)
+
+
 static func next_tier_spec(weapon_id: String, path: String, ranks: Dictionary) -> Dictionary:
-	var cur := int(normalize_ranks(ranks).get(path, 0))
+	var cur := int(normalize_ranks(ranks, weapon_id).get(path, 0))
 	return tier_spec(weapon_id, path, cur + 1)
 
 
 static func other_path(path: String) -> String:
-	return PATH_SPRAY if path == PATH_CONTROL else PATH_CONTROL
+	if path == PATH_CONTROL:
+		return PATH_SPRAY
+	if path == PATH_SPRAY:
+		return PATH_CONTROL
+	if path == PATH_ARTILLERY:
+		return PATH_SNAIL
+	if path == PATH_SNAIL:
+		return PATH_ARTILLERY
+	return PATH_SPRAY
 
 
 static func can_buy(weapon_id: String, path: String, ranks: Dictionary, xp: int) -> Dictionary:
@@ -162,7 +176,7 @@ static func can_buy(weapon_id: String, path: String, ranks: Dictionary, xp: int)
 		return {"ok": false, "reason": "unknown_weapon"}
 	if path not in PATHS or not TREES.get(weapon_id, {}).get("paths", {}).has(path):
 		return {"ok": false, "reason": "unknown_path"}
-	var n := normalize_ranks(ranks)
+	var n := normalize_ranks(ranks, weapon_id)
 	var cur: int = int(n.get(path, 0))
 	if cur >= MAX_TIER:
 		return {"ok": false, "reason": "maxed", "rank": cur}
@@ -180,14 +194,17 @@ static func can_buy(weapon_id: String, path: String, ranks: Dictionary, xp: int)
 
 static func apply_purchase(ranks: Dictionary, path: String) -> Dictionary:
 	var n := normalize_ranks(ranks)
-	n[path] = int(n.get(path, 0)) + 1
+	if n.has(path):
+		n[path] = mini(MAX_TIER, int(n.get(path, 0)) + 1)
+	else:
+		n[path] = 1
 	return n
 
 
 static func flavor_for(weapon_id: String, ranks: Dictionary, base_desc: String = "") -> String:
-	var n := normalize_ranks(ranks)
+	var n := normalize_ranks(ranks, weapon_id)
 	var bits: Array = []
-	for p in PATHS:
+	for p in path_ids(weapon_id):
 		var r: int = int(n.get(p, 0))
 		if r <= 0:
 			continue
@@ -216,9 +233,16 @@ static func _apply_ranks(base: WeaponData, ranks: Dictionary) -> WeaponData:
 	var w: WeaponData = base.duplicate()
 	if not has_tree(base.id):
 		return w
-	var n := normalize_ranks(ranks)
-	var control: int = int(n.get(PATH_CONTROL, 0))
-	var spray: int = int(n.get(PATH_SPRAY, 0))
+	var n := normalize_ranks(ranks, base.id)
+	if base.id == "uzi":
+		_apply_uzi(w, int(n.get(PATH_CONTROL, 0)), int(n.get(PATH_SPRAY, 0)))
+		w.description = flavor_for(base.id, n, base.description)
+	elif base.id == "luger_p08":
+		_apply_luger(w, int(n.get(PATH_ARTILLERY, 0)), int(n.get(PATH_SNAIL, 0)))
+	return w
+
+
+static func _apply_uzi(w: WeaponData, control: int, spray: int) -> void:
 	if control >= 1:
 		w.spread_degrees *= 0.55
 		w.recoil_degrees *= 0.65
@@ -237,8 +261,43 @@ static func _apply_ranks(base: WeaponData, ranks: Dictionary) -> WeaponData:
 		w.spread_degrees *= 1.22
 		w.mag_size = maxi(w.mag_size, 40)
 		w.muzzle_size = maxf(w.muzzle_size, 0.95)
-	w.description = flavor_for(base.id, n, base.description)
-	return w
+
+
+static func upgrade_cost(weapon_id: String, path: String, tier: int) -> int:
+	return int(tier_spec(weapon_id, path, tier).get("cost", 0))
+
+
+static func _apply_luger(w: WeaponData, artillery: int, snail: int) -> void:
+	if artillery >= 1:
+		w.spread_degrees = 0.35
+		w.max_range = 1400.0
+		w.projectile_speed = 1750.0
+		w.falloff_start = 820.0
+		w.min_damage_factor = 0.88
+		w.recoil_degrees = 1.15
+		w.muzzle_size = 1.15
+	if artillery >= 2:
+		w.headshot_multiplier = 3.8
+		w.instant_headshot = true
+	if snail >= 1:
+		w.mag_size = 32
+		w.reload_seconds = 2.05
+	if snail >= 2:
+		w.rounds_per_minute = 480.0
+		w.automatic = true
+		w.recoil_degrees = 1.35
+	if artillery >= 2:
+		w.display_name = "Luger P08 Artillery"
+		w.description = "Precision toggle. A clean headshot drops them the way a deer rifle does."
+	elif snail >= 2:
+		w.display_name = "Luger P08 Snail"
+		w.description = "Rapid toggle fire. The lock cycles as fast as you mash the trigger."
+	elif artillery >= 1 and snail >= 1:
+		w.description = "Artillery barrel plus snail drum. Long shots, long mag — pick a capstone."
+	elif artillery >= 1:
+		w.description = "Artillery barrel. The 9mm holds a tight cone past the yard."
+	elif snail >= 1:
+		w.description = "Snail-drum mag. Thirty-two in the trommel, then a slow toggle reload."
 
 
 static func all_upgrades() -> Array:
@@ -369,7 +428,7 @@ static func owned_path_count(owned: Array, weapon_id: String) -> int:
 	return seen.size()
 
 
-static func can_purchase(weapon_id: String, upgrade_id: String, owned: Array, xp: int) -> Dictionary:
+static func can_purchase_listed(weapon_id: String, upgrade_id: String, owned: Array, xp: int) -> Dictionary:
 	var u := get_upgrade(upgrade_id)
 	if u.is_empty() or str(u.get("weapon", "")) != weapon_id:
 		return {"ok": false, "reason": "unknown"}
@@ -438,3 +497,34 @@ static func _apply_effects(w: WeaponData, effects: Dictionary) -> void:
 		w.bolt_kind = str(effects["bolt_kind"])
 	if effects.has("tracer"):
 		w.tracer_color = effects["tracer"] as Color
+
+
+static func can_purchase(weapon_id: String, path_or_id: String, owned_or_ranks, xp: int, has_wpn: bool = true) -> Dictionary:
+	if owned_or_ranks is Dictionary:
+		if not has_wpn:
+			return {"ok": false, "reason": "locked_weapon"}
+		var gate := can_buy(weapon_id, path_or_id, owned_or_ranks, xp)
+		if not gate.get("ok", false):
+			var reason := str(gate.get("reason", ""))
+			if reason == "not_enough_xp":
+				gate["reason"] = "xp"
+			elif reason == "crosspath_cap":
+				gate["reason"] = "capstone_exclusive"
+			elif reason == "unknown_weapon":
+				gate["reason"] = "no_tree"
+			elif reason == "unknown_path":
+				gate["reason"] = "bad_path"
+			return gate
+		var spec = gate.get("tier", {})
+		if spec is Dictionary:
+			gate["id"] = str(spec.get("id", ""))
+			gate["name"] = str(spec.get("name", ""))
+			gate["tier"] = int(gate.get("next_rank", spec.get("tier", 1)))
+		return gate
+	var ids: Array = []
+	if owned_or_ranks is Array or owned_or_ranks is PackedStringArray:
+		for s in owned_or_ranks:
+			ids.append(str(s))
+	return can_purchase_listed(weapon_id, path_or_id, ids, xp)
+
+
