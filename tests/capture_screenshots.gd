@@ -4289,6 +4289,7 @@ func capture_paper_doll(args: PackedStringArray) -> void:
 	DirAccess.make_dir_recursive_absolute(out_dir)
 	GameState.test_mode = true
 	GameState.use_paper_doll_skinny = true
+	await _shot_paper_doll_parts_preview()
 	await _shot_paper_doll_walk_strip()
 	await _shot_paper_doll_leg_sequence()
 	await _shot_paper_doll_crawl_strip()
@@ -4326,17 +4327,31 @@ func _pd_gameplay_cam(night: Node) -> void:
 	cam.make_current()
 
 
-func _pd_close_cam(night: Node, target: Node, zoom: float = 2.35, y_off: float = -70.0) -> void:
+func _pd_close_cam(night: Node, _target: Node, _zoom: float = 2.35, _y_off: float = -70.0) -> void:
+	## Close-ups are crops of the gameplay camera. Never zoom the live cam.
+	_pd_gameplay_cam(night)
+
+
+func _pd_crop_around(img: Image, night: Node, target: Node, half_w: int = 110, half_h: int = 130) -> Image:
+	if img == null or target == null:
+		return img
 	var cam: Camera2D = night.get_node_or_null("Camera2D")
-	if cam == null or target == null:
-		return
-	cam.set_process(false)
-	cam.offset = Vector2.ZERO
-	var p: Vector2 = (target as Node2D).global_position
-	cam.position = Vector2(p.x, p.y + y_off)
-	cam.zoom = Vector2(zoom, zoom)
-	cam.enabled = true
-	cam.make_current()
+	if cam == null:
+		return img
+	var sp: Vector2 = cam.get_canvas_transform() * (target as Node2D).global_position
+	var cx := int(round(sp.x))
+	var cy := int(round(sp.y))
+	var x0 := clampi(cx - half_w, 0, img.get_width() - 1)
+	var y0 := clampi(cy - half_h, 0, img.get_height() - 1)
+	var x1 := clampi(cx + half_w, x0 + 1, img.get_width())
+	var y1 := clampi(cy + half_h, y0 + 1, img.get_height())
+	return img.get_region(Rect2i(x0, y0, x1 - x0, y1 - y0))
+
+
+func _pd_save_close(night: Node, target: Node, filename: String, half_w: int = 110, half_h: int = 130) -> void:
+	_pd_gameplay_cam(night)
+	var img := await _pd_grab()
+	_pd_save_img(_pd_crop_around(img, night, target, half_w, half_h), filename)
 
 
 func _pd_place(n: Node, x: float, y: float) -> void:
@@ -4401,6 +4416,50 @@ func _pd_stitch(frames: Array, filename: String) -> void:
 	_pd_save_img(out, filename)
 
 
+func _shot_paper_doll_parts_preview() -> void:
+	var names := [
+		"head", "torso", "arm_near", "forearm_near", "arm_far", "forearm_far",
+		"thigh_near", "shin_near", "thigh_far", "shin_far", "leg_near", "stump_hip"
+	]
+	var col_w := 52
+	var out := Image.create(col_w * names.size() + 16, 170, false, Image.FORMAT_RGBA8)
+	out.fill(Color(199.0 / 255.0, 19.0 / 255.0, 110.0 / 255.0, 1.0))
+	var x := 8
+	for n in names:
+		var tex: Texture2D = load("res://assets/sprites/zombies/paper_doll/%s.png" % n)
+		if tex:
+			var img := tex.get_image()
+			if img:
+				var y := 40 + maxi(0, 90 - img.get_height())
+				out.blit_rect(img, Rect2i(0, 0, img.get_width(), img.get_height()), Vector2i(x, y))
+		x += col_w
+	_pd_save_img(out, "paperdoll_parts_preview.png")
+
+	var pack := _pd_night()
+	var night: Node = pack["night"]
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_hide_night_chrome(night)
+	var lane := 3
+	var y: float = BarricadeSystem.section_center_y(lane)
+	var zx: float = BarricadeSystem.BARRICADE_X - 200.0
+	var player: Node = _pd_player(night)
+	var z: Node = night.spawn_test_zombie("standard", lane)
+	await get_tree().process_frame
+	_pd_place(player, BarricadeSystem.DEFENSE_SPAWN_X, y)
+	_pd_place(z, zx, y)
+	_pd_hide_bars(z)
+	_pd_gameplay_cam(night)
+	if z.get("paper_doll"):
+		z.paper_doll.set_facing_left(true)
+		z.paper_doll.play_clip("idle", true)
+		z.paper_doll._force_ground_contact()
+	await _save_shot("paperdoll_idle_gameplay.png")
+	await _pd_save_close(night, z, "paperdoll_idle_close.png", 90, 120)
+	night.queue_free()
+	await get_tree().process_frame
+
+
 func _shot_paper_doll_walk_strip() -> void:
 	var pack := _pd_night()
 	var night: Node = pack["night"]
@@ -4436,14 +4495,15 @@ func _shot_paper_doll_walk_strip() -> void:
 		_pd_hide_bars(z)
 		frames.append(await _pd_grab())
 	_pd_stitch(frames, "paperdoll_walk_cycle_strip.png")
-	## Close-up of mid-stride for silhouette/seam inspection.
+	## Close-up is a crop of the gameplay camera (no zoom tricks).
 	if z.get("paper_doll") and z.paper_doll.player:
 		z.paper_doll.player.seek(0.24, true)
 		z.paper_doll._force_ground_contact()
 	_pd_place(z, zx, y)
-	_pd_close_cam(night, z, 2.15)
 	_pd_hide_bars(z)
-	await _save_shot("paperdoll_walk_close.png")
+	_pd_gameplay_cam(night)
+	await _save_shot("paperdoll_walk_gameplay.png")
+	await _pd_save_close(night, z, "paperdoll_walk_close.png", 100, 120)
 	night.queue_free()
 	await get_tree().process_frame
 
@@ -4476,17 +4536,21 @@ func _shot_paper_doll_leg_sequence() -> void:
 		_pd_gameplay_cam(night)
 		_pd_hide_bars(z)
 	await _save_shot("paperdoll_02_leg_detaching.png")
+	await _pd_save_close(night, z, "paperdoll_02_leg_detaching_close.png", 140, 130)
 
-	for i in range(18):
+	## 3–4 frames of the gib falling and landing on the ground line.
+	var land_idx := 0
+	for i in range(48):
 		await get_tree().process_frame
 		_pd_place(z, zx, y)
 		_pd_gameplay_cam(night)
 		_pd_hide_bars(z)
+		if i in [0, 8, 18, 32] and land_idx < 4:
+			land_idx += 1
+			await _save_shot("paperdoll_gib_land_%d.png" % land_idx)
+			await _pd_save_close(night, z, "paperdoll_gib_land_%d_close.png" % land_idx, 150, 130)
 	await _save_shot("paperdoll_03_leg_tumbling.png")
-	_pd_close_cam(night, z, 2.15)
-	_pd_hide_bars(z)
-	await _save_shot("paperdoll_tumbling_close.png")
-	_pd_gameplay_cam(night)
+	await _pd_save_close(night, z, "paperdoll_tumbling_close.png", 150, 130)
 
 	for i in range(90):
 		await get_tree().process_frame
@@ -4512,7 +4576,6 @@ func _shot_paper_doll_leg_sequence() -> void:
 		z.paper_doll._apply_clip_visibility()
 	for g in get_tree().get_nodes_in_group("zombie_leg_gibs"):
 		g.ground_y = y + 2.0
-		g.global_position.x = zx + 90.0
 		if g.has_method("_rest_on_ground"):
 			g._rest_on_ground()
 	_pd_hide_bars(z)
@@ -4522,9 +4585,7 @@ func _shot_paper_doll_leg_sequence() -> void:
 		z.paper_doll._force_ground_contact()
 		z.paper_doll._apply_clip_visibility()
 	await _save_shot("paperdoll_04_leg_resting_beside_crawler.png")
-	_pd_close_cam(night, z, 2.45, -18.0)
-	_pd_hide_bars(z)
-	await _save_shot("paperdoll_crawler_close.png")
+	await _pd_save_close(night, z, "paperdoll_crawler_close.png", 160, 110)
 	_pd_gameplay_cam(night)
 
 	z.hp = 1.0
@@ -4586,6 +4647,15 @@ func _shot_paper_doll_crawl_strip() -> void:
 		_pd_hide_bars(z)
 		frames.append(await _pd_grab())
 	_pd_stitch(frames, "paperdoll_05_crawl_cycle_strip.png")
+	if z.get("paper_doll") and z.paper_doll.player:
+		z.paper_doll.player.seek(0.30, true)
+		z.paper_doll._force_ground_contact()
+		z.paper_doll._apply_clip_visibility()
+	_pd_place(z, zx, y)
+	_pd_hide_bars(z)
+	_pd_gameplay_cam(night)
+	await _save_shot("paperdoll_crawler_gameplay.png")
+	await _pd_save_close(night, z, "paperdoll_crawler_cycle_close.png", 170, 110)
 	night.queue_free()
 	await get_tree().process_frame
 

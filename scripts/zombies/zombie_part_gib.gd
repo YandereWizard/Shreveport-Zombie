@@ -196,7 +196,9 @@ func _process(delta: float) -> void:
 		velocity.y += GRAVITY * delta
 		global_position += velocity * delta
 		rotation += angular_velocity * 0.35 * delta
-		if global_position.y >= ground_y:
+		## Rest when the lowest pixel hits the lane, not when the origin
+		## (hip pivot) does — otherwise a PI/2 flat limb floats at hip height.
+		if _global_max_y() >= ground_y:
 			_rest_on_ground()
 	else:
 		velocity.x = move_toward(velocity.x, 0.0, SLIDE_FRICTION * delta)

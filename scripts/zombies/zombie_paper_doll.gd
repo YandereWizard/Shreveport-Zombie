@@ -13,9 +13,9 @@ const DETACH_MAP := {
 	"leg_near": ["ThighNear", "ShinNear"],
 	"leg_far": ["ThighFar", "ShinFar"],
 	"leg": ["ThighNear", "ShinNear"],
-	"arm_near": ["ArmNear"],
-	"arm_far": ["ArmFar"],
-	"arm": ["ArmNear"],
+	"arm_near": ["ArmNear", "ForearmNear"],
+	"arm_far": ["ArmFar", "ForearmFar"],
+	"arm": ["ArmNear", "ForearmNear"],
 	"head": ["Head"],
 }
 
@@ -31,8 +31,9 @@ var _crawl_legs_hidden: bool = false
 var _built: bool = false
 var _hip: Node2D = null
 var _stand_hip_y: float = -50.0
-var _crawl_hip_y: float = 8.0
-var _knee_y: float = 25.0
+var _crawl_hip_y: float = 6.0
+var _knee_y: float = 16.0
+var _elbow_y: float = 15.0
 
 
 static func should_use(type_id: String) -> bool:
@@ -66,13 +67,13 @@ func _force_ground_contact() -> void:
 	var crawl := _crawl_hip_y
 	match _clip:
 		"fall_down":
-			_hip.position = Vector2(lerpf(0.0, -4.0, u), lerpf(stand, crawl, u))
+			_hip.position = Vector2(lerpf(0.0, 2.0, u), lerpf(stand, crawl, u))
 		"crawl", "crawl_attack":
 			_hip.position.y = crawl
 		"crawl_death":
 			_hip.position.y = lerpf(crawl, crawl + 2.0, u)
 		"death":
-			_hip.position = Vector2(lerpf(0.0, 8.0, u), lerpf(stand, crawl, u))
+			_hip.position = Vector2(lerpf(0.0, -10.0, u), lerpf(stand, crawl, u))
 		"walk":
 			## Tiny bob; feet stay planted because sole length == -stand.
 			_hip.position.y = stand + 1.4 * sin(u * TAU)
@@ -115,7 +116,8 @@ func setup(p_host: Node) -> void:
 
 func set_world_scale(sc: float) -> void:
 	_world_scale = sc
-	var sx := -absf(sc) if not _facing_left else absf(sc)
+	## Source parts face +X (right). Facing left mirrors the whole doll.
+	var sx := -absf(sc) if _facing_left else absf(sc)
 	scale = Vector2(sx, absf(sc))
 
 
@@ -247,6 +249,9 @@ func _holders_for(part_id: String) -> Array:
 		if node == null and n.begins_with("Arm"):
 			var side2 := "Near" if n.contains("Near") else "Far"
 			node = get_node_or_null("Hip/Torso/Shoulder%s/Arm%s" % [side2, side2])
+		if node == null and n.begins_with("Forearm"):
+			var side3 := "Near" if n.contains("Near") else "Far"
+			node = get_node_or_null("Hip/Torso/Shoulder%s/Arm%s/Elbow%s/Forearm%s" % [side3, side3, side3, side3])
 		if node == null and n == "Head":
 			node = get_node_or_null("Hip/Torso/Neck/Head")
 		if node:
@@ -335,7 +340,8 @@ func _load_meta() -> void:
 	var hip_p: Variant = rest.get("hip", [0.0, -50.0])
 	if hip_p is Array and (hip_p as Array).size() >= 2:
 		_stand_hip_y = float(hip_p[1])
-	_knee_y = float(rest.get("knee", 25.0))
+	_knee_y = float(rest.get("knee", 16.0))
+	_elbow_y = float(rest.get("elbow", 15.0))
 
 
 func _part_spec(id: String) -> Dictionary:
@@ -417,6 +423,32 @@ func _make_sprite(id: String, z: int, flip_h: bool = false) -> Sprite2D:
 	return spr
 
 
+func _add_arm(torso: Node2D, side: String, z_upper: int, z_fore: int) -> void:
+	var sh := Node2D.new()
+	sh.name = "Shoulder" + side
+	sh.position = _rest_xy(
+		"shoulder_near" if side == "Near" else "shoulder_far",
+		Vector2(-6.0 if side == "Near" else 2.0, -27.0)
+	)
+	var arm := Node2D.new()
+	arm.name = "Arm" + side
+	arm.rotation = -0.35
+	var part := "arm_near" if side == "Near" else "arm_far"
+	arm.add_child(_make_sprite(part, z_upper))
+	var elbow := Node2D.new()
+	elbow.name = "Elbow" + side
+	elbow.position = Vector2(0.4 if side == "Near" else -0.3, _elbow_y)
+	var fore := Node2D.new()
+	fore.name = "Forearm" + side
+	fore.rotation = 0.18
+	var fpart := "forearm_near" if side == "Near" else "forearm_far"
+	fore.add_child(_make_sprite(fpart, z_fore))
+	elbow.add_child(fore)
+	arm.add_child(elbow)
+	sh.add_child(arm)
+	torso.add_child(sh)
+
+
 func _build_rig() -> void:
 	if _built:
 		return
@@ -430,15 +462,15 @@ func _build_rig() -> void:
 
 	var thigh_far := Node2D.new()
 	thigh_far.name = "ThighFar"
-	thigh_far.position = _rest_xy("thigh_far", Vector2(-3.5, 0.0))
-	thigh_far.rotation = 0.10
+	thigh_far.position = _rest_xy("thigh_far", Vector2(-3.0, 0.0))
+	thigh_far.rotation = 0.08
 	thigh_far.add_child(_make_sprite("thigh_far", 0))
 	var knee_far := Node2D.new()
 	knee_far.name = "KneeFar"
-	knee_far.position = Vector2(0.4, _knee_y)
+	knee_far.position = Vector2(0.3, _knee_y)
 	var shin_far := Node2D.new()
 	shin_far.name = "ShinFar"
-	shin_far.rotation = 0.08
+	shin_far.rotation = 0.06
 	shin_far.add_child(_make_sprite("shin_far", 1))
 	knee_far.add_child(shin_far)
 	thigh_far.add_child(knee_far)
@@ -446,52 +478,33 @@ func _build_rig() -> void:
 
 	var torso := Node2D.new()
 	torso.name = "Torso"
-	torso.rotation = 0.06
+	torso.rotation = -0.04
 	torso.add_child(_make_sprite("torso", 3))
 	_hip.add_child(torso)
 
 	var neck := Node2D.new()
 	neck.name = "Neck"
-	neck.position = _rest_xy("neck", Vector2(1.0, -31.0))
+	neck.position = _rest_xy("neck", Vector2(1.5, -31.0))
 	var head := Node2D.new()
 	head.name = "Head"
 	head.add_child(_make_sprite("head", 4))
 	neck.add_child(head)
 	torso.add_child(neck)
 
-	var sh_far := Node2D.new()
-	sh_far.name = "ShoulderFar"
-	sh_far.position = Vector2(-8.5, -25.0)
-	var arm_far := Node2D.new()
-	arm_far.name = "ArmFar"
-	arm_far.rotation = 0.28
-	arm_far.scale = Vector2(0.84, 1.0)
-	arm_far.add_child(_make_sprite("arm_far", 2, true))
-	sh_far.add_child(arm_far)
-	torso.add_child(sh_far)
-
-	var sh_near := Node2D.new()
-	sh_near.name = "ShoulderNear"
-	sh_near.position = Vector2(9.5, -23.0)
-	var arm_near := Node2D.new()
-	arm_near.name = "ArmNear"
-	arm_near.rotation = 0.18
-	arm_near.scale = Vector2(0.84, 1.0)
-	arm_near.add_child(_make_sprite("arm_near", 7))
-	sh_near.add_child(arm_near)
-	torso.add_child(sh_near)
+	_add_arm(torso, "Far", 2, 2)
+	_add_arm(torso, "Near", 7, 8)
 
 	var thigh_near := Node2D.new()
 	thigh_near.name = "ThighNear"
-	thigh_near.position = _rest_xy("thigh_near", Vector2(3.5, 0.0))
-	thigh_near.rotation = -0.08
+	thigh_near.position = _rest_xy("thigh_near", Vector2(3.0, 0.0))
+	thigh_near.rotation = -0.06
 	thigh_near.add_child(_make_sprite("thigh_near", 5))
 	var knee_near := Node2D.new()
 	knee_near.name = "KneeNear"
-	knee_near.position = Vector2(-0.4, _knee_y)
+	knee_near.position = Vector2(-0.3, _knee_y)
 	var shin_near := Node2D.new()
 	shin_near.name = "ShinNear"
-	shin_near.rotation = 0.16
+	shin_near.rotation = 0.10
 	shin_near.add_child(_make_sprite("shin_near", 6))
 	knee_near.add_child(shin_near)
 	thigh_near.add_child(knee_near)
@@ -499,14 +512,12 @@ func _build_rig() -> void:
 
 	var stump_n := _make_sprite("stump_hip", 2)
 	stump_n.name = "StumpNear"
-	stump_n.position = Vector2(3.5, 2.0)
-	stump_n.scale = Vector2(0.48, 0.48)
+	stump_n.position = Vector2(3.0, 1.0)
 	stump_n.visible = false
 	_hip.add_child(stump_n)
 	var stump_f := _make_sprite("stump_hip", 1)
 	stump_f.name = "StumpFar"
-	stump_f.position = Vector2(-3.5, 2.0)
-	stump_f.scale = Vector2(0.48, 0.48)
+	stump_f.position = Vector2(-3.0, 1.0)
 	stump_f.visible = false
 	_hip.add_child(stump_f)
 
@@ -586,42 +597,44 @@ func _anim_idle() -> Animation:
 	a.loop_mode = Animation.LOOP_LINEAR
 	var t := [0.0, 0.8, 1.6]
 	var y := _stand_hip_y
-	_keys(a, "Hip:position", t, [Vector2(0, y), Vector2(0, y + 0.6), Vector2(0, y)])
-	_keys(a, "Hip:rotation", t, [0.05, 0.07, 0.05])
-	_keys(a, "Hip/Torso:rotation", t, [0.08, 0.05, 0.08])
-	_keys(a, "Hip/Torso/Neck/Head:rotation", t, [0.04, -0.03, 0.04])
-	_keys(a, "Hip/ThighNear:rotation", t, [-0.08, -0.05, -0.08])
-	_keys(a, "Hip/ThighNear/KneeNear/ShinNear:rotation", t, [0.16, 0.12, 0.16])
-	_keys(a, "Hip/ThighFar:rotation", t, [0.10, 0.07, 0.10])
-	_keys(a, "Hip/ThighFar/KneeFar/ShinFar:rotation", t, [0.08, 0.12, 0.08])
-	## Limp arms hanging beside the tank, slight sway.
-	_keys(a, "Hip/Torso/ShoulderNear/ArmNear:rotation", t, [0.18, 0.24, 0.18])
-	_keys(a, "Hip/Torso/ShoulderFar/ArmFar:rotation", t, [0.28, 0.22, 0.28])
+	_keys(a, "Hip:position", t, [Vector2(0, y), Vector2(0, y + 0.5), Vector2(0, y)])
+	_keys(a, "Hip:rotation", t, [-0.04, -0.02, -0.04])
+	_keys(a, "Hip/Torso:rotation", t, [-0.04, -0.06, -0.04])
+	_keys(a, "Hip/Torso/Neck/Head:rotation", t, [0.02, -0.03, 0.02])
+	_keys(a, "Hip/ThighNear:rotation", t, [-0.06, -0.03, -0.06])
+	_keys(a, "Hip/ThighNear/KneeNear/ShinNear:rotation", t, [0.10, 0.08, 0.10])
+	_keys(a, "Hip/ThighFar:rotation", t, [0.08, 0.05, 0.08])
+	_keys(a, "Hip/ThighFar/KneeFar/ShinFar:rotation", t, [0.06, 0.10, 0.06])
+	## Slight reach forward (art faces +X; negative rot from hang).
+	_keys(a, "Hip/Torso/ShoulderNear/ArmNear:rotation", t, [-0.40, -0.48, -0.40])
+	_keys(a, "Hip/Torso/ShoulderNear/ArmNear/ElbowNear/ForearmNear:rotation", t, [0.18, 0.22, 0.18])
+	_keys(a, "Hip/Torso/ShoulderFar/ArmFar:rotation", t, [-0.28, -0.22, -0.28])
+	_keys(a, "Hip/Torso/ShoulderFar/ArmFar/ElbowFar/ForearmFar:rotation", t, [0.14, 0.18, 0.14])
 	return a
 
 
 func _anim_walk() -> Animation:
-	## Shambling loop matching the sheet: slight hunch, limp arms, small stride.
-	## Keys at 0 and length are identical so the knee never pops.
+	## Clean shamble: alternating legs, feet planted, slight torso sway,
+	## both arms reaching forward. Loop keys match so the knee never pops.
 	var a := Animation.new()
 	a.length = 0.96
 	a.loop_mode = Animation.LOOP_LINEAR
 	var t := [0.0, 0.24, 0.48, 0.72, 0.96]
 	var y := _stand_hip_y
 	_keys(a, "Hip:position", t, [
-		Vector2(0, y), Vector2(0, y + 1.4), Vector2(0, y), Vector2(0, y + 1.4), Vector2(0, y)
+		Vector2(0, y), Vector2(0, y + 1.2), Vector2(0, y), Vector2(0, y + 1.2), Vector2(0, y)
 	])
-	_keys(a, "Hip:rotation", t, [0.10, 0.14, 0.10, 0.06, 0.10])
-	_keys(a, "Hip/Torso:rotation", t, [0.14, 0.10, 0.14, 0.18, 0.14])
-	_keys(a, "Hip/Torso/Neck/Head:rotation", t, [0.06, 0.10, 0.06, 0.02, 0.06])
-	## Modest stride (sheet is a shuffle, not a march). Shins stay slightly bent.
-	_keys(a, "Hip/ThighNear:rotation", t, [-0.18, -0.32, 0.16, 0.28, -0.18])
-	_keys(a, "Hip/ThighNear/KneeNear/ShinNear:rotation", t, [0.22, 0.38, 0.14, 0.10, 0.22])
-	_keys(a, "Hip/ThighFar:rotation", t, [0.16, 0.28, -0.18, -0.32, 0.16])
-	_keys(a, "Hip/ThighFar/KneeFar/ShinFar:rotation", t, [0.14, 0.10, 0.22, 0.38, 0.14])
-	## Arms limp at the sides, opposite the legs, never a T-pose.
-	_keys(a, "Hip/Torso/ShoulderNear/ArmNear:rotation", t, [0.38, 0.16, 0.32, 0.52, 0.38])
-	_keys(a, "Hip/Torso/ShoulderFar/ArmFar:rotation", t, [0.22, 0.48, 0.30, 0.10, 0.22])
+	_keys(a, "Hip:rotation", t, [-0.06, -0.02, -0.06, -0.10, -0.06])
+	_keys(a, "Hip/Torso:rotation", t, [-0.06, -0.10, -0.06, -0.02, -0.06])
+	_keys(a, "Hip/Torso/Neck/Head:rotation", t, [0.04, 0.00, 0.04, 0.08, 0.04])
+	_keys(a, "Hip/ThighNear:rotation", t, [-0.22, -0.38, 0.14, 0.30, -0.22])
+	_keys(a, "Hip/ThighNear/KneeNear/ShinNear:rotation", t, [0.18, 0.36, 0.12, 0.08, 0.18])
+	_keys(a, "Hip/ThighFar:rotation", t, [0.14, 0.30, -0.22, -0.38, 0.14])
+	_keys(a, "Hip/ThighFar/KneeFar/ShinFar:rotation", t, [0.12, 0.08, 0.18, 0.36, 0.12])
+	_keys(a, "Hip/Torso/ShoulderNear/ArmNear:rotation", t, [-0.85, -1.15, -0.70, -0.50, -0.85])
+	_keys(a, "Hip/Torso/ShoulderNear/ArmNear/ElbowNear/ForearmNear:rotation", t, [0.22, 0.38, 0.18, 0.12, 0.22])
+	_keys(a, "Hip/Torso/ShoulderFar/ArmFar:rotation", t, [-0.55, -0.40, -0.90, -1.10, -0.55])
+	_keys(a, "Hip/Torso/ShoulderFar/ArmFar/ElbowFar/ForearmFar:rotation", t, [0.16, 0.10, 0.24, 0.36, 0.16])
 	return a
 
 
@@ -631,16 +644,17 @@ func _anim_attack() -> Animation:
 	a.loop_mode = Animation.LOOP_NONE
 	var t := [0.0, 0.10, 0.22, 0.42]
 	var y := _stand_hip_y
-	_keys(a, "Hip:position", t, [Vector2(0, y), Vector2(-2, y), Vector2(-4, y + 1.0), Vector2(0, y)])
-	_keys(a, "Hip:rotation", t, [0.05, -0.02, -0.08, 0.05])
-	_keys(a, "Hip/Torso:rotation", t, [0.08, -0.04, -0.10, 0.08])
-	_keys(a, "Hip/Torso/ShoulderNear/ArmNear:rotation", t, [0.10, -0.95, -1.25, 0.10])
-	_keys(a, "Hip/Torso/ShoulderFar/ArmFar:rotation", t, [0.22, 0.50, 0.28, 0.22])
-	_keys(a, "Hip/Torso/Neck/Head:rotation", t, [0.04, -0.12, -0.04, 0.04])
-	_keys(a, "Hip/ThighNear:rotation", t, [-0.08, -0.16, -0.10, -0.08])
-	_keys(a, "Hip/ThighNear/KneeNear/ShinNear:rotation", t, [0.16, 0.24, 0.16, 0.16])
-	_keys(a, "Hip/ThighFar:rotation", t, [0.10, 0.16, 0.10, 0.10])
-	_keys(a, "Hip/ThighFar/KneeFar/ShinFar:rotation", t, [0.08, 0.14, 0.08, 0.08])
+	_keys(a, "Hip:position", t, [Vector2(0, y), Vector2(2, y), Vector2(4, y + 1.0), Vector2(0, y)])
+	_keys(a, "Hip:rotation", t, [-0.04, -0.10, -0.16, -0.04])
+	_keys(a, "Hip/Torso:rotation", t, [-0.04, -0.12, -0.18, -0.04])
+	_keys(a, "Hip/Torso/ShoulderNear/ArmNear:rotation", t, [-0.40, -1.35, -1.65, -0.40])
+	_keys(a, "Hip/Torso/ShoulderNear/ArmNear/ElbowNear/ForearmNear:rotation", t, [0.18, 0.05, -0.10, 0.18])
+	_keys(a, "Hip/Torso/ShoulderFar/ArmFar:rotation", t, [-0.28, -0.55, -0.40, -0.28])
+	_keys(a, "Hip/Torso/Neck/Head:rotation", t, [0.02, -0.10, -0.04, 0.02])
+	_keys(a, "Hip/ThighNear:rotation", t, [-0.06, -0.14, -0.08, -0.06])
+	_keys(a, "Hip/ThighNear/KneeNear/ShinNear:rotation", t, [0.10, 0.18, 0.10, 0.10])
+	_keys(a, "Hip/ThighFar:rotation", t, [0.08, 0.14, 0.08, 0.08])
+	_keys(a, "Hip/ThighFar/KneeFar/ShinFar:rotation", t, [0.06, 0.12, 0.06, 0.06])
 	return a
 
 
@@ -651,43 +665,45 @@ func _anim_fall_down() -> Animation:
 	var t := [0.0, 0.18, 0.38, 0.62]
 	var y := _stand_hip_y
 	var c := _crawl_hip_y
-	_keys(a, "Hip:position", t, [Vector2(0, y), Vector2(-4, lerpf(y, c, 0.45)), Vector2(-6, lerpf(y, c, 0.82)), Vector2(-4, c)])
-	_keys(a, "Hip:rotation", t, [0.10, -0.55, -1.20, -1.56])
-	_keys(a, "Hip/Torso:rotation", t, [0.08, 0.04, 0.02, 0.00])
-	_keys(a, "Hip/Torso/Neck/Head:rotation", t, [0.04, -0.35, -0.70, -0.85])
-	_keys(a, "Hip/ThighNear:rotation", t, [-0.08, 0.3, 0.6, 0.2])
-	_keys(a, "Hip/ThighNear/KneeNear/ShinNear:rotation", t, [0.16, 0.4, 0.5, 0.2])
-	_keys(a, "Hip/ThighFar:rotation", t, [0.10, 0.35, 0.65, 0.25])
-	_keys(a, "Hip/ThighFar/KneeFar/ShinFar:rotation", t, [0.08, 0.3, 0.45, 0.18])
-	## Arms swing forward into the crawl reach (π from hang ≈ point toward head).
-	_keys(a, "Hip/Torso/ShoulderNear/ArmNear:rotation", t, [0.18, 1.1, 2.1, 2.95])
-	_keys(a, "Hip/Torso/ShoulderFar/ArmFar:rotation", t, [0.28, 1.2, 2.2, 3.22])
+	_keys(a, "Hip:position", t, [Vector2(0, y), Vector2(2, lerpf(y, c, 0.45)), Vector2(4, lerpf(y, c, 0.82)), Vector2(2, c)])
+	_keys(a, "Hip:rotation", t, [-0.04, 0.55, 1.15, 1.57])
+	_keys(a, "Hip/Torso:rotation", t, [-0.04, -0.02, 0.00, 0.00])
+	_keys(a, "Hip/Torso/Neck/Head:rotation", t, [0.02, -0.35, -0.70, -0.90])
+	_keys(a, "Hip/ThighNear:rotation", t, [-0.06, 0.2, 0.15, 0.05])
+	_keys(a, "Hip/ThighNear/KneeNear/ShinNear:rotation", t, [0.10, 0.3, 0.2, 0.08])
+	_keys(a, "Hip/ThighFar:rotation", t, [0.08, 0.22, 0.16, 0.06])
+	_keys(a, "Hip/ThighFar/KneeFar/ShinFar:rotation", t, [0.06, 0.25, 0.16, 0.08])
+	_keys(a, "Hip/Torso/ShoulderNear/ArmNear:rotation", t, [-0.40, 0.8, 2.2, 3.14])
+	_keys(a, "Hip/Torso/ShoulderNear/ArmNear/ElbowNear/ForearmNear:rotation", t, [0.18, 0.30, 0.45, 0.55])
+	_keys(a, "Hip/Torso/ShoulderFar/ArmFar:rotation", t, [-0.28, 0.9, 2.3, 3.00])
+	_keys(a, "Hip/Torso/ShoulderFar/ArmFar/ElbowFar/ForearmFar:rotation", t, [0.14, 0.28, 0.40, 0.50])
 	return a
 
 
 func _anim_crawl() -> Animation:
-	## Belly on the ground, head lifted, both arms alternating reach-and-pull.
-	## Hip ≈ -90° so local up (head) points toward facing (-X). Arm rest-hang
-	## then points at the feet; π minus a plant angle puts the hand on the grass.
+	## Prone along the ground, head up, both arms alternating reach-and-pull.
+	## Source art faces +X; hip +90° puts the head toward facing and the
+	## hang-down arm toward the trailing hips. Arm rot ≈ π reaches forward.
 	var a := Animation.new()
 	a.length = 1.20
 	a.loop_mode = Animation.LOOP_LINEAR
 	var t := [0.0, 0.30, 0.60, 0.90, 1.20]
 	var c := _crawl_hip_y
 	_keys(a, "Hip:position", t, [
-		Vector2(-6, c), Vector2(-1, c + 1.0), Vector2(-6, c), Vector2(-11, c + 1.0), Vector2(-6, c)
+		Vector2(4, c), Vector2(8, c + 0.8), Vector2(4, c), Vector2(0, c + 0.8), Vector2(4, c)
 	])
-	_keys(a, "Hip:rotation", t, [-1.56, -1.52, -1.56, -1.60, -1.56])
-	_keys(a, "Hip/Torso:rotation", t, [0.00, -0.04, 0.00, 0.04, 0.00])
-	## Negative head rot lifts the face off the dirt (sheet crawl 3/4).
-	_keys(a, "Hip/Torso/Neck/Head:rotation", t, [-1.12, -0.98, -1.12, -1.22, -1.12])
-	## ~π from hang points along the torso toward the head (elongated crawl).
-	_keys(a, "Hip/Torso/ShoulderNear/ArmNear:rotation", t, [2.95, 2.72, 3.22, 3.38, 2.95])
-	_keys(a, "Hip/Torso/ShoulderFar/ArmFar:rotation", t, [3.22, 3.38, 2.95, 2.72, 3.22])
-	_keys(a, "Hip/ThighNear:rotation", t, [0.15, 0.15, 0.15, 0.15, 0.15])
-	_keys(a, "Hip/ThighFar:rotation", t, [0.20, 0.20, 0.20, 0.20, 0.20])
-	_keys(a, "Hip/ThighNear/KneeNear/ShinNear:rotation", t, [0.1, 0.1, 0.1, 0.1, 0.1])
-	_keys(a, "Hip/ThighFar/KneeFar/ShinFar:rotation", t, [0.1, 0.1, 0.1, 0.1, 0.1])
+	_keys(a, "Hip:rotation", t, [1.52, 1.48, 1.52, 1.56, 1.52])
+	_keys(a, "Hip/Torso:rotation", t, [0.00, 0.04, 0.00, -0.04, 0.00])
+	_keys(a, "Hip/Torso/Neck/Head:rotation", t, [-0.95, -0.82, -0.95, -1.08, -0.95])
+	## Near plants then pulls; far reaches then plants.
+	_keys(a, "Hip/Torso/ShoulderNear/ArmNear:rotation", t, [2.85, 2.60, 3.20, 3.40, 2.85])
+	_keys(a, "Hip/Torso/ShoulderNear/ArmNear/ElbowNear/ForearmNear:rotation", t, [0.70, 0.45, 0.85, 1.00, 0.70])
+	_keys(a, "Hip/Torso/ShoulderFar/ArmFar:rotation", t, [3.20, 3.40, 2.85, 2.60, 3.20])
+	_keys(a, "Hip/Torso/ShoulderFar/ArmFar/ElbowFar/ForearmFar:rotation", t, [0.85, 1.00, 0.70, 0.45, 0.85])
+	_keys(a, "Hip/ThighNear:rotation", t, [0.05, 0.05, 0.05, 0.05, 0.05])
+	_keys(a, "Hip/ThighFar:rotation", t, [0.08, 0.08, 0.08, 0.08, 0.08])
+	_keys(a, "Hip/ThighNear/KneeNear/ShinNear:rotation", t, [0.05, 0.05, 0.05, 0.05, 0.05])
+	_keys(a, "Hip/ThighFar/KneeFar/ShinFar:rotation", t, [0.05, 0.05, 0.05, 0.05, 0.05])
 	return a
 
 
@@ -697,12 +713,12 @@ func _anim_crawl_attack() -> Animation:
 	a.loop_mode = Animation.LOOP_NONE
 	var t := [0.0, 0.16, 0.32, 0.50]
 	var c := _crawl_hip_y
-	_keys(a, "Hip:position", t, [Vector2(-6, c), Vector2(-12, c + 1.0), Vector2(-16, c), Vector2(-6, c)])
-	_keys(a, "Hip:rotation", t, [-1.56, -1.44, -1.38, -1.56])
-	_keys(a, "Hip/Torso/ShoulderNear/ArmNear:rotation", t, [2.95, 3.35, 3.50, 2.95])
-	_keys(a, "Hip/Torso/ShoulderFar/ArmFar:rotation", t, [3.10, 3.28, 3.42, 3.10])
-	_keys(a, "Hip/Torso/Neck/Head:rotation", t, [-1.12, -0.80, -0.95, -1.12])
-	_keys(a, "Hip/Torso:rotation", t, [0.04, -0.04, 0.00, 0.04])
+	_keys(a, "Hip:position", t, [Vector2(4, c), Vector2(10, c + 0.8), Vector2(14, c), Vector2(4, c)])
+	_keys(a, "Hip:rotation", t, [1.52, 1.40, 1.34, 1.52])
+	_keys(a, "Hip/Torso/ShoulderNear/ArmNear:rotation", t, [2.85, 3.35, 3.55, 2.85])
+	_keys(a, "Hip/Torso/ShoulderFar/ArmFar:rotation", t, [3.05, 3.25, 3.40, 3.05])
+	_keys(a, "Hip/Torso/Neck/Head:rotation", t, [-0.95, -0.70, -0.82, -0.95])
+	_keys(a, "Hip/Torso:rotation", t, [0.00, -0.06, -0.02, 0.00])
 	return a
 
 
@@ -713,30 +729,30 @@ func _anim_death() -> Animation:
 	var t := [0.0, 0.22, 0.48, 0.78]
 	var y := _stand_hip_y
 	var c := _crawl_hip_y
-	_keys(a, "Hip:position", t, [Vector2(0, y), Vector2(6, lerpf(y, c, 0.4)), Vector2(10, lerpf(y, c, 0.75)), Vector2(12, c)])
-	_keys(a, "Hip:rotation", t, [0.10, 0.55, 1.15, 1.48])
-	_keys(a, "Hip/Torso:rotation", t, [0.08, 0.12, 0.16, 0.08])
-	_keys(a, "Hip/Torso/Neck/Head:rotation", t, [0.04, 0.25, 0.40, 0.55])
-	_keys(a, "Hip/Torso/ShoulderNear/ArmNear:rotation", t, [0.10, 0.5, 0.95, 1.25])
-	_keys(a, "Hip/Torso/ShoulderFar/ArmFar:rotation", t, [0.22, 0.65, 1.05, 1.35])
-	_keys(a, "Hip/ThighNear:rotation", t, [-0.08, 0.18, 0.32, 0.45])
-	_keys(a, "Hip/ThighFar:rotation", t, [0.10, 0.28, 0.40, 0.50])
-	_keys(a, "Hip/ThighNear/KneeNear/ShinNear:rotation", t, [0.16, 0.28, 0.22, 0.14])
-	_keys(a, "Hip/ThighFar/KneeFar/ShinFar:rotation", t, [0.08, 0.20, 0.16, 0.10])
+	_keys(a, "Hip:position", t, [Vector2(0, y), Vector2(-4, lerpf(y, c, 0.4)), Vector2(-8, lerpf(y, c, 0.75)), Vector2(-10, c)])
+	_keys(a, "Hip:rotation", t, [-0.04, -0.55, -1.15, -1.48])
+	_keys(a, "Hip/Torso:rotation", t, [-0.04, 0.06, 0.10, 0.06])
+	_keys(a, "Hip/Torso/Neck/Head:rotation", t, [0.02, 0.20, 0.35, 0.50])
+	_keys(a, "Hip/Torso/ShoulderNear/ArmNear:rotation", t, [-0.40, 0.2, 0.7, 1.05])
+	_keys(a, "Hip/Torso/ShoulderFar/ArmFar:rotation", t, [-0.28, 0.35, 0.8, 1.15])
+	_keys(a, "Hip/ThighNear:rotation", t, [-0.06, 0.12, 0.25, 0.38])
+	_keys(a, "Hip/ThighFar:rotation", t, [0.08, 0.20, 0.32, 0.42])
+	_keys(a, "Hip/ThighNear/KneeNear/ShinNear:rotation", t, [0.10, 0.20, 0.14, 0.08])
+	_keys(a, "Hip/ThighFar/KneeFar/ShinFar:rotation", t, [0.06, 0.16, 0.12, 0.08])
 	return a
 
 
 func _anim_crawl_death() -> Animation:
-	## Collapse from the crawl: face into the dirt, arms splayed, body flat.
+	## Flatten face-down from the crawl, arms splayed along the dirt.
 	var a := Animation.new()
 	a.length = 0.75
 	a.loop_mode = Animation.LOOP_NONE
 	var t := [0.0, 0.28, 0.75]
 	var c := _crawl_hip_y
-	_keys(a, "Hip:position", t, [Vector2(-6, c), Vector2(-2, c + 1.5), Vector2(2, c + 3.0)])
-	_keys(a, "Hip:rotation", t, [-1.56, -1.62, -1.66])
+	_keys(a, "Hip:position", t, [Vector2(4, c), Vector2(2, c + 1.5), Vector2(0, c + 3.0)])
+	_keys(a, "Hip:rotation", t, [1.52, 1.60, 1.66])
 	_keys(a, "Hip/Torso:rotation", t, [0.00, 0.04, 0.08])
-	_keys(a, "Hip/Torso/Neck/Head:rotation", t, [-1.12, -0.15, 0.55])
-	_keys(a, "Hip/Torso/ShoulderNear/ArmNear:rotation", t, [2.95, 2.20, 1.35])
-	_keys(a, "Hip/Torso/ShoulderFar/ArmFar:rotation", t, [3.22, 3.70, 4.15])
+	_keys(a, "Hip/Torso/Neck/Head:rotation", t, [-0.95, -0.20, 0.40])
+	_keys(a, "Hip/Torso/ShoulderNear/ArmNear:rotation", t, [2.85, 2.20, 1.45])
+	_keys(a, "Hip/Torso/ShoulderFar/ArmFar:rotation", t, [3.20, 3.70, 4.20])
 	return a

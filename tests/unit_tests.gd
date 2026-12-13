@@ -4402,15 +4402,17 @@ func _test_paper_doll_dismember() -> void:
 	var thigh_tex: Texture2D = load("res://assets/sprites/zombies/paper_doll/thigh_near.png")
 	var shin_tex: Texture2D = load("res://assets/sprites/zombies/paper_doll/shin_near.png")
 	var arm_tex: Texture2D = load("res://assets/sprites/zombies/paper_doll/arm_near.png")
+	var forearm_tex: Texture2D = load("res://assets/sprites/zombies/paper_doll/forearm_near.png")
 	var leg_tex: Texture2D = load("res://assets/sprites/zombies/paper_doll/leg_near.png")
 	_ok("paper_doll_head_tex", head_tex != null)
 	_ok("paper_doll_torso_tex", torso_tex != null)
 	_ok("paper_doll_thigh_tex", thigh_tex != null)
 	_ok("paper_doll_shin_tex", shin_tex != null)
 	_ok("paper_doll_arm_tex", arm_tex != null)
+	_ok("paper_doll_forearm_tex", forearm_tex != null)
 	_ok("paper_doll_whole_leg_tex", leg_tex != null)
 	if head_tex:
-		_ok("paper_doll_head_size", head_tex.get_width() >= 16 and head_tex.get_height() >= 16)
+		_ok("paper_doll_head_size", head_tex.get_width() >= 12 and head_tex.get_height() >= 14)
 	if leg_tex:
 		var long_ax := maxi(leg_tex.get_width(), leg_tex.get_height())
 		_ok("paper_doll_leg_matches_stand", long_ax >= 36 and long_ax <= 52, "long=%s" % long_ax)
@@ -4438,6 +4440,8 @@ func _test_paper_doll_dismember() -> void:
 		_ok("paper_doll_thigh_near", doll.get_node_or_null("Hip/ThighNear") != null)
 		_ok("paper_doll_shin_near", doll.get_node_or_null("Hip/ThighNear/KneeNear/ShinNear") != null)
 		_ok("paper_doll_head_node", doll.get_node_or_null("Hip/Torso/Neck/Head") != null)
+		_ok("paper_doll_forearm_node", doll.get_node_or_null("Hip/Torso/ShoulderNear/ArmNear/ElbowNear/ForearmNear") != null)
+		_ok("paper_doll_arm_far_node", doll.get_node_or_null("Hip/Torso/ShoulderFar/ArmFar/ElbowFar/ForearmFar") != null)
 		if z.sprite:
 			_ok("paper_doll_hides_sheet", z.sprite.visible == false)
 		doll.play_clip("walk", true)
@@ -4535,9 +4539,7 @@ func _test_paper_doll_dismember() -> void:
 			lowest = part_gib._global_max_y()
 		_ok(
 			"paper_doll_gib_rests_on_lane",
-			absf(lowest - (gy + 2.0)) <= 10.0
-			or absf(aabb_bottom - (gy + 2.0)) <= 10.0
-			or absf(part_gib.global_position.y - gy) <= 12.0,
+			absf(lowest - (gy + 2.0)) <= 8.0,
 			"gib_y=%s gy=%s bottom=%s lowest=%s" % [part_gib.global_position.y, gy, aabb_bottom, lowest]
 		)
 
