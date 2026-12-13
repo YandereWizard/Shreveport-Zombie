@@ -235,6 +235,29 @@ def reel_spin() -> list[float]:
     return [v / peak * 0.7 for v in out]
 
 
+def dog_bark() -> list[float]:
+    """Eerie, wet, undead-hound bark — grit, not a healthy woof."""
+    rng = random.Random(41)
+    n = int(SR * 0.44)
+    out = []
+    for i in range(n):
+        t = i / SR
+        attack = min(1.0, t / 0.018)
+        e = math.exp(-t * 6.4) * attack
+        growl = math.sin(2 * math.pi * (82 + 16 * math.sin(2 * math.pi * 11 * t)) * t)
+        yip_f = 290 + 70 * math.sin(2 * math.pi * 8.5 * t) - t * 160
+        yip = math.sin(2 * math.pi * yip_f * t)
+        rasp = (rng.random() * 2 - 1) * 0.48
+        form = math.sin(2 * math.pi * 980 * t) * math.exp(-t * 16) * 0.28
+        wet = math.sin(2 * math.pi * 48 * t) * 0.32
+        # second snap for a double-bark feel
+        snap = math.sin(2 * math.pi * 420 * t) * math.exp(-((t - 0.16) ** 2) / 0.004) * 0.55
+        v = (growl * 0.42 + yip * 0.52 + rasp * 0.38 + form + wet + snap) * e
+        out.append(v)
+    peak = max(1e-6, max(abs(v) for v in out))
+    return [v / peak * 0.80 for v in out]
+
+
 def ambience() -> list[float]:
     rng = random.Random(21)
     n = int(SR * 2.4)
@@ -292,6 +315,7 @@ def main() -> None:
         "breach": breach(),
         "night_ambience": ambience(),
         "reel_spin": reel_spin(),
+        "dog_bark": dog_bark(),
     }
     for name, samples in pairs.items():
         path = os.path.join(OUT, f"{name}.wav")

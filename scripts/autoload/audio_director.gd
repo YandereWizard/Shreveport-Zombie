@@ -55,6 +55,7 @@ const STREAM_GAIN_DB := {
 	"groan_fat": -5.0,
 	"scream": -3.0,
 	"bang": -6.0,
+	"dog_bark": -2.5,
 }
 
 
@@ -246,6 +247,7 @@ func _load_streams() -> void:
 		"chainsaw_buzz", "reload", "reload_pistol", "reload_revolver", "reload_shotgun", "reload_rifle",
 		"reload_ar", "reload_mp5", "groan", "groan_fat", "scream", "bang", "pager", "radio_static", "hit_body", "hit_head",
 		"headshot", "helmet_break", "vest_ricochet", "breach", "night_ambience", "reel_spin",
+		"dog_bark",
 	]
 	for n in names:
 		var path := "res://audio/sfx/%s.wav" % n
@@ -326,6 +328,9 @@ func _tone_fallback(id: String) -> AudioStreamWAV:
 		"reel_spin":
 			hz = 420.0
 			ms = 280
+		"dog_bark":
+			hz = 240.0
+			ms = 220
 	return _make_tone(hz, ms)
 
 

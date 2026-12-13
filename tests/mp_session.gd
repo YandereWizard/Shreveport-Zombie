@@ -50,6 +50,28 @@ func _wait(sec: float) -> void:
 	await get_tree().create_timer(sec).timeout
 
 
+func _park_fast_threats(n: Node) -> void:
+	if n == null:
+		return
+	var wd: Node = n.get_node_or_null("WaveDirector")
+	if wd and "running" in wd:
+		wd.running = false
+		if "spawn_queue" in wd:
+			wd.spawn_queue.clear()
+	if not n.is_inside_tree():
+		return
+	for zn in n.get_tree().get_nodes_in_group("zombies"):
+		var is_dog := str(zn.get("type_id")) == "zombie_dog" or str(zn.get("sprite_set_id")) == "zombie_dog"
+		if zn.has_method("is_quadruped"):
+			is_dog = is_dog or bool(zn.is_quadruped())
+		if not is_dog:
+			continue
+		zn.velocity = Vector2.ZERO
+		zn.set_physics_process(false)
+		if zn is Node2D:
+			(zn as Node2D).global_position.x = 40.0
+
+
 func _revive_humans() -> void:
 	for id in GameState.player_runtime.keys():
 		var p: Dictionary = GameState.player_runtime[id]
@@ -284,6 +306,27 @@ func _run_host() -> void:
 			fat_z.take_hit(Catalog.get_weapon("pistol"), "body", 1)
 			_mark("host_fat_body_damage", float(fat_z.hp) < fhp0 and fat_z.alive)
 			fat_z.global_position = Vector2(170.0, BarricadeSystem.section_center_y(0))
+		var dog_z: Node = night.spawn_test_zombie("zombie_dog", 0)
+		await _wait(0.2)
+		_mark("host_dog_spawn", dog_z != null)
+		if dog_z:
+			_mark("host_dog_type", str(dog_z.type_id) == "zombie_dog")
+			_mark(
+				"host_dog_hp_low",
+				float(dog_z.hp) >= 40.0 and float(dog_z.hp) <= 60.0,
+				"hp=%s" % dog_z.hp
+			)
+			_mark("host_dog_sprite_set", str(dog_z.sprite_set_id) == "zombie_dog", "set=%s" % dog_z.sprite_set_id)
+			_mark("host_dog_sprinter", bool(dog_z.is_sprinter) and bool(dog_z.is_running))
+			_mark("host_dog_quadruped", dog_z.has_method("is_quadruped") and bool(dog_z.is_quadruped()))
+			var dhp0: float = float(dog_z.hp)
+			dog_z.take_hit(Catalog.get_weapon("pistol"), "body", 1)
+			_mark("host_dog_body_damage", float(dog_z.hp) < dhp0 and dog_z.alive)
+			## Park it: sprinters would otherwise chew extra barricade sections
+			## during later host checks.
+			dog_z.global_position = Vector2(48.0, BarricadeSystem.section_center_y(3))
+			dog_z.velocity = Vector2.ZERO
+			dog_z.set_physics_process(false)
 		var heavy_z: Node = night.spawn_test_zombie("heavy", 1)
 		await _wait(0.2)
 		_mark("host_heavy_spawn", heavy_z != null)
@@ -379,11 +422,13 @@ func _run_host() -> void:
 				crawler.anim_sm != null and str(crawler.anim_sm.current_animation()) == "crawl_death",
 				"anim=%s" % (crawler.anim_sm.current_animation() if crawler.anim_sm else "")
 			)
+	_park_fast_threats(night)
 	GameState.damage_barricade("front", 40)
 	_mark("barricade_damaged", GameState.barricade_pct("front") < 100.0)
 	GameState.reset_run_economy()
 	GameState._init_barricades_for_location()
 	GameState._sync_full()
+	_park_fast_threats(night)
 	_mark("six_sections_host", GameState.barricades["front"].get("sections", []).size() == 6)
 	if night:
 		var bars := night.get_tree().get_nodes_in_group("barricades")
@@ -397,8 +442,18 @@ func _run_host() -> void:
 			await _wait(0.08)
 			var plan_b: Dictionary = sw.last_plan
 			_mark("zombie_lane_switch_host", int(plan_a.get("section", -1)) != int(plan_b.get("section", -1)) or not is_equal_approx(float(plan_a.get("target_y", 0.0)), float(plan_b.get("target_y", 0.0))), "a=%s b=%s" % [plan_a, plan_b])
+	if night:
+		for zn in night.get_tree().get_nodes_in_group("zombies"):
+			zn.set("velocity", Vector2.ZERO)
+			zn.set_physics_process(false)
+	GameState._init_barricades_for_location()
+	GameState._sync_full()
 	GameState.damage_barricade_section("front", 2, 55.0)
-	_mark("section_independent_host", GameState.barricade_section_hp("front", 2) < 50.0 and is_equal_approx(GameState.barricade_section_hp("front", 0), 100.0))
+	_mark(
+		"section_independent_host",
+		GameState.barricade_section_hp("front", 2) < 50.0 and is_equal_approx(GameState.barricade_section_hp("front", 0), 100.0),
+		"s0=%s s2=%s" % [GameState.barricade_section_hp("front", 0), GameState.barricade_section_hp("front", 2)]
+	)
 	_mark("host_section_stage_mid", BarricadeSystem.section_stage_from_hp(GameState.barricade_section_hp("front", 2)) == 2)
 	if night:
 		for b in night.get_tree().get_nodes_in_group("barricades"):
@@ -412,7 +467,12 @@ func _run_host() -> void:
 		"host_neighbors_stand_localized",
 		is_equal_approx(GameState.barricade_section_hp("front", 0), 100.0)
 		and is_equal_approx(GameState.barricade_section_hp("front", 4), 100.0)
-		and is_equal_approx(GameState.barricade_section_hp("front", 5), 100.0)
+		and is_equal_approx(GameState.barricade_section_hp("front", 5), 100.0),
+		"s0=%s s4=%s s5=%s" % [
+			GameState.barricade_section_hp("front", 0),
+			GameState.barricade_section_hp("front", 4),
+			GameState.barricade_section_hp("front", 5),
+		]
 	)
 	_mark("host_section_stage_rubble", BarricadeSystem.section_stage_from_hp(GameState.barricade_section_hp("front", 2)) == 0)
 	if night:
@@ -676,6 +736,8 @@ func _run_join() -> void:
 	var saw_heavy_tank := false
 	var saw_fat := false
 	var saw_fat_tank := false
+	var saw_dog := false
+	var saw_dog_fast := false
 	while Time.get_ticks_msec() - t0 < 2500:
 		if str(GameState.player_runtime.get(1, {}).get("weapon", "")) == "baseball_bat":
 			saw_host_bat = true
@@ -710,6 +772,10 @@ func _run_join() -> void:
 				saw_fat = true
 				if float(zn.get("hp")) >= 150.0 or (zn.get("data") != null and float(zn.data.max_hp) >= 160.0):
 					saw_fat_tank = true
+			if str(zn.get("type_id")) == "zombie_dog" or str(zn.get("sprite_set_id")) == "zombie_dog":
+				saw_dog = true
+				if bool(zn.get("is_sprinter")) or (zn.get("data") != null and float(zn.data.move_speed) >= 70.0):
+					saw_dog_fast = true
 		if saw_host_bat and saw_host_melee and saw_traps and (saw_snag or saw_bear_rec):
 			break
 		await get_tree().process_frame
@@ -769,6 +835,10 @@ func _run_join() -> void:
 				saw_fat = true
 				if float(n.get("hp")) >= 150.0 or (n.get("data") != null and float(n.data.max_hp) >= 160.0):
 					saw_fat_tank = true
+			if str(n.get("type_id")) == "zombie_dog":
+				saw_dog = true
+				if bool(n.get("is_sprinter")) or (n.get("data") != null and float(n.data.move_speed) >= 70.0):
+					saw_dog_fast = true
 		if saw_splat and saw_headshot_death and saw_partial_death:
 			break
 		await get_tree().process_frame
@@ -791,10 +861,18 @@ func _run_join() -> void:
 				saw_fat = true
 				if float(n.data.max_hp) >= 160.0:
 					saw_fat_tank = true
+			if tid == "zombie_dog" or str(n.get("sprite_set_id")) == "zombie_dog":
+				saw_dog = true
+			if n.get("data") != null and str(n.data.id) == "zombie_dog":
+				saw_dog = true
+				if float(n.data.move_speed) >= 70.0:
+					saw_dog_fast = true
 	_mark("client_sees_heavy_zombie", saw_heavy)
 	_mark("client_heavy_hp_or_data", saw_heavy_tank or saw_heavy)
 	_mark("client_sees_fat_zombie", saw_fat)
 	_mark("client_fat_hp_or_data", saw_fat_tank or saw_fat)
+	_mark("client_sees_zombie_dog", saw_dog)
+	_mark("client_dog_fast_or_data", saw_dog_fast or saw_dog)
 	var saw_crawler := false
 	var saw_crawl_death := false
 	var crawl_t0 := Time.get_ticks_msec()

@@ -65,6 +65,7 @@ var snag_timer: float = 0.0
 var trap_slow_mult: float = 1.0
 var trap_slow_timer: float = 0.0
 var ground_shadow: Sprite2D
+var _spawn_barked: bool = false
 
 
 func _ready() -> void:
@@ -95,6 +96,7 @@ func _ready() -> void:
 		legs.collision_layer = CombatResolver.PHYSICS_LAYER_LEG
 		legs.collision_mask = 0
 	_apply_posture_hitboxes()
+	_force_quadruped_sprint()
 	if starts_running or is_sprinter:
 		is_sprinter = true
 		starts_running = true
@@ -116,7 +118,7 @@ func _active_sprite_set() -> String:
 
 ## Re-bind catalog data / sprites after MultiplayerSpawner instantiates the
 ## default zombie.tscn (type_id = "standard") on a join peer. Spawn RPC and
-## _sync_z both call this so heavy / fat / riot_police / armored identities survive.
+## _sync_z both call this so heavy / fat / riot_police / zombie_dog / armored identities survive.
 func apply_replicated_type(p_type_id: String, reset_vitals: bool = false) -> void:
 	if p_type_id == "":
 		return
@@ -138,6 +140,7 @@ func apply_replicated_type(p_type_id: String, reset_vitals: bool = false) -> voi
 		helmet_hp = data.helmet_hp if data.has_helmet else 0.0
 	if not is_inside_tree():
 		return
+	_force_quadruped_sprint()
 	_setup_animation()
 	_ensure_hp_bar()
 
@@ -158,6 +161,7 @@ func apply_network_spawn(
 	starts_running = p_sprinter
 	if p_sprinter:
 		is_running = true
+	_force_quadruped_sprint()
 	target_barricade = p_bid
 	target_section = p_section
 	global_position = p_pos
@@ -213,6 +217,7 @@ func _setup_animation() -> void:
 	_ensure_gore_nodes()
 	_ensure_ground_shadow()
 	_apply_archetype_visual()
+	_maybe_spawn_bark()
 
 
 var _last_persp: float = -1.0
@@ -255,8 +260,11 @@ func _physics_process(delta: float) -> void:
 	groan_cd -= delta
 	if groan_cd <= 0.0:
 		groan_cd = randf_range(data.groan_interval_min, data.groan_interval_max)
-		var groan_id := "groan_fat" if type_id == "fat" else "groan"
-		AudioDirector.play(groan_id if randf() > 0.25 else "scream")
+		if is_quadruped():
+			_play_bark()
+		else:
+			var groan_id := "groan_fat" if type_id == "fat" else "groan"
+			AudioDirector.play(groan_id if randf() > 0.25 else "scream")
 	if Net.has_peer(self) and not Net.is_server(self):
 		_update_anim(delta)
 		return
@@ -423,6 +431,38 @@ func _tick_trap_status(delta: float) -> void:
 			trap_slow_mult = 1.0
 
 
+func is_quadruped() -> bool:
+	return ZombieAnimationLibrary.is_quadruped(type_id)
+
+
+func _force_quadruped_sprint() -> void:
+	if not is_quadruped():
+		return
+	is_sprinter = true
+	starts_running = true
+	is_running = true
+
+
+func _play_bark(play_anim: bool = true) -> void:
+	AudioDirector.play("dog_bark")
+	if play_anim and anim_sm:
+		anim_sm.notify_bark()
+
+
+func _maybe_spawn_bark() -> void:
+	if not is_quadruped() or _spawn_barked:
+		return
+	_spawn_barked = true
+	_play_bark()
+
+
+func _play_attack_sfx() -> void:
+	if is_quadruped():
+		_play_bark(false)
+	else:
+		AudioDirector.play("bang")
+
+
 func is_crawling() -> bool:
 	return posture == CombatResolver.POSTURE_CRAWLING
 
@@ -474,7 +514,7 @@ func _attack_barricade() -> void:
 	if attack_cd > 0.0:
 		return
 	attack_cd = data.attack_interval
-	AudioDirector.play("bang")
+	_play_attack_sfx()
 	var idx := int(last_plan.get("section", target_section))
 	var line: Dictionary = GameState.barricades.get(target_barricade, {})
 	if not line.is_empty():
@@ -524,6 +564,7 @@ func _attack_player(p: Node2D) -> void:
 	if attack_cd > 0.0:
 		return
 	attack_cd = data.attack_interval
+	_play_attack_sfx()
 	var pid: int = int(p.get("peer_id")) if "peer_id" in p else int(str(p.name))
 	GameState.apply_player_damage(pid, data.player_attack_damage)
 	if anim_sm:
@@ -558,6 +599,7 @@ func _strike_nearest_survivor(amount: float, cooldown: float, max_range: float =
 	var sid := str(npc.get("survivor_id"))
 	GameState.damage_survivor(sid, amount)
 	attack_cd = cooldown
+	_play_attack_sfx()
 	if anim_sm:
 		anim_sm.notify_attack()
 	if Net.is_server(self):
@@ -654,6 +696,12 @@ func display_standing_height() -> float:
 	return world_standing_height() * PerspectiveScale.map_character_scale()
 
 
+func _quad_h() -> float:
+	## Quadruped hitboxes track painted withers in on-screen pixels so a high-res
+	## sheet (world_scale << 1) does not collapse the boxes to a few pixels.
+	return maxf(display_standing_height(), 8.0)
+
+
 func _scaled_rect(r: Rect2) -> Rect2:
 	var s := world_scale()
 	return Rect2(r.position * s, r.size * s)
@@ -665,9 +713,20 @@ func _active_head_rect() -> Rect2:
 	var size := Vector2(20, 24) * hs
 	if is_crawling() or is_falling():
 		var facing := -1.0 if (anim_sm and anim_sm.facing_left) else 1.0
+		if is_quadruped():
+			var h := _quad_h()
+			var snout := Vector2(0.55 * h * facing, -0.22 * h)
+			size = Vector2(0.40 * h, 0.28 * h)
+			return Rect2(snout - size * 0.5, size)
 		var center_down := Vector2((8.0 * facing - 10.0 + 11.0) * s, (-20.0 + 9.0) * s)
 		size = Vector2(22, 18) * hs
 		return Rect2(center_down - size * 0.5, size)
+	if is_quadruped():
+		var facing := -1.0 if (anim_sm and anim_sm.facing_left) else 1.0
+		var h := _quad_h()
+		var snout := Vector2(0.78 * h * facing, -0.86 * h)
+		size = Vector2(0.44 * h, 0.38 * h)
+		return Rect2(snout - size * 0.5, size)
 	var center := Vector2(0.0, -82.0) * s
 	return Rect2(center - size * 0.5, size)
 
@@ -675,7 +734,18 @@ func _active_head_rect() -> Rect2:
 func _active_leg_rect() -> Rect2:
 	if is_crawling() or is_falling():
 		var facing := -1.0 if (anim_sm and anim_sm.facing_left) else 1.0
+		if is_quadruped():
+			var h := _quad_h()
+			var size := Vector2(0.50 * h, 0.22 * h)
+			var center := Vector2(-0.40 * h * facing, -0.12 * h)
+			return Rect2(center - size * 0.5, size)
 		return _scaled_rect(Rect2(Vector2(-22.0 * facing - 10.0, -14.0), Vector2(22, 16)))
+	if is_quadruped():
+		var facing := -1.0 if (anim_sm and anim_sm.facing_left) else 1.0
+		var h := _quad_h()
+		var size := Vector2(1.05 * h, 0.36 * h)
+		var center := Vector2(-0.08 * h * facing, -0.22 * h)
+		return Rect2(center - size * 0.5, size)
 	return _scaled_rect(LEG_LOCAL_RECT)
 
 
@@ -863,6 +933,8 @@ func _refresh_ground_shadow() -> void:
 	var extra := 1.4 if dying else (1.15 if crawl else 1.0)
 	if type_id == "heavy" or type_id == "fat":
 		extra *= 1.18
+	elif is_quadruped():
+		extra *= 1.32
 	ground_shadow.scale = ModelScale.shadow_scale(
 		world_standing_height() * PerspectiveScale.map_character_scale(), extra
 	)
@@ -1003,11 +1075,12 @@ func _update_hp_bar() -> void:
 	var pct := clampf(hp / maxf(mx, 1.0), 0.0, 1.0)
 	var map_s := PerspectiveScale.map_character_scale()
 	var vis_h := display_standing_height()
-	var width := (40.0 if type_id == "heavy" or type_id == "fat" else 28.0) * map_s
+	var width := (40.0 if type_id == "heavy" or type_id == "fat" else (32.0 if is_quadruped() else 28.0)) * map_s
 	var bar_h := 4.0 * clampf(map_s, 1.0, 2.4)
 	## Sit the bar a few pixels above the crown, not at hip height when the
-	## map multiplies actors (Airline Dr. character_scale = 2.28).
-	var y := -vis_h - 8.0 * map_s
+	## map multiplies actors (Airline Dr. character_scale = 2.28). Quadrupeds
+	## sit lower; keep the bar just above head/withers.
+	var y := -vis_h - (10.0 if is_quadruped() else 8.0) * map_s
 	hp_bar_bg.position = Vector2(-width * 0.5, y)
 	hp_bar_bg.size = Vector2(width, bar_h)
 	hp_bar_bg.color = Color(0.08, 0.06, 0.06, 0.85)
@@ -1233,13 +1306,29 @@ func _apply_posture_hitboxes() -> void:
 	var s := world_scale()
 	var hs := head_hitbox_scale()
 	var tank := type_id == "heavy" or type_id == "fat"
+	var dog := is_quadruped()
 	var phys := get_node_or_null("CollisionShape2D") as CollisionShape2D
 	if is_crawling() or is_falling():
-		_set_rect(head, Vector2(18.0 * facing, -12.0) * s, Vector2(16, 14) * hs)
-		_set_rect(body, Vector2(2.0 * facing, -8.0) * s, Vector2(32 if tank else 28, 14) * s)
-		_set_rect(arm, Vector2(10.0 * facing, -10.0) * s, Vector2(14, 12) * s)
-		_set_rect(legs, Vector2(-16.0 * facing, -6.0) * s, Vector2(20, 12) * s)
-		_set_rect_node(phys, Vector2(0.0, -8.0) * s, Vector2(44 if tank else 40, 16) * s)
+		if dog:
+			var h := _quad_h()
+			_set_rect(head, Vector2(0.55 * h * facing, -0.22 * h), Vector2(0.40 * h, 0.28 * h))
+			_set_rect(body, Vector2(0.04 * h * facing, -0.16 * h), Vector2(1.20 * h, 0.28 * h))
+			_set_rect(arm, Vector2(0.30 * h * facing, -0.20 * h), Vector2(0.32 * h, 0.22 * h))
+			_set_rect(legs, Vector2(-0.40 * h * facing, -0.12 * h), Vector2(0.50 * h, 0.22 * h))
+			_set_rect_node(phys, Vector2(0.0, -0.14 * h), Vector2(1.30 * h, 0.28 * h))
+		else:
+			_set_rect(head, Vector2(18.0 * facing, -12.0) * s, Vector2(16, 14) * hs)
+			_set_rect(body, Vector2(2.0 * facing, -8.0) * s, Vector2(32 if tank else 28, 14) * s)
+			_set_rect(arm, Vector2(10.0 * facing, -10.0) * s, Vector2(14, 12) * s)
+			_set_rect(legs, Vector2(-16.0 * facing, -6.0) * s, Vector2(20, 12) * s)
+			_set_rect_node(phys, Vector2(0.0, -8.0) * s, Vector2(44 if tank else 40, 16) * s)
+	elif dog:
+		var h := _quad_h()
+		_set_rect(head, Vector2(0.78 * h * facing, -0.86 * h), Vector2(0.44 * h, 0.38 * h))
+		_set_rect(body, Vector2(0.04 * h * facing, -0.50 * h), Vector2(1.18 * h, 0.48 * h))
+		_set_rect(arm, Vector2(0.38 * h * facing, -0.62 * h), Vector2(0.36 * h, 0.32 * h))
+		_set_rect(legs, Vector2(-0.08 * h * facing, -0.22 * h), Vector2(1.05 * h, 0.36 * h))
+		_set_rect_node(phys, Vector2(0.0, -0.40 * h), Vector2(1.28 * h, 0.64 * h))
 	else:
 		_set_rect(head, Vector2(0.0, -82.0) * s, Vector2(20, 24) * hs)
 		_set_rect(body, Vector2(0.0, -52.0 if tank else -58.0) * s, Vector2(32 if tank else 24, 34 if tank else 28) * s)
@@ -1461,6 +1550,8 @@ func _hide_headshot_feedback() -> void:
 func _net_attack() -> void:
 	if not is_inside_tree():
 		return
+	if is_quadruped():
+		AudioDirector.play("dog_bark")
 	if anim_sm and alive and not dying:
 		anim_sm.notify_attack()
 

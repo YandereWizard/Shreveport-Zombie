@@ -49,6 +49,9 @@ const HUMAN_TO_DOOR_MAX := 1.04
 const HEAVY_RELATIVE := 1.12
 const RIOT_RELATIVE := 1.08
 const ARMORED_RELATIVE := 1.06
+## Withers-to-paws vs human identity. Knee-to-mid-thigh on a standing survivor
+## (~36 px next to the 96 px human), not a pony-sized hound.
+const DOG_RELATIVE := 0.38
 const HEAVY_TO_STANDARD_MIN := 1.08
 const HEAVY_TO_STANDARD_MAX := 1.18
 const RIOT_TO_STANDARD_MIN := 1.05

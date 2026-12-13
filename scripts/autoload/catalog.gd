@@ -211,6 +211,11 @@ func _build_defaults() -> void:
 	riot.body_armor = true
 	riot.helmet_absorb = 1.0
 	zombies["riot_police"] = riot
+	## Fastest roster threat: always-sprinting quadruped, low HP, bite/lunge.
+	var dog: ZombieData = _zom("zombie_dog", "Zombie Dog", 82.0, 48.0, false, 0.0, false, 9.0, 0.72, 16.0, 26.0, Color(0.22, 0.20, 0.16), Color(0.72, 0.14, 0.08))
+	dog.groan_interval_min = 1.5
+	dog.groan_interval_max = 2.8
+	zombies["zombie_dog"] = dog
 
 	characters["convict"] = _chr("convict", "The Convict", "Recently released", "Did his time. The pager still thinks someone is coming to pick him up. They aren't.", Color(0.42, 0.28, 0.18), Color(0.72, 0.42, 0.16), 26, 62)
 	characters["big_mike"] = _chr("big_mike", "Big Mike", "Neighborhood tough", "Loud enough that the dead might actually listen. This is his street.", Color(0.28, 0.22, 0.2), Color(0.55, 0.18, 0.14), 34, 70)
@@ -354,19 +359,19 @@ func _build_defaults() -> void:
 	nights[1] = _night(1, "Night 1 — First Watch", "They found the street. Not many. Enough.", 3.2, 1.0, [
 		{"delay": 1.5, "spawns": [{"type": "standard", "count": 2, "interval": 1.3, "lane": 0}, {"type": "standard", "count": 2, "interval": 1.4, "lane": 2}]},
 		{"delay": 9.0, "spawns": [{"type": "standard", "count": 3, "interval": 1.1, "lane": 1}, {"type": "standard", "count": 2, "interval": 1.15, "lane": 3}, {"type": "fat", "count": 1, "interval": 1.6, "lane": 2}]},
-		{"delay": 18.0, "spawns": [{"type": "standard", "count": 2, "interval": 0.9, "lane": 0}, {"type": "standard", "count": 3, "interval": 0.95, "lane": 2}, {"type": "fat", "count": 1, "interval": 1.4, "lane": 1}]},
+		{"delay": 18.0, "spawns": [{"type": "standard", "count": 2, "interval": 0.9, "lane": 0}, {"type": "standard", "count": 3, "interval": 0.95, "lane": 2}, {"type": "fat", "count": 1, "interval": 1.4, "lane": 1}, {"type": "zombie_dog", "count": 1, "interval": 0.4, "lane": 3}]},
 	])
 	nights[2] = _night(2, "Night 2 — Helmets & Hardware", "Someone in a riot lid. Someone still holding a gun like it matters. Something heavier is coming up the yard.", 2.6, 1.35, [
 		{"delay": 1.0, "spawns": [{"type": "standard", "count": 3, "interval": 1.0, "lane": 0}, {"type": "standard", "count": 2, "interval": 1.05, "lane": 2}]},
-		{"delay": 8.0, "spawns": [{"type": "armored", "count": 1, "interval": 1.6, "lane": 1}, {"type": "armored", "count": 1, "interval": 1.7, "lane": 3}, {"type": "heavy", "count": 1, "interval": 1.8, "lane": 2}, {"type": "fat", "count": 1, "interval": 1.7, "lane": 0}, {"type": "standard", "count": 2, "interval": 0.9, "lane": 0}, {"type": "standard", "count": 2, "interval": 0.95, "lane": 2}]},
+		{"delay": 8.0, "spawns": [{"type": "armored", "count": 1, "interval": 1.6, "lane": 1}, {"type": "armored", "count": 1, "interval": 1.7, "lane": 3}, {"type": "heavy", "count": 1, "interval": 1.8, "lane": 2}, {"type": "fat", "count": 1, "interval": 1.7, "lane": 0}, {"type": "zombie_dog", "count": 1, "interval": 0.35, "lane": 1}, {"type": "standard", "count": 2, "interval": 0.9, "lane": 0}, {"type": "standard", "count": 2, "interval": 0.95, "lane": 2}]},
 		{"delay": 16.0, "spawns": [{"type": "armed", "count": 1, "interval": 0.2, "lane": 1}, {"type": "standard", "count": 3, "interval": 0.8, "lane": 0}, {"type": "standard", "count": 3, "interval": 0.85, "lane": 3}]},
-		{"delay": 26.0, "spawns": [{"type": "armored", "count": 1, "interval": 1.2, "lane": 0}, {"type": "armored", "count": 1, "interval": 1.3, "lane": 2}, {"type": "heavy", "count": 1, "interval": 1.4, "lane": 1}, {"type": "fat", "count": 1, "interval": 1.35, "lane": 3}, {"type": "standard", "count": 3, "interval": 0.75, "lane": 1}, {"type": "standard", "count": 2, "interval": 0.8, "lane": 3}]},
+		{"delay": 26.0, "spawns": [{"type": "armored", "count": 1, "interval": 1.2, "lane": 0}, {"type": "armored", "count": 1, "interval": 1.3, "lane": 2}, {"type": "heavy", "count": 1, "interval": 1.4, "lane": 1}, {"type": "fat", "count": 1, "interval": 1.35, "lane": 3}, {"type": "zombie_dog", "count": 2, "interval": 0.45, "lane": 2}, {"type": "standard", "count": 3, "interval": 0.75, "lane": 1}, {"type": "standard", "count": 2, "interval": 0.8, "lane": 3}]},
 	])
 	nights[3] = _night(3, "Night 3 — The Porch Goes", "If the furniture holds, you get a morning. If it doesn't, you get a yard full of teeth. Riot lids on the street.", 2.0, 1.8, [
 		{"delay": 0.8, "spawns": [{"type": "standard", "count": 3, "interval": 0.7, "lane": 0}, {"type": "standard", "count": 3, "interval": 0.72, "lane": 2}]},
-		{"delay": 7.0, "spawns": [{"type": "armored", "count": 2, "interval": 1.0, "lane": 1}, {"type": "armored", "count": 1, "interval": 1.05, "lane": 3}, {"type": "armed", "count": 1, "interval": 0.2, "lane": 0}, {"type": "heavy", "count": 1, "interval": 1.25, "lane": 2}, {"type": "fat", "count": 1, "interval": 1.3, "lane": 0}, {"type": "riot_police", "count": 1, "interval": 1.4, "lane": 2}]},
+		{"delay": 7.0, "spawns": [{"type": "armored", "count": 2, "interval": 1.0, "lane": 1}, {"type": "armored", "count": 1, "interval": 1.05, "lane": 3}, {"type": "armed", "count": 1, "interval": 0.2, "lane": 0}, {"type": "heavy", "count": 1, "interval": 1.25, "lane": 2}, {"type": "fat", "count": 1, "interval": 1.3, "lane": 0}, {"type": "zombie_dog", "count": 2, "interval": 0.3, "lane": 3}, {"type": "riot_police", "count": 1, "interval": 1.4, "lane": 2}]},
 		{"delay": 14.0, "spawns": [{"type": "standard", "count": 4, "interval": 0.55, "lane": 0}, {"type": "standard", "count": 4, "interval": 0.58, "lane": 2}, {"type": "armored", "count": 1, "interval": 1.1, "lane": 1}, {"type": "armored", "count": 1, "interval": 1.15, "lane": 3}, {"type": "riot_police", "count": 1, "interval": 1.25, "lane": 0}]},
-		{"delay": 22.0, "spawns": [{"type": "armed", "count": 1, "interval": 1.4, "lane": 0}, {"type": "armed", "count": 1, "interval": 1.5, "lane": 2}, {"type": "standard", "count": 4, "interval": 0.5, "lane": 1}, {"type": "standard", "count": 3, "interval": 0.52, "lane": 3}, {"type": "armored", "count": 2, "interval": 0.9, "lane": 0}, {"type": "armored", "count": 1, "interval": 0.95, "lane": 2}, {"type": "heavy", "count": 2, "interval": 1.1, "lane": 3}, {"type": "fat", "count": 1, "interval": 1.15, "lane": 2}, {"type": "riot_police", "count": 2, "interval": 1.1, "lane": 1}]},
+		{"delay": 22.0, "spawns": [{"type": "armed", "count": 1, "interval": 1.4, "lane": 0}, {"type": "armed", "count": 1, "interval": 1.5, "lane": 2}, {"type": "standard", "count": 4, "interval": 0.5, "lane": 1}, {"type": "standard", "count": 3, "interval": 0.52, "lane": 3}, {"type": "armored", "count": 2, "interval": 0.9, "lane": 0}, {"type": "armored", "count": 1, "interval": 0.95, "lane": 2}, {"type": "heavy", "count": 2, "interval": 1.1, "lane": 3}, {"type": "fat", "count": 1, "interval": 1.15, "lane": 2}, {"type": "zombie_dog", "count": 2, "interval": 0.28, "lane": 0}, {"type": "riot_police", "count": 2, "interval": 1.1, "lane": 1}]},
 	])
 
 	radio_lines = [
