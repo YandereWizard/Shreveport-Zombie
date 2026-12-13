@@ -3917,6 +3917,13 @@ func _test_leg_shot_knockdown_and_crawl() -> void:
 	_ok("leg_gib_matches_variant", gib_tex != null)
 	var skinny_tex: Texture2D = SpriteFactory.zombie_leg_texture("skinny")
 	_ok("leg_gib_skinny_single_foot", SpriteFactory.leg_texture_is_single_foot(skinny_tex))
+	if skinny_tex:
+		var long_ax := maxi(skinny_tex.get_width(), skinny_tex.get_height())
+		_ok(
+			"leg_gib_skinny_matches_stand_leg",
+			long_ax >= 28 and long_ax <= 52,
+			"long=%s (expect hip-to-sole jeans+sneaker ~42-48px)" % long_ax
+		)
 	var wounded: SpriteFrames = ZombieWounds.frames_for("skinny", 0, false, true, false)
 	for clip in ["fall_down", "crawl_left", "crawl_right", "crawl_attack_left", "crawl_attack_right", "crawl_death"]:
 		_ok("one_leg_baked_%s" % clip, _wounded_clip_keeps_one_leg(wounded, str(clip)), "clip=%s" % clip)

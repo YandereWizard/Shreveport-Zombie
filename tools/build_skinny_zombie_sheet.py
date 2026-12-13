@@ -331,6 +331,33 @@ def standing_height(frame: np.ndarray) -> int:
     return bb[3] - bb[1] + 1
 
 
+def standing_leg_length(cell: np.ndarray) -> int:
+    """Hip-to-sole of a packed standing cell (jeans + sneaker)."""
+    a = fg(cell)
+    bb = bbox_of(a)
+    if bb is None:
+        return 44
+    _x0, y0, _x1, y1 = bb
+    pix = cell
+    jeans = (
+        (pix[:, :, 3] > ALPHA_CUT)
+        & (pix[:, :, 2].astype(np.int16) > pix[:, :, 0].astype(np.int16) + 12)
+        & (pix[:, :, 2] > 70)
+    )
+    jys, _jxs = np.nonzero(jeans)
+    if jys.size == 0:
+        return max(8, y1 - (y0 + (y1 - y0 + 1) // 2) + 1)
+    hip = int(jys.min())
+    return max(8, int(y1) - hip + 1)
+
+
+def long_axis(frame: np.ndarray) -> int:
+    bb = bbox_of(fg(frame))
+    if bb is None:
+        return 1
+    return max(bb[2] - bb[0] + 1, bb[3] - bb[1] + 1)
+
+
 def scale_frame(frame: np.ndarray, factor: float) -> np.ndarray:
     if abs(factor - 1.0) < 0.001:
         out = frame
@@ -802,11 +829,12 @@ def build() -> dict:
     # Scale death from frame 0 so the first (still-upright) collapse keeps the
     # standing head probe occupied. Later prone frames stay short.
     death_f = factor_for(death_raw[:1], "death")
-    # Legless plates fill the row with a waist-up torso. Scale so the crawl
-    # silhouette sits around ~55% of standing height (not a second 96px body).
+    # Legless plates are waist-up torsos. Scale so packed height matches the
+    # standing idle's crown-to-waist (head + torso), not a second full body.
     crawl_src = int(np.median([standing_height(f) for f in crawl_raw]))
-    crawl_f = (TARGET_STANDING * 0.56) / float(max(crawl_src, 1))
-    print(f"  crawl src_h={crawl_src} scale={crawl_f:.4f} target~{int(TARGET_STANDING * 0.56)}")
+    torso_frac = 0.56
+    crawl_f = (TARGET_STANDING * torso_frac) / float(max(crawl_src, 1))
+    print(f"  crawl src_h={crawl_src} scale={crawl_f:.4f} target~{int(TARGET_STANDING * torso_frac)} (standing head+torso)")
 
     walk_r = [scale_frame(f, walk_f) for f in walk_loop]
     idle_r = [scale_frame(f, idle_f) for f in idle_raw]
@@ -821,33 +849,39 @@ def build() -> dict:
     fall_f = min(crawl_f, 55.0 / float(max(fall_src_h, 1)))
     print(f"  fall_down src_h={fall_src_h} scale={fall_f:.4f}")
     fall_r = [scale_frame(f, fall_f) for f in fall_legless_raw]
-    # Detached jeans+sneaker should match the standing walker's limb scale.
-    leg_n = scale_frame(leg_raw, walk_f)
 
     # Plates face RIGHT. Directional left rows + flip:true clips are LEFT.
+    # Legless clips share the standing feet baseline (y=120), not GROUND_Y+1.
     walk_right = place_strip(walk_r, collapse=False)
     walk_left = [flip_h(f) for f in walk_right]
     idle = [flip_h(c) for c in place_strip(idle_r, collapse=False)]
     attack_right = place_strip(attack_r, collapse=False)
     attack_left = [flip_h(f) for f in attack_right]
-    death = [flip_h(c) for c in place_strip(death_n, collapse=True, ground=GROUND_Y)]
+    death = [flip_h(c) for c in place_strip(death_n, collapse=True, ground=BASELINE)]
     crawl_right = [
-        shift_cell(c, "stump_left") for c in place_strip(crawl_r, collapse=True, ground=GROUND_Y)
+        shift_cell(c, "stump_left") for c in place_strip(crawl_r, collapse=True, ground=BASELINE)
     ]
     crawl_left = [flip_h(f) for f in crawl_right]
     crawl_atk_right = [
-        shift_cell(c, "stump_left") for c in place_strip(crawl_atk_r, collapse=True, ground=GROUND_Y)
+        shift_cell(c, "stump_left") for c in place_strip(crawl_atk_r, collapse=True, ground=BASELINE)
     ]
     crawl_atk_left = [flip_h(f) for f in crawl_atk_right]
     crawl_death = [
         flip_h(shift_cell(c, "legless_death"))
-        for c in place_strip(crawl_death_r, collapse=True, ground=GROUND_Y)
+        for c in place_strip(crawl_death_r, collapse=True, ground=BASELINE)
     ]
     fall_src = [
         flip_h(shift_cell(c, "stump_left"))
-        for c in place_strip(fall_r, collapse=True, ground=GROUND_Y)
+        for c in place_strip(fall_r, collapse=True, ground=BASELINE)
     ]
     fall_down = hold_to(fall_src, 6)
+
+    # Detached jeans+sneaker: match the packed standing idle's hip-to-sole length.
+    stand_leg = standing_leg_length(idle[0])
+    src_leg_long = long_axis(leg_raw)
+    leg_f = stand_leg / float(max(src_leg_long, 1))
+    print(f"  leg_gib stand_leg={stand_leg}px src_long={src_leg_long} scale={leg_f:.4f}")
+    leg_n = scale_frame(leg_raw, leg_f)
 
     injured_torso = derive_injured_torso(idle)
     injured_arm = derive_injured_arm(walk_left)
@@ -937,6 +971,7 @@ def build() -> dict:
         },
         "leg_gib": {
             "path": "res://assets/sprites/zombies/skinny_zombie_leg_gib.png",
+            "standing_leg_px": int(stand_leg),
         },
         "animations": packed,
     }

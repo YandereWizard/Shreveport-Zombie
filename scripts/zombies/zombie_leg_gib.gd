@@ -95,6 +95,22 @@ func _spawn_blood(impulse: Vector2) -> void:
 		_blood_vel.append(dir.rotated(spread) * speed + Vector2(0.0, randf_range(-70.0, -8.0)))
 
 
+func _rest_on_ground() -> void:
+	## Origin is the sprite center while flying. Once it hits the lane,
+	## flatten the jeans and sit the bottom edge on ground_y so the prop
+	## does not hover at hip height.
+	grounded = true
+	velocity.y = 0.0
+	angular_velocity = 0.0
+	rotation = 0.0
+	global_position.y = ground_y
+	var spr: Sprite2D = get_node_or_null("Sprite")
+	if spr == null or spr.texture == null:
+		return
+	var th := float(spr.texture.get_height()) * absf(spr.scale.y)
+	spr.position.y = -th * 0.5
+
+
 func _process(delta: float) -> void:
 	age += delta
 	if not grounded:
@@ -102,16 +118,11 @@ func _process(delta: float) -> void:
 		global_position += velocity * delta
 		rotation += angular_velocity * 0.35 * delta
 		if global_position.y >= ground_y:
-			global_position.y = ground_y
-			velocity.y = 0.0
-			angular_velocity *= 0.2
-			grounded = true
+			_rest_on_ground()
 	else:
 		velocity.x = move_toward(velocity.x, 0.0, SLIDE_FRICTION * delta)
 		global_position.x += velocity.x * delta
-		if absf(angular_velocity) > 0.05:
-			angular_velocity = move_toward(angular_velocity, 0.0, 18.0 * delta)
-			rotation += angular_velocity * delta
+		global_position.y = ground_y
 	if _blood_root:
 		var kids := _blood_root.get_children()
 		for i in range(mini(kids.size(), _blood_vel.size())):
