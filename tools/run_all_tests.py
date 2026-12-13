@@ -275,6 +275,7 @@ def main() -> int:
     run([sys.executable, str(ROOT / "tools" / "gen_art.py")], check=False)
     run([sys.executable, str(ROOT / "tools" / "gen_night_art.py")], check=False)
     run([sys.executable, str(ROOT / "tools" / "gen_residential_art.py")], check=False)
+    run([sys.executable, str(ROOT / "tools" / "build_skinny_zombie_sheet.py")], check=False)
     run([sys.executable, str(ROOT / "tools" / "extend_skinny_zombie_crawl.py")], check=False)
     run([sys.executable, str(ROOT / "tools" / "extend_skinny_zombie_headshot_death.py")], check=False)
     run([sys.executable, str(ROOT / "tools" / "build_heavy_zombie_sheet.py")], check=False)

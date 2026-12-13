@@ -98,14 +98,14 @@ def main() -> int:
     skinny_idle = cell(skinny_sheet, skinny_meta, "idle", 0)
     dog_idle = cell(dog_sheet, dog_meta, "idle", 0)
     dog_bark = cell(dog_sheet, dog_meta, "bark_right", 1)
-    # Identity: human 96 px, dog 0.38× ≈ 36 px. Preview uses 2.2× that.
+    # Identity: human 96 px, dog 0.54× ≈ 52 px. Preview uses 2.2× that.
     skinny_big = fit(
         skinny_idle,
         int(int(skinny_meta["cell_width"]) * 1.55),
         int(int(skinny_meta["cell_height"]) * 1.55),
     )
     dog_stand = int(dog_meta.get("target_standing", 96))
-    dog_rel = 36.5 / max(dog_stand, 1)
+    dog_rel = (0.54 * 96.0) / max(dog_stand, 1)
     dog_big = fit(
         dog_idle,
         max(8, int(round(dog_idle.size[0] * dog_rel * 2.2))),
@@ -128,7 +128,7 @@ def main() -> int:
     hp_bar(draw, hx + 8, baseline - dog_big.size[1] - 22, 86, 48, 48, "Dog  HP 48  (above withers)", small)
     hp_bar(draw, bx + 8, baseline - bark_big.size[1] - 22, 86, 48, 48, "Bark (open jaw)", small)
     draw.text((sx + 24, baseline + 6), "Standard / skinny", fill=(200, 190, 170, 255), font=small)
-    draw.text((hx + 4, baseline + 6), "Zombie dog  (0.38×, quadruped)", fill=(220, 180, 140, 255), font=small)
+    draw.text((hx + 4, baseline + 6), "Zombie dog  (0.54×, quadruped)", fill=(220, 180, 140, 255), font=small)
     draw.text((bx + 4, baseline + 6), "Head-back bark", fill=(220, 160, 120, 255), font=small)
 
     strip_y = header + stand_h + 12

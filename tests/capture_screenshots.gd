@@ -483,6 +483,15 @@ func run(args: PackedStringArray) -> void:
 		print("AGENT2 SHEETS written to ", out_dir)
 		get_tree().quit(0)
 		return
+	if "--skinny-verify" in args:
+		await _shot_leg_crawl_sequence()
+		await _shot_zombie_animation_audit()
+		await _shot_zombie_height_match()
+		await _shot_zombie_dog_ingame()
+		await _shot_hoodie_skinny_ingame()
+		print("SKINNY VERIFY written to ", out_dir)
+		get_tree().quit(0)
+		return
 	if "--uzi-verify" in args:
 		await _shot_caleb_weapon("uzi", "caleb_holding_uzi.png", false)
 		await _shot_caleb_weapon("uzi", "caleb_holding_illustrated_uzi.png", false)
