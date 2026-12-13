@@ -3903,6 +3903,57 @@ func _test_leg_shot_knockdown_and_crawl() -> void:
 	_ok("one_leg_no_overlay", z.overlay_gore_hidden())
 	_ok("one_leg_on_crawl_sprite", z.shows_one_leg(), "anim=%s" % (z.anim_sm.current_animation() if z.anim_sm else ""))
 	_ok("crawler_not_running", z.is_running == false)
+	var stand_ref: Node = night.spawn_test_zombie("standard", 2)
+	await get_tree().process_frame
+	if stand_ref:
+		stand_ref.global_position = z.global_position
+		if stand_ref.has_method("_sync_perspective"):
+			stand_ref.set("_last_persp", -1.0)
+			stand_ref._sync_perspective()
+		if stand_ref.has_method("_update_anim"):
+			stand_ref._update_anim(0.016)
+		var crawl_bottom := _sprite_opaque_bottom_global(z)
+		var stand_bottom := _sprite_opaque_bottom_global(stand_ref)
+		_ok(
+			"crawler_belly_on_standing_feet_y",
+			absf(crawl_bottom - stand_bottom) <= 8.0,
+			"crawl=%s stand=%s origin=%s" % [crawl_bottom, stand_bottom, z.global_position.y]
+		)
+		var stand_h: float = stand_ref.display_standing_height()
+		var nearest: Node = null
+		var best := INF
+		for g in get_tree().get_nodes_in_group("zombie_leg_gibs"):
+			if not (g is Node2D):
+				continue
+			var d: float = (g as Node2D).global_position.distance_to(z.global_position)
+			if d < best:
+				best = d
+				nearest = g
+		_ok("crawler_has_nearby_leg_gib", nearest != null and best < 240.0, "d=%s" % best)
+		if nearest:
+			nearest.ground_y = z.global_position.y + 2.0
+			var gspr: Sprite2D = nearest.get_node_or_null("Sprite")
+			if gspr and nearest.has_method("_leg_draw_scale"):
+				var sc: float = nearest._leg_draw_scale()
+				gspr.scale = Vector2(sc, sc)
+			if nearest.has_method("_rest_on_ground"):
+				nearest._rest_on_ground()
+			var long_px: float = nearest.displayed_long_px() if nearest.has_method("displayed_long_px") else 0.0
+			_ok(
+				"leg_gib_frac_of_standing",
+				stand_h > 8.0 and long_px >= stand_h * 0.36 and long_px <= stand_h * 0.50,
+				"long=%s stand_h=%s frac=%s" % [long_px, stand_h, (long_px / stand_h) if stand_h > 0.01 else 0.0]
+			)
+			var g_bottom: float = nearest.global_position.y
+			if gspr and gspr.texture:
+				g_bottom += gspr.position.y + float(gspr.texture.get_height()) * absf(gspr.scale.y) * 0.5
+			_ok(
+				"leg_gib_resting_on_lane",
+				absf(g_bottom - z.global_position.y) <= 8.0,
+				"gib_bottom=%s origin=%s" % [g_bottom, z.global_position.y]
+			)
+		stand_ref.queue_free()
+		await get_tree().process_frame
 	var crawl_speed: float = z.current_move_speed()
 	_ok("crawler_slower_than_run", crawl_speed < walk_speed * 2.2 and crawl_speed < (z.data.move_speed if z.data else 40.0) - 1.0, "crawl=%s walk=%s" % [crawl_speed, walk_speed])
 	_ok("crawler_speed_band", crawl_speed >= 22.0 and crawl_speed <= 34.0, "crawl=%s" % crawl_speed)
@@ -4004,6 +4055,22 @@ func _opaque_ymax(img: Image) -> int:
 			if img.get_pixel(x, y).a > 0.18:
 				return y
 	return 0
+
+
+func _sprite_opaque_bottom_global(z: Node) -> float:
+	if z == null:
+		return 0.0
+	var spr: AnimatedSprite2D = z.get_node_or_null("Sprite") as AnimatedSprite2D
+	if spr == null or spr.sprite_frames == null:
+		return float(z.global_position.y)
+	var tex: Texture2D = spr.sprite_frames.get_frame_texture(spr.animation, spr.frame)
+	var img: Image = ZombieWounds._texture_image(tex) if tex else null
+	if img == null:
+		return float(z.global_position.y)
+	var ymax := _opaque_ymax(img)
+	var cell_h := float(img.get_height())
+	var local_y: float = spr.position.y + (float(ymax) - cell_h * 0.5) * spr.scale.y
+	return float(z.global_position.y) + local_y
 
 
 func _clip_frame_image(frames: SpriteFrames, anim: String, idx: int) -> Image:
@@ -11019,6 +11086,11 @@ func _test_player_zombie_animation_polish() -> void:
 		for col in range(4):
 			var ay := _opaque_ymax(_zombie_cell(zimg, 3, col))
 			_ok("zombie_attack_baseline_f%s" % col, abs(ay - walk_base) <= 8, "base=%s y=%s" % [walk_base, ay])
+		for col in range(6):
+			var cy := _opaque_ymax(_zombie_cell(zimg, 16, col))
+			_ok("zombie_crawl_baseline_f%s" % col, abs(cy - walk_base) <= 2, "base=%s y=%s" % [walk_base, cy])
+			var fy := _opaque_ymax(_zombie_cell(zimg, 15, col))
+			_ok("zombie_fall_down_baseline_f%s" % col, abs(fy - walk_base) <= 2, "base=%s y=%s" % [walk_base, fy])
 	var sm := ZombieAnimStateMachine.new()
 	sm.set_facing_x(1.0)
 	sm.set_moving(false)

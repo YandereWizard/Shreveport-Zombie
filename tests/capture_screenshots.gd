@@ -1152,6 +1152,20 @@ func _aim_camera(night: Node, pos: Vector2, zoom: float) -> void:
 	cam.make_current()
 
 
+func _gameplay_camera(night: Node) -> void:
+	## Rest pose of ThreatCamera: playfield center, zoom 1.0. Do not close-up
+	## crop the far lane onto the painted roofs.
+	var cam: Camera2D = night.get_node_or_null("Camera2D")
+	if cam == null:
+		return
+	cam.set_process(false)
+	cam.offset = Vector2.ZERO
+	cam.position = BarricadeSystem.CAMERA_CENTER
+	cam.zoom = Vector2(ThreatCamera.BASE_ZOOM, ThreatCamera.BASE_ZOOM)
+	cam.enabled = true
+	cam.make_current()
+
+
 func _wait_crawler_and_grounded_gib(z: Node, pin_x: float = NAN, pin_y: float = NAN) -> void:
 	var pin := not is_nan(pin_x) and not is_nan(pin_y)
 	for i in range(140):
@@ -1194,7 +1208,7 @@ func _hide_name_and_hp(n: Node) -> void:
 		bg.visible = false
 
 
-func _park_leg_gibs(beside: Node, x_off: float = 88.0) -> void:
+func _park_leg_gibs(beside: Node, x_off: float = 48.0) -> void:
 	if beside == null:
 		return
 	var gy: float = beside.global_position.y + 2.0
@@ -1221,30 +1235,38 @@ func _shot_leg_crawl_sequence() -> void:
 	add_child(night)
 	await get_tree().process_frame
 	await get_tree().process_frame
-	var y: float = BarricadeSystem.section_center_y(1)
+	var lane := 3
+	var y: float = BarricadeSystem.section_center_y(lane)
 	var px: float = BarricadeSystem.DEFENSE_SPAWN_X
-	var zx: float = BarricadeSystem.BARRICADE_X - 150.0
-	var cam_pos := Vector2(BarricadeSystem.BARRICADE_X - 70.0, y - 36.0)
+	var zx: float = BarricadeSystem.BARRICADE_X - 180.0
 	var player: Node = _night_player(night)
-	var z: Node = night.spawn_test_zombie("standard", 1)
+	var z: Node = night.spawn_test_zombie("standard", lane)
 	await get_tree().process_frame
 	if z == null:
 		night.queue_free()
 		return
 	_place_actor(player, px, y)
 	_place_actor(z, zx, y)
-	_aim_camera(night, cam_pos, 2.35)
+	_gameplay_camera(night)
 	if z.has_method("_update_anim"):
 		z._update_anim(0.016)
 	await get_tree().process_frame
 	_hide_name_and_hp(z)
+	print(
+		"LEGSHOT stand origin_y=",
+		z.global_position.y,
+		" sprite_y=",
+		z.sprite.position.y if z.sprite else 0.0,
+		" display_h=",
+		z.display_standing_height() if z.has_method("display_standing_height") else 0.0
+	)
 	await _save_shot("legshot_01_standing.png")
 	z.hp = 90.0
 	z.take_hit(Catalog.get_weapon("pistol"), "leg", 1)
 	for i in range(90):
 		await get_tree().process_frame
 		_place_actor(z, zx, y)
-		_aim_camera(night, cam_pos, 2.35)
+		_gameplay_camera(night)
 		_hide_name_and_hp(z)
 		if z.get("anim_sm") != null:
 			var clip := str(z.anim_sm.one_shot)
@@ -1253,48 +1275,47 @@ func _shot_leg_crawl_sequence() -> void:
 	for i in range(8):
 		await get_tree().process_frame
 		_place_actor(z, zx, y)
-		_aim_camera(night, cam_pos, 2.35)
+		_gameplay_camera(night)
 		_hide_name_and_hp(z)
-	for g in get_tree().get_nodes_in_group("zombie_leg_gibs"):
-		g.set_process(false)
-		g.grounded = false
-		g.rotation = 0.45
-		g.velocity = Vector2.ZERO
-		g.global_position = Vector2(zx + 58.0, y - 14.0)
-	_hide_name_and_hp(z)
-	_aim_camera(night, cam_pos, 2.35)
 	await _save_shot("legshot_02_stun_fall.png")
-	for g in get_tree().get_nodes_in_group("zombie_leg_gibs"):
-		g.set_process(true)
 	await _wait_crawler_and_grounded_gib(z, zx, y)
 	_place_actor(z, zx, y)
 	z.velocity = Vector2.ZERO
 	_hide_name_and_hp(z)
-	_park_leg_gibs(z, 60.0)
-	_aim_camera(night, cam_pos, 2.35)
+	_park_leg_gibs(z, 48.0)
+	_gameplay_camera(night)
 	if z.has_method("_update_anim"):
 		z._update_anim(0.016)
-	z.set_physics_process(false)
+	for g in get_tree().get_nodes_in_group("zombie_leg_gibs"):
+		print(
+			"LEGSHOT crawl origin_y=",
+			z.global_position.y,
+			" gib_y=",
+			g.global_position.y,
+			" gib_long=",
+			g.displayed_long_px() if g.has_method("displayed_long_px") else 0.0,
+			" stand_h=",
+			z.display_standing_height() if z.has_method("display_standing_height") else 0.0
+		)
 	await _save_shot("legshot_03_crawling.png")
-	z.set_physics_process(true)
-	var stand: Node = night.spawn_test_zombie("standard", 2)
+	var stand: Node = night.spawn_test_zombie("standard", lane)
 	await get_tree().process_frame
 	if stand:
-		_place_actor(stand, zx - 70.0, y)
+		_place_actor(stand, zx - 90.0, y)
 		_hide_name_and_hp(stand)
 		stand.hp = 1.0
 		stand.take_hit(Catalog.get_weapon("pistol"), "body", 1)
 	z.hp = 1.0
 	z.take_hit(Catalog.get_weapon("pistol"), "body", 1)
 	_place_actor(z, zx, y)
-	_park_leg_gibs(z, 60.0)
+	_park_leg_gibs(z, 48.0)
 	_hide_name_and_hp(z)
-	_aim_camera(night, cam_pos, 2.35)
+	_gameplay_camera(night)
 	for i in range(16):
 		await get_tree().process_frame
 		_place_actor(z, zx, y)
-		_park_leg_gibs(z, 60.0)
-		_aim_camera(night, cam_pos, 2.35)
+		_park_leg_gibs(z, 48.0)
+		_gameplay_camera(night)
 		_hide_name_and_hp(z)
 		if stand:
 			_hide_name_and_hp(stand)
