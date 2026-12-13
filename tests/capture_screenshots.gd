@@ -798,7 +798,7 @@ func _shot_rescued_survivors() -> void:
 	await _save_shot("pre_night_survivor_setup.png")
 	setup.queue_free()
 	await get_tree().process_frame
-	GameState.assign_survivor("dee", "")
+	GameState.assign_survivor("dee", SurvivorPosts.default_slot_id(0))
 	GameState.assign_survivor("roland", SurvivorPosts.default_slot_id(1))
 	var night: Node = load("res://scenes/world/night_defense.tscn").instantiate()
 	add_child(night)
@@ -809,21 +809,40 @@ func _shot_rescued_survivors() -> void:
 		player = n
 		break
 	if player:
-		player.global_position = Vector2(BarricadeSystem.DEFENSE_SPAWN_X, BarricadeSystem.section_center_y(1))
 		player.aim_angle = PI
 		player.facing = -1.0
+		if player.has_method("_sync_perspective"):
+			player._last_persp = -1.0
+			player._sync_perspective()
 		if player.has_method("_update_anim"):
 			player._update_anim(0.0)
+		if player.has_method("_orient_weapon"):
+			player._orient_weapon()
+	if night.has_method("_spread_defender_crowd"):
+		night._spread_defender_crowd()
 	var cam: Camera2D = night.get_node_or_null("Camera2D")
-	if cam and player:
-		cam.position = player.global_position + Vector2(-80.0, -30.0)
-		cam.zoom = Vector2(1.7, 1.7)
-		cam.enabled = true
-		cam.make_current()
+	var cluster := Vector2.ZERO
+	var cluster_n := 0
+	if player:
+		cluster += player.global_position
+		cluster_n += 1
 	for n in night.get_tree().get_nodes_in_group("survivor_npcs"):
 		if n.has_method("_physics_process"):
 			n._physics_process(0.016)
+			n._physics_process(0.016)
+		if n.has_method("_orient_weapon"):
+			n._orient_weapon()
+		if n is Node2D:
+			cluster += (n as Node2D).global_position
+			cluster_n += 1
+	if cam:
+		var focus: Vector2 = cluster / float(maxi(cluster_n, 1))
+		cam.position = Vector2(clampf(focus.x - 90.0, 820.0, 1100.0), clampf(focus.y - 10.0, 400.0, 540.0))
+		cam.zoom = Vector2(1.0, 1.0)
+		cam.enabled = true
+		cam.make_current()
 	await get_tree().process_frame
+	await _save_shot("rescued_survivors_airline_dr.png")
 	await _save_shot("rescued_survivors_with_caleb.png")
 	if player:
 		player.global_position.x += 90.0

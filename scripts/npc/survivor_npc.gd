@@ -27,10 +27,13 @@ var dying: bool = false
 var _weapon_visual_id: String = ""
 
 @onready var sprite: AnimatedSprite2D = $Sprite
+@onready var shoulder_pivot: Node2D = $ShoulderPivot
+@onready var arm_sprite: Sprite2D = $ShoulderPivot/Arm
 @onready var muzzle: Marker2D = $Muzzle
 @onready var weapon_sprite: Sprite2D = $Muzzle/WeaponSprite
 @onready var hp_bar: ColorRect = get_node_or_null("HpBar")
 @onready var name_label: Label = $NameLabel
+var ground_shadow: Sprite2D
 
 
 func _enter_tree() -> void:
@@ -51,6 +54,8 @@ func _ready() -> void:
 	_apply_record()
 	if name_label:
 		name_label.text = str(_record().get("name", survivor_id)).capitalize()
+	_ensure_arm_nodes()
+	_ensure_ground_shadow()
 	home_pos = global_position
 	if post_id != "":
 		var slot := SurvivorPosts.slot_by_id(post_id)
@@ -191,6 +196,8 @@ func _physics_process(delta: float) -> void:
 		_update_hp_bar()
 		if anim_sm:
 			anim_sm.tick(delta)
+		_orient_weapon()
+		_refresh_ground_shadow()
 		return
 	_apply_record()
 	fire_cd = maxf(0.0, fire_cd - delta)
@@ -215,6 +222,7 @@ func _physics_process(delta: float) -> void:
 		anim_sm.tick(delta)
 		facing = -1.0 if anim_sm.facing_left else 1.0
 	_orient_weapon()
+	_refresh_ground_shadow()
 	_maybe_sync_pose()
 
 
@@ -468,37 +476,164 @@ func _refresh_weapon_visual() -> void:
 	_orient_weapon()
 
 
+func _ensure_arm_nodes() -> void:
+	if shoulder_pivot == null:
+		shoulder_pivot = get_node_or_null("ShoulderPivot") as Node2D
+	if shoulder_pivot == null:
+		shoulder_pivot = Node2D.new()
+		shoulder_pivot.name = "ShoulderPivot"
+		shoulder_pivot.z_index = 2
+		add_child(shoulder_pivot)
+	if arm_sprite == null and shoulder_pivot:
+		arm_sprite = shoulder_pivot.get_node_or_null("Arm") as Sprite2D
+	if arm_sprite == null and shoulder_pivot:
+		arm_sprite = Sprite2D.new()
+		arm_sprite.name = "Arm"
+		arm_sprite.centered = true
+		arm_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		shoulder_pivot.add_child(arm_sprite)
+
+
+func _ensure_ground_shadow() -> void:
+	if ground_shadow == null:
+		ground_shadow = get_node_or_null("GroundShadow") as Sprite2D
+	if ground_shadow == null:
+		ground_shadow = Sprite2D.new()
+		ground_shadow.name = "GroundShadow"
+		ground_shadow.centered = true
+		ground_shadow.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+		ground_shadow.z_index = -2
+		add_child(ground_shadow)
+	if ground_shadow.texture == null:
+		ground_shadow.texture = SpriteFactory.contact_shadow_texture()
+
+
+func _refresh_ground_shadow() -> void:
+	_ensure_ground_shadow()
+	if ground_shadow == null:
+		return
+	var downed := dying or (anim_sm != null and anim_sm.locked)
+	ground_shadow.visible = true
+	ground_shadow.position = Vector2(0.0, 2.0)
+	var extra := 1.35 if downed else 1.0
+	ground_shadow.scale = ModelScale.shadow_scale(
+		rendered_standing_height() * PerspectiveScale.map_character_scale(), extra
+	)
+	ground_shadow.modulate = Color(0.05, 0.04, 0.03, 0.45 if not downed else 0.28)
+
+
+func _arm_scale() -> float:
+	if sprite:
+		return sprite.scale.y
+	return world_scale()
+
+
+func _palm_scale() -> float:
+	return SurvivorAnimationLibrary.overlay_arm_scale(_arm_scale())
+
+
+func _shoulder_local() -> Vector2:
+	var left := facing < 0.0
+	if anim_sm:
+		left = anim_sm.facing_left
+	var cat := anim_sm.weapon_category if anim_sm else SurvivorAnimationLibrary.SMALL_WEAPON
+	return SurvivorAnimationLibrary.shoulder_offset(profile_id, left, _arm_scale(), cat)
+
+
+func _reload_progress() -> float:
+	if reload_left <= 0.0:
+		return 0.0
+	var w: WeaponData = Catalog.get_weapon(equipped_weapon_id())
+	if w == null or w.reload_seconds <= 0.001:
+		return 0.45
+	return clampf(1.0 - reload_left / w.reload_seconds, 0.0, 1.0)
+
+
+func _suppress_baked_reload_body() -> void:
+	if sprite == null or anim_sm == null or sprite.sprite_frames == null:
+		return
+	if not anim_sm.uses_aim_arms():
+		return
+	if reload_left <= 0.0 and anim_sm.current_state() != SurvivorAnimationLibrary.RELOAD:
+		return
+	var idle := SurvivorAnimationLibrary.resolve_clip(
+		anim_sm.weapon_category, SurvivorAnimationLibrary.IDLE, sprite.sprite_frames
+	)
+	if idle == "" or not sprite.sprite_frames.has_animation(idle):
+		return
+	if str(sprite.animation) != idle:
+		sprite.play(idle)
+
+
+func _apply_aim_arms() -> void:
+	_ensure_arm_nodes()
+	if shoulder_pivot == null or arm_sprite == null:
+		return
+	var show := anim_sm != null and anim_sm.uses_aim_arms()
+	shoulder_pivot.visible = show
+	if not show:
+		return
+	var cat := anim_sm.weapon_category
+	var tex := SurvivorAnimationLibrary.arm_texture(cat, profile_id)
+	if tex:
+		arm_sprite.texture = tex
+	arm_sprite.offset = SurvivorAnimationLibrary.arm_sprite_offset()
+	arm_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	var s := _arm_scale()
+	var left := facing < 0.0
+	if anim_sm:
+		left = anim_sm.facing_left
+	var aim := PI if left else 0.0
+	var pose := WeaponGrip.POSE_RELOAD if reload_left > 0.0 else WeaponGrip.POSE_AIM
+	if anim_sm and anim_sm.current_state() == SurvivorAnimationLibrary.ATTACK:
+		pose = WeaponGrip.POSE_FIRE
+	var ang := WeaponGrip.weapon_angle(pose, aim, left, _reload_progress())
+	shoulder_pivot.position = _shoulder_local()
+	shoulder_pivot.rotation = SurvivorAnimationLibrary.arm_rotation_for_aim(ang)
+	shoulder_pivot.scale = Vector2(s, s)
+	arm_sprite.scale = Vector2(
+		SurvivorAnimationLibrary.ARM_OVERLAY_SCALE,
+		SurvivorAnimationLibrary.ARM_OVERLAY_SCALE
+	)
+	arm_sprite.flip_h = false
+	arm_sprite.flip_v = false
+
+
 func _orient_weapon() -> void:
 	if muzzle == null:
 		return
+	_ensure_arm_nodes()
 	var wid := equipped_weapon_id()
 	if wid != _weapon_visual_id:
 		_weapon_visual_id = wid
 		if weapon_sprite:
 			weapon_sprite.texture = SpriteFactory.weapon_texture(wid)
 	var left := facing < 0.0
+	if anim_sm:
+		left = anim_sm.facing_left
 	var aim := PI if left else 0.0
-	var s := sprite.scale.y if sprite else world_scale()
+	var body_s := _arm_scale()
+	var palm_s := _palm_scale()
 	var cat := anim_sm.weapon_category if anim_sm else SurvivorAnimationLibrary.SMALL_WEAPON
-	var shoulder := SurvivorAnimationLibrary.shoulder_offset(profile_id, left, s, cat)
+	var shoulder := SurvivorAnimationLibrary.shoulder_offset(profile_id, left, body_s, cat)
 	var pose := WeaponGrip.POSE_RELOAD if reload_left > 0.0 else WeaponGrip.POSE_AIM
-	var progress := 0.45
-	if reload_left > 0.0:
-		var w: WeaponData = Catalog.get_weapon(wid)
-		if w and w.reload_seconds > 0.001:
-			progress = clampf(1.0 - reload_left / w.reload_seconds, 0.0, 1.0)
+	if anim_sm and anim_sm.current_state() == SurvivorAnimationLibrary.ATTACK:
+		pose = WeaponGrip.POSE_FIRE
+	var progress := _reload_progress()
+	_apply_aim_arms()
+	_suppress_baked_reload_body()
 	muzzle.rotation = WeaponGrip.weapon_angle(pose, aim, left, progress)
 	if anim_sm and anim_sm.uses_aim_arms():
-		muzzle.position = WeaponGrip.hand_local(pose, left, s, shoulder, aim, progress)
+		muzzle.position = WeaponGrip.hand_local(pose, left, palm_s, shoulder, aim, progress)
 	elif pose == WeaponGrip.POSE_RELOAD:
-		muzzle.position = WeaponGrip.reload_hand_at(progress, left, s, shoulder)
+		muzzle.position = WeaponGrip.reload_hand_at(progress, left, palm_s, shoulder)
 	elif anim_sm:
 		muzzle.position = anim_sm.muzzle_local()
 	else:
-		muzzle.position = WeaponGrip.fallback_hand(left, s)
+		muzzle.position = WeaponGrip.fallback_hand(left, palm_s)
 	if weapon_sprite:
 		WeaponGrip.seat_overlay(weapon_sprite, wid, left)
-		weapon_sprite.z_index = 1
+		weapon_sprite.z_index = 4
 		if dying:
 			weapon_sprite.visible = false
 
@@ -524,6 +659,8 @@ func _die(delta: float) -> void:
 			anim_sm.notify_death()
 	if anim_sm:
 		anim_sm.tick(delta)
+	_orient_weapon()
+	_refresh_ground_shadow()
 	_update_hp_bar()
 
 

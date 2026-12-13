@@ -264,6 +264,7 @@ def main() -> int:
     run([sys.executable, str(ROOT / "tools" / "render_rescued_survivor_shots.py")], check=False)
     run([sys.executable, str(ROOT / "tools" / "rebuild_aim_arms.py")], check=False)
     run([sys.executable, str(ROOT / "tools" / "render_animation_audit.py")], check=False)
+    run([sys.executable, str(ROOT / "tools" / "render_survivor_variant_audit.py")], check=False)
     import_project()
     unit = unit_tests()
     mp = mp_tests()
