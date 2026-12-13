@@ -12,98 +12,98 @@
     34,
     60
   ],
-  "muzzle_anchor_note": "chest / palm height for facing-left overlay seating; mirror x (cell_width-1-x) if flipped",
+  "muzzle_anchor_note": "chest-forward combat origin; overlay palm seats the visible gun",
   "foot_anchor_x_px": 90,
-  "source": "Shared 6\u00d712 gunless master + matching aim-arm overlays. Variants are palette/art swaps (same clips, pivot 72,24, palm 34,25). Mike blue plaid; overlay scale 0.60 (human arm); guns follow actor scale.",
+  "source": "Illustrated Convict plates packed with border flood-fill of paper-white (never a global white RGB key). Body frames H-flipped to face LEFT; aim-arms already point left. Mike/Dee/Roland inherit this template until dedicated illustrated sheets land.",
   "animations": [
     {
       "name": "idle",
       "row": 0,
       "frames": 4,
-      "fps": 6,
+      "fps": 6.0,
       "loop": true
     },
     {
       "name": "walk",
       "row": 1,
       "frames": 6,
-      "fps": 10,
+      "fps": 10.0,
       "loop": true
     },
     {
       "name": "run",
       "row": 2,
       "frames": 6,
-      "fps": 14,
+      "fps": 14.0,
       "loop": true
     },
     {
       "name": "fire",
       "row": 3,
       "frames": 4,
-      "fps": 14,
+      "fps": 14.0,
       "loop": false
     },
     {
       "name": "reload",
       "row": 4,
       "frames": 4,
-      "fps": 8,
+      "fps": 8.0,
       "loop": false
     },
     {
       "name": "hurt",
       "row": 5,
       "frames": 3,
-      "fps": 10,
+      "fps": 10.0,
       "loop": false
     },
     {
       "name": "death",
       "row": 6,
       "frames": 5,
-      "fps": 8,
+      "fps": 8.0,
       "loop": false
     },
     {
       "name": "small_idle",
       "row": 7,
       "frames": 4,
-      "fps": 6,
+      "fps": 6.0,
       "loop": true
     },
     {
       "name": "small_fire",
       "row": 8,
       "frames": 4,
-      "fps": 14,
+      "fps": 14.0,
       "loop": false
     },
     {
       "name": "small_reload",
       "row": 9,
       "frames": 4,
-      "fps": 8,
+      "fps": 8.0,
       "loop": false
     },
     {
       "name": "melee_idle",
       "row": 10,
       "frames": 4,
-      "fps": 6,
+      "fps": 6.0,
       "loop": true
     },
     {
       "name": "melee_attack",
       "row": 11,
       "frames": 5,
-      "fps": 14,
+      "fps": 14.0,
       "loop": false
     }
   ],
   "small_muzzle_anchor_px": [
-    26,
-    38
+    34,
+    60
   ],
   "weapon_classes": {
     "large_weapon": {
@@ -151,39 +151,43 @@
     }
   },
   "shoulder_anchor_px": [
-    86,
-    54
+    87,
+    46
   ],
   "small_shoulder_anchor_px": [
-    86,
-    54
+    87,
+    46
   ],
   "large_shoulder_anchor_px": [
-    88,
-    54
+    87,
+    46
   ],
   "melee_shoulder_anchor_px": [
-    86,
-    54
+    87,
+    46
   ],
-  "arm_reach_px": 46,
+  "arm_reach_px": 82,
+  "arm_pivot_px": {
+    "small_weapon": [
+      90,
+      27
+    ],
+    "large_weapon": [
+      90,
+      27
+    ],
+    "melee_weapon": [
+      90,
+      27
+    ]
+  },
+  "arm_palm_px": [
+    8,
+    28
+  ],
   "arm_textures": {
     "small_weapon": "res://assets/sprites/survivors/caleb_arm_small.png",
     "large_weapon": "res://assets/sprites/survivors/caleb_arm_large.png",
     "melee_weapon": "res://assets/sprites/survivors/caleb_arm_melee.png"
-  },
-  "arm_pivot_px": {
-    "small_weapon": [
-      72,
-      24
-    ],
-    "large_weapon": [
-      72,
-      24
-    ],
-    "melee_weapon": [
-      72,
-      24
-    ]
   }
 }

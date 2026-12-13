@@ -175,6 +175,58 @@ def chroma_key_magenta_flood(rgb: np.ndarray) -> np.ndarray:
     return drop_orphan_specks(out, max_size=12)
 
 
+# Strict paper-white for illustrated plates. Cream shirts, white socks, and
+# white sneakers sit well below this (sneakers ~248,235,229) so a *border*
+# flood never punches interior clothing.
+WHITE_MIN = 242
+WHITE_CHROMA = 18
+
+
+def white_screen_mask(rgb: np.ndarray, white_min: int = WHITE_MIN, chroma: int = WHITE_CHROMA) -> np.ndarray:
+    """True paper-white pixels. Never matches cream shirts or off-white kicks."""
+    pix = rgb.astype(np.int16)
+    mn = pix.min(axis=2)
+    mx = pix.max(axis=2)
+    return (mn >= white_min) & ((mx - mn) <= chroma)
+
+
+def chroma_key_white_flood(
+    rgb: np.ndarray,
+    white_min: int = WHITE_MIN,
+    chroma: int = WHITE_CHROMA,
+    aa_px: int = 2,
+) -> np.ndarray:
+    """Key a pure-white plate with border flood-fill + a 1–2px AA fringe.
+
+    Interior white clothing is *not* connected to the crop border, so it
+    stays fully opaque. Never use a global RGB white key on these plates.
+    """
+    pix = rgb.astype(np.float32)
+    screen = white_screen_mask(rgb, white_min, chroma)
+    bg_mask = flood_from_border(screen)
+    alpha = np.ones(screen.shape, dtype=np.float32)
+    alpha[bg_mask] = 0.0
+    # Gentle edge anti-alias: only the flooded background's ring, and only
+    # when the pixel is still near-white. Cream shirts (chroma ~36) skip it.
+    if aa_px > 0:
+        ring = binary_dilate(bg_mask, aa_px) & ~bg_mask
+        mn = pix.min(axis=2)
+        mx = pix.max(axis=2)
+        near = ring & (mn >= 220.0) & ((mx - mn) <= 28.0)
+        # Closer to paper-white → more transparent.
+        fade = np.clip((mn - 220.0) / 35.0, 0.0, 1.0)
+        alpha = np.where(near, np.minimum(alpha, 1.0 - fade * 0.85), alpha)
+    a8 = np.clip(np.rint(alpha * 255.0), 0, 255).astype(np.uint8)
+    a8 = np.where(bg_mask, 0, a8)
+    out = np.concatenate(
+        [np.clip(np.rint(pix), 0, 255).astype(np.uint8), a8[..., None]],
+        axis=2,
+    )
+    out[a8 == 0] = 0
+    out = fill_interior_rgba(out)
+    return drop_orphan_specks(out, max_size=16)
+
+
 def fill_interior_rgba(
     rgba: np.ndarray,
     body_cut: int = BODY_CUT,

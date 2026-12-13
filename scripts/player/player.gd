@@ -744,9 +744,9 @@ func barrel_tip_global() -> Vector2:
 
 
 func combat_origin_global() -> Vector2:
-	## Hitscan from the palm. The illustrated barrel scales with the actor so
-	## a 2.28× Airline Dr. shotgun can extend past a close zombie; starting
-	## the ray at the scaled tip would miss enemies already on the gun.
+	## Hitscan from the overlay palm. The illustrated barrel scales with the
+	## actor so a 2.28× Airline Dr. shotgun can extend past a close zombie;
+	## starting the ray at the scaled tip would miss enemies already on the gun.
 	if is_melee_equipped():
 		return melee_origin_global()
 	if muzzle:

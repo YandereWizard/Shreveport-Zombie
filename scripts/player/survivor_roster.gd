@@ -4,8 +4,10 @@ extends RefCounted
 ## Playable-character registry used by SurvivorAnimationLibrary.
 ## Every survivor shares one animation + aim-arm + weapon overlay pipeline.
 ## Adding a character is an art swap: same 6×12 sheet layout, same clips,
-## same 96×56 arm PNGs (pivot 72,24 / palm 34,25), `inherits: survivor_1`.
+## same 96×56 arm PNGs (pivot 90,27 / palm 8,28), `inherits: survivor_1`.
 ## No per-character overlay hacks — only sheet path, arm_prefix, palette.
+## Until dedicated illustrated plates land, Mike / Dee / Roland inherit The
+## Convict's packed template (same sheet pixels, distinct files + prefixes).
 
 const DEFAULT_ID := "survivor_1"
 
@@ -42,12 +44,13 @@ const CHARACTER_PROFILES := {
 		"arm_prefix": "caleb",
 		"default_weapon_category": "small_weapon",
 	},
-	## Playable character #2. Same 12-row clip layout, darker citizen palette.
+	## Playable character #2. Same 12-row clip layout; inherits Convict art
+	## until a dedicated illustrated Mike plate lands.
 	"big_mike": {
 		"id": "big_mike",
 		"display_name": "Big Mike",
 		"title": "Playable Character #2",
-		"bio": "Neighborhood tough. Blue plaid flannel, broader frame, same rig.",
+		"bio": "Neighborhood tough. Broader frame (roster scale 1.05), same illustrated rig.",
 		"sheet": "res://assets/sprites/survivors/survivor_mike_sheet.png",
 		"meta": META,
 		"inherits": "survivor_1",
@@ -58,13 +61,14 @@ const CHARACTER_PROFILES := {
 		"npc": false,
 		"default_weapon_category": "small_weapon",
 	},
-	## Rescued NPCs reuse the same 12-row clip layout via dedicated sheets
-	## (palette + silhouette stamps) so they stay distinct from Caleb.
+	## Rescued NPCs reuse the same 12-row clip layout via dedicated sheet
+	## files (drop-in illustrated plates later). They inherit The Convict
+	## template for now — no palette-shift hacks on the illustrated master.
 	"rescued_dee": {
 		"id": "rescued_dee",
 		"display_name": "Dee",
 		"title": "Rescued Survivor",
-		"bio": "Night-shift nurse. Teal jacket, ponytail, badge still clipped on.",
+		"bio": "Night-shift nurse. Inherits the shared illustrated survivor template.",
 		"sheet": "res://assets/sprites/survivors/survivor_dee_sheet.png",
 		"meta": META,
 		"inherits": "survivor_1",
@@ -79,7 +83,7 @@ const CHARACTER_PROFILES := {
 		"id": "rescued_roland",
 		"display_name": "Roland",
 		"title": "Rescued Survivor",
-		"bio": "Retired millwright. Olive work jacket, cap, and a packed rucksack.",
+		"bio": "Retired millwright. Inherits the shared illustrated survivor template.",
 		"sheet": "res://assets/sprites/survivors/survivor_roland_sheet.png",
 		"meta": META,
 		"inherits": "survivor_1",

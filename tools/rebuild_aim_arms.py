@@ -35,6 +35,10 @@ def _paint_kind(kind: str) -> Image.Image:
 
 
 def main() -> int:
+    illustrated = ROOT / "tools" / "refs" / "survivor_illustrated" / "body_sheet.jpg"
+    if illustrated.exists():
+        print("illustrated Convict template present — skip procedural aim-arm paint")
+        return 0
     ARM_DIR.mkdir(parents=True, exist_ok=True)
     kinds = ("small", "large", "melee")
     for kind, name in zip(kinds, NAMES):

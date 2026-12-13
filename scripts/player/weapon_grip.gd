@@ -13,13 +13,12 @@ const POSE_LOWERED := "lowered"
 const POSES := [POSE_AIM, POSE_FIRE, POSE_BOLT, POSE_RELOAD, POSE_LOWERED]
 
 const GRIP_TOLERANCE_PX := 8.0
-## Center of the painted fist on the 96×56 left-pointing arm (pivot 72, 24).
-## Skin of the fist occupies x=26..36. Seat on the wrist side of that range
-## so the fingers wrap the grip instead of stopping short of it.
-const ARM_PALM_PX := Vector2(34.0, 25.0)
+## Center of the painted fist on the 96×56 left-pointing illustrated arm
+## (pivot 90, 27 / sleeve on the right). Fingers wrap the grip at the fist.
+const ARM_PALM_PX := Vector2(8.0, 28.0)
 ## Distance from shoulder pivot to palm along the rotating aim-arm, in sheet
 ## pixels (before world scale). Matches the overlay arm texture.
-const ARM_HAND_REACH_PX := 38.0
+const ARM_HAND_REACH_PX := 82.0
 const RELOAD_FROM_SHOULDER := Vector2(16.0, 18.0)
 const LOWERED_FROM_SHOULDER := Vector2(14.0, 24.0)
 const RELOAD_HAND := Vector2(12.0, -78.0)

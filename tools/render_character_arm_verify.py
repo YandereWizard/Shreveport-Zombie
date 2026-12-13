@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Composite idle body + matching aim-arm for every survivor.
 
-Proves the shared overlay pipeline: same 96×56 sleeve, pivot (72, 24),
-palm (34, 25), ARM_OVERLAY_SCALE 0.60, per-character shirt/skin. Writes
-a contact sheet under /opt/cursor/artifacts.
+Proves the shared overlay pipeline: same 96×56 sleeve, pivot (90, 27),
+palm (8, 28), ARM_OVERLAY_SCALE 0.60. Writes a contact sheet under
+/opt/cursor/artifacts.
 """
 from __future__ import annotations
 
@@ -16,10 +16,10 @@ SURV = ROOT / "assets" / "sprites" / "survivors"
 OUT = Path("/opt/cursor/artifacts")
 CW = CH = 160
 ARM_W, ARM_H = 96, 56
-PIVOT = (72, 24)
+PIVOT = (90, 27)
 # Matches SurvivorAnimationLibrary.ARM_OVERLAY_SCALE — human-arm thickness.
 OVERLAY = 0.60
-SHOULDER = (86, 54)
+SHOULDER = (87, 46)
 
 CHARACTERS = [
     ("Caleb / Convict", SURV / "survivor_base_sheet.png", SURV / "caleb_arm_small.png"),

@@ -603,6 +603,10 @@ def load_hires_idle() -> list[np.ndarray]:
 
 
 def main() -> int:
+    illustrated = ROOT / "tools" / "refs" / "survivor_illustrated" / "body_sheet.jpg"
+    if illustrated.exists():
+        print("illustrated Convict template present — skip magenta pass2 / palette variants")
+        return 0
     authored = ensure_authored_sheet()
     hires_idle = load_hires_idle()
     pass1 = np.array(Image.open(PASS1_PATH).convert("RGBA")) if PASS1_PATH.exists() else None

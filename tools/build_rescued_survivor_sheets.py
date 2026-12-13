@@ -237,6 +237,10 @@ def resculpt_gunless(arr: np.ndarray) -> np.ndarray:
 
 
 def main() -> None:
+    illustrated = ROOT / "tools" / "refs" / "survivor_illustrated" / "body_sheet.jpg"
+    if illustrated.exists():
+        print("illustrated Convict template present — skip palette-shift variants")
+        return
     if not BASE.exists():
         raise SystemExit(f"missing {BASE}")
     src = ops.load_rgba(BASE)

@@ -195,7 +195,11 @@ func _run_host() -> void:
 		var sh_z: Node = night.spawn_test_zombie("standard", 1) if night else null
 		if sh_z:
 			sh_z.hp = 200.0
-			sh_z.global_position = host_player.global_position + Vector2(-70.0, 0.0)
+			host_player.facing = -1.0
+			host_player.aim_angle = PI
+			host_player._orient_weapon()
+			var palm_now: Vector2 = host_player.muzzle.global_position if host_player.muzzle else host_player.global_position
+			sh_z.global_position = palm_now + Vector2(-36.0, 0.0)
 			sh_z.velocity = Vector2.ZERO
 			await _wait(0.08)
 			var sh_hp: float = float(sh_z.hp)
