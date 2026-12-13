@@ -270,8 +270,10 @@ func run(args: PackedStringArray) -> void:
 	if "--uzi-verify" in args:
 		await _shot_caleb_weapon("uzi", "caleb_holding_uzi.png", false)
 		await _shot_caleb_weapon("uzi", "caleb_holding_illustrated_uzi.png", false)
+		await _shot_caleb_weapon("uzi", "caleb_illustrated_uzi_hold_verify.png", false)
 		await _shot_caleb_weapon("uzi", "caleb_firing_uzi.png", true)
 		await _shot_caleb_weapon("uzi", "caleb_firing_illustrated_uzi.png", true)
+		await _shot_caleb_weapon("uzi", "caleb_illustrated_uzi_fire_verify.png", true)
 		await _shot_grip_pose("uzi", WeaponGrip.POSE_AIM, "caleb_uzi_grip_idle.png")
 		await _shot_grip_pose("uzi", WeaponGrip.POSE_FIRE, "caleb_uzi_grip_fire.png")
 		await _shot_grip_pose("uzi", WeaponGrip.POSE_RELOAD, "caleb_uzi_grip_reload.png")

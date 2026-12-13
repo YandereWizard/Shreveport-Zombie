@@ -1033,9 +1033,11 @@ func _test_pistol_visual_and_hunting_rifle() -> void:
 	_ok("rifle_aim_left_not_upside_down", player.weapon_sprite.scale.y < 0.0 and player.weapon_sprite.scale.x > 0.0)
 	for other_id in ["revolver", "shotgun", "mp5", "uzi", "assault_rifle", "baseball_bat", "chainsaw"]:
 		var drawn: Vector2 = SpriteFactory.weapon_drawn_size(other_id)
+		var min_w := SpriteFactory.UZI_ON_SCREEN_MIN if other_id == "uzi" else 16.0
+		var max_w := SpriteFactory.UZI_ON_SCREEN_MAX if other_id == "uzi" else 46.0
 		_ok(
 			"weapon_proportional:" + other_id,
-			drawn.x >= 16.0 and drawn.x <= 46.0 and drawn.x < caleb_h * 0.70,
+			drawn.x >= min_w and drawn.x <= max_w and drawn.x < caleb_h * 0.70,
 			"w=%s" % drawn.x
 		)
 	var found_pistol := false
@@ -9142,7 +9144,7 @@ func _test_one_handed_uzi() -> void:
 	var uzi_barrel_world: float = SpriteFactory.weapon_barrel_world_length("uzi")
 	_ok(
 		"uzi_barrel_world_compact",
-		uzi_barrel_world >= 18.0 and uzi_barrel_world <= 30.0,
+		uzi_barrel_world >= 32.0 and uzi_barrel_world <= 42.0,
 		"px=%s" % uzi_barrel_world
 	)
 	_ok(
@@ -9157,7 +9159,8 @@ func _test_one_handed_uzi() -> void:
 	)
 	_ok(
 		"uzi_held_not_toy",
-		SpriteFactory.weapon_on_screen_length("uzi") >= SpriteFactory.MP5_ON_SCREEN_MIN - 2.0
+		SpriteFactory.weapon_on_screen_length("uzi") >= 48.0
+		and SpriteFactory.weapon_on_screen_length("uzi") > SpriteFactory.weapon_on_screen_length("mp5")
 	)
 	_ok(
 		"uzi_spread_climbs_in_burst",
@@ -9287,7 +9290,7 @@ func _test_one_handed_uzi() -> void:
 		var tipg: Vector2 = player.barrel_tip_global()
 		_ok(
 			"uzi_barrel_tip_on_gun",
-			palm.distance_to(tipg) >= 16.0 and palm.distance_to(tipg) <= 32.0,
+			palm.distance_to(tipg) >= 28.0 and palm.distance_to(tipg) <= 46.0,
 			"d=%s palm=%s tip=%s" % [palm.distance_to(tipg), palm, tipg]
 		)
 		if player.flash:

@@ -159,7 +159,7 @@ def main() -> int:
     if fringe:
         raise SystemExit(f"green fringe remains: {fringe} px")
     spec = locate_grip_and_muzzle(cropped)
-    spec["on_screen_length"] = 34.0
+    spec["on_screen_length"] = 50.0
     spec["source"] = str(SRC.relative_to(ROOT))
     spec["fringe"] = fringe
     DEST.parent.mkdir(parents=True, exist_ok=True)

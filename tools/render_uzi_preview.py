@@ -61,7 +61,7 @@ def card() -> Image.Image:
         ("RPM", "1250  (faster than MP5 800)"),
         ("Recoil / spread", "5.2° kick  ·  8.0° spread  ·  1.65 climb / shot"),
         ("Reload", "0.55 s snappy mag-swap  (MP5 1.55 s)"),
-        ("Mag / scale", "25 rounds  ·  34 px on-screen (MP5 band)"),
+        ("Mag / scale", "25 rounds  ·  50 px on-screen (compact SMG presence)"),
     ]
     y = 108
     for k, v in stats:

@@ -117,8 +117,8 @@ const SHOTGUN_ON_SCREEN_MIN := 38.0
 const SHOTGUN_ON_SCREEN_MAX := 42.0
 const MP5_ON_SCREEN_MIN := 32.0
 const MP5_ON_SCREEN_MAX := 36.0
-const UZI_ON_SCREEN_MIN := 32.0
-const UZI_ON_SCREEN_MAX := 36.0
+const UZI_ON_SCREEN_MIN := 48.0
+const UZI_ON_SCREEN_MAX := 52.0
 const REVOLVER_ON_SCREEN_MIN := 20.0
 const REVOLVER_ON_SCREEN_MAX := 22.0
 const CHAINSAW_ON_SCREEN_MIN := 36.0
@@ -133,9 +133,9 @@ const WEAPON_SPEC := {
 	"shotgun": {"size": Vector2i(108, 32), "grip": Vector2(24, 22), "barrel_tip": Vector2(104, 12), "on_screen_length": 40.0},
 	"mp5": {"size": Vector2i(84, 28), "grip": Vector2(22, 22), "barrel_tip": Vector2(80, 10), "on_screen_length": 34.0},
 	## High-res chroma-keyed plate (tools/extract_uzi_sprite.py). Grip sits on
-	## the pistol-grip panel; mag hangs below the palm. On-screen length matches
-	## the MP5 so it reads as a real compact SMG, not a toy.
-	"uzi": {"size": Vector2i(717, 559), "grip": Vector2(197, 270), "barrel_tip": Vector2(710, 109), "on_screen_length": 34.0},
+	## the pistol-grip panel; mag hangs below the palm. Drawn ~1.45× the MP5
+	## so the compact SMG has real presence in Caleb's fist at Airline Dr.
+	"uzi": {"size": Vector2i(717, 559), "grip": Vector2(197, 270), "barrel_tip": Vector2(710, 109), "on_screen_length": 50.0},
 	"assault_rifle": {"size": Vector2i(96, 30), "grip": Vector2(22, 22), "barrel_tip": Vector2(92, 11), "on_screen_length": 38.0},
 	"baseball_bat": {"size": Vector2i(84, 24), "grip": Vector2(16, 12), "barrel_tip": Vector2(80, 12), "on_screen_length": 35.0},
 	"chainsaw": {"size": Vector2i(92, 34), "grip": Vector2(10, 22), "barrel_tip": Vector2(88, 14), "on_screen_length": 38.0},
