@@ -33,6 +33,68 @@ static func combined(base_scale: float, y: float, location_id: String = "") -> f
 	return base_scale * at_y(y) * map_character_scale(location_id)
 
 
+static func current_location(location_id: String = "") -> LocationData:
+	var loc_id := location_id
+	if loc_id == "" and GameState:
+		loc_id = str(GameState.location_id)
+	if Catalog == null or loc_id == "":
+		return null
+	return Catalog.get_location(loc_id)
+
+
+static func actor_kind_for(id: String) -> String:
+	var key := id.to_lower()
+	match key:
+		"convict", "survivor_1", "caleb", "big_mike", "mike", "rescued_dee", "dee", "rescued_roland", "roland", "kay", "tasha", "june", "calvin", "player", "human", "survivor":
+			return "survivor"
+		"zombie_dog", "dog", "hound", "hellhound":
+			return "dog"
+		_:
+			return "zombie"
+
+
+static func actor_mul(kind_or_id: String, location_id: String = "") -> float:
+	var loc := current_location(location_id)
+	if loc == null:
+		return 1.0
+	return loc.actor_scale_mul(actor_kind_for(kind_or_id))
+
+
+static func weapon_mul(weapon_id: String, location_id: String = "") -> float:
+	var loc := current_location(location_id)
+	if loc == null:
+		return 1.0
+	return loc.weapon_scale_mul(weapon_id)
+
+
+static func trap_mul(trap_id: String, location_id: String = "") -> float:
+	var loc := current_location(location_id)
+	if loc == null:
+		return 1.0
+	return loc.trap_scale_mul(trap_id)
+
+
+static func fx_mul(location_id: String = "") -> float:
+	var loc := current_location(location_id)
+	if loc == null:
+		return 1.0
+	return loc.fx_scale_mul()
+
+
+static func overlay_mul(location_id: String = "") -> float:
+	var loc := current_location(location_id)
+	if loc == null:
+		return 1.0
+	return loc.overlay_scale_mul()
+
+
+static func gib_mul(location_id: String = "") -> float:
+	var loc := current_location(location_id)
+	if loc == null:
+		return 1.0
+	return loc.gib_scale_mul()
+
+
 static func map_character_scale(location_id: String = "") -> float:
 	## Shared rig scale only — never touches animation PNG sheets.
 	var loc_id := location_id

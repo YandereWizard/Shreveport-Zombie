@@ -64,6 +64,7 @@ func bind() -> void:
 	bar_label.name = "BarricadeLabel"
 	night_label = ThemeUtil.label(root, "Night 1  •  Highland", Vector2(24, 16), 16, ThemeUtil.AMBER)
 	night_label.name = "NightLabel"
+	_apply_night_title_chip(root)
 	dialogue_label = ThemeUtil.label(root, "", Vector2(24, 48), 15, Color(0.85, 0.78, 0.62))
 	dialogue_label.name = "DialogueLabel"
 	radio_panel = ThemeUtil.panel(root, "RadioPanel", Vector2(840, 16), Vector2(420, 120))
@@ -235,6 +236,22 @@ func _label_uzi_path(btn: Button, path: String, ranks: Dictionary) -> void:
 	else:
 		btn.text = "%s %d/2" % [short, cur]
 		btn.disabled = true
+
+
+func _apply_night_title_chip(root: Control) -> void:
+	## Dark plate behind the night title so actors cannot eat the readout
+	## after the trap strip collapses.
+	var loc: LocationData = Catalog.get_location(str(GameState.location_id)) if Catalog and GameState else null
+	if loc == null or not loc.hide_trap_hud_at_night or root == null or night_label == null:
+		return
+	var bg := ColorRect.new()
+	bg.name = "NightLabelBg"
+	bg.position = Vector2(12, 8)
+	bg.size = Vector2(640, 30)
+	bg.color = Color(0.04, 0.05, 0.03, 0.82)
+	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(bg)
+	root.move_child(bg, night_label.get_index())
 
 
 func _apply_location_hud_lift(root: Control) -> void:

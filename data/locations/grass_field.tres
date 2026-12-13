@@ -43,3 +43,25 @@ wall_section_h = 44.0
 trap_origin = Vector2(400, 396)
 trap_hud_y = 52.0
 hud_lift_px = 0.0
+survivor_scale = 1.06
+zombie_scale = 1.0
+dog_scale = 0.74
+weapon_scale = {
+"pistol": 1.32,
+"revolver": 1.28,
+"luger_p08": 1.18,
+"hunting_rifle": 1.16,
+"shotgun": 1.3,
+"uzi": 1.12,
+"mp5": 1.12,
+"grenade": 1.2
+}
+trap_scale = {
+"bear_trap": 0.95,
+"barbed_wire": 1.18,
+"landmine": 2.2
+}
+fx_scale = 1.7
+overlay_scale = 1.28
+gib_scale = 0.78
+hide_trap_hud_at_night = true

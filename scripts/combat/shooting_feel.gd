@@ -262,6 +262,14 @@ static func spawn_shot_tracer(host: Node, from: Vector2, to: Vector2, color: Col
 
 
 static func _attach_tracer(host: Node, line: Line2D) -> Line2D:
+	var fx := PerspectiveScale.fx_mul()
+	if line and fx > 1.001:
+		line.width *= fx
+		for c in line.get_children():
+			if c is Line2D:
+				(c as Line2D).width *= fx
+			elif c is Sprite2D:
+				(c as Sprite2D).scale *= fx
 	if host == null or not host.is_inside_tree():
 		return line
 	var tree := host.get_tree()

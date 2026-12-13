@@ -46,6 +46,14 @@ func _ensure_map_depth(loc: LocationData) -> void:
 		loc.camera_zoom < 1.2
 		or not str(loc.ground_path).contains("grass_field")
 		or loc.weave_amp < 30.0
+		or loc.survivor_scale < 1.05
+		or not loc.hide_trap_hud_at_night
+		or loc.weapon_scale.is_empty()
+		or loc.trap_scale.is_empty()
+		or loc.overlay_scale < 1.15
+		or loc.gib_scale > 0.9
+		or loc.trap_scale_mul("landmine") < 2.0
+		or loc.weapon_scale_mul("pistol") < 1.25
 	)
 	if missing_paths or missing_walk or casino_stale or residential_stale or test_lanes_stale or grass_stale:
 		_apply_map_depth_defaults(loc)
@@ -672,6 +680,28 @@ func _apply_map_depth_defaults(l: LocationData) -> void:
 			l.trap_origin = Vector2(400.0, 396.0)
 			l.trap_hud_y = 52.0
 			l.hud_lift_px = 0.0
+			l.survivor_scale = 1.06
+			l.zombie_scale = 1.00
+			l.dog_scale = 0.74
+			l.weapon_scale = {
+				"pistol": 1.32,
+				"revolver": 1.28,
+				"luger_p08": 1.18,
+				"hunting_rifle": 1.16,
+				"shotgun": 1.30,
+				"uzi": 1.12,
+				"mp5": 1.12,
+				"grenade": 1.20,
+			}
+			l.trap_scale = {
+				"bear_trap": 0.95,
+				"barbed_wire": 1.18,
+				"landmine": 2.20,
+			}
+			l.fx_scale = 1.70
+			l.overlay_scale = 1.28
+			l.gib_scale = 0.78
+			l.hide_trap_hud_at_night = true
 			l.far_bg_path = "res://assets/sprites/world/grass_field_far.png"
 			l.ground_path = "res://assets/sprites/world/grass_field_ground.png"
 			l.structure_path = ""

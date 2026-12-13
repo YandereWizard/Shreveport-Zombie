@@ -147,6 +147,10 @@ static func display_scale() -> float:
 	return DISPLAY_SCALE
 
 
+static func display_scale_for(type_id: String = "", location_id: String = "") -> float:
+	return DISPLAY_SCALE * PerspectiveScale.trap_mul(type_id, location_id)
+
+
 static func visual_size(_type_id: String = "") -> Vector2:
 	return TEX_SIZE * DISPLAY_SCALE
 

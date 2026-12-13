@@ -90,7 +90,7 @@ func _build_nodes() -> void:
 	spray.play("spray")
 	spray.rotation = shot_dir.angle()
 	spray.position = shot_dir * SPRAY_OFFSET
-	spray.scale = _clamped_spray_scale(SPRAY_SCALE)
+	spray.scale = _clamped_spray_scale(SPRAY_SCALE) * PerspectiveScale.fx_mul()
 	spray.visible = true
 	spray.modulate = Color(1, 1, 1, 1)
 
@@ -100,7 +100,7 @@ func _build_nodes() -> void:
 		mist.texture = SpriteFactory.blood_mist_texture()
 		mist.centered = true
 		add_child(mist)
-	mist.scale = _clamped_mist_scale(MIST_SCALE_START)
+	mist.scale = _clamped_mist_scale(MIST_SCALE_START) * PerspectiveScale.fx_mul()
 	mist.modulate = Color(0.78, 0.08, 0.06, 0.85)
 	mist.visible = true
 
@@ -119,7 +119,7 @@ func _build_nodes() -> void:
 		d.texture = drop_tex
 		d.centered = true
 		d.position = Vector2(randf_range(-2.0, 2.0), randf_range(-2.0, 2.0))
-		d.scale = Vector2(DROPLET_SCALE, DROPLET_SCALE)
+		d.scale = Vector2(DROPLET_SCALE, DROPLET_SCALE) * PerspectiveScale.fx_mul()
 		droplets_root.add_child(d)
 		var spread := deg_to_rad(randf_range(-DROPLET_SPREAD_DEG, DROPLET_SPREAD_DEG))
 		var speed := randf_range(DROPLET_SPEED_MIN, DROPLET_SPEED_MAX)
@@ -137,7 +137,7 @@ func _build_nodes() -> void:
 		add_child(ground_decal)
 	## Splatter is parented at the head; offset down to the feet.
 	ground_decal.position = Vector2(shot_dir.x * 6.0, -position.y + 3.0)
-	ground_decal.scale = _clamped_decal_scale(DECAL_SCALE)
+	ground_decal.scale = _clamped_decal_scale(DECAL_SCALE) * PerspectiveScale.fx_mul()
 	ground_decal.modulate = Color(0.38, 0.04, 0.03, 0.82)
 	ground_decal.rotation = randf_range(-0.2, 0.2)
 	ground_decal.visible = true
@@ -160,7 +160,7 @@ func _spawn_world_decal() -> void:
 	_world_decal.centered = true
 	_world_decal.z_index = 2
 	_world_decal.modulate = Color(0.38, 0.04, 0.04, 0.72)
-	_world_decal.scale = _clamped_decal_scale(DECAL_SCALE)
+	_world_decal.scale = _clamped_decal_scale(DECAL_SCALE) * PerspectiveScale.fx_mul()
 	dest.add_child(_world_decal)
 	_world_decal.global_position = (host as Node2D).global_position + Vector2(shot_dir.x * 5.0, 2.0)
 	_world_decal.rotation = randf_range(-0.25, 0.25)
@@ -183,14 +183,14 @@ func _process(delta: float) -> void:
 	if spray:
 		spray.rotation = ang
 		var t: float = clampf(age / SPRAY_LIFE, 0.0, 1.0)
-		spray.scale = _clamped_spray_scale(SPRAY_SCALE + SPRAY_SCALE_GROW * t)
+		spray.scale = _clamped_spray_scale(SPRAY_SCALE + SPRAY_SCALE_GROW * t) * PerspectiveScale.fx_mul()
 		spray.modulate.a = 1.0 - t * 0.18
 		if age >= SPRAY_LIFE:
 			spray.visible = false
 	if mist:
 		var mt: float = clampf(age / MIST_LIFE, 0.0, 1.0)
 		var s: float = MIST_SCALE_START + mt * MIST_SCALE_GROW
-		mist.scale = _clamped_mist_scale(s)
+		mist.scale = _clamped_mist_scale(s) * PerspectiveScale.fx_mul()
 		mist.modulate = Color(0.72, 0.07, 0.05, 0.8 * (1.0 - mt))
 		if age >= MIST_LIFE:
 			mist.visible = false
@@ -210,12 +210,12 @@ func _process(delta: float) -> void:
 			d.rotation = vel.angle()
 			var fade: float = clampf(1.0 - age / DROP_LIFE, 0.0, 1.0)
 			d.modulate.a = fade
-			d.scale = Vector2(DROPLET_SCALE, DROPLET_SCALE) * (0.7 + fade * 0.35)
+			d.scale = Vector2(DROPLET_SCALE, DROPLET_SCALE) * (0.7 + fade * 0.35) * PerspectiveScale.fx_mul()
 		if age >= DROP_LIFE:
 			droplets_root.visible = false
 	if ground_decal:
 		var gt: float = clampf(age / 0.18, 0.0, 1.0)
-		ground_decal.scale = _clamped_decal_scale(DECAL_SCALE + DECAL_SCALE_GROW * gt)
+		ground_decal.scale = _clamped_decal_scale(DECAL_SCALE + DECAL_SCALE_GROW * gt) * PerspectiveScale.fx_mul()
 	if _world_decal != null and is_instance_valid(_world_decal):
 		var life: float = clampf(age / DECAL_LIFE, 0.0, 1.0)
 		_world_decal.modulate.a = 0.88 * (1.0 - life * 0.55)

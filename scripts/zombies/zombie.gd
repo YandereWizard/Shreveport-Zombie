@@ -807,7 +807,7 @@ func base_world_scale() -> float:
 
 
 func world_scale() -> float:
-	return PerspectiveScale.combined(base_world_scale(), global_position.y)
+	return PerspectiveScale.combined(base_world_scale(), global_position.y) * PerspectiveScale.actor_mul(type_id)
 
 
 func head_hitbox_scale() -> float:
@@ -827,7 +827,7 @@ func world_standing_height() -> float:
 
 func display_standing_height() -> float:
 	## On-screen height including map-scoped character_scale (Residential 2.28).
-	return world_standing_height() * PerspectiveScale.map_character_scale()
+	return world_standing_height() * PerspectiveScale.map_character_scale() * PerspectiveScale.actor_mul(type_id)
 
 
 func _quad_h() -> float:
@@ -1028,6 +1028,8 @@ func _spawn_blast_impact(airborne: bool) -> void:
 		b.global_position = global_position + Vector2(randf_range(-10.0, 10.0), randf_range(-18.0, -4.0))
 		b.rotation = randf_range(-0.8, 0.8)
 		b.z_index = 56
+		var fx := PerspectiveScale.fx_mul()
+		b.scale = Vector2(fx, fx)
 		parent.add_child(b)
 		var btw := b.create_tween()
 		btw.tween_property(b, "modulate:a", 0.0, 0.4)
@@ -1386,9 +1388,10 @@ func _update_hp_bar() -> void:
 	var mx := data.max_hp if data else 90.0
 	var pct := clampf(hp / maxf(mx, 1.0), 0.0, 1.0)
 	var map_s := PerspectiveScale.map_character_scale()
+	var ov := PerspectiveScale.overlay_mul()
 	var vis_h := display_standing_height()
-	var width := (40.0 if type_id == "heavy" or type_id == "fat" else (32.0 if is_quadruped() else 28.0)) * map_s
-	var bar_h := 4.0 * clampf(map_s, 1.0, 2.4)
+	var width := (40.0 if type_id == "heavy" or type_id == "fat" else (32.0 if is_quadruped() else 28.0)) * map_s * ov
+	var bar_h := 4.0 * clampf(map_s, 1.0, 2.4) * ov
 	## Sit the bar a few pixels above the crown, not at hip height when the
 	## map multiplies actors (Airline Dr. character_scale = 2.28). Quadrupeds
 	## sit lower; keep the bar just above head/withers.

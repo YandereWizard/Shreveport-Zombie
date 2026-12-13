@@ -139,7 +139,16 @@ func _on_phase(_name: String = "") -> void:
 	queue_redraw()
 
 
+func _trap_hud_should_show() -> bool:
+	var loc: LocationData = Catalog.get_location(str(GameState.location_id)) if Catalog and GameState else null
+	if loc and loc.hide_trap_hud_at_night and not GameState.can_place_traps_now():
+		return false
+	return true
+
+
 func _refresh_hud() -> void:
+	if hud_layer:
+		hud_layer.visible = _trap_hud_should_show()
 	var enabled := GameState.can_place_traps_now()
 	if bear_btn:
 		bear_btn.text = _btn_text(TrapSystem.BEAR_TRAP)

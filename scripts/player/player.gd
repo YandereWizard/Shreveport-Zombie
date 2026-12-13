@@ -362,7 +362,7 @@ func base_world_scale() -> float:
 
 
 func world_scale() -> float:
-	return PerspectiveScale.combined(base_world_scale(), global_position.y)
+	return PerspectiveScale.combined(base_world_scale(), global_position.y) * PerspectiveScale.actor_mul(character_id)
 
 
 func identity_standing_height() -> float:
@@ -390,8 +390,12 @@ func _sync_perspective() -> void:
 		body.position = ModelScale.player_body_offset(stand) * map_p
 	if name_label:
 		name_label.z_index = 8
+		var ov := PerspectiveScale.overlay_mul()
+		name_label.add_theme_font_size_override("font_size", int(round(12.0 * ov)))
 		name_label.offset_top = -(stand + 10.0) * map_p
 		name_label.offset_bottom = -(stand - 10.0) * map_p
+		name_label.offset_left = -40.0 * ov
+		name_label.offset_right = 40.0 * ov
 	if hp_bar:
 		hp_bar.visible = false
 
@@ -578,7 +582,8 @@ func _try_shoot() -> bool:
 		else:
 			flash.visible = true
 			flash.modulate = w.tracer_color
-			flash.scale = Vector2(w.muzzle_size, w.muzzle_size * 0.55)
+			var fs := w.muzzle_size * PerspectiveScale.fx_mul()
+			flash.scale = Vector2(fs, fs * 0.55)
 	if w.is_continuous_melee():
 		set_holding_attack(true)
 	else:
@@ -1127,7 +1132,8 @@ func _spawn_buzz_gore(at: Vector2, dir: Vector2) -> void:
 	burst.z_index = 52
 	burst.global_position = at
 	burst.rotation = dir.angle()
-	burst.scale = Vector2(1.15, 0.85)
+	var fx := PerspectiveScale.fx_mul()
+	burst.scale = Vector2(1.15, 0.85) * fx
 	get_tree().current_scene.add_child(burst)
 	var spark := Sprite2D.new()
 	spark.texture = SpriteFactory.blood_droplet_texture()
@@ -1180,7 +1186,8 @@ func _rpc_shot_fx(origin: Vector2, angle: float, weapon_id: String, pellets: int
 			flash.visible = true
 			flash.modulate = color
 			if w:
-				flash.scale = Vector2(w.muzzle_size, w.muzzle_size * 0.55)
+				var fs := w.muzzle_size * PerspectiveScale.fx_mul()
+				flash.scale = Vector2(fs, fs * 0.55)
 	## Host already drew accurate hitscan tracers in `_resolve_shots`. Remotes
 	## (and unit tests calling this RPC directly) still need a tracer per pellet.
 	if w and not w.is_melee and not Net.is_server(self):

@@ -9915,6 +9915,14 @@ func _test_grass_field_map() -> void:
 	)
 	_ok("grass_field_no_structure_plate", loc != null and loc.structure_path == "")
 	_ok("grass_field_same_character_scale", loc != null and is_equal_approx(loc.character_scale, 2.28))
+	_ok("grass_field_survivor_scale", loc != null and loc.survivor_scale > 1.04 and loc.survivor_scale < 1.20, "s=%s" % (loc.survivor_scale if loc else -1))
+	_ok("grass_field_zombie_scale", loc != null and loc.zombie_scale > 0.90 and loc.zombie_scale <= 1.05, "s=%s" % (loc.zombie_scale if loc else -1))
+	_ok("grass_field_dog_scale", loc != null and loc.dog_scale > 0.55 and loc.dog_scale < 0.85, "s=%s" % (loc.dog_scale if loc else -1))
+	_ok("grass_field_hide_trap_hud_at_night", loc != null and loc.hide_trap_hud_at_night)
+	_ok("grass_field_pistol_mul", loc != null and loc.weapon_scale_mul("pistol") > 1.25)
+	_ok("grass_field_landmine_mul", loc != null and loc.trap_scale_mul("landmine") > 2.0)
+	_ok("grass_field_overlay_scale", loc != null and loc.overlay_scale > 1.15 and loc.overlay_scale < 1.6)
+	_ok("grass_field_gib_scale", loc != null and loc.gib_scale > 0.55 and loc.gib_scale < 0.9)
 	_ok("grass_field_camera_zoom", loc != null and absf(loc.camera_zoom - 1.42) < 0.001, "z=%s" % (loc.camera_zoom if loc else -1))
 	_ok("grass_field_camera_wide", loc != null and absf(loc.camera_wide_zoom - 1.32) < 0.001)
 	_ok(
@@ -9932,6 +9940,9 @@ func _test_grass_field_map() -> void:
 	_ok("residential_camera_untouched", res != null and is_equal_approx(res.camera_zoom, 1.0) and is_equal_approx(res.camera_wide_zoom, 0.86))
 	_ok("residential_weave_untouched", res != null and is_equal_approx(res.resolved_weave_amp(), 22.0))
 	_ok("residential_not_sandbox", res != null and not res.sandbox)
+	_ok("residential_actor_scale_identity", res != null and is_equal_approx(res.survivor_scale, 1.0) and is_equal_approx(res.zombie_scale, 1.0) and is_equal_approx(res.dog_scale, 1.0))
+	_ok("residential_overlay_identity", res != null and is_equal_approx(res.overlay_scale, 1.0) and is_equal_approx(res.gib_scale, 1.0) and is_equal_approx(res.fx_scale, 1.0))
+	_ok("residential_trap_hud_stays", res != null and not res.hide_trap_hud_at_night)
 	_ok(
 		"residential_trap_origin_default",
 		TrapSystem.origin_for("residential") == TrapSystem.ORIGIN,
@@ -9968,17 +9979,23 @@ func _test_grass_field_map() -> void:
 	_ok("grass_field_approach_stagger", float(plan5.target_x) < float(plan0.target_x) - 40.0, "p0=%s p5=%s" % [plan0.target_x, plan5.target_x])
 	var y_mid := 0.5 * (loc.walkable_min_y + loc.walkable_max_y)
 	var persp := PerspectiveScale.at_y(y_mid)
-	var world_h := ModelScale.HUMAN_STANDING_PX * loc.character_scale * persp
+	var world_h := ModelScale.HUMAN_STANDING_PX * loc.character_scale * persp * loc.survivor_scale
 	var screen_h := world_h * loc.camera_zoom
 	_ok(
 		"grass_field_human_screen_px",
-		screen_h >= 340.0 and screen_h <= 365.0,
+		screen_h >= 360.0 and screen_h <= 410.0,
 		"px=%s world=%s persp=%s y=%s" % [screen_h, world_h, persp, y_mid]
 	)
 	_ok(
 		"grass_field_human_screen_frac",
-		screen_h / 720.0 >= 0.47 and screen_h / 720.0 <= 0.52,
+		screen_h / 720.0 >= 0.50 and screen_h / 720.0 <= 0.58,
 		"frac=%s" % (screen_h / 720.0)
+	)
+	var skinny_h := ModelScale.HUMAN_STANDING_PX * loc.character_scale * persp * loc.zombie_scale
+	_ok(
+		"grass_field_convict_near_skinny",
+		absf(world_h - skinny_h) / maxf(world_h, 1.0) <= 0.22,
+		"convict=%s skinny=%s" % [world_h, skinny_h]
 	)
 	_ok("grass_field_zoom_below_clip", loc.camera_zoom <= 1.45)
 	var res_y := 0.5 * (res.walkable_min_y + res.walkable_max_y)
@@ -10005,6 +10022,7 @@ func _test_grass_field_map() -> void:
 	GameState.night_index = 1
 	GameState.ensure_player(1, "convict")
 	GameState._init_barricades_for_location()
+	GameState.set_phase(GameState.Phase.NIGHT, "night")
 	var night: Node = load("res://scenes/world/night_defense.tscn").instantiate()
 	add_child(night)
 	await get_tree().process_frame
@@ -10042,8 +10060,13 @@ func _test_grass_field_map() -> void:
 		_ok("grass_field_zombie_on_yard", loc.walkable_contains(z.global_position), "pos=%s" % z.global_position)
 	var bars := night.get_tree().get_nodes_in_group("barricades")
 	_ok("grass_field_wall_present", bars.size() >= 1)
+	var trap_hud: Node = night.find_child("TrapHud", true, false)
+	_ok("grass_field_trap_hud_hidden_night", trap_hud == null or trap_hud.visible == false)
+	var title_bg: Node = night.find_child("NightLabelBg", true, false)
+	_ok("grass_field_night_title_chip", title_bg != null)
 	night.queue_free()
 	await get_tree().process_frame
+	GameState.set_phase(GameState.Phase.MENU, "menu")
 	GameState.location_id = "residential"
 
 func _assert_idle_crowd_spacing(night: Node, loc_id: String, tag: String) -> void:
@@ -10451,7 +10474,7 @@ func _test_live_playtest_batch() -> void:
 		await get_tree().process_frame
 		var vis: Dictionary = ZombieAnimationLibrary.visual_for_type(str(type_id))
 		var want_tint: Color = vis.get("tint", Color.WHITE)
-		var want_scale: float = az.world_scale()
+		var want_scale: float = az.world_scale() * PerspectiveScale.gib_mul()
 		var arms: Array = get_tree().get_nodes_in_group("zombie_arm_gibs")
 		if arms.is_empty():
 			arms = get_tree().get_nodes_in_group("zombie_gibs")

@@ -74,6 +74,22 @@ extends Resource
 @export var trap_hud_y: float = 0.0
 ## Raise the night loadout bar this many screen pixels (HUD overlap with south lane).
 @export var hud_lift_px: float = 0.0
+## Extra draw multipliers on top of character_scale. 1.0 leaves Airline Dr. etc. alone.
+@export var survivor_scale: float = 1.0
+@export var zombie_scale: float = 1.0
+@export var dog_scale: float = 1.0
+## Weapon overlay extras keyed by weapon id (pistol, hunting_rifle, shotgun, …).
+@export var weapon_scale: Dictionary = {}
+## Trap sprite extras keyed by type id (bear_trap, barbed_wire, landmine).
+@export var trap_scale: Dictionary = {}
+## Muzzle flash / projectile / blood extra. Airline Dr. stays 1.0.
+@export var fx_scale: float = 1.0
+## Name labels + zombie HP bars (world-space UI, not character sheets).
+@export var overlay_scale: float = 1.0
+## Leg/arm gib draw extra on top of actor_mul. 1.0 leaves PR #65 art as-is.
+@export var gib_scale: float = 1.0
+## Collapse the trap placement strip during NIGHT (it is locked anyway).
+@export var hide_trap_hud_at_night: bool = false
 
 const BODY_WIDTH_PX := 24.0
 const DEFAULT_CAMERA_CENTER := Vector2(640.0, 360.0)
@@ -144,6 +160,40 @@ func clamp_movement(pos: Vector2) -> Vector2:
 		clampf(pos.x, walkable_min_x, maxf(walkable_max_x, breach_max_x)),
 		clampf(pos.y, walkable_min_y, walkable_max_y)
 	)
+
+
+func actor_scale_mul(kind: String) -> float:
+	match kind:
+		"survivor", "player", "convict", "human":
+			return survivor_scale if survivor_scale > 0.01 else 1.0
+		"dog", "zombie_dog":
+			return dog_scale if dog_scale > 0.01 else 1.0
+		_:
+			return zombie_scale if zombie_scale > 0.01 else 1.0
+
+
+func weapon_scale_mul(weapon_id: String) -> float:
+	if weapon_scale.has(weapon_id):
+		return maxf(0.01, float(weapon_scale[weapon_id]))
+	return 1.0
+
+
+func trap_scale_mul(trap_id: String) -> float:
+	if trap_scale.has(trap_id):
+		return maxf(0.01, float(trap_scale[trap_id]))
+	return 1.0
+
+
+func fx_scale_mul() -> float:
+	return fx_scale if fx_scale > 0.01 else 1.0
+
+
+func overlay_scale_mul() -> float:
+	return overlay_scale if overlay_scale > 0.01 else 1.0
+
+
+func gib_scale_mul() -> float:
+	return gib_scale if gib_scale > 0.01 else 1.0
 
 
 func walkable_contains(pos: Vector2, pad: float = 0.0) -> bool:

@@ -151,7 +151,7 @@ func base_world_scale() -> float:
 
 
 func world_scale() -> float:
-	return PerspectiveScale.combined(base_world_scale(), global_position.y)
+	return PerspectiveScale.combined(base_world_scale(), global_position.y) * PerspectiveScale.actor_mul(profile_id)
 
 
 func identity_standing_height() -> float:
@@ -179,8 +179,12 @@ func _sync_perspective() -> void:
 		body.position = ModelScale.npc_body_offset(stand) * map_p
 	if name_label:
 		name_label.z_index = 8
+		var ov := PerspectiveScale.overlay_mul()
+		name_label.add_theme_font_size_override("font_size", int(round(12.0 * ov)))
 		name_label.offset_top = -(stand + 10.0) * map_p
 		name_label.offset_bottom = -(stand - 10.0) * map_p
+		name_label.offset_left = -40.0 * ov
+		name_label.offset_right = 40.0 * ov
 	if hp_bar:
 		hp_bar.visible = false
 

@@ -74,7 +74,8 @@ func _build_visual() -> void:
 	spr.centered = true
 	spr.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	spr.modulate = variant_tint
-	spr.scale = Vector2.ONE * _leg_draw_scale()
+	var sc := _leg_draw_scale() * PerspectiveScale.actor_mul(type_id) * PerspectiveScale.gib_mul()
+	spr.scale = Vector2(sc, sc)
 	add_child(spr)
 
 
