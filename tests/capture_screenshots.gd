@@ -4433,7 +4433,7 @@ func _shot_grass_field_lineup() -> void:
 	var player: Node = _grass_field_player(night)
 	for b in night.get_tree().get_nodes_in_group("barricades"):
 		b.visible = false
-	_grass_field_pose_player(player, "pistol", Vector2(540.0, y))
+	_grass_field_pose_player(player, "pistol", Vector2(590.0, y))
 	_grass_field_force_idle(player)
 	var ptag: Node = player.get_node_or_null("NameLabel") if player else null
 	if ptag:
@@ -4442,7 +4442,7 @@ func _shot_grass_field_lineup() -> void:
 	var npc_root: Node = night.get_node_or_null("Entities/Survivors")
 	if npc_root == null:
 		npc_root = night
-	var x := 650.0
+	var x := 700.0
 	for sid in ["mike", "dee", "roland"]:
 		var npc: Node = load("res://scenes/entities/survivor_npc.tscn").instantiate()
 		npc.name = "Lineup_%s" % sid
@@ -4466,7 +4466,7 @@ func _shot_grass_field_lineup() -> void:
 	x += 150.0
 	_grass_field_place_zombie(night, "standard", 2, Vector2(x, y - 4.0), true, false)
 	## Same gameplay zoom as night defense so scale reads as in-play.
-	_grass_field_apply_cam(night, Vector2(920.0, y - 24.0), loc.resolved_camera_zoom() if loc else 1.35)
+	_grass_field_apply_cam(night, Vector2(960.0, y - 24.0), loc.resolved_camera_zoom() if loc else 1.35)
 	await get_tree().process_frame
 	await get_tree().create_timer(0.2).timeout
 	await _save_shot("grass_field_actor_lineup.png")
@@ -4501,17 +4501,20 @@ func _shot_grass_field_wide_wave() -> void:
 	_grass_field_place_zombie(night, "standard", 0, Vector2(430.0, y0))
 	_grass_field_place_zombie(night, "hoodie_skinny", 1, Vector2(540.0, y1))
 	_grass_field_place_zombie(night, "zombie_dog", 2, Vector2(650.0, y2))
-	_grass_field_place_zombie(night, "standard", 3, Vector2(760.0, y3), true, false)
+	_grass_field_place_zombie(night, "standard", 3, Vector2(680.0, y3), true, false)
 	_grass_field_place_zombie(night, "standard", 4, Vector2(500.0, y4), true, true)
-	_grass_field_place_zombie(night, "fat", 5, Vector2(420.0, y5))
+	_grass_field_place_zombie(night, "fat", 5, Vector2(490.0, y5))
 	if player:
-		## PR #65 skinny gib — proportional to the packed jeans, not a torso.
-		var gib: Node = ZombieLegGib.spawn(player, Vector2(690.0, y3), Vector2(-18.0, -24.0), 0.6, y3, "skinny")
+		## PR #65 skinny gib — proportional jeans, planted in open grass
+		## next to the legless crawler (west of the sandbag column).
+		var gib: Node = ZombieLegGib.spawn(player, Vector2(590.0, y4), Vector2.ZERO, 0.0, y4, "skinny")
 		if gib:
+			gib.z_index = 80
 			if gib.has_method("_rest_on_ground"):
 				gib._rest_on_ground()
-			gib.global_position = Vector2(690.0, y3)
-			gib.rotation = 0.32
+			gib.global_position = Vector2(590.0, y4)
+			gib.rotation = 0.28
+			gib.set_process(false)
 	var splatter_host: Node = _grass_field_place_zombie(night, "hoodie_skinny", 2, Vector2(580.0, y2))
 	if splatter_host and splatter_host.has_method("display_standing_height"):
 		HeadshotSplatter.spawn_on(splatter_host, Vector2(8.0, -splatter_host.display_standing_height() * 0.82), Vector2(-1.0, -0.15))
