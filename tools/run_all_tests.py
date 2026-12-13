@@ -257,6 +257,9 @@ def summarize(unit: dict, mp: dict) -> int:
 def main() -> int:
     os.chdir(ROOT)
     run([sys.executable, str(ROOT / "tools" / "gen_audio.py")], check=False)
+    run([sys.executable, str(ROOT / "tools" / "gen_uzi_audio.py")], check=False)
+    run([sys.executable, str(ROOT / "tools" / "extract_uzi_sprite.py")], check=False)
+    run([sys.executable, str(ROOT / "tools" / "render_uzi_preview.py")], check=False)
     run([sys.executable, str(ROOT / "tools" / "gen_art.py")], check=False)
     run([sys.executable, str(ROOT / "tools" / "gen_night_art.py")], check=False)
     run([sys.executable, str(ROOT / "tools" / "gen_residential_art.py")], check=False)

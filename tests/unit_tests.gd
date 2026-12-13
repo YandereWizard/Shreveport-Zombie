@@ -76,6 +76,7 @@ func run(args: PackedStringArray) -> void:
 	await _test_player_zombie_animation_polish()
 	await _test_integrated_overnight_smoke()
 	await _test_model_scale_vs_environment()
+	await _test_one_handed_uzi()
 	_write_out()
 	print("UNIT TESTS  passed=%d  failed=%d" % [passed, failed])
 	get_tree().quit(0 if failed == 0 else 1)
@@ -333,6 +334,7 @@ func _test_weapon_audio() -> void:
 		"assault_rifle": "gun_ar",
 		"hunting_rifle": "gun_rifle",
 		"mp5": "gun_mp5",
+		"uzi": "gun_uzi",
 		"baseball_bat": "bat_swing",
 		"chainsaw": "chainsaw_buzz",
 	}
@@ -343,6 +345,7 @@ func _test_weapon_audio() -> void:
 		"assault_rifle": "reload_ar",
 		"hunting_rifle": "reload_rifle",
 		"mp5": "reload_mp5",
+		"uzi": "reload_uzi",
 	}
 	for weapon_id in fire_ids.keys():
 		var stream_id: String = str(fire_ids[weapon_id])
@@ -398,7 +401,7 @@ func _test_weapon_audio_ingame() -> void:
 	await get_tree().process_frame
 	p.reload_left = 0.0
 	p.aim_angle = PI
-	for weapon_id in ["pistol", "revolver", "shotgun", "assault_rifle", "hunting_rifle", "mp5", "baseball_bat"]:
+	for weapon_id in ["pistol", "revolver", "shotgun", "assault_rifle", "hunting_rifle", "mp5", "uzi", "baseball_bat"]:
 		GameState.unlock_weapon(weapon_id)
 		GameState.equip_weapon(int(p.peer_id), weapon_id)
 		p._sync_weapon_category()
@@ -441,7 +444,7 @@ func _test_weapon_audio_ingame() -> void:
 
 
 func _test_weapons_and_combat() -> void:
-	var ids := ["pistol", "revolver", "hunting_rifle", "shotgun", "mp5", "assault_rifle", "baseball_bat", "chainsaw"]
+	var ids := ["pistol", "revolver", "hunting_rifle", "shotgun", "mp5", "uzi", "assault_rifle", "baseball_bat", "chainsaw"]
 	for id in ids:
 		var w: WeaponData = Catalog.get_weapon(id)
 		_ok("weapon_exists:" + id, w != null)
@@ -452,6 +455,7 @@ func _test_weapons_and_combat() -> void:
 	_ok("starts_with_baseball_bat", GameState.has_weapon("baseball_bat"))
 	_ok("starts_with_shotgun", GameState.has_weapon("shotgun"))
 	_ok("starts_with_mp5", GameState.has_weapon("mp5"))
+	_ok("starts_with_uzi", GameState.has_weapon("uzi"))
 	_ok("starts_with_revolver", GameState.has_weapon("revolver"))
 	_ok("starts_with_chainsaw", GameState.has_weapon("chainsaw"))
 	_ok("not_all_unlocked_at_start", GameState.unlocked_weapons.size() == GameState.STARTER_WEAPONS.size())
@@ -470,7 +474,7 @@ func _test_weapons_and_combat() -> void:
 	var rel := GameState.try_reload(1)
 	_ok("reload_ok_infinite_reserve", rel.get("ok", false), str(rel))
 	_ok("reload_fills", GameState.ensure_player(1).mag == pistol.mag_size)
-	for id in ["revolver", "hunting_rifle", "shotgun", "mp5", "assault_rifle", "baseball_bat", "chainsaw"]:
+	for id in ["revolver", "hunting_rifle", "shotgun", "mp5", "uzi", "assault_rifle", "baseball_bat", "chainsaw"]:
 		GameState.unlock_weapon(id)
 		GameState.equip_weapon(1, id)
 		if Catalog.get_weapon(id).is_melee:
@@ -676,7 +680,7 @@ func _test_shooting_feel() -> void:
 
 
 func _test_weapon_tracers_and_silent_falloff() -> void:
-	var ranged := ["pistol", "revolver", "shotgun", "assault_rifle", "hunting_rifle", "mp5"]
+	var ranged := ["pistol", "revolver", "shotgun", "assault_rifle", "hunting_rifle", "mp5", "uzi"]
 	var melee := ["baseball_bat", "chainsaw"]
 	_ok("catalog_eight_weapons", Catalog.all_weapon_ids().size() >= 8)
 	_ok("no_falloff_visual_flag", not CombatResolver.emits_range_falloff_visuals())
@@ -738,7 +742,7 @@ func _test_weapon_tracers_and_silent_falloff() -> void:
 
 	GameState.reset_run_economy()
 	GameState.ensure_player(1, "convict")
-	for id in ["revolver", "shotgun", "mp5", "assault_rifle", "hunting_rifle", "baseball_bat", "chainsaw"]:
+	for id in ["revolver", "shotgun", "mp5", "uzi", "assault_rifle", "hunting_rifle", "baseball_bat", "chainsaw"]:
 		GameState.unlock_weapon(id)
 	var player_scn: PackedScene = load("res://scenes/entities/player.tscn")
 	var player: Node = player_scn.instantiate()
@@ -822,7 +826,7 @@ func _test_weapon_tracers_and_silent_falloff() -> void:
 		)
 
 	## Rapid-fire: each MP5 / AR round must spawn its own tracer.
-	for auto_id in ["mp5", "assault_rifle"]:
+	for auto_id in ["mp5", "uzi", "assault_rifle"]:
 		var aw: WeaponData = Catalog.get_weapon(auto_id)
 		GameState.equip_weapon(1, auto_id)
 		GameState.ensure_player(1).mag = aw.mag_size
@@ -864,7 +868,7 @@ func _test_weapon_tracers_and_silent_falloff() -> void:
 	GameState.night_index = 1
 	GameState.reset_run_economy()
 	GameState.ensure_player(1, "convict")
-	for id in ["revolver", "shotgun", "mp5", "assault_rifle"]:
+	for id in ["revolver", "shotgun", "mp5", "uzi", "assault_rifle"]:
 		GameState.unlock_weapon(id)
 	var night: Node = load("res://scenes/world/night_defense.tscn").instantiate()
 	add_child(night)
@@ -1013,7 +1017,11 @@ func _test_pistol_visual_and_hunting_rifle() -> void:
 	_ok("pistol_aim_left_flag", player.is_weapon_aiming_left())
 	_ok("pistol_aim_left_not_upside_down", player.weapon_sprite != null and player.weapon_sprite.scale.x > 0.0 and player.weapon_sprite.scale.y < 0.0)
 	if player.flash:
-		_ok("muzzle_flash_at_barrel_tip", player.flash.position.x >= SpriteFactory.weapon_barrel_length("pistol") - 4.0, "fx=%s" % player.flash.position)
+		_ok(
+			"muzzle_flash_at_barrel_tip",
+			player.flash.position.x >= SpriteFactory.weapon_barrel_world_length("pistol") - 4.0,
+			"fx=%s" % player.flash.position
+		)
 	_ok("select_slot_2_rifle", player.select_loadout_slot(2) and str(player.equipped_weapon_id()) == "hunting_rifle")
 	player.refresh_weapon_visual()
 	_ok("rifle_visual_after_switch", player.weapon_sprite != null and player.weapon_sprite.texture == SpriteFactory.weapon_texture("hunting_rifle"))
@@ -1040,11 +1048,13 @@ func _test_pistol_visual_and_hunting_rifle() -> void:
 	player.aim_angle = PI
 	player._orient_weapon()
 	_ok("rifle_aim_left_not_upside_down", player.weapon_sprite.scale.y < 0.0 and player.weapon_sprite.scale.x > 0.0)
-	for other_id in ["revolver", "shotgun", "mp5", "assault_rifle", "baseball_bat", "chainsaw"]:
+	for other_id in ["revolver", "shotgun", "mp5", "uzi", "assault_rifle", "baseball_bat", "chainsaw"]:
 		var drawn: Vector2 = SpriteFactory.weapon_drawn_size(other_id)
+		var min_w := SpriteFactory.UZI_ON_SCREEN_MIN if other_id == "uzi" else 16.0
+		var max_w := SpriteFactory.UZI_ON_SCREEN_MAX if other_id == "uzi" else 46.0
 		_ok(
 			"weapon_proportional:" + other_id,
-			drawn.x >= 16.0 and drawn.x <= 46.0 and drawn.x < caleb_h * 0.70,
+			drawn.x >= min_w and drawn.x <= max_w and drawn.x < caleb_h * 0.70,
 			"w=%s" % drawn.x
 		)
 	var found_pistol := false
@@ -1460,8 +1470,11 @@ func _weapon_tex_stats(tex: Texture2D) -> Dictionary:
 	var sx := 0.0
 	var sy := 0.0
 	var n := 0
-	for y in range(0, img.get_height(), 1):
-		for x in range(0, img.get_width(), 1):
+	var step := 1
+	if img.get_width() * img.get_height() > 80000:
+		step = maxi(2, int(img.get_width() / 180.0))
+	for y in range(0, img.get_height(), step):
+		for x in range(0, img.get_width(), step):
 			var c: Color = img.get_pixel(x, y)
 			if c.a < 0.4:
 				continue
@@ -1482,6 +1495,24 @@ func _weapon_tex_stats(tex: Texture2D) -> Dictionary:
 		out["cx"] = sx / float(n)
 		out["cy"] = sy / float(n)
 	return out
+
+
+func _count_green_fringe(tex: Texture2D) -> int:
+	if tex == null:
+		return 999
+	var img: Image = tex.get_image()
+	if img == null:
+		return 999
+	var n := 0
+	var step := maxi(1, int(img.get_width() / 240.0))
+	for y in range(0, img.get_height(), step):
+		for x in range(0, img.get_width(), step):
+			var c: Color = img.get_pixel(x, y)
+			if c.a < 0.4:
+				continue
+			if c.g > 0.63 and c.g > c.r + 0.08 and c.g > c.b + 0.08 and c.r < 0.35 and c.b < 0.35:
+				n += 1
+	return n
 
 
 func _test_barricade_states() -> void:
@@ -1981,7 +2012,7 @@ func _test_scavenge_and_survivors() -> void:
 			var loot: Dictionary = GameState.roll_loot(str(bid), 45)
 			for w in loot.get("weapons", []):
 				found_weapons[str(w)] = true
-	for id in ["pistol", "revolver", "hunting_rifle", "shotgun", "mp5", "assault_rifle", "baseball_bat", "chainsaw"]:
+	for id in ["pistol", "revolver", "hunting_rifle", "shotgun", "mp5", "uzi", "assault_rifle", "baseball_bat", "chainsaw"]:
 		_ok("loot_can_roll:" + id, found_weapons.has(id) or GameState.weapon_in_any_loot_table(id))
 	GameState.search_budget = 90
 	var got := GameState.perform_search("garage", 30)
@@ -2927,7 +2958,7 @@ func _test_auto_fire_and_reload() -> void:
 
 
 func _test_automatic_reload_all_weapons() -> void:
-	var firearms: Array = ["pistol", "revolver", "shotgun", "assault_rifle", "hunting_rifle", "mp5"]
+	var firearms: Array = ["pistol", "revolver", "shotgun", "assault_rifle", "hunting_rifle", "mp5", "uzi"]
 	var melee_ids: Array = ["baseball_bat", "chainsaw"]
 	GameState.reset_run_economy()
 	GameState.ensure_player(1, "convict")
@@ -3084,7 +3115,7 @@ func _test_automatic_reload_all_weapons() -> void:
 	player.idle_reload_timer = 0.0
 	_ok("switch_prep_reload", player.request_reload())
 	_ok("switch_mid_reload_active", player.is_reloading())
-	_ok("switch_to_bat", player.select_loadout_slot(6) and str(player.equipped_weapon_id()) == "baseball_bat")
+	_ok("switch_to_bat", player.select_loadout_slot(7) and str(player.equipped_weapon_id()) == "baseball_bat")
 	_ok("switch_to_melee_aborts_reload", not player.is_reloading() and player.reload_left <= 0.0)
 	player.fire_cooldown = 0.0
 	player.fire_buffer = 0.0
@@ -3097,7 +3128,7 @@ func _test_automatic_reload_all_weapons() -> void:
 	player.reload_left = 0.0
 	player._maybe_auto_reload()
 	_ok("empty_after_switch_auto_reloads", player.is_reloading())
-	_ok("switch_to_chainsaw", player.select_loadout_slot(7) and str(player.equipped_weapon_id()) == "chainsaw")
+	_ok("switch_to_chainsaw", player.select_loadout_slot(8) and str(player.equipped_weapon_id()) == "chainsaw")
 	_ok("chainsaw_aborts_gun_reload", not player.is_reloading() and player.reload_left <= 0.0)
 	player.fire_cooldown = 0.0
 	_ok("chainsaw_fires_after_aborted_reload", player._try_shoot())
@@ -5710,6 +5741,7 @@ func _test_survivor_anims() -> void:
 	_ok("lib_cat_shotgun_large", SurvivorAnimationLibrary.category_for_weapon_id("shotgun") == SurvivorAnimationLibrary.LARGE_WEAPON)
 	_ok("lib_cat_ar_large", SurvivorAnimationLibrary.category_for_weapon_id("assault_rifle") == SurvivorAnimationLibrary.LARGE_WEAPON)
 	_ok("lib_cat_mp5_large", SurvivorAnimationLibrary.category_for_weapon_id("mp5") == SurvivorAnimationLibrary.LARGE_WEAPON)
+	_ok("lib_cat_uzi_small", SurvivorAnimationLibrary.category_for_weapon_id("uzi") == SurvivorAnimationLibrary.SMALL_WEAPON)
 	_ok("lib_cat_bat_melee", SurvivorAnimationLibrary.category_for_weapon_id("baseball_bat", true) == SurvivorAnimationLibrary.MELEE_WEAPON)
 	_ok("lib_cat_chainsaw_melee", SurvivorAnimationLibrary.category_for_weapon_id("chainsaw", true) == SurvivorAnimationLibrary.MELEE_WEAPON)
 	_ok("lib_fire_aliases_attack", SurvivorAnimationLibrary.canonicalize("fire") == "attack")
@@ -6660,7 +6692,8 @@ func _test_baseball_bat_melee() -> void:
 	GameState.reset_run_economy()
 	GameState.ensure_player(1, "convict")
 	_ok("starter_includes_bat", GameState.has_weapon("baseball_bat"))
-	_ok("hotkey_6_bat", str(Catalog.hotkey_weapon_ids()[5]) == "baseball_bat")
+	_ok("hotkey_6_uzi", str(Catalog.hotkey_weapon_ids()[5]) == "uzi")
+	_ok("hotkey_7_bat", str(Catalog.hotkey_weapon_ids()[6]) == "baseball_bat")
 	_ok("equip_bat_from_start", GameState.equip_weapon(1, "baseball_bat"))
 	_ok("runtime_weapon_is_bat", str(GameState.ensure_player(1).weapon) == "baseball_bat")
 	var fire := GameState.try_fire(1)
@@ -6724,7 +6757,7 @@ func _test_baseball_bat_melee() -> void:
 		night.queue_free()
 		await get_tree().process_frame
 		return
-	_ok("select_slot_6_bat", player.select_loadout_slot(6) and str(player.equipped_weapon_id()) == "baseball_bat")
+	_ok("select_slot_7_bat", player.select_loadout_slot(7) and str(player.equipped_weapon_id()) == "baseball_bat")
 	player.refresh_weapon_visual()
 	player._sync_weapon_category()
 	player._update_anim(0.016)
@@ -6921,12 +6954,13 @@ func _test_four_new_weapons() -> void:
 		"hotkey_order_preserved",
 		str(Catalog.hotkey_weapon_ids()[0]) == "pistol"
 		and str(Catalog.hotkey_weapon_ids()[1]) == "hunting_rifle"
-		and str(Catalog.hotkey_weapon_ids()[5]) == "baseball_bat"
+		and str(Catalog.hotkey_weapon_ids()[6]) == "baseball_bat"
 	)
 	_ok("hotkey_3_revolver", str(Catalog.hotkey_weapon_ids()[2]) == "revolver")
 	_ok("hotkey_4_shotgun", str(Catalog.hotkey_weapon_ids()[3]) == "shotgun")
 	_ok("hotkey_5_mp5", str(Catalog.hotkey_weapon_ids()[4]) == "mp5")
-	_ok("hotkey_7_chainsaw", str(Catalog.hotkey_weapon_ids()[6]) == "chainsaw")
+	_ok("hotkey_6_uzi_slot", str(Catalog.hotkey_weapon_ids()[5]) == "uzi")
+	_ok("hotkey_8_chainsaw", str(Catalog.hotkey_weapon_ids()[7]) == "chainsaw")
 
 	var sg_tex: Texture2D = SpriteFactory.weapon_texture("shotgun")
 	var mp_tex: Texture2D = SpriteFactory.weapon_texture("mp5")
@@ -7150,7 +7184,7 @@ func _test_four_new_weapons() -> void:
 		rv_z_live.queue_free()
 	await get_tree().process_frame
 
-	_ok("select_slot_7_chainsaw", player.select_loadout_slot(7) and str(player.equipped_weapon_id()) == "chainsaw")
+	_ok("select_slot_8_chainsaw", player.select_loadout_slot(8) and str(player.equipped_weapon_id()) == "chainsaw")
 	player.refresh_weapon_visual()
 	player._sync_weapon_category()
 	player.velocity = Vector2.ZERO
@@ -7221,7 +7255,7 @@ func _test_four_new_weapons() -> void:
 
 	_ok("select_slot_1_pistol_still", player.select_loadout_slot(1) and str(player.equipped_weapon_id()) == "pistol")
 	_ok("select_slot_2_rifle_still", player.select_loadout_slot(2) and str(player.equipped_weapon_id()) == "hunting_rifle")
-	_ok("select_slot_6_bat_still", player.select_loadout_slot(6) and str(player.equipped_weapon_id()) == "baseball_bat")
+	_ok("select_slot_7_bat_still", player.select_loadout_slot(7) and str(player.equipped_weapon_id()) == "baseball_bat")
 	night.queue_free()
 	await get_tree().process_frame
 	GameState.reset_run_economy()
@@ -8408,7 +8442,7 @@ func _test_live_playtest_batch() -> void:
 	player.global_position = Vector2(BarricadeSystem.DEFENSE_MIN_X + 12.0, BarricadeSystem.section_center_y(1))
 	_silence_night_combat(night, player)
 	var firearms: PackedStringArray = WeaponGrip.firearm_ids()
-	_ok("live_firearm_ids", firearms.size() == 6, str(firearms))
+	_ok("live_firearm_ids", firearms.size() == 7, str(firearms))
 	for wid in firearms:
 		GameState.unlock_weapon(str(wid))
 		GameState.equip_weapon(int(player.peer_id), str(wid))
@@ -9315,7 +9349,7 @@ func _test_playtest_fixes() -> void:
 	zg.queue_free()
 	await get_tree().process_frame
 
-	## 7. Weapon grip alignment across all 7 weapons and poses.
+	## 7. Weapon grip alignment across all 9 weapons and poses.
 	GameState.reset_run_economy()
 	GameState.ensure_player(1, "convict")
 	var psc: PackedScene = load("res://scenes/entities/player.tscn")
@@ -9323,8 +9357,8 @@ func _test_playtest_fixes() -> void:
 	p.name = "1"
 	add_child(p)
 	await get_tree().process_frame
-	_ok("grip_weapon_count", WeaponGrip.all_weapon_ids().size() == 8)
-	_ok("grip_firearm_count", WeaponGrip.firearm_ids().size() == 6)
+	_ok("grip_weapon_count", WeaponGrip.all_weapon_ids().size() == 9)
+	_ok("grip_firearm_count", WeaponGrip.firearm_ids().size() == 7)
 	for wid in WeaponGrip.all_weapon_ids():
 		GameState.unlock_weapon(str(wid))
 		GameState.equip_weapon(1, str(wid))
@@ -9676,6 +9710,7 @@ func _test_shared_weapon_groups_and_gunless_sheet() -> void:
 		"assault_rifle": SurvivorAnimationLibrary.LARGE_WEAPON,
 		"hunting_rifle": SurvivorAnimationLibrary.LARGE_WEAPON,
 		"mp5": SurvivorAnimationLibrary.LARGE_WEAPON,
+		"uzi": SurvivorAnimationLibrary.SMALL_WEAPON,
 		"baseball_bat": SurvivorAnimationLibrary.MELEE_WEAPON,
 		"chainsaw": SurvivorAnimationLibrary.MELEE_WEAPON,
 	}
@@ -9726,6 +9761,7 @@ func _test_shared_weapon_groups_and_gunless_sheet() -> void:
 	_ok("header_mp5_is_large", "mp5" in SurvivorAnimationLibrary.LARGE_WEAPON_IDS)
 	_ok("header_pistol_is_small", "pistol" in SurvivorAnimationLibrary.SMALL_WEAPON_IDS)
 	_ok("header_revolver_is_small", "revolver" in SurvivorAnimationLibrary.SMALL_WEAPON_IDS)
+	_ok("header_uzi_is_small", "uzi" in SurvivorAnimationLibrary.SMALL_WEAPON_IDS)
 	_ok("header_bat_is_melee", "baseball_bat" in SurvivorAnimationLibrary.MELEE_WEAPON_IDS)
 
 	var tex: Texture2D = load("res://assets/sprites/survivors/survivor_base_sheet.png")
@@ -9958,7 +9994,7 @@ func _max_dark_h_run(cell: Image) -> int:
 
 func _test_integrated_overnight_smoke() -> void:
 	## End-to-end boot of all three illustrated maps, all three zombie types,
-	## helmet/vest/crawl/overkill, and all eight weapons. Zero missing art.
+	## helmet/vest/crawl/overkill, and all nine weapons. Zero missing art.
 	var maps: PackedStringArray = PackedStringArray(["residential", "farm", "casino"])
 	for loc_id in maps:
 		GameState.reset_run_economy()
@@ -10290,6 +10326,248 @@ func _test_model_scale_vs_environment() -> void:
 		_ok("scale_npc_collision_h", absf(nsz.y - nexpect.y) < 1.0, "got=%s expect=%s" % [nsz, nexpect])
 	npc.queue_free()
 	await get_tree().process_frame
+
+
+func _test_one_handed_uzi() -> void:
+	var uzi: WeaponData = Catalog.get_weapon("uzi")
+	var mp5: WeaponData = Catalog.get_weapon("mp5")
+	_ok("uzi_exists", uzi != null)
+	_ok("uzi_catalog_id", uzi != null and uzi.id == "uzi" and uzi.display_name.contains("Uzi"))
+	_ok("uzi_one_handed_small", SurvivorAnimationLibrary.category_for_weapon(uzi) == SurvivorAnimationLibrary.SMALL_WEAPON)
+	_ok("uzi_not_large_smg", SurvivorAnimationLibrary.category_for_weapon_id("uzi") != SurvivorAnimationLibrary.LARGE_WEAPON)
+	_ok("uzi_auto", uzi != null and uzi.automatic and ShootingFeel.is_automatic(uzi))
+	_ok("uzi_faster_than_mp5", uzi != null and mp5 != null and uzi.fire_interval() < mp5.fire_interval(), "uzi=%s mp5=%s" % [uzi.fire_interval() if uzi else 0, mp5.fire_interval() if mp5 else 0])
+	_ok("uzi_rpm_very_fast", uzi != null and uzi.rounds_per_minute >= 1100.0)
+	_ok("uzi_heavy_recoil", uzi != null and uzi.recoil_degrees >= 4.5 and uzi.recoil_degrees > mp5.recoil_degrees * 2.0)
+	_ok("uzi_wide_spread", uzi != null and uzi.spread_degrees >= 6.5 and uzi.spread_degrees > mp5.spread_degrees * 2.0)
+	_ok("uzi_recoil_climb", uzi != null and uzi.recoil_climb >= 1.2)
+	_ok("uzi_quick_reload", uzi != null and uzi.reload_seconds <= 0.70 and uzi.reload_seconds < mp5.reload_seconds * 0.5)
+	_ok("uzi_ranged", uzi != null and CombatResolver.is_ranged_firearm(uzi) and "uzi" in CombatResolver.RANGED_WEAPON_IDS)
+	_ok("uzi_in_hotkeys", "uzi" in Catalog.hotkey_weapon_ids())
+	_ok("uzi_in_grip", "uzi" in WeaponGrip.all_weapon_ids() and "uzi" in WeaponGrip.firearm_ids())
+	_ok("uzi_starter", GameState.has_weapon("uzi") or ("uzi" in GameState.STARTER_WEAPONS))
+	var tex: Texture2D = SpriteFactory.weapon_texture("uzi")
+	_ok("uzi_chroma_path", ResourceLoader.exists("res://art/weapons/uzi.png"))
+	_ok("uzi_illustrated_hires", tex != null and tex.get_width() >= 400 and tex.get_height() >= 300, "size=%sx%s" % [tex.get_width() if tex else 0, tex.get_height() if tex else 0])
+	var ustats: Dictionary = _weapon_tex_stats(tex)
+	_ok("uzi_model_crisp", tex != null and tex.get_width() >= 50 and bool(ustats.get("metal")))
+	_ok(
+		"uzi_plate_not_stub",
+		float(ustats.get("cx", 0.0)) > 80.0 and float(ustats.get("cy", 0.0)) > 80.0 and int(ustats.get("colors", 0)) >= 12,
+		str(ustats)
+	)
+	_ok("uzi_no_green_fringe", _count_green_fringe(tex) == 0)
+	_ok("uzi_uses_linear", SpriteFactory.weapon_uses_linear("uzi") and not SpriteFactory.weapon_uses_linear("mp5"))
+	var uspec: Dictionary = SpriteFactory.weapon_spec("uzi")
+	_ok(
+		"uzi_grip_on_pistol_handle",
+		float(uspec["grip"].x) >= 160.0 and float(uspec["grip"].x) <= 240.0
+		and float(uspec["grip"].y) >= 220.0 and float(uspec["grip"].y) <= 310.0,
+		str(uspec.get("grip"))
+	)
+	_ok(
+		"uzi_muzzle_at_barrel",
+		float(uspec["barrel_tip"].x) > float(uspec["grip"].x) + 200.0,
+		str(uspec.get("barrel_tip"))
+	)
+	var uzi_barrel_world: float = SpriteFactory.weapon_barrel_world_length("uzi")
+	_ok(
+		"uzi_barrel_world_compact",
+		uzi_barrel_world >= 32.0 and uzi_barrel_world <= 42.0,
+		"px=%s" % uzi_barrel_world
+	)
+	_ok(
+		"uzi_flash_not_texture_pixels",
+		uzi_barrel_world < SpriteFactory.weapon_barrel_length("uzi") * 0.2
+	)
+	_ok(
+		"uzi_on_screen_band",
+		SpriteFactory.weapon_on_screen_length("uzi") >= SpriteFactory.UZI_ON_SCREEN_MIN
+		and SpriteFactory.weapon_on_screen_length("uzi") <= SpriteFactory.UZI_ON_SCREEN_MAX,
+		"px=%s" % SpriteFactory.weapon_on_screen_length("uzi")
+	)
+	_ok(
+		"uzi_held_not_toy",
+		SpriteFactory.weapon_on_screen_length("uzi") >= 48.0
+		and SpriteFactory.weapon_on_screen_length("uzi") > SpriteFactory.weapon_on_screen_length("mp5")
+	)
+	_ok(
+		"uzi_spread_climbs_in_burst",
+		ShootingFeel.effective_spread(uzi, 8.0) >= ShootingFeel.effective_spread(uzi, 0.0) + 10.0
+	)
+	_ok(
+		"uzi_recoil_climbs_in_burst",
+		ShootingFeel.effective_recoil(uzi, 8.0) > ShootingFeel.effective_recoil(uzi, 0.0) + 5.0
+	)
+	_ok("uzi_mp5_spread_stable", ShootingFeel.effective_spread(mp5, 8.0) < ShootingFeel.effective_spread(uzi, 3.0))
+	_ok("uzi_fire_stream", AudioDirector.fire_stream_id("uzi") == "gun_uzi")
+	_ok("uzi_reload_stream", AudioDirector.reload_stream_id("uzi") == "reload_uzi")
+	_ok("uzi_fire_asset", ResourceLoader.exists("res://audio/sfx/gun_uzi.wav"))
+	_ok("uzi_reload_asset", ResourceLoader.exists("res://audio/sfx/reload_uzi.wav"))
+	_ok("uzi_stream_wired", AudioDirector.streams.has("gun_uzi") and AudioDirector.streams.has("reload_uzi"))
+	AudioDirector.play_weapon("uzi")
+	_ok("uzi_fire_triggers", AudioDirector.last_played_id == "gun_uzi", "played=%s" % AudioDirector.last_played_id)
+	AudioDirector.play_reload("uzi")
+	_ok("uzi_reload_triggers", AudioDirector.last_played_id == "reload_uzi", "played=%s" % AudioDirector.last_played_id)
+	var st: Dictionary = _wav_file_stats("res://audio/sfx/gun_uzi.wav")
+	_ok("uzi_fire_wav_ok", bool(st.get("ok", false)) and float(st.get("peak", 1.0)) < 0.98 and int(st.get("clipped", 99)) == 0, str(st))
+	_ok("uzi_fire_attack", float(st.get("attack_ms", 99.0)) < 5.0, "attack_ms=%s" % st.get("attack_ms", 99))
+	var rst: Dictionary = _wav_file_stats("res://audio/sfx/reload_uzi.wav")
+	_ok("uzi_reload_wav_ok", bool(rst.get("ok", false)) and float(rst.get("dur", 0.0)) > 0.05 and float(rst.get("dur", 9.0)) < 0.85, str(rst))
+
+	GameState.reset_progression()
+	GameState.reset_run_economy()
+	GameState.ensure_player(1, "convict")
+	_ok("uzi_tree_registered", WeaponUpgrades.has_tree("uzi"))
+	_ok("uzi_two_paths", WeaponUpgrades.path_ids("uzi").size() == 2)
+	_ok("uzi_crosspath_cap", WeaponUpgrades.CROSSPATH_CAP == 1 and WeaponUpgrades.MAX_TIER == 2)
+	var poor := WeaponUpgrades.can_buy("uzi", "control", {}, 0)
+	_ok("uzi_upgrade_needs_xp", not poor.get("ok", true) and str(poor.get("reason", "")) == "not_enough_xp")
+	GameState.xp_total = 80
+	var c1 := GameState.buy_weapon_upgrade("uzi", "control")
+	_ok("uzi_buy_compensator", bool(c1.get("ok", false)) and int(GameState.weapon_ranks("uzi").get("control", 0)) == 1, str(c1))
+	var ctrl: WeaponData = GameState.effective_weapon("uzi")
+	_ok("uzi_compensator_tames_spread", ctrl.spread_degrees < uzi.spread_degrees * 0.70)
+	_ok("uzi_compensator_tames_climb", ctrl.recoil_climb < uzi.recoil_climb * 0.80)
+	var c2 := GameState.buy_weapon_upgrade("uzi", "control")
+	_ok("uzi_buy_folding_stock", bool(c2.get("ok", false)) and int(GameState.weapon_ranks("uzi").get("control", 0)) == 2, str(c2))
+	var stock: WeaponData = GameState.effective_weapon("uzi")
+	_ok("uzi_stock_slows_rpm", stock.rounds_per_minute < uzi.rounds_per_minute * 0.92)
+	_ok("uzi_stock_recoil_low", stock.recoil_degrees < uzi.recoil_degrees * 0.45)
+	var s1 := GameState.buy_weapon_upgrade("uzi", "spray")
+	_ok("uzi_crosspath_drum", bool(s1.get("ok", false)) and int(GameState.weapon_ranks("uzi").get("spray", 0)) == 1, str(s1))
+	var drum: WeaponData = GameState.effective_weapon("uzi")
+	_ok("uzi_drum_mag_40", drum.mag_size >= 40)
+	var blocked := GameState.buy_weapon_upgrade("uzi", "spray")
+	_ok("uzi_blocks_2_2", not blocked.get("ok", true) and str(blocked.get("reason", "")) == "crosspath_cap", str(blocked))
+	GameState.reset_progression()
+	GameState.xp_total = 80
+	GameState.buy_weapon_upgrade("uzi", "spray")
+	GameState.buy_weapon_upgrade("uzi", "spray")
+	var spray: WeaponData = GameState.effective_weapon("uzi")
+	_ok("uzi_overclock_faster", spray.rounds_per_minute > uzi.rounds_per_minute)
+	_ok("uzi_overclock_wilder", spray.recoil_climb > uzi.recoil_climb and spray.spread_degrees > uzi.spread_degrees)
+	var ctrl_lock := GameState.buy_weapon_upgrade("uzi", "control")
+	_ok("uzi_spray_allows_t1_control", bool(ctrl_lock.get("ok", false)))
+	var ctrl2_lock := GameState.buy_weapon_upgrade("uzi", "control")
+	_ok("uzi_spray_caps_control", not ctrl2_lock.get("ok", true) and str(ctrl2_lock.get("reason", "")) == "crosspath_cap")
+	var path := ProjectSettings.globalize_path("res://test_results/uzi_upgrades.cfg")
+	_ok("uzi_upgrades_save", GameState.save_progression(path) == OK)
+	var saved_ranks: Dictionary = GameState.weapon_ranks("uzi")
+	GameState.reset_progression()
+	_ok("uzi_ranks_reset", int(GameState.weapon_ranks("uzi").get("spray", -1)) == 0)
+	GameState.load_progression(path)
+	_ok("uzi_ranks_load", int(GameState.weapon_ranks("uzi").get("spray", 0)) == 2, str(GameState.weapon_ranks("uzi")))
+	_ok("uzi_ranks_load_control_t1", int(GameState.weapon_ranks("uzi").get("control", 0)) == 1)
+	var snap: Dictionary = GameState._snapshot()
+	_ok("enet_snapshot_has_uzi_ranks", snap.has("weapon_upgrade_ranks"), str(snap.keys()))
+	_ok("enet_snapshot_ranks_match", int(snap.get("weapon_upgrade_ranks", {}).get("uzi", {}).get("spray", 0)) == 2)
+	_ok("enet_catalog_registers_uzi", Catalog.get_weapon("uzi") != null and "uzi" in Catalog.all_weapon_ids())
+	_ok("enet_hotkey_slot_6", str(Catalog.hotkey_weapon_ids()[5]) == "uzi")
+	GameState.reset_progression()
+	GameState.reset_run_economy()
+	GameState.ensure_player(1, "convict")
+	_ok("uzi_equip", GameState.equip_weapon(1, "uzi"))
+	_ok("uzi_fire", GameState.try_fire(1).get("ok", false))
+	GameState.ensure_player(1).mag = 0
+	var rel := GameState.try_reload(1)
+	_ok("uzi_reload_fills", rel.get("ok", false) and int(GameState.ensure_player(1).mag) == uzi.mag_size, str(rel))
+
+	var hud: CanvasLayer = load("res://scenes/ui/hud.tscn").instantiate()
+	add_child(hud)
+	await get_tree().process_frame
+	if hud.has_method("bind"):
+		hud.bind()
+	_ok("hud_uzi_btn", hud.find_child("EquipUziButton", true, false) != null)
+	_ok("hud_uzi_ctrl", hud.find_child("UziControlButton", true, false) != null)
+	_ok("hud_uzi_spray", hud.find_child("UziSprayButton", true, false) != null)
+	if hud.has_method("equip_weapon_id"):
+		hud.equip_weapon_id("uzi")
+	_ok("hud_equips_uzi", str(GameState.ensure_player(Net.local_id()).weapon) == "uzi")
+	hud.queue_free()
+	await get_tree().process_frame
+
+	GameState.location_id = "residential"
+	GameState.night_index = 1
+	GameState.reset_run_economy()
+	GameState.ensure_player(1, "convict")
+	var night: Node = load("res://scenes/world/night_defense.tscn").instantiate()
+	add_child(night)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var player: Node = null
+	for n in night.get_tree().get_nodes_in_group("players"):
+		player = n
+		break
+	_ok("uzi_live_player", player != null)
+	if player:
+		_silence_night_combat(night, player)
+		_ok("select_slot_6_uzi", player.select_loadout_slot(6) and str(player.equipped_weapon_id()) == "uzi")
+		player.refresh_weapon_visual()
+		player._sync_weapon_category()
+		_ok("uzi_equipped_small", player.anim_sm != null and str(player.anim_sm.weapon_category) == SurvivorAnimationLibrary.SMALL_WEAPON)
+		_ok("uzi_visual", player.weapon_sprite != null and player.weapon_sprite.texture == SpriteFactory.weapon_texture("uzi"))
+		_ok(
+			"uzi_linear_filter",
+			player.weapon_sprite != null and player.weapon_sprite.texture_filter == CanvasItem.TEXTURE_FILTER_LINEAR
+		)
+		_ok("uzi_grip_aligned", player.is_weapon_grip_aligned(), "err=%s" % player.grip_alignment_error())
+		player.aim_angle = PI
+		player.facing = -1.0
+		player._orient_weapon()
+		var palm: Vector2 = player.muzzle.global_position if player.muzzle else player.global_position
+		var tipg: Vector2 = player.barrel_tip_global()
+		_ok(
+			"uzi_barrel_tip_on_gun",
+			palm.distance_to(tipg) >= 28.0 and palm.distance_to(tipg) <= 46.0,
+			"d=%s palm=%s tip=%s" % [palm.distance_to(tipg), palm, tipg]
+		)
+		if player.flash:
+			_ok(
+				"uzi_flash_on_barrel",
+				player.flash.global_position.distance_to(tipg) < 3.0,
+				"flash=%s tip=%s" % [player.flash.global_position, tipg]
+			)
+		player.aim_angle = 0.0
+		player.facing = 1.0
+		player._orient_weapon()
+		_ok(
+			"uzi_held_length",
+			player.weapon_on_screen_length() >= SpriteFactory.UZI_ON_SCREEN_MIN
+			and player.weapon_on_screen_length() <= SpriteFactory.UZI_ON_SCREEN_MAX,
+			"px=%s" % player.weapon_on_screen_length()
+		)
+		player.burst_heat = 0.0
+		player.fire_cooldown = 0.0
+		player.reload_left = 0.0
+		GameState.ensure_player(int(player.peer_id)).mag = uzi.mag_size
+		player.test_aim_point = player.global_position + Vector2(280, 0)
+		var aim_from: Vector2 = player.muzzle.global_position if player.muzzle else player.global_position
+		player.aim_angle = ShootingFeel.mouse_aim(aim_from, player.test_aim_point)
+		var aim0: float = player.aim_angle
+		var shots0: int = int(player.shots_fired)
+		for i in range(8):
+			player.fire_cooldown = 0.0
+			player._try_shoot()
+		_ok("uzi_rapid_burst", int(player.shots_fired) >= shots0 + 6, "shots=%s" % player.shots_fired)
+		_ok("uzi_burst_heat_up", player.burst_heat >= 6.0, "heat=%s" % player.burst_heat)
+		_ok(
+			"uzi_aim_climbed",
+			absf(angle_difference(player.aim_angle, aim0)) > deg_to_rad(6.0),
+			"aim0=%s aim=%s" % [aim0, player.aim_angle]
+		)
+		GameState.ensure_player(int(player.peer_id)).mag = 0
+		player.reload_left = 0.0
+		player._maybe_auto_reload()
+		_ok("uzi_auto_reload_no_button", player.is_reloading() and player.reload_left <= uzi.reload_seconds + 0.05)
+		_ok("uzi_reload_snappy", player.reload_left <= 0.70, "left=%s" % player.reload_left)
+		_ok("no_manual_reload_action", not InputMap.has_action("reload") or InputMap.action_get_events("reload").is_empty())
+	night.queue_free()
+	await get_tree().process_frame
+	GameState.reset_progression()
+	GameState.reset_run_economy()
+	GameState.ensure_player(1, "convict")
+	GameState.phase = GameState.Phase.MENU
 
 
 func _write_out() -> void:

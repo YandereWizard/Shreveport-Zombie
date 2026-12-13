@@ -23,6 +23,8 @@ extends Resource
 @export var swing_seconds: float = 0.55
 @export var automatic: bool = false
 @export var recoil_degrees: float = 0.0
+## Extra spread/recoil degrees added per consecutive shot in a burst.
+@export var recoil_climb: float = 0.0
 @export var instant_headshot: bool = false
 @export var projectile_speed: float = 900.0
 ## Distance (px) where damage-over-distance begins. Negative = derive from weapon class.

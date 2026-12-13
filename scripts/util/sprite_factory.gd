@@ -125,6 +125,8 @@ const SHOTGUN_ON_SCREEN_MIN := 38.0
 const SHOTGUN_ON_SCREEN_MAX := 42.0
 const MP5_ON_SCREEN_MIN := 32.0
 const MP5_ON_SCREEN_MAX := 36.0
+const UZI_ON_SCREEN_MIN := 48.0
+const UZI_ON_SCREEN_MAX := 52.0
 const REVOLVER_ON_SCREEN_MIN := 20.0
 const REVOLVER_ON_SCREEN_MAX := 22.0
 const CHAINSAW_ON_SCREEN_MIN := 36.0
@@ -138,6 +140,10 @@ const WEAPON_SPEC := {
 	"revolver": {"size": Vector2i(58, 30), "grip": Vector2(10, 21), "barrel_tip": Vector2(54, 11), "on_screen_length": 21.0},
 	"shotgun": {"size": Vector2i(108, 32), "grip": Vector2(24, 22), "barrel_tip": Vector2(104, 12), "on_screen_length": 40.0},
 	"mp5": {"size": Vector2i(84, 28), "grip": Vector2(22, 22), "barrel_tip": Vector2(80, 10), "on_screen_length": 34.0},
+	## High-res chroma-keyed plate (tools/extract_uzi_sprite.py). Grip sits on
+	## the pistol-grip panel; mag hangs below the palm. Drawn ~1.45× the MP5
+	## so the compact SMG has real presence in Caleb's fist at Airline Dr.
+	"uzi": {"size": Vector2i(717, 559), "grip": Vector2(197, 270), "barrel_tip": Vector2(710, 109), "on_screen_length": 50.0},
 	"assault_rifle": {"size": Vector2i(96, 30), "grip": Vector2(22, 22), "barrel_tip": Vector2(92, 11), "on_screen_length": 38.0},
 	"baseball_bat": {"size": Vector2i(84, 24), "grip": Vector2(16, 12), "barrel_tip": Vector2(80, 12), "on_screen_length": 35.0},
 	"chainsaw": {"size": Vector2i(92, 34), "grip": Vector2(10, 22), "barrel_tip": Vector2(88, 14), "on_screen_length": 38.0},
@@ -151,6 +157,20 @@ static func weapon_spec(id: String) -> Dictionary:
 	if WEAPON_SPEC.has(id):
 		return WEAPON_SPEC[id]
 	return WEAPON_SPEC["pistol"]
+
+
+static func weapon_barrel_world_length(id: String) -> float:
+	return weapon_barrel_length(id) * weapon_display_scale(id)
+
+
+static func weapon_muzzle_local(id: String, facing_left: bool) -> Vector2:
+	## Barrel tip relative to the palm, in world pixels (after display scale).
+	var spec := weapon_spec(id)
+	var vis := weapon_display_scale(id)
+	var delta: Vector2 = ((spec["barrel_tip"] as Vector2) - (spec["grip"] as Vector2)) * vis
+	if facing_left:
+		delta.y = -delta.y
+	return delta
 
 
 static func weapon_barrel_length(id: String) -> float:
@@ -179,12 +199,28 @@ static func weapon_drawn_size(id: String) -> Vector2:
 	return Vector2(float(sz.x) * s, float(sz.y) * s)
 
 
+static func illustrated_weapon_path(id: String) -> String:
+	if id == "uzi":
+		return "res://art/weapons/uzi.png"
+	return ""
+
+
+static func weapon_uses_linear(id: String) -> bool:
+	return illustrated_weapon_path(id) != ""
+
+
 static func weapon_texture(id: String, buzzing: bool = false) -> Texture2D:
 	var key := id
 	if buzzing and (id == "chainsaw" or id == "chainsaw_buzz"):
 		key = "chainsaw_buzz"
 	if _weapon_cache.has(key):
 		return _weapon_cache[key]
+	var illustrated := illustrated_weapon_path(key)
+	if illustrated != "" and ResourceLoader.exists(illustrated):
+		var loaded: Texture2D = load(illustrated)
+		if loaded:
+			_weapon_cache[key] = loaded
+			return loaded
 	var spec := weapon_spec(key)
 	var sz: Vector2i = spec["size"]
 	var img := Image.create(sz.x, sz.y, false, Image.FORMAT_RGBA8)
@@ -198,6 +234,8 @@ static func weapon_texture(id: String, buzzing: bool = false) -> Texture2D:
 			_draw_shotgun(img)
 		"mp5":
 			_draw_mp5(img)
+		"uzi":
+			_draw_uzi(img)
 		"assault_rifle":
 			_draw_assault_rifle(img)
 		"baseball_bat":
@@ -822,6 +860,54 @@ static func _draw_shotgun(img: Image) -> void:
 	_rect(img, 102, 10, 4, 4, Color(0.06, 0.06, 0.07, 1))
 	_rect(img, 96, 7, 3, 3, brass)
 	_rect(img, 70, 8, 2, 2, steel_h)
+
+
+static func _draw_uzi(img: Image) -> void:
+	## Fallback stub if the chroma-keyed plate is missing. Production overlay
+	## is art/weapons/uzi.png from tools/extract_uzi_sprite.py.
+	var outline := Color(0.06, 0.06, 0.07, 1)
+	var steel := Color(0.28, 0.30, 0.32, 1)
+	var steel_h := Color(0.62, 0.64, 0.66, 1)
+	var steel_d := Color(0.14, 0.15, 0.16, 1)
+	var poly := Color(0.18, 0.18, 0.19, 1)
+	var mag := Color(0.16, 0.16, 0.17, 1)
+	var mag_h := Color(0.32, 0.32, 0.34, 1)
+	# Folded-stock stub — one-handed, stock collapsed against the receiver.
+	_rect(img, 1, 10, 8, 8, outline)
+	_rect(img, 2, 11, 6, 3, steel_d)
+	_rect(img, 2, 14, 3, 3, poly)
+	# Boxy open-bolt receiver.
+	_rect(img, 8, 6, 32, 14, outline)
+	_rect(img, 9, 7, 30, 12, steel)
+	_rect(img, 9, 7, 30, 3, steel_h)
+	_rect(img, 11, 11, 20, 2, steel_d)
+	for i in range(7):
+		_rect(img, 12 + i * 3, 10, 1, 6, steel_d)
+	# Top charging handle / rear sight.
+	_rect(img, 12, 4, 8, 4, outline)
+	_rect(img, 13, 5, 6, 3, steel_d)
+	_rect(img, 14, 4, 3, 2, steel_h)
+	_rect(img, 34, 5, 4, 3, steel_h)
+	# Mag well is the grip (the Uzi tell) — palm seats here.
+	_rect(img, 14, 18, 14, 12, outline)
+	_rect(img, 15, 19, 12, 10, mag)
+	_rect(img, 16, 20, 10, 2, mag_h)
+	_rect(img, 16, 24, 10, 2, steel_d)
+	_rect(img, 17, 27, 8, 2, mag.darkened(0.15))
+	# Trigger in front of the mag.
+	_rect(img, 26, 17, 10, 8, outline)
+	_rect(img, 27, 18, 8, 6, steel_d)
+	_rect(img, 29, 19, 4, 4, Color(0, 0, 0, 0))
+	_rect(img, 30, 18, 2, 5, steel)
+	# Short barrel + compensator ports.
+	_rect(img, 38, 8, 18, 8, outline)
+	_rect(img, 39, 9, 16, 6, steel_d)
+	_rect(img, 39, 9, 16, 2, steel)
+	_rect(img, 48, 8, 3, 2, Color(0.08, 0.08, 0.09, 1))
+	_rect(img, 52, 8, 3, 2, Color(0.08, 0.08, 0.09, 1))
+	_rect(img, 56, 9, 6, 5, steel)
+	_rect(img, 58, 10, 4, 3, Color(0.08, 0.08, 0.09, 1))
+	_rect(img, 42, 7, 3, 2, steel_h)
 
 
 static func _draw_mp5(img: Image) -> void:

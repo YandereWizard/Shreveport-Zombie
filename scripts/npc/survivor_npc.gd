@@ -682,6 +682,11 @@ func _orient_weapon() -> void:
 	muzzle.position = grip_hand_local()
 	if weapon_sprite:
 		WeaponGrip.seat_overlay(weapon_sprite, wid, left)
+		weapon_sprite.texture_filter = (
+			CanvasItem.TEXTURE_FILTER_LINEAR
+			if SpriteFactory.weapon_uses_linear(wid)
+			else CanvasItem.TEXTURE_FILTER_NEAREST
+		)
 		weapon_sprite.z_index = 4
 		if dying or (anim_sm and (anim_sm.locked or not anim_sm.uses_aim_arms())):
 			weapon_sprite.visible = false

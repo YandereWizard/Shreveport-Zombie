@@ -17,6 +17,7 @@ const TRACER_MIN_LENGTH := 14.0
 const TRACER_MIN_ALPHA := 0.94
 const KICK_RECOVER := 28.0
 const AUTO_RPM := 400.0
+const BURST_HEAT_DECAY := 7.5
 
 
 static func is_automatic(weapon: WeaponData) -> bool:
@@ -66,6 +67,29 @@ static func visual_aim(aim: float, kick_pixels: float, facing: float) -> float:
 	if kick_pixels <= 0.001:
 		return aim
 	return apply_recoil(aim, kick_pixels_to_degrees(kick_pixels), facing)
+
+
+static func recoil_climb(weapon: WeaponData) -> float:
+	if weapon == null:
+		return 0.0
+	if "recoil_climb" in weapon:
+		return maxf(0.0, float(weapon.recoil_climb))
+	return 0.0
+
+
+static func effective_spread(weapon: WeaponData, burst_heat: float = 0.0) -> float:
+	if weapon == null:
+		return 0.0
+	return float(weapon.spread_degrees) + recoil_climb(weapon) * maxf(0.0, burst_heat)
+
+
+static func effective_recoil(weapon: WeaponData, burst_heat: float = 0.0) -> float:
+	var heat := maxf(0.0, burst_heat)
+	return recoil_degrees(weapon) + recoil_climb(weapon) * 0.55 * heat
+
+
+static func decay_burst_heat(heat: float, delta: float) -> float:
+	return maxf(0.0, heat - BURST_HEAT_DECAY * delta)
 
 
 static func aiming_left(angle: float) -> bool:
@@ -150,9 +174,9 @@ static func tracer_endpoints(from: Vector2, to: Vector2) -> PackedVector2Array:
 	return PackedVector2Array([from, to])
 
 
-static func pellet_shot_angles(weapon: WeaponData, angle: float) -> PackedFloat32Array:
+static func pellet_shot_angles(weapon: WeaponData, angle: float, burst_heat: float = 0.0) -> PackedFloat32Array:
 	var n := 1 if weapon == null else maxi(int(weapon.pellet_count), 1)
-	var spread := 0.0 if weapon == null else deg_to_rad(float(weapon.spread_degrees))
+	var spread := 0.0 if weapon == null else deg_to_rad(effective_spread(weapon, burst_heat))
 	var out := PackedFloat32Array()
 	for i in n:
 		var off := 0.0
@@ -213,13 +237,13 @@ static func spawn_tracer(host: Node, from: Vector2, to: Vector2, color: Color, h
 	return line
 
 
-static func spawn_predicted_tracers(host: Node, origin: Vector2, angle: float, weapon: WeaponData) -> Array:
+static func spawn_predicted_tracers(host: Node, origin: Vector2, angle: float, weapon: WeaponData, burst_heat: float = 0.0) -> Array:
 	var spawned: Array = []
 	if weapon == null or weapon.is_melee:
 		return spawned
 	var color := tracer_color_for_shot(weapon)
 	var travel := tracer_travel(weapon)
-	for pellet_angle in pellet_shot_angles(weapon, angle):
+	for pellet_angle in pellet_shot_angles(weapon, angle, burst_heat):
 		var dir := Vector2.from_angle(pellet_angle)
 		var line := spawn_tracer(host, origin, origin + dir * travel, color, false)
 		if line:

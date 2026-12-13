@@ -16,6 +16,7 @@ signal location_changed(id: String)
 signal weapon_unlocked(id: String)
 signal snapshot_applied
 signal progression_changed
+signal weapon_upgrades_changed(weapon_id: String)
 signal relocation_unlocked
 signal day_plan_changed
 signal day_recap_ready(recap: Dictionary)
@@ -34,8 +35,8 @@ var test_mode: bool = false
 var rng := RandomNumberGenerator.new()
 
 var shared_inventory: Dictionary = {}
-const STARTER_WEAPONS: Array = ["pistol", "hunting_rifle", "baseball_bat", "revolver", "shotgun", "mp5", "chainsaw"]
-var unlocked_weapons: Array = ["pistol", "hunting_rifle", "baseball_bat", "revolver", "shotgun", "mp5", "chainsaw"]
+const STARTER_WEAPONS: Array = ["pistol", "hunting_rifle", "baseball_bat", "revolver", "shotgun", "mp5", "uzi", "chainsaw"]
+var unlocked_weapons: Array = ["pistol", "hunting_rifle", "baseball_bat", "revolver", "shotgun", "mp5", "uzi", "chainsaw"]
 var barricades: Dictionary = {}
 var survivors: Array = []
 var player_runtime: Dictionary = {}
@@ -96,6 +97,8 @@ var current_level_key: String = ""
 var last_awarded_xp: int = 0
 var survival_by_level: Dictionary = {}
 var _survival_awarded: bool = false
+## Career weapon-tree ranks: { weapon_id: { "control": int, "spray": int } }.
+var weapon_upgrade_ranks: Dictionary = {}
 
 ## Magazines are finite; reserve ammo is unlimited for now.
 const INFINITE_RESERVE := true
@@ -446,11 +449,68 @@ func equip_weapon(peer_id: int, weapon_id: String) -> bool:
 		return false
 	var p := ensure_player(peer_id)
 	p.weapon = weapon_id
-	var w: WeaponData = Catalog.get_weapon(weapon_id)
+	var w: WeaponData = effective_weapon(weapon_id)
 	p.mag = w.mag_size if w and not w.is_melee else 1
 	player_runtime[peer_id] = p
 	_sync_players()
 	return true
+
+
+func weapon_ranks(weapon_id: String) -> Dictionary:
+	return WeaponUpgrades.normalize_ranks(weapon_upgrade_ranks.get(weapon_id, {}))
+
+
+func effective_weapon(weapon_id: String) -> WeaponData:
+	var base: WeaponData = Catalog.get_weapon(weapon_id)
+	if base == null:
+		return null
+	if not WeaponUpgrades.has_tree(weapon_id):
+		return base
+	return WeaponUpgrades.apply(base, weapon_ranks(weapon_id))
+
+
+func buy_weapon_upgrade(weapon_id: String, path: String) -> Dictionary:
+	var gate := WeaponUpgrades.can_buy(weapon_id, path, weapon_ranks(weapon_id), xp_total)
+	if not gate.get("ok", false):
+		return gate
+	var cost := int(gate.get("cost", 0))
+	xp_total = maxi(0, xp_total - cost)
+	weapon_upgrade_ranks[weapon_id] = WeaponUpgrades.apply_purchase(weapon_ranks(weapon_id), path)
+	for pid in player_runtime.keys():
+		var p: Dictionary = player_runtime[pid]
+		if str(p.get("weapon", "")) != weapon_id:
+			continue
+		var w: WeaponData = effective_weapon(weapon_id)
+		if w and not w.is_melee and int(p.get("mag", 0)) > w.mag_size:
+			p.mag = w.mag_size
+			player_runtime[pid] = p
+	weapon_upgrades_changed.emit(weapon_id)
+	progression_changed.emit()
+	if not test_mode:
+		save_progression()
+	_sync_full()
+	return {
+		"ok": true,
+		"reason": "bought",
+		"weapon": weapon_id,
+		"path": path,
+		"cost": cost,
+		"ranks": weapon_ranks(weapon_id),
+		"xp_total": xp_total,
+	}
+
+
+func request_buy_weapon_upgrade(weapon_id: String, path: String) -> Dictionary:
+	if Net.has_peer(self) and not Net.is_server(self):
+		rpc_id(1, "_rpc_request_buy_weapon_upgrade", weapon_id, path)
+		return {"ok": true, "reason": "requested"}
+	return buy_weapon_upgrade(weapon_id, path)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _rpc_request_buy_weapon_upgrade(weapon_id: String, path: String) -> void:
+	if Net.is_server(self):
+		buy_weapon_upgrade(weapon_id, path)
 
 
 func ammo_for(weapon_id: String) -> int:
@@ -464,7 +524,7 @@ func try_fire(peer_id: int) -> Dictionary:
 	var p := ensure_player(peer_id)
 	if p.downed:
 		return {"ok": false, "reason": "downed"}
-	var w: WeaponData = Catalog.get_weapon(p.weapon)
+	var w: WeaponData = effective_weapon(p.weapon)
 	if w == null:
 		return {"ok": false, "reason": "no_weapon"}
 	if w.is_melee:
@@ -479,7 +539,7 @@ func try_fire(peer_id: int) -> Dictionary:
 
 func try_reload(peer_id: int) -> Dictionary:
 	var p := ensure_player(peer_id)
-	var w: WeaponData = Catalog.get_weapon(p.weapon)
+	var w: WeaponData = effective_weapon(p.weapon)
 	if w == null or w.is_melee:
 		return {"ok": false, "reason": "melee"}
 	if INFINITE_RESERVE:
@@ -648,12 +708,14 @@ func reset_progression() -> void:
 	current_level_key = ""
 	last_awarded_xp = 0
 	survival_by_level.clear()
+	weapon_upgrade_ranks.clear()
 	_survival_awarded = false
 	progression_changed.emit()
+	weapon_upgrades_changed.emit("")
 
 
 func save_progression(path: String = Progression.SAVE_PATH) -> Error:
-	return Progression.save(path, xp_total, total_survival_seconds, survival_by_level)
+	return Progression.save(path, xp_total, total_survival_seconds, survival_by_level, weapon_upgrade_ranks)
 
 
 func load_progression(path: String = Progression.SAVE_PATH) -> void:
@@ -661,7 +723,11 @@ func load_progression(path: String = Progression.SAVE_PATH) -> void:
 	xp_total = int(data.get("xp_total", 0))
 	total_survival_seconds = float(data.get("total_seconds", 0.0))
 	survival_by_level = data.get("levels", {})
+	weapon_upgrade_ranks = data.get("upgrades", {})
+	if weapon_upgrade_ranks == null:
+		weapon_upgrade_ranks = {}
 	progression_changed.emit()
+	weapon_upgrades_changed.emit("")
 
 
 func select_location(id: String) -> void:
@@ -1642,6 +1708,7 @@ func _snapshot() -> Dictionary:
 		"current_level_key": current_level_key,
 		"survival_by_level": survival_by_level,
 		"last_awarded_xp": last_awarded_xp,
+		"weapon_upgrade_ranks": weapon_upgrade_ranks,
 		"trap_inventory": trap_inventory,
 		"placed_traps": placed_traps,
 		"next_trap_uid": next_trap_uid,
@@ -1701,6 +1768,9 @@ func _apply_snapshot(data: Dictionary) -> void:
 	current_level_key = str(data.get("current_level_key", current_level_key))
 	survival_by_level = data.get("survival_by_level", survival_by_level)
 	last_awarded_xp = int(data.get("last_awarded_xp", last_awarded_xp))
+	weapon_upgrade_ranks = data.get("weapon_upgrade_ranks", weapon_upgrade_ranks)
+	if weapon_upgrade_ranks == null:
+		weapon_upgrade_ranks = {}
 	trap_inventory = data.get("trap_inventory", trap_inventory)
 	if trap_inventory == null or trap_inventory.is_empty():
 		trap_inventory = TrapSystem.starter_inventory()

@@ -278,6 +278,7 @@ RECORDED_SFX = {
     "gun_shotgun",
     "gun_ar",
     "gun_mp5",
+    "gun_uzi",
     "chainsaw_buzz",
     "bat_swing",
     "reload",
@@ -287,6 +288,7 @@ RECORDED_SFX = {
     "reload_rifle",
     "reload_ar",
     "reload_mp5",
+    "reload_uzi",
 }
 
 
@@ -299,6 +301,8 @@ def main() -> None:
         "gun_shotgun": gun(4, 180, 48, 900),
         "gun_ar": gun(5, 55, 110, 1900),
         "gun_mp5": smg(),
+        "gun_uzi": smg(),
+        "reload_uzi": reload(),
         "chainsaw_buzz": chainsaw_buzz(),
         "bat_swing": bat(),
         "reload": reload(),

@@ -1,0 +1,26 @@
+[gd_resource type="Resource" script_class="WeaponData" format=3]
+
+[ext_resource type="Script" path="res://scripts/data/weapon_data.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+id = "uzi"
+display_name = "One-Handed Uzi"
+description = "Open-bolt 9mm, one hand, no manners. Empties the stick before the muzzle comes back down."
+damage = 10.0
+headshot_multiplier = 1.85
+rounds_per_minute = 1250.0
+mag_size = 25
+reload_seconds = 0.55
+spread_degrees = 8.0
+pellet_count = 1
+max_range = 540.0
+ammo_key = "ammo_pistol"
+recoil_degrees = 5.2
+recoil_climb = 1.65
+projectile_speed = 980.0
+muzzle_size = 0.75
+automatic = true
+falloff_start = 170.0
+min_damage_factor = 0.30
+tracer_color = Color(1, 0.92, 0.55, 0.95)
