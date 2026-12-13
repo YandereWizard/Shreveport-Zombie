@@ -185,6 +185,8 @@ func _rest_on_ground() -> void:
 	var bottom := _global_max_y()
 	global_position.y += ground_y - bottom
 	_rest_y = global_position.y
+	if _blood_root:
+		_blood_root.visible = false
 
 
 func displayed_long_px() -> float:

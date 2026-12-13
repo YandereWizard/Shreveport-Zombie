@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """Cut paper-doll textures from the purpose-drawn magenta parts sheet.
 
-Chroma-keys JPEG magenta (with tolerance + 1px erode + despill), then picks
+Chroma-keys JPEG magenta (flood-fill + 2px erode + despill), then picks
 ONE consistent set:
 
   head          isolated head (top row, 4th) — pivots on the neck stub
   torso         col-1 tank + neck stub + jeans waist + hip ball
-  upper/forearm far-right flesh arm, split at the elbow
+  upper/forearm far-right flesh arm, split at the elbow with overlap
   thigh/shin    clean jeans leg (bottom row col 1), split at the knee
   leg_*         severed gib (bottom row col 4, torn red top)
   stump_hip     red hip cap from bottom-row col 5
@@ -27,41 +27,120 @@ SRC = ROOT / "assets/sprites/zombies/paper_doll/source_parts_sheet.jpg"
 OUT = ROOT / "assets/sprites/zombies/paper_doll"
 PREVIEW = Path("/opt/cursor/artifacts/paper_doll_parts_preview.png")
 ASSEMBLED = Path("/opt/cursor/artifacts/paper_doll_idle_assembled.png")
+ASSEMBLED_4X = Path("/opt/cursor/artifacts/paper_doll_idle_assembled_4x.png")
+CRAWL_PREV = Path("/opt/cursor/artifacts/paper_doll_crawl_assembled.png")
 
 MAGENTA = (199, 19, 110)
 TARGET_STANDING = 96
 ALPHA_CUT = 28
+FAR_TINT = 0.88
+# Native overlap so scaled joints still cover ~6–8px (LANCZOS to 96px is ~0.16).
+OVERLAP_NATIVE = 48
 
 
 def load_rgb(path: Path) -> np.ndarray:
     return np.array(Image.open(path).convert("RGB"))
 
 
-def chroma_key(rgb: np.ndarray) -> np.ndarray:
-    """Soft-key magenta, despill the fringe, erode 1px so no pink halo."""
+def _magenta_dist(rgb: np.ndarray) -> np.ndarray:
     r = rgb[:, :, 0].astype(np.float32)
     g = rgb[:, :, 1].astype(np.float32)
     b = rgb[:, :, 2].astype(np.float32)
-    dist = np.sqrt((r - MAGENTA[0]) ** 2 + (g - MAGENTA[1]) ** 2 + (b - MAGENTA[2]) ** 2)
-    # Tight key for obvious bg, soft ramp for JPEG fringe.
-    alpha = np.clip((dist - 28.0) * (255.0 / 32.0), 0, 255).astype(np.uint8)
-    out = np.zeros((rgb.shape[0], rgb.shape[1], 4), dtype=np.uint8)
+    return np.sqrt((r - MAGENTA[0]) ** 2 + (g - MAGENTA[1]) ** 2 + (b - MAGENTA[2]) ** 2)
+
+
+def chroma_key(rgb: np.ndarray) -> np.ndarray:
+    """Flood-fill magenta, punch JPEG fringe, 2px erode, despill pink/cyan."""
+    h, w = rgb.shape[:2]
+    dist = _magenta_dist(rgb)
+    r = rgb[:, :, 0].astype(np.float32)
+    g = rgb[:, :, 1].astype(np.float32)
+    b = rgb[:, :, 2].astype(np.float32)
+    # Hue-ish helpers: magenta/pink has R and B >> G; cyan has G and B >> R.
+    pink = (r > g + 25) & (b > g + 10) & (r > 80)
+    cyan = (b > r + 25) & (g > r + 10) & (b > 70)
+
+    bg = np.zeros((h, w), dtype=bool)
+    # Seed: every border pixel that looks like plate, plus obvious magenta.
+    seeds: list[tuple[int, int]] = []
+    for x in range(w):
+        for y in (0, h - 1):
+            if dist[y, x] < 90 or pink[y, x] or cyan[y, x]:
+                seeds.append((y, x))
+    for y in range(h):
+        for x in (0, w - 1):
+            if dist[y, x] < 90 or pink[y, x] or cyan[y, x]:
+                seeds.append((y, x))
+    stack = seeds
+    vis = np.zeros((h, w), dtype=bool)
+    for y, x in stack:
+        vis[y, x] = True
+    while stack:
+        y, x = stack.pop()
+        bg[y, x] = True
+        for ny, nx in ((y - 1, x), (y + 1, x), (y, x - 1), (y, x + 1)):
+            if ny < 0 or ny >= h or nx < 0 or nx >= w or vis[ny, nx]:
+                continue
+            if dist[ny, nx] < 55 or (dist[ny, nx] < 85 and (pink[ny, nx] or cyan[ny, nx])):
+                vis[ny, nx] = True
+                stack.append((ny, nx))
+
+    fg = ~bg
+    # 2px erode so JPEG halo around the silhouette is gone.
+    for _ in range(2):
+        keep = fg.copy()
+        keep[1:, :] &= fg[:-1, :]
+        keep[:-1, :] &= fg[1:, :]
+        keep[:, 1:] &= fg[:, :-1]
+        keep[:, :-1] &= fg[:, 1:]
+        fg = keep
+
+    # Drop specks.
+    vis = np.zeros((h, w), dtype=bool)
+    cleaned = np.zeros_like(fg)
+    ys, xs = np.where(fg)
+    for y, x in zip(ys.tolist(), xs.tolist()):
+        if vis[y, x]:
+            continue
+        stack = [(y, x)]
+        vis[y, x] = True
+        pix = [(y, x)]
+        while stack:
+            cy, cx = stack.pop()
+            for ny, nx in ((cy - 1, cx), (cy + 1, cx), (cy, cx - 1), (cy, cx + 1)):
+                if 0 <= ny < h and 0 <= nx < w and fg[ny, nx] and not vis[ny, nx]:
+                    vis[ny, nx] = True
+                    stack.append((ny, nx))
+                    pix.append((ny, nx))
+        if len(pix) >= 80:
+            for py, px in pix:
+                cleaned[py, px] = True
+    fg = cleaned
+
+    out = np.zeros((h, w, 4), dtype=np.uint8)
     out[:, :, :3] = rgb
-    out[:, :, 3] = alpha
-    # Despill: pull remaining magenta out of edge pixels.
-    fringe = (alpha > 0) & (alpha < 250)
-    if fringe.any():
-        spill = np.maximum(r - g, 0.0) * 0.55
-        out[:, :, 0] = np.clip(r - spill * fringe, 0, 255).astype(np.uint8)
-        out[:, :, 2] = np.clip(b - spill * 0.35 * fringe, 0, 255).astype(np.uint8)
-    # 1px erode of the opaque mask.
-    opaque = out[:, :, 3] > 40
-    keep = opaque.copy()
-    keep[1:, :] &= opaque[:-1, :]
-    keep[:-1, :] &= opaque[1:, :]
-    keep[:, 1:] &= opaque[:, :-1]
-    keep[:, :-1] &= opaque[:, 1:]
-    out[~keep, 3] = 0
+    out[:, :, 3] = np.where(fg, 255, 0).astype(np.uint8)
+
+    # Despill remaining fringe (1px ring).
+    opaque = fg
+    ring = opaque.copy()
+    inner = opaque.copy()
+    inner[1:, :] &= opaque[:-1, :]
+    inner[:-1, :] &= opaque[1:, :]
+    inner[:, 1:] &= opaque[:, :-1]
+    inner[:, :-1] &= opaque[:, 1:]
+    ring &= ~inner
+    if ring.any():
+        spill_p = np.maximum(r - g, 0.0) * 0.65
+        spill_c = np.maximum(b - r, 0.0) * 0.55
+        out[:, :, 0] = np.clip(r - spill_p * ring, 0, 255).astype(np.uint8)
+        out[:, :, 2] = np.clip(b - spill_p * 0.40 * ring - spill_c * ring, 0, 255).astype(np.uint8)
+        out[:, :, 1] = np.clip(g - spill_c * 0.25 * ring, 0, 255).astype(np.uint8)
+        leftover = ring & (pink | cyan) & (dist < 70)
+        out[leftover, 3] = 0
+    # Transparent pixels must not keep magenta RGB — LINEAR sampling in
+    # Godot would otherwise fringe the silhouette pink.
+    out[out[:, :, 3] == 0, :3] = 0
     return out
 
 
@@ -134,12 +213,62 @@ def slice_rows(img: np.ndarray, y0: int, y1: int) -> np.ndarray:
     return trim(img[y0:y1].copy(), 1)
 
 
+def row_width(img: np.ndarray) -> np.ndarray:
+    return (img[:, :, 3] > 40).sum(axis=1).astype(np.int32)
+
+
+def find_neck_cut(full: np.ndarray) -> int:
+    """Keep the wooden neck stub on the torso; drop the illustrated head.
+
+    Hairline is narrow, then the head is wide, then the peg is narrow, then
+    the tank is wide. Skip the hairline so we don't mistake it for the neck.
+    """
+    widths = row_width(full)
+    h = full.shape[0]
+    max_w = int(widths.max()) if widths.size else 0
+    if max_w < 8:
+        return max(8, int(h * 0.32))
+    head_thresh = max(8, int(max_w * 0.42))
+    i = 0
+    while i < h and widths[i] < head_thresh:
+        i += 1
+    while i < h and widths[i] >= head_thresh:
+        i += 1
+    neck_start = i
+    while i < h and widths[i] < head_thresh:
+        i += 1
+    if i - neck_start < 6 or i < 20:
+        return max(8, int(h * 0.32))
+    # Keep ~12px of peg above the tank so the isolated head has a seat.
+    return max(0, i - 12)
+
+
+def find_joint(img: np.ndarray, lo: float, hi: float) -> int:
+    """Row of minimum silhouette width in [lo, hi] of height."""
+    widths = row_width(img)
+    h = img.shape[0]
+    a = int(h * lo)
+    b = max(a + 1, int(h * hi))
+    band = widths[a:b]
+    if band.size == 0:
+        return int(h * 0.45)
+    return a + int(np.argmin(band))
+
+
 def scale_uniform(img: np.ndarray, f: float) -> np.ndarray:
     if abs(f - 1.0) < 0.001:
         return img
     h, w = img.shape[:2]
     nw, nh = max(1, int(round(w * f))), max(1, int(round(h * f)))
-    return np.array(Image.fromarray(img).resize((nw, nh), Image.Resampling.LANCZOS))
+    rgba = Image.fromarray(img)
+    rgb = rgba.convert("RGB").resize((nw, nh), Image.Resampling.LANCZOS)
+    alpha = rgba.split()[-1].resize((nw, nh), Image.Resampling.BILINEAR)
+    out = np.array(Image.merge("RGBA", (*rgb.split(), alpha)))
+    # Punch soft fringe so LINEAR upsample in-game cannot resurrect magenta.
+    out[out[:, :, 3] < 96, 3] = 0
+    out[out[:, :, 3] >= 96, 3] = 255
+    out[out[:, :, 3] == 0, :3] = 0
+    return out
 
 
 def tint(img: np.ndarray, mul: float) -> np.ndarray:
@@ -224,7 +353,10 @@ def pick_ccs(ccs: list[tuple]) -> dict:
     arms = sorted([c for c in top if 150 < h(c) < 250], key=lambda c: c[1])
     legs = sorted(bot, key=lambda c: c[1])
     if len(torsos) < 1 or len(heads) < 1 or len(arms) < 1 or len(legs) < 5:
-        raise SystemExit(f"layout mismatch torsos={len(torsos)} heads={len(heads)} arms={len(arms)} legs={len(legs)}")
+        raise SystemExit(
+            f"layout mismatch torsos={len(torsos)} heads={len(heads)} "
+            f"arms={len(arms)} legs={len(legs)}"
+        )
     flesh = max(arms, key=lambda c: c[1])  # far-right flesh arm, not skeleton/capsule
     return {
         "torso_head": torsos[0],  # column 1 tank + hip ball
@@ -236,6 +368,25 @@ def pick_ccs(ccs: list[tuple]) -> dict:
     }
 
 
+def crop_stump_cap(stump_src: np.ndarray) -> np.ndarray:
+    """Keep only the round bloody hip cap, not the torn-flesh thigh."""
+    h = stump_src.shape[0]
+    # The cap is the top bulb; cut before the jeans resume.
+    cap = slice_rows(stump_src, 0, max(12, int(round(h * 0.14))))
+    # Punch non-red leftovers so the cap is a tight blood circle.
+    r = cap[:, :, 0].astype(np.int16)
+    g = cap[:, :, 1].astype(np.int16)
+    b = cap[:, :, 2].astype(np.int16)
+    a = cap[:, :, 3]
+    redish = (r > g + 15) & (r > 70) & (a > 40)
+    # Keep a few denim pixels under the cap so it tucks into the hip.
+    denim = (b > r) & (a > 40) & (np.arange(cap.shape[0])[:, None] > cap.shape[0] * 0.45)
+    keep = redish | denim
+    cap = cap.copy()
+    cap[~keep, 3] = 0
+    return trim(cap, 1)
+
+
 def main() -> None:
     OUT.mkdir(parents=True, exist_ok=True)
     rgba = chroma_key(load_rgb(SRC))
@@ -244,45 +395,42 @@ def main() -> None:
     ids = pick_ccs(ccs)
 
     full = crop_cc(rgba, ids["torso_head"])
-    # Neck is the thin column around y=104 of the 316px figure. Keep it on the torso.
-    torso = slice_rows(full, 100, full.shape[0])
+    cut = find_neck_cut(full)
+    print(f"neck_cut y={cut} of {full.shape[0]}")
+    torso = slice_rows(full, cut, full.shape[0])
     head = trim(crop_cc(rgba, ids["head"]), 1)
     arm = trim(crop_cc(rgba, ids["flesh_arm"]), 1)
-    # Elbow: arm starts angling / width dips around y=108 of 223.
-    elbow = int(round(arm.shape[0] * 0.48))
-    overlap_a = 10
-    upper = slice_rows(arm, 0, elbow + overlap_a)
-    forearm = slice_rows(arm, elbow - overlap_a, arm.shape[0])
+    elbow = find_joint(arm, 0.36, 0.58)
+    print(f"elbow y={elbow} of {arm.shape[0]}")
+    upper = slice_rows(arm, 0, elbow + OVERLAP_NATIVE)
+    forearm = slice_rows(arm, max(0, elbow - OVERLAP_NATIVE), arm.shape[0])
     leg = trim(crop_cc(rgba, ids["leg"]), 1)
-    knee = int(round(leg.shape[0] * 0.42))
-    overlap_k = 10
-    thigh = slice_rows(leg, 0, knee + overlap_k)
-    shin = slice_rows(leg, knee - overlap_k, leg.shape[0])
+    knee = find_joint(leg, 0.34, 0.52)
+    print(f"knee y={knee} of {leg.shape[0]}")
+    thigh = slice_rows(leg, 0, knee + OVERLAP_NATIVE)
+    shin = slice_rows(leg, max(0, knee - OVERLAP_NATIVE), leg.shape[0])
     gib = trim(crop_cc(rgba, ids["gib"]), 1)
     stump_src = trim(crop_cc(rgba, ids["stump_leg"]), 1)
-    # Red hip cap only (top ~18% of the torn-flesh leg).
-    stump = slice_rows(stump_src, 0, int(round(stump_src.shape[0] * 0.20)))
+    stump = crop_stump_cap(stump_src)
 
-    # Assemble at native size to measure crown→sole, then scale to 96px.
     p_head = pivot_neck(head)
     p_torso = pivot_bottom(torso)
     p_upper = pivot_top(upper)
     p_fore = pivot_top(forearm)
     p_thigh = pivot_top(thigh)
     p_shin = pivot_top(shin)
-    neck_y = -float(torso.shape[0] - 8)  # neck tip near top of torso
-    # Shoulder: visible cap on the upper-left of the tank (near, camera).
-    sh_near = (-torso.shape[1] * 0.18, -torso.shape[0] * 0.78)
-    sh_far = (torso.shape[1] * 0.08, -torso.shape[0] * 0.80)
-    elbow_len = float(upper.shape[0] - 8)
-    knee_len = float(thigh.shape[0] - 6)
+    neck_y = -float(torso.shape[0] - 6)
+    sh_near = (-torso.shape[1] * 0.16, -torso.shape[0] * 0.80)
+    sh_far = (torso.shape[1] * 0.10, -torso.shape[0] * 0.82)
+    elbow_len = float(max(4, elbow - 2))
+    knee_len = float(max(4, knee - 2))
 
     native = np.zeros((900, 320, 4), dtype=np.uint8)
     hx, hy = 160.0, 420.0
-    blit(native, tint(thigh, 0.75), hx - 8, hy, p_thigh)
-    blit(native, tint(shin, 0.75), hx - 8, hy + knee_len, p_shin)
-    blit(native, tint(upper, 0.75), hx + sh_far[0], hy + sh_far[1], p_upper)
-    blit(native, tint(forearm, 0.75), hx + sh_far[0], hy + sh_far[1] + elbow_len, p_fore)
+    blit(native, tint(thigh, FAR_TINT), hx - 8, hy, p_thigh)
+    blit(native, tint(shin, FAR_TINT), hx - 8, hy + knee_len, p_shin)
+    blit(native, tint(upper, FAR_TINT), hx + sh_far[0], hy + sh_far[1], p_upper)
+    blit(native, tint(forearm, FAR_TINT), hx + sh_far[0], hy + sh_far[1] + elbow_len, p_fore)
     blit(native, torso, hx, hy, p_torso)
     blit(native, head, hx + 4, hy + neck_y, p_head)
     blit(native, thigh, hx + 8, hy, p_thigh)
@@ -296,33 +444,32 @@ def main() -> None:
     print(f"native crown={crown} sole={sole} h={native_h} scale={f:.4f}")
 
     def sc(img):
-        return trim(scale_uniform(img, f), 1)
+        return trim(scale_uniform(img, f), 0)
 
     head, torso = sc(head), sc(torso)
     upper, forearm = sc(upper), sc(forearm)
     thigh, shin, gib, stump = sc(thigh), sc(shin), sc(gib), sc(stump)
-    # Gib must match the standing leg length (thigh+shin with overlap).
-    stand_leg_h = thigh.shape[0] + shin.shape[0] - 8
+    stand_leg_h = thigh.shape[0] + shin.shape[0] - int(round(OVERLAP_NATIVE * f))
     if gib.shape[0] > 0:
         gf = stand_leg_h / float(gib.shape[0])
-        gib = trim(scale_uniform(gib, gf), 1)
+        gib = trim(scale_uniform(gib, gf), 0)
 
-    arm_far_u = tint(upper, 0.75)
-    arm_far_f = tint(forearm, 0.75)
-    thigh_far = tint(thigh, 0.75)
-    shin_far = tint(shin, 0.75)
-    gib_far = tint(gib, 0.75)
+    arm_far_u = tint(upper, FAR_TINT)
+    arm_far_f = tint(forearm, FAR_TINT)
+    thigh_far = tint(thigh, FAR_TINT)
+    shin_far = tint(shin, FAR_TINT)
+    gib_far = tint(gib, FAR_TINT)
 
     p_head, p_torso = pivot_neck(head), pivot_bottom(torso)
     p_upper, p_fore = pivot_top(upper), pivot_top(forearm)
     p_thigh, p_shin = pivot_top(thigh), pivot_top(shin)
     p_gib = pivot_top(gib)
     p_stump = pivot_top(stump)
-    neck_y = -float(torso.shape[0] - 4)
-    sh_near = (-torso.shape[1] * 0.18, -torso.shape[0] * 0.78)
-    sh_far = (torso.shape[1] * 0.08, -torso.shape[0] * 0.80)
-    elbow_len = float(upper.shape[0] - 4)
-    knee_len = float(thigh.shape[0] - 4)
+    neck_y = -float(torso.shape[0] - 3)
+    sh_near = (-torso.shape[1] * 0.16, -torso.shape[0] * 0.80)
+    sh_far = (torso.shape[1] * 0.10, -torso.shape[0] * 0.82)
+    elbow_len = float(max(4, int(round((elbow - 2) * f))))
+    knee_len = float(max(4, int(round((knee - 2) * f))))
 
     parts = {
         "head": head,
@@ -362,15 +509,32 @@ def main() -> None:
     blit(assembled, arm_far_u, hx + sh_far[0], hy + sh_far[1], pivots["arm_far"])
     blit(assembled, arm_far_f, hx + sh_far[0], hy + sh_far[1] + elbow_len, pivots["forearm_far"])
     blit(assembled, torso, hx, hy, p_torso)
-    blit(assembled, head, hx + 1.5, hy + neck_y, p_head)
+    blit(assembled, head, hx + 1.2, hy + neck_y, p_head)
     blit(assembled, thigh, hx + 3.0, hy, p_thigh)
     blit(assembled, shin, hx + 3.0, hy + knee_len, p_shin)
-    blit(assembled, upper, hx + sh_near[0], hy + sh_near[1], p_upper)
-    blit(assembled, forearm, hx + sh_near[0], hy + sh_near[1] + elbow_len, p_fore)
+    blit(assembled, upper, hx + sh_near[0], hy + sh_near[1], pivots["arm_near"])
+    blit(assembled, forearm, hx + sh_near[0], hy + sh_near[1] + elbow_len, pivots["forearm_near"])
     sole = opaque_max_y(assembled)
     hip_y = -(sole - hy)
     print(f"assembled sole={sole} hip_row={hy} => rest hip_y={hip_y:.2f}")
     print(f"  knee={knee_len:.1f} elbow={elbow_len:.1f} neck={neck_y:.1f}")
+
+    # Crawl preview: hide legs, rotate 90° CW, arms reaching toward +X (head).
+    crawl = np.zeros((110, 160, 4), dtype=np.uint8)
+    body = np.zeros((140, 90, 4), dtype=np.uint8)
+    blit(body, arm_far_u, hx + sh_far[0], hy + sh_far[1], pivots["arm_far"])
+    blit(body, arm_far_f, hx + sh_far[0], hy + sh_far[1] + elbow_len, pivots["forearm_far"])
+    blit(body, torso, hx, hy, p_torso)
+    blit(body, head, hx + 1.2, hy + neck_y, p_head)
+    blit(body, upper, hx + sh_near[0], hy + sh_near[1], pivots["arm_near"])
+    blit(body, forearm, hx + sh_near[0], hy + sh_near[1] + elbow_len, pivots["forearm_near"])
+    bb = bbox(body)
+    if bb:
+        crop = body[bb[1] : bb[3] + 1, bb[0] : bb[2] + 1]
+        rot = np.array(Image.fromarray(crop).rotate(-90, expand=True, resample=Image.Resampling.NEAREST))
+        gx = (crawl.shape[1] - rot.shape[1]) // 2
+        gy = crawl.shape[0] - rot.shape[0] - 8
+        composite(crawl, rot, gx, gy)
 
     meta = {
         "set_id": "skinny",
@@ -383,7 +547,7 @@ def main() -> None:
         "parts": {},
         "rest_local": {
             "hip": [0.0, round(float(hip_y), 2)],
-            "neck": [1.5, round(float(neck_y), 2)],
+            "neck": [1.2, round(float(neck_y), 2)],
             "shoulder_far": [round(float(sh_far[0]), 2), round(float(sh_far[1]), 2)],
             "shoulder_near": [round(float(sh_near[0]), 2), round(float(sh_near[1]), 2)],
             "thigh_far": [-3.0, 0.0],
@@ -406,29 +570,24 @@ def main() -> None:
 
     (OUT / "paper_doll.json").write_text(json.dumps(meta, indent=2) + "\n")
 
-    preview_body = np.zeros((128, 146, 4), dtype=np.uint8)
-    hx, hy = 73.0, 120.0 + hip_y
-    blit(preview_body, thigh_far, hx - 3.0, hy, pivots["thigh_far"])
-    blit(preview_body, shin_far, hx - 3.0, hy + knee_len, pivots["shin_far"])
-    blit(preview_body, arm_far_u, hx + sh_far[0], hy + sh_far[1], pivots["arm_far"])
-    blit(preview_body, arm_far_f, hx + sh_far[0], hy + sh_far[1] + elbow_len, pivots["forearm_far"])
-    blit(preview_body, torso, hx, hy, p_torso)
-    blit(preview_body, head, hx + 1.5, hy + neck_y, p_head)
-    blit(preview_body, thigh, hx + 3.0, hy, p_thigh)
-    blit(preview_body, shin, hx + 3.0, hy + knee_len, p_shin)
-    blit(preview_body, upper, hx + sh_near[0], hy + sh_near[1], p_upper)
-    blit(preview_body, forearm, hx + sh_near[0], hy + sh_near[1] + elbow_len, p_fore)
-    Image.fromarray(preview_body).save(ASSEMBLED)
+    Image.fromarray(assembled).save(ASSEMBLED)
+    Image.fromarray(assembled).resize(
+        (assembled.shape[1] * 4, assembled.shape[0] * 4), Image.Resampling.NEAREST
+    ).save(ASSEMBLED_4X)
+    Image.fromarray(crawl).resize(
+        (crawl.shape[1] * 4, crawl.shape[0] * 4), Image.Resampling.NEAREST
+    ).save(CRAWL_PREV)
 
     names = list(parts.keys())
     col_w = 56
     strip = np.full((160, col_w * (len(names) + 3), 4), (16, 14, 16, 255), dtype=np.uint8)
     for i, name in enumerate(names):
         composite(strip, parts[name], 8 + i * col_w, 28)
-    composite(strip, preview_body, strip.shape[1] - 150, 16)
+    composite(strip, assembled, strip.shape[1] - 150, 16)
     Image.fromarray(strip).save(PREVIEW)
     print("preview", PREVIEW)
     print("assembled", ASSEMBLED)
+    print("crawl", CRAWL_PREV)
 
 
 if __name__ == "__main__":

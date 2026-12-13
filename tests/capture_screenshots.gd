@@ -4356,6 +4356,48 @@ func _pd_save_close(night: Node, target: Node, filename: String, half_w: int = 1
 	_pd_save_img(_pd_crop_around(img, night, target, half_w, half_h, y_shift), filename)
 
 
+func _pd_face_barricade(z: Node) -> void:
+	## Zombies approach the porch from the left, so gameplay facing is +X.
+	if z and z.get("anim_sm"):
+		z.anim_sm.facing_left = false
+	if z and z.get("paper_doll"):
+		z.paper_doll.set_facing_left(false)
+
+
+func _pd_pose_crawl(z: Node, seek_t: float = 0.32) -> void:
+	if z == null or z.get("paper_doll") == null:
+		return
+	var doll = z.paper_doll
+	_pd_face_barricade(z)
+	doll.play_clip("crawl", true)
+	if doll.player:
+		doll.player.seek(seek_t, true)
+		doll.player.advance(0.0)
+		doll.player.speed_scale = 0.0
+	_pd_face_barricade(z)
+	doll._apply_clip_visibility()
+	doll._force_ground_contact()
+	doll._apply_clip_visibility()
+	var hip: Node2D = doll.get_node_or_null("Hip")
+	if hip:
+		hip.rotation = 1.57
+	doll._apply_clip_visibility()
+	doll._force_ground_contact()
+	doll.set_process(false)
+	z.set_process(false)
+	z.set_physics_process(false)
+	var arm: Node2D = doll.get_node_or_null("Hip/Torso/ShoulderNear/ArmNear")
+	if hip:
+		print(
+			"CRAWL hip=", hip.position,
+			" rot=", hip.rotation,
+			" clip=", doll.current_clip(),
+			" face_left=", doll._facing_left,
+			" scale=", doll.scale,
+			" arm=", arm.rotation if arm else -1.0
+		)
+
+
 func _pd_place(n: Node, x: float, y: float) -> void:
 	if n == null:
 		return
@@ -4468,7 +4510,7 @@ func _shot_paper_doll_parts_preview() -> void:
 	_pd_hide_bars(z)
 	_pd_gameplay_cam(night)
 	if z.get("paper_doll"):
-		z.paper_doll.set_facing_left(true)
+		_pd_face_barricade(z)
 		z.paper_doll.play_clip("idle", true)
 		z.paper_doll._force_ground_contact()
 	_pd_save_full("paperdoll_idle_gameplay.png")
@@ -4494,10 +4536,10 @@ func _shot_paper_doll_walk_strip() -> void:
 	_pd_hide_bars(z)
 	_pd_gameplay_cam(night)
 	if z.get("paper_doll"):
-		z.paper_doll.set_facing_left(true)
+		_pd_face_barricade(z)
 		z.paper_doll.play_clip("walk", true)
 	if z.get("anim_sm"):
-		z.anim_sm.set_facing_x(-1.0)
+		z.anim_sm.set_facing_x(1.0)
 		z.anim_sm.set_moving(true)
 		z.anim_sm.set_running(false)
 	var frames: Array = []
@@ -4506,7 +4548,10 @@ func _shot_paper_doll_walk_strip() -> void:
 	for i in range(6):
 		_pd_place(z, zx, y)
 		if z.get("paper_doll") and z.paper_doll.player:
-			z.paper_doll.player.seek(float(i) / 6.0 * 0.96, true)
+			var walk_len := 1.12
+			if z.paper_doll.player.current_animation_length > 0.1:
+				walk_len = z.paper_doll.player.current_animation_length
+			z.paper_doll.player.seek(float(i) / 6.0 * walk_len, true)
 			z.paper_doll._force_ground_contact()
 		_pd_gameplay_cam(night)
 		_pd_hide_bars(z)
@@ -4554,6 +4599,7 @@ func _shot_paper_doll_leg_sequence() -> void:
 		z.paper_doll.set_process(false)
 		if z.paper_doll.player:
 			z.paper_doll.player.speed_scale = 0.0
+		_pd_face_barricade(z)
 		z.paper_doll.play_clip("idle", true)
 		if z.paper_doll.player:
 			z.paper_doll.player.seek(0.0, true)
@@ -4575,10 +4621,10 @@ func _shot_paper_doll_leg_sequence() -> void:
 	for g in gibs:
 		g.set_process(false)
 	var spots := [
-		Vector2(zx + 24.0, y - 70.0),
-		Vector2(zx + 48.0, y - 36.0),
-		Vector2(zx + 70.0, y - 12.0),
-		Vector2(zx + 88.0, y + 2.0),
+		Vector2(zx - 40.0, y - 78.0),
+		Vector2(zx - 62.0, y - 40.0),
+		Vector2(zx - 82.0, y - 14.0),
+		Vector2(zx - 98.0, y + 2.0),
 	]
 	var rots := [-0.4, 0.6, 1.15, 1.5708]
 	for land_idx in range(1, 5):
@@ -4586,6 +4632,8 @@ func _shot_paper_doll_leg_sequence() -> void:
 			g.ground_y = y + 2.0
 			g.global_position = spots[land_idx - 1]
 			g.rotation = rots[land_idx - 1]
+			if g.get("_blood_root"):
+				g._blood_root.visible = land_idx == 1
 			if land_idx == 4 and g.has_method("_rest_on_ground"):
 				g._rest_on_ground()
 		_pd_place(z, zx, y)
@@ -4622,21 +4670,7 @@ func _shot_paper_doll_leg_sequence() -> void:
 	z.velocity = Vector2.ZERO
 	if z.has_method("_update_anim"):
 		z._update_anim(0.016)
-	if z.get("paper_doll"):
-		z.paper_doll.play_clip("crawl", true)
-		if z.paper_doll.player:
-			z.paper_doll.player.seek(0.30, true)
-		z.paper_doll._force_ground_contact()
-		z.paper_doll._apply_clip_visibility()
-		var hip: Node2D = z.paper_doll.get_node_or_null("Hip")
-		if hip:
-			hip.rotation = 1.52
-			hip.position.y = 0.0
-			print("CRAWL hip=", hip.position, " rot=", hip.rotation, " clip=", z.paper_doll.current_clip())
-		z.paper_doll.set_process(false)
-		if z.paper_doll.player:
-			z.paper_doll.player.speed_scale = 0.0
-		z.set_process(false)
+	_pd_pose_crawl(z, 0.32)
 	for g in get_tree().get_nodes_in_group("zombie_leg_gibs"):
 		g.ground_y = y + 2.0
 		if g.has_method("_rest_on_ground"):
@@ -4696,31 +4730,23 @@ func _shot_paper_doll_crawl_strip() -> void:
 	_pd_place(z, zx, y)
 	_pd_hide_bars(z)
 	_pd_gameplay_cam(night)
-	if z.get("paper_doll"):
-		z.paper_doll.play_clip("crawl", true)
-		z.set_process(false)
-		z.paper_doll.set_process(false)
-		if z.paper_doll.player:
-			z.paper_doll.player.speed_scale = 0.0
+	_pd_pose_crawl(z, 0.0)
 	var frames: Array = []
 	for i in range(6):
 		_pd_place(z, zx, y)
 		if z.get("paper_doll") and z.paper_doll.player:
-			z.paper_doll.player.seek(float(i) / 6.0 * 1.20, true)
+			var crawl_len := 1.28
+			if z.paper_doll.player.current_animation_length > 0.1:
+				crawl_len = z.paper_doll.player.current_animation_length
+			z.paper_doll.player.seek(float(i) / 6.0 * crawl_len, true)
+			z.paper_doll._apply_clip_visibility()
 			z.paper_doll._force_ground_contact()
 			z.paper_doll._apply_clip_visibility()
-			var hip: Node2D = z.paper_doll.get_node_or_null("Hip")
-			if hip:
-				hip.rotation = 1.52
-				hip.position.y = 0.0
 		_pd_gameplay_cam(night)
 		_pd_hide_bars(z)
 		frames.append(await _pd_grab())
 	_pd_stitch(frames, "paperdoll_05_crawl_cycle_strip.png")
-	if z.get("paper_doll") and z.paper_doll.player:
-		z.paper_doll.player.seek(0.30, true)
-		z.paper_doll._force_ground_contact()
-		z.paper_doll._apply_clip_visibility()
+	_pd_pose_crawl(z, 0.32)
 	_pd_place(z, zx, y)
 	_pd_hide_bars(z)
 	_pd_gameplay_cam(night)
