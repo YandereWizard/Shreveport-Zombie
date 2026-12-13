@@ -18,6 +18,7 @@ const FIRE_STREAM := {
 	"revolver": "gun_revolver",
 	"hunting_rifle": "gun_rifle",
 	"shotgun": "gun_shotgun",
+	"double_barrel": "gun_double_barrel",
 	"mp5": "gun_mp5",
 	"assault_rifle": "gun_ar",
 	"baseball_bat": "bat_swing",
@@ -29,6 +30,7 @@ const RELOAD_STREAM := {
 	"revolver": "reload_revolver",
 	"hunting_rifle": "reload_rifle",
 	"shotgun": "reload_shotgun",
+	"double_barrel": "reload_double_barrel",
 	"mp5": "reload_mp5",
 	"assault_rifle": "reload_ar",
 }
@@ -39,6 +41,7 @@ const STREAM_GAIN_DB := {
 	"gun_pistol": -1.5,
 	"gun_revolver": 0.0,
 	"gun_shotgun": 0.5,
+	"gun_double_barrel": 1.2,
 	"gun_rifle": 1.0,
 	"gun_ar": -5.5,
 	"gun_mp5": -7.0,
@@ -48,6 +51,7 @@ const STREAM_GAIN_DB := {
 	"reload_pistol": -8.0,
 	"reload_revolver": -7.5,
 	"reload_shotgun": -6.5,
+	"reload_double_barrel": -6.0,
 	"reload_rifle": -7.0,
 	"reload_ar": -8.0,
 	"reload_mp5": -8.5,
@@ -242,8 +246,8 @@ func stop_loop(id: String = "") -> void:
 
 func _load_streams() -> void:
 	var names := [
-		"gun_pistol", "gun_revolver", "gun_rifle", "gun_shotgun", "gun_mp5", "gun_ar", "bat_swing",
-		"chainsaw_buzz", "reload", "reload_pistol", "reload_revolver", "reload_shotgun", "reload_rifle",
+		"gun_pistol", "gun_revolver", "gun_rifle", "gun_shotgun", "gun_double_barrel", "gun_mp5", "gun_ar", "bat_swing",
+		"chainsaw_buzz", "reload", "reload_pistol", "reload_revolver", "reload_shotgun", "reload_double_barrel", "reload_rifle",
 		"reload_ar", "reload_mp5", "groan", "groan_fat", "scream", "bang", "pager", "radio_static", "hit_body", "hit_head",
 		"headshot", "helmet_break", "vest_ricochet", "breach", "night_ambience", "reel_spin",
 	]
@@ -272,6 +276,9 @@ func _tone_fallback(id: String) -> AudioStreamWAV:
 		"gun_shotgun":
 			hz = 50.0
 			ms = 140
+		"gun_double_barrel":
+			hz = 36.0
+			ms = 220
 		"gun_ar":
 			hz = 110.0
 			ms = 40
@@ -317,7 +324,7 @@ func _tone_fallback(id: String) -> AudioStreamWAV:
 		"hit_body":
 			hz = 160.0
 			ms = 50
-		"reload", "reload_pistol", "reload_revolver", "reload_shotgun", "reload_rifle", "reload_ar", "reload_mp5":
+		"reload", "reload_pistol", "reload_revolver", "reload_shotgun", "reload_double_barrel", "reload_rifle", "reload_ar", "reload_mp5":
 			hz = 480.0
 			ms = 150
 		"night_ambience":

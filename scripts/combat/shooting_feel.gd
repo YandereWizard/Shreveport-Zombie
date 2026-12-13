@@ -137,8 +137,10 @@ static func tracer_endpoints(from: Vector2, to: Vector2) -> PackedVector2Array:
 	return PackedVector2Array([from, to])
 
 
-static func pellet_shot_angles(weapon: WeaponData, angle: float) -> PackedFloat32Array:
+static func pellet_shot_angles(weapon: WeaponData, angle: float, pellet_override: int = -1) -> PackedFloat32Array:
 	var n := 1 if weapon == null else maxi(int(weapon.pellet_count), 1)
+	if pellet_override > 0:
+		n = pellet_override
 	var spread := 0.0 if weapon == null else deg_to_rad(float(weapon.spread_degrees))
 	var out := PackedFloat32Array()
 	for i in n:
@@ -200,13 +202,13 @@ static func spawn_tracer(host: Node, from: Vector2, to: Vector2, color: Color, h
 	return line
 
 
-static func spawn_predicted_tracers(host: Node, origin: Vector2, angle: float, weapon: WeaponData) -> Array:
+static func spawn_predicted_tracers(host: Node, origin: Vector2, angle: float, weapon: WeaponData, pellet_override: int = -1) -> Array:
 	var spawned: Array = []
 	if weapon == null or weapon.is_melee:
 		return spawned
 	var color := tracer_color_for_shot(weapon)
 	var travel := tracer_travel(weapon)
-	for pellet_angle in pellet_shot_angles(weapon, angle):
+	for pellet_angle in pellet_shot_angles(weapon, angle, pellet_override):
 		var dir := Vector2.from_angle(pellet_angle)
 		var line := spawn_tracer(host, origin, origin + dir * travel, color, false)
 		if line:

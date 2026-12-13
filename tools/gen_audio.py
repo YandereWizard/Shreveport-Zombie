@@ -126,6 +126,45 @@ def radio_static() -> list[float]:
     return s
 
 
+def gun_double_barrel() -> list[float]:
+    """Heavier 12-gauge coach-gun boom — lower body, longer tail than the pump."""
+    rng = random.Random(41)
+    n = int(SR * 0.26)
+    s = lowpass(noise(n, 1.0, rng), 0.28)
+    out = []
+    for i, v in enumerate(s):
+        t = i / SR
+        e = math.exp(-t * 16)
+        boom = math.sin(2 * math.pi * 36 * t) * e
+        body = math.sin(2 * math.pi * 62 * t) * math.exp(-t * 22)
+        crack = math.sin(2 * math.pi * 720 * t) * math.exp(-t * 70)
+        out.append((v * 0.72 + boom * 0.62 + body * 0.38 + crack * 0.28) * e)
+    peak = max(1e-6, max(abs(v) for v in out))
+    return [v / peak * 0.88 for v in out]
+
+
+def reload_double_barrel() -> list[float]:
+    """Break-action: hinge crack, two shell inserts, snap close."""
+    rng = random.Random(43)
+    out: list[float] = []
+    phrases = (
+        (220, 55, 0.22),  # break open
+        (980, 28, 0.18),  # shell 1
+        (860, 32, 0.18),  # shell 2
+        (340, 70, 0.28),  # snap shut
+    )
+    for hz, ms, amp in phrases:
+        n = int(SR * ms / 1000)
+        for i in range(n):
+            t = i / SR
+            click = math.sin(2 * math.pi * hz * t)
+            nse = (rng.random() * 2 - 1) * 0.22
+            out.append((click * 0.45 + nse) * math.exp(-t * 28) * amp)
+        out.extend([0.0] * int(SR * 0.05))
+    peak = max(1e-6, max(abs(v) for v in out))
+    return [v / peak * 0.72 for v in out]
+
+
 def reload() -> list[float]:
     out: list[float] = []
     rng = random.Random(4)
@@ -274,11 +313,13 @@ def main() -> None:
         "gun_revolver": gun(2, 130, 70, 1400),
         "gun_rifle": gun(3, 150, 55, 2100),
         "gun_shotgun": gun(4, 180, 48, 900),
+        "gun_double_barrel": gun_double_barrel(),
         "gun_ar": gun(5, 55, 110, 1900),
         "gun_mp5": smg(),
         "chainsaw_buzz": chainsaw_buzz(),
         "bat_swing": bat(),
         "reload": reload(),
+        "reload_double_barrel": reload_double_barrel(),
         "groan": groan(6),
         "groan_fat": groan_fat(),
         "scream": scream(7),

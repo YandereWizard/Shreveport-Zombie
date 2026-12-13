@@ -45,7 +45,7 @@ static func apply_run(levels: Dictionary, key: String, seconds: float) -> Dictio
 	}
 
 
-static func save(path: String, xp_total: int, total_seconds: float, levels: Dictionary) -> Error:
+static func save(path: String, xp_total: int, total_seconds: float, levels: Dictionary, upgrades: Dictionary = {}) -> Error:
 	var cfg := ConfigFile.new()
 	cfg.set_value("career", "xp_total", xp_total)
 	cfg.set_value("career", "total_seconds", total_seconds)
@@ -56,12 +56,22 @@ static func save(path: String, xp_total: int, total_seconds: float, levels: Dict
 		cfg.set_value(section, "best_seconds", float(rec.get("best_seconds", 0.0)))
 		cfg.set_value(section, "xp", int(rec.get("xp", 0)))
 		cfg.set_value(section, "runs", int(rec.get("runs", 0)))
+	for weapon_id in upgrades.keys():
+		var nodes = upgrades[weapon_id]
+		var joined := ""
+		if nodes is PackedStringArray:
+			joined = ",".join(nodes)
+		elif nodes is Array:
+			joined = ",".join(PackedStringArray(nodes))
+		else:
+			joined = str(nodes)
+		cfg.set_value("upgrades", str(weapon_id), joined)
 	return cfg.save(path)
 
 
 static func load_from(path: String) -> Dictionary:
 	var cfg := ConfigFile.new()
-	var out := {"xp_total": 0, "total_seconds": 0.0, "levels": {}}
+	var out := {"xp_total": 0, "total_seconds": 0.0, "levels": {}, "upgrades": {}}
 	if cfg.load(path) != OK:
 		return out
 	out.xp_total = int(cfg.get_value("career", "xp_total", 0))
@@ -78,4 +88,14 @@ static func load_from(path: String) -> Dictionary:
 			"runs": int(cfg.get_value(section, "runs", 0)),
 		}
 	out.levels = levels
+	var upgrades: Dictionary = {}
+	if cfg.has_section("upgrades"):
+		for key in cfg.get_section_keys("upgrades"):
+			var raw := str(cfg.get_value("upgrades", key, ""))
+			var nodes: Array = []
+			if raw != "":
+				for part in raw.split(",", false):
+					nodes.append(str(part))
+			upgrades[str(key)] = nodes
+	out.upgrades = upgrades
 	return out

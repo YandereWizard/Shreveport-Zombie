@@ -64,6 +64,8 @@ var snagged: bool = false
 var snag_timer: float = 0.0
 var trap_slow_mult: float = 1.0
 var trap_slow_timer: float = 0.0
+var burn_left: float = 0.0
+var burn_dps: float = 0.0
 var ground_shadow: Sprite2D
 
 
@@ -244,6 +246,7 @@ func _physics_process(delta: float) -> void:
 			_broadcast_sync()
 		return
 	_tick_trap_status(delta)
+	_tick_burn(delta)
 	if is_snagged():
 		velocity = Vector2.ZERO
 		move_and_slide()
@@ -421,6 +424,31 @@ func _tick_trap_status(delta: float) -> void:
 		trap_slow_timer = maxf(0.0, trap_slow_timer - delta)
 		if trap_slow_timer <= 0.0:
 			trap_slow_mult = 1.0
+
+
+func ignite(seconds: float, dps: float) -> void:
+	if seconds <= 0.0 or dps <= 0.0 or not alive or dying:
+		return
+	burn_left = maxf(burn_left, seconds)
+	burn_dps = maxf(burn_dps, dps)
+
+
+func _tick_burn(delta: float) -> void:
+	if burn_left <= 0.0 or not alive or dying:
+		return
+	if Net.has_peer(self) and not Net.is_server(self):
+		return
+	var step := minf(delta, burn_left)
+	burn_left = maxf(0.0, burn_left - step)
+	hp = maxf(0.0, hp - burn_dps * step)
+	_update_hp_bar()
+	if burn_left <= 0.0:
+		burn_dps = 0.0
+	if hp <= 0.0:
+		_die()
+		return
+	if Net.is_server(self):
+		_broadcast_sync()
 
 
 func is_crawling() -> bool:
@@ -707,7 +735,7 @@ func server_hit(weapon_id: String, zone: String, dir_x: float = 0.0, dir_y: floa
 		return
 	if absf(dir_x) + absf(dir_y) > 0.001:
 		last_hit_dir = Vector2(dir_x, dir_y).normalized()
-	_apply_weapon_hit(Catalog.get_weapon(weapon_id), zone, distance)
+	_apply_weapon_hit(GameState.resolved_weapon_data(weapon_id), zone, distance)
 
 
 func _apply_weapon_hit(weapon: WeaponData, zone: String, distance: float = 0.0) -> void:
@@ -723,8 +751,12 @@ func _apply_weapon_hit(weapon: WeaponData, zone: String, distance: float = 0.0) 
 	helmet_hp = float(res.helmet_hp)
 	has_helmet = bool(res.get("has_helmet", helmet_hp > 0.0))
 	_update_hp_bar()
-	if weapon and weapon.is_melee:
-		apply_knockback(last_hit_dir, CombatResolver.melee_knockback(weapon))
+	if weapon:
+		var kb := CombatResolver.hit_knockback(weapon)
+		if kb > 0.0:
+			apply_knockback(last_hit_dir, kb)
+		if bool(weapon.incendiary):
+			ignite(float(weapon.burn_seconds), float(weapon.burn_dps))
 	last_hit_zone = zone
 	last_vest_blocked = bool(res.get("vest_blocked", false))
 	last_helmet_broke = bool(res.get("helmet_broke", false))

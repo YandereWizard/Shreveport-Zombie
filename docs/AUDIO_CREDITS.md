@@ -28,6 +28,8 @@ Mirror used: [buddingmonkey/FreeFirearmsSFXLibrary](https://github.com/buddingmo
 | `revolver` | cylinder reload | open cylinder + insert shells + close cylinder | `Master Tracks/Smith & Wesson 642/V_0.wav`, `V_2.wav`, `V_1.wav` |
 | `shotgun` | 12-gauge blast | Benelli Nova pump 12 ga, with a Winchester Model 12 body layer | `Prepared SFX/Nova/O_21P.wav`, `Prepared SFX/Model 12/K_22P.wav` |
 | `shotgun` | pump / shell rack | Nova load mag + full cycle loaded | `Master Tracks/Nova/O_3.wav`, `O_6.wav` |
+| `double_barrel` | heavy 12-gauge boom | Original procedural coach-gun blast (CC0), longer low-end tail than the pump | `tools/gen_audio.py` `gun_double_barrel()` |
+| `double_barrel` | break-action reload | Original procedural hinge crack + two shell inserts + snap close (CC0) | `tools/gen_audio.py` `reload_double_barrel()` |
 | `assault_rifle` | 5.56mm crack (short tail) | AR-15 / M4, 5.56×45, near stereo | `Prepared SFX/AR-15/D_32P.wav` |
 | `assault_rifle` | mag reload | detach + insert loaded mag + full rack | `Master Tracks/AR-15/D_5.wav`, `D_4.wav`, `D_14.wav` |
 | `hunting_rifle` | .30-06 boom | Tikka T3 .30-06, with Springfield 1917 .30-06 body | `Prepared SFX/Tikka/W_29P.wav`, `Prepared SFX/1917/B_24P.wav` |

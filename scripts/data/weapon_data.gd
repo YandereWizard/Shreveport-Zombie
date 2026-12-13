@@ -29,6 +29,12 @@ extends Resource
 @export var falloff_start: float = -1.0
 ## Damage multiplier at max_range. Negative = derive from weapon class. 1.0 = no falloff.
 @export var min_damage_factor: float = -1.0
+## Shells consumed per trigger pull. Double-barrel "Both Barrels" sets this to 2.
+@export var shells_per_shot: int = 1
+## Dragon's Breath / incendiary pellets apply a silent burn DoT.
+@export var incendiary: bool = false
+@export var burn_seconds: float = 0.0
+@export var burn_dps: float = 0.0
 
 
 func is_continuous_melee() -> bool:

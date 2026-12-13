@@ -115,6 +115,8 @@ const BAT_ON_SCREEN_MIN := 32.0
 const BAT_ON_SCREEN_MAX := 38.0
 const SHOTGUN_ON_SCREEN_MIN := 38.0
 const SHOTGUN_ON_SCREEN_MAX := 42.0
+const DOUBLE_BARREL_ON_SCREEN_MIN := 46.0
+const DOUBLE_BARREL_ON_SCREEN_MAX := 58.0
 const MP5_ON_SCREEN_MIN := 32.0
 const MP5_ON_SCREEN_MAX := 36.0
 const REVOLVER_ON_SCREEN_MIN := 20.0
@@ -129,6 +131,8 @@ const WEAPON_SPEC := {
 	"hunting_rifle": {"size": Vector2i(108, 32), "grip": Vector2(22, 22), "barrel_tip": Vector2(104, 12), "on_screen_length": 41.0},
 	"revolver": {"size": Vector2i(58, 30), "grip": Vector2(10, 21), "barrel_tip": Vector2(54, 11), "on_screen_length": 21.0},
 	"shotgun": {"size": Vector2i(108, 32), "grip": Vector2(24, 22), "barrel_tip": Vector2(104, 12), "on_screen_length": 40.0},
+	"double_barrel": {"size": Vector2i(950, 361), "grip": Vector2(242, 135), "barrel_tip": Vector2(946, 33), "on_screen_length": 52.0},
+	"double_barrel_reload": {"size": Vector2i(950, 361), "grip": Vector2(242, 135), "barrel_tip": Vector2(946, 33), "on_screen_length": 52.0},
 	"mp5": {"size": Vector2i(84, 28), "grip": Vector2(22, 22), "barrel_tip": Vector2(80, 10), "on_screen_length": 34.0},
 	"assault_rifle": {"size": Vector2i(96, 30), "grip": Vector2(22, 22), "barrel_tip": Vector2(92, 11), "on_screen_length": 38.0},
 	"baseball_bat": {"size": Vector2i(84, 24), "grip": Vector2(16, 12), "barrel_tip": Vector2(80, 12), "on_screen_length": 35.0},
@@ -137,12 +141,32 @@ const WEAPON_SPEC := {
 }
 
 
+const ILLUSTRATED_WEAPON_PATHS := {
+	"double_barrel": "res://assets/sprites/weapons/double_barrel.png",
+	"double_barrel_reload": "res://assets/sprites/weapons/double_barrel_reload.png",
+}
+
+
 static func weapon_spec(id: String) -> Dictionary:
 	if id == "chainsaw_buzz":
 		return WEAPON_SPEC["chainsaw"]
+	if id == "double_barrel_reload" and WEAPON_SPEC.has("double_barrel_reload"):
+		return WEAPON_SPEC["double_barrel_reload"]
 	if WEAPON_SPEC.has(id):
 		return WEAPON_SPEC[id]
 	return WEAPON_SPEC["pistol"]
+
+
+static func weapon_filter(id: String) -> CanvasItem.TextureFilter:
+	if ILLUSTRATED_WEAPON_PATHS.has(id) or id == "double_barrel" or id == "double_barrel_reload":
+		return CanvasItem.TEXTURE_FILTER_LINEAR
+	return CanvasItem.TEXTURE_FILTER_NEAREST
+
+
+static func illustrated_visual_id(weapon_id: String, pose: String) -> String:
+	if weapon_id == "double_barrel" and pose == "reload":
+		return "double_barrel_reload"
+	return weapon_id
 
 
 static func weapon_barrel_length(id: String) -> float:
@@ -177,6 +201,13 @@ static func weapon_texture(id: String, buzzing: bool = false) -> Texture2D:
 		key = "chainsaw_buzz"
 	if _weapon_cache.has(key):
 		return _weapon_cache[key]
+	if ILLUSTRATED_WEAPON_PATHS.has(key):
+		var path := str(ILLUSTRATED_WEAPON_PATHS[key])
+		if ResourceLoader.exists(path):
+			var loaded: Texture2D = load(path)
+			if loaded != null:
+				_weapon_cache[key] = loaded
+				return loaded
 	var spec := weapon_spec(key)
 	var sz: Vector2i = spec["size"]
 	var img := Image.create(sz.x, sz.y, false, Image.FORMAT_RGBA8)
@@ -188,6 +219,8 @@ static func weapon_texture(id: String, buzzing: bool = false) -> Texture2D:
 			_draw_revolver(img)
 		"shotgun":
 			_draw_shotgun(img)
+		"double_barrel", "double_barrel_reload":
+			_draw_double_barrel(img)
 		"mp5":
 			_draw_mp5(img)
 		"assault_rifle":
@@ -814,6 +847,51 @@ static func _draw_shotgun(img: Image) -> void:
 	_rect(img, 102, 10, 4, 4, Color(0.06, 0.06, 0.07, 1))
 	_rect(img, 96, 7, 3, 3, brass)
 	_rect(img, 70, 8, 2, 2, steel_h)
+
+
+static func _draw_double_barrel(img: Image) -> void:
+	## Side-by-side coach gun: two stacked muzzles, break hinge, no pump.
+	var outline := Color(0.07, 0.04, 0.02, 1)
+	var wood := Color(0.50, 0.30, 0.12, 1)
+	var wood_d := Color(0.32, 0.16, 0.06, 1)
+	var wood_h := Color(0.68, 0.44, 0.18, 1)
+	var steel := Color(0.34, 0.36, 0.38, 1)
+	var steel_h := Color(0.66, 0.68, 0.70, 1)
+	var steel_d := Color(0.16, 0.16, 0.18, 1)
+	var brass := Color(0.70, 0.52, 0.20, 1)
+	# Curved wooden stock.
+	_rect(img, 1, 14, 22, 18, outline)
+	_rect(img, 2, 15, 8, 16, wood_d)
+	_rect(img, 2, 15, 3, 16, Color(0.18, 0.08, 0.04, 1))
+	_rect(img, 8, 15, 14, 8, wood)
+	_rect(img, 10, 17, 10, 3, wood_h)
+	_rect(img, 10, 22, 12, 9, wood_d)
+	_rect(img, 4, 26, 10, 5, wood)
+	# Break-action receiver + hinge pin.
+	_rect(img, 20, 11, 20, 16, outline)
+	_rect(img, 22, 12, 16, 9, steel)
+	_rect(img, 22, 12, 16, 2, steel_h)
+	_rect(img, 24, 20, 10, 6, steel_d)
+	_rect(img, 26, 21, 6, 4, Color(0, 0, 0, 0))
+	_rect(img, 28, 20, 2, 5, steel)
+	_rect(img, 36, 14, 5, 8, brass)
+	_rect(img, 37, 16, 3, 4, Color(0.42, 0.28, 0.10, 1))
+	# Split wooden forend (no pump travel).
+	_rect(img, 38, 16, 18, 10, outline)
+	_rect(img, 39, 17, 16, 8, wood)
+	_rect(img, 41, 18, 12, 2, wood_h)
+	_rect(img, 41, 22, 10, 2, wood_d)
+	# Twin barrels — two bores, two muzzles.
+	_rect(img, 40, 7, 56, 12, outline)
+	_rect(img, 42, 8, 52, 4, steel_d)
+	_rect(img, 42, 13, 52, 4, steel)
+	_rect(img, 42, 12, 52, 1, steel_h)
+	_rect(img, 90, 7, 8, 12, steel_d)
+	_rect(img, 92, 9, 3, 3, Color(0.05, 0.05, 0.06, 1))
+	_rect(img, 92, 14, 3, 3, Color(0.05, 0.05, 0.06, 1))
+	_rect(img, 86, 6, 3, 3, brass)
+	_rect(img, 62, 7, 2, 2, steel_h)
+	_rect(img, 62, 16, 2, 2, steel_h)
 
 
 static func _draw_mp5(img: Image) -> void:

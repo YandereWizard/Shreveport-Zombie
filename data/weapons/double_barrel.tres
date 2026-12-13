@@ -1,0 +1,26 @@
+[gd_resource type="Resource" script_class="WeaponData" format=3]
+
+[ext_resource type="Script" path="res://scripts/data/weapon_data.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+id = "double_barrel"
+display_name = "Double-Barrel Shotgun"
+description = "Break-action 12-gauge. Two shells of 00-buck that ruin anything on the porch, then you crack it open and start over."
+damage = 20.0
+headshot_multiplier = 1.55
+rounds_per_minute = 110.0
+mag_size = 2
+reload_seconds = 3.55
+spread_degrees = 10.5
+pellet_count = 8
+max_range = 300.0
+ammo_key = "ammo_shotgun"
+recoil_degrees = 8.8
+projectile_speed = 540.0
+muzzle_size = 1.95
+automatic = false
+falloff_start = 95.0
+min_damage_factor = 0.16
+shells_per_shot = 1
+tracer_color = Color(1, 0.58, 0.18, 0.96)

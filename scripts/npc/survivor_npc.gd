@@ -497,6 +497,8 @@ func _orient_weapon() -> void:
 	else:
 		muzzle.position = WeaponGrip.fallback_hand(left, s)
 	if weapon_sprite:
+		weapon_sprite.texture = SpriteFactory.weapon_texture(SpriteFactory.illustrated_visual_id(wid, pose))
+		weapon_sprite.texture_filter = SpriteFactory.weapon_filter(wid)
 		WeaponGrip.seat_overlay(weapon_sprite, wid, left)
 		weapon_sprite.z_index = 1
 		if dying:

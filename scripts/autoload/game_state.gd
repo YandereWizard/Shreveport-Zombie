@@ -14,6 +14,7 @@ signal daylight_changed(hours: int)
 signal survivor_recruited(id: String)
 signal location_changed(id: String)
 signal weapon_unlocked(id: String)
+signal weapon_upgrades_changed
 signal snapshot_applied
 signal progression_changed
 signal relocation_unlocked
@@ -34,8 +35,8 @@ var test_mode: bool = false
 var rng := RandomNumberGenerator.new()
 
 var shared_inventory: Dictionary = {}
-const STARTER_WEAPONS: Array = ["pistol", "hunting_rifle", "baseball_bat", "revolver", "shotgun", "mp5", "chainsaw"]
-var unlocked_weapons: Array = ["pistol", "hunting_rifle", "baseball_bat", "revolver", "shotgun", "mp5", "chainsaw"]
+const STARTER_WEAPONS: Array = ["pistol", "hunting_rifle", "baseball_bat", "revolver", "shotgun", "mp5", "chainsaw", "double_barrel"]
+var unlocked_weapons: Array = ["pistol", "hunting_rifle", "baseball_bat", "revolver", "shotgun", "mp5", "chainsaw", "double_barrel"]
 var barricades: Dictionary = {}
 var survivors: Array = []
 var player_runtime: Dictionary = {}
@@ -96,6 +97,8 @@ var current_level_key: String = ""
 var last_awarded_xp: int = 0
 var survival_by_level: Dictionary = {}
 var _survival_awarded: bool = false
+## Shared Bloons-style upgrade purchases, keyed by weapon id → node id list.
+var purchased_upgrades: Dictionary = {}
 
 ## Magazines are finite; reserve ammo is unlimited for now.
 const INFINITE_RESERVE := true
@@ -464,22 +467,77 @@ func try_fire(peer_id: int) -> Dictionary:
 	var p := ensure_player(peer_id)
 	if p.downed:
 		return {"ok": false, "reason": "downed"}
-	var w: WeaponData = Catalog.get_weapon(p.weapon)
+	var w: WeaponData = resolved_weapon(peer_id)
 	if w == null:
 		return {"ok": false, "reason": "no_weapon"}
 	if w.is_melee:
-		return {"ok": true, "reason": "melee", "weapon": w.id, "pellets": 1}
-	var res := CombatResolver.consume_shot(int(p.mag), ammo_for(w.id), w.mag_size)
+		return {"ok": true, "reason": "melee", "weapon": w.id, "pellets": 1, "spent": 1}
+	var shells := 1
+	if "shells_per_shot" in w:
+		shells = maxi(int(w.shells_per_shot), 1)
+	var res := CombatResolver.consume_shot(int(p.mag), ammo_for(w.id), w.mag_size, shells)
 	if not res.ok:
-		return {"ok": false, "reason": res.reason, "weapon": w.id}
+		return {"ok": false, "reason": res.reason, "weapon": w.id, "spent": 0}
 	p.mag = res.mag
 	player_runtime[peer_id] = p
-	return {"ok": true, "reason": "fired", "weapon": w.id, "pellets": w.pellet_count, "mag": p.mag}
+	var spent: int = int(res.get("spent", 1))
+	var pellets: int = WeaponProgression.pellets_for_shot(w, spent)
+	return {
+		"ok": true,
+		"reason": "fired",
+		"weapon": w.id,
+		"pellets": pellets,
+		"spent": spent,
+		"mag": p.mag,
+	}
+
+
+func resolved_weapon(peer_id: int = -1) -> WeaponData:
+	var weapon_id := "pistol"
+	if peer_id >= 0:
+		weapon_id = str(ensure_player(peer_id).get("weapon", "pistol"))
+	return resolved_weapon_data(weapon_id)
+
+
+func resolved_weapon_data(weapon_id: String) -> WeaponData:
+	return WeaponProgression.apply(weapon_id, purchased_upgrades)
+
+
+func owned_upgrades(weapon_id: String) -> PackedStringArray:
+	return WeaponProgression.owned_for(weapon_id, purchased_upgrades)
+
+
+func has_upgrade(weapon_id: String, node_id: String) -> bool:
+	return node_id in owned_upgrades(weapon_id)
+
+
+func purchase_upgrade(weapon_id: String, node_id: String) -> Dictionary:
+	var check := WeaponProgression.can_buy(weapon_id, node_id, purchased_upgrades, xp_total)
+	if not bool(check.get("ok", false)):
+		return check
+	var cost := int(check.get("cost", 0))
+	xp_total = maxi(0, xp_total - cost)
+	var raw = purchased_upgrades.get(weapon_id, null)
+	var owned: Array = []
+	if raw is PackedStringArray:
+		for v in raw:
+			owned.append(str(v))
+	elif raw is Array:
+		for v in raw:
+			owned.append(str(v))
+	if node_id not in owned:
+		owned.append(node_id)
+	purchased_upgrades[weapon_id] = owned
+	log_event("weapon_upgrade", {"weapon": weapon_id, "id": node_id, "xp": xp_total})
+	progression_changed.emit()
+	weapon_upgrades_changed.emit()
+	_sync_full()
+	return {"ok": true, "id": node_id, "xp": xp_total, "cost": cost}
 
 
 func try_reload(peer_id: int) -> Dictionary:
 	var p := ensure_player(peer_id)
-	var w: WeaponData = Catalog.get_weapon(p.weapon)
+	var w: WeaponData = resolved_weapon(peer_id)
 	if w == null or w.is_melee:
 		return {"ok": false, "reason": "melee"}
 	if INFINITE_RESERVE:
@@ -649,11 +707,13 @@ func reset_progression() -> void:
 	last_awarded_xp = 0
 	survival_by_level.clear()
 	_survival_awarded = false
+	purchased_upgrades.clear()
 	progression_changed.emit()
+	weapon_upgrades_changed.emit()
 
 
 func save_progression(path: String = Progression.SAVE_PATH) -> Error:
-	return Progression.save(path, xp_total, total_survival_seconds, survival_by_level)
+	return Progression.save(path, xp_total, total_survival_seconds, survival_by_level, purchased_upgrades)
 
 
 func load_progression(path: String = Progression.SAVE_PATH) -> void:
@@ -661,7 +721,11 @@ func load_progression(path: String = Progression.SAVE_PATH) -> void:
 	xp_total = int(data.get("xp_total", 0))
 	total_survival_seconds = float(data.get("total_seconds", 0.0))
 	survival_by_level = data.get("levels", {})
+	purchased_upgrades = data.get("upgrades", {})
+	if purchased_upgrades == null:
+		purchased_upgrades = {}
 	progression_changed.emit()
+	weapon_upgrades_changed.emit()
 
 
 func select_location(id: String) -> void:
@@ -1614,6 +1678,7 @@ func _snapshot() -> Dictionary:
 		"location_id": location_id,
 		"shared_inventory": shared_inventory,
 		"unlocked_weapons": unlocked_weapons,
+		"purchased_upgrades": purchased_upgrades,
 		"barricades": barricades,
 		"survivors": survivors,
 		"player_runtime": player_runtime,
@@ -1660,6 +1725,9 @@ func _apply_snapshot(data: Dictionary) -> void:
 	location_id = str(data.get("location_id", location_id))
 	shared_inventory = data.get("shared_inventory", shared_inventory)
 	unlocked_weapons = data.get("unlocked_weapons", unlocked_weapons)
+	purchased_upgrades = data.get("purchased_upgrades", purchased_upgrades)
+	if purchased_upgrades == null:
+		purchased_upgrades = {}
 	barricades = data.get("barricades", barricades)
 	for bid in barricades.keys():
 		var line: Dictionary = barricades[bid]

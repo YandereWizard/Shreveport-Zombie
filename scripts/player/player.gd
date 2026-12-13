@@ -235,8 +235,7 @@ func ankle_light_energy() -> float:
 func reload_progress() -> float:
 	if reload_left <= 0.0:
 		return 0.0
-	var rt := GameState.ensure_player(peer_id)
-	var w: WeaponData = Catalog.get_weapon(str(rt.get("weapon", "pistol")))
+	var w: WeaponData = equipped_weapon()
 	if w == null or w.reload_seconds <= 0.001:
 		return 0.0
 	return clampf(1.0 - reload_left / w.reload_seconds, 0.0, 1.0)
@@ -377,7 +376,7 @@ func _physics_process(delta: float) -> void:
 	_apply_muzzle()
 	fire_cooldown = maxf(0.0, fire_cooldown - delta)
 	rt = GameState.ensure_player(peer_id, character_id)
-	var w: WeaponData = Catalog.get_weapon(str(rt.get("weapon", "pistol")))
+	var w: WeaponData = equipped_weapon()
 	if w != null and w.is_melee and reload_left > 0.0:
 		abort_reload()
 	elif reload_left > 0.0:
@@ -448,9 +447,10 @@ func _try_shoot() -> bool:
 	if not res.get("ok", false):
 		_maybe_auto_reload()
 		return false
-	var w: WeaponData = Catalog.get_weapon(str(res.weapon))
+	var w: WeaponData = GameState.resolved_weapon_data(str(res.weapon))
 	if w == null:
 		return false
+	var pellets := int(res.get("pellets", w.pellet_count))
 	fire_cooldown = ShootingFeel.fire_interval(w)
 	if w.is_melee:
 		muzzle_flash = 0.0
@@ -480,12 +480,12 @@ func _try_shoot() -> bool:
 	if Net.is_server(self):
 		GameState._sync_players()
 	if Net.has_peer(self) and not Net.is_server(self):
-		rpc_id(1, "server_fire", aim_angle, w.id)
-		_local_shot_fx(origin, aim_angle, w)
+		rpc_id(1, "server_fire", aim_angle, w.id, pellets)
+		_local_shot_fx(origin, aim_angle, w, pellets)
 	else:
-		_resolve_shots(aim_angle, w)
+		_resolve_shots(aim_angle, w, pellets)
 	if Net.has_peer(self):
-		rpc("_rpc_shot_fx", origin, aim_angle, w.id)
+		rpc("_rpc_shot_fx", origin, aim_angle, w.id, pellets)
 	_maybe_auto_reload()
 	return true
 
@@ -502,7 +502,7 @@ func _tick_idle_reload(delta: float, firing: bool) -> void:
 
 func can_auto_reload() -> bool:
 	var rt := GameState.ensure_player(peer_id)
-	var w: WeaponData = Catalog.get_weapon(str(rt.get("weapon", "pistol")))
+	var w: WeaponData = equipped_weapon()
 	if w == null or w.is_melee:
 		return false
 	if int(rt.get("mag", 0)) >= w.mag_size:
@@ -538,7 +538,7 @@ func _finish_reload() -> void:
 
 func _start_reload() -> bool:
 	var rt := GameState.ensure_player(peer_id)
-	var w: WeaponData = Catalog.get_weapon(rt.weapon)
+	var w: WeaponData = equipped_weapon()
 	if w == null or w.is_melee:
 		return false
 	if reload_left > 0.0:
@@ -591,7 +591,7 @@ func equipped_weapon_id() -> String:
 
 
 func equipped_weapon() -> WeaponData:
-	return Catalog.get_weapon(equipped_weapon_id())
+	return GameState.resolved_weapon(peer_id)
 
 
 func is_melee_equipped() -> bool:
@@ -748,8 +748,9 @@ func refresh_weapon_visual() -> void:
 	if not is_continuous_melee_equipped():
 		set_holding_attack(false)
 	if weapon_sprite:
-		weapon_sprite.texture = SpriteFactory.weapon_texture(wid, holding_attack and wid == "chainsaw")
-		weapon_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		var vis_id := SpriteFactory.illustrated_visual_id(wid, current_weapon_pose())
+		weapon_sprite.texture = SpriteFactory.weapon_texture(vis_id, holding_attack and wid == "chainsaw")
+		weapon_sprite.texture_filter = SpriteFactory.weapon_filter(wid)
 	if flash and flash.texture == null:
 		flash.texture = SpriteFactory.muzzle_flash_texture()
 	_sync_weapon_category()
@@ -767,7 +768,7 @@ func _ensure_weapon_nodes() -> void:
 		weapon_sprite = Sprite2D.new()
 		weapon_sprite.name = "WeaponSprite"
 		weapon_sprite.centered = true
-		weapon_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		weapon_sprite.texture_filter = SpriteFactory.weapon_filter(equipped_weapon_id())
 		muzzle.add_child(weapon_sprite)
 	if flash == null:
 		flash = weapon_sprite.get_node_or_null("Flash")
@@ -810,6 +811,9 @@ func _orient_weapon() -> void:
 		var buzzing := holding_attack and is_continuous_melee_equipped()
 		if wid == "chainsaw" or wid == "chainsaw_buzz":
 			weapon_sprite.texture = SpriteFactory.weapon_texture("chainsaw", buzzing)
+		else:
+			weapon_sprite.texture = SpriteFactory.weapon_texture(SpriteFactory.illustrated_visual_id(wid, pose))
+		weapon_sprite.texture_filter = SpriteFactory.weapon_filter(wid)
 		WeaponGrip.seat_overlay(weapon_sprite, wid, left, melee_swing_rotation() if melee else 0.0)
 		if buzzing:
 			buzz_phase += 0.55
@@ -830,21 +834,24 @@ func _orient_weapon() -> void:
 
 
 @rpc("any_peer", "call_remote", "reliable")
-func server_fire(angle: float, weapon_id: String) -> void:
+func server_fire(angle: float, weapon_id: String, pellets: int = -1) -> void:
 	if not Net.is_server(self):
 		return
 	var mp := Net.api(self)
 	var sender := mp.get_remote_sender_id() if mp else 0
 	if sender != 0 and sender != peer_id:
 		return
-	var w: WeaponData = Catalog.get_weapon(weapon_id)
+	var w: WeaponData = GameState.resolved_weapon_data(weapon_id)
 	if w == null:
 		return
 	# Host copy of ammo: consume once on the authority so mag stays synced.
+	var spent_pellets := pellets
 	if sender != 0:
-		GameState.try_fire(peer_id)
+		var fired := GameState.try_fire(peer_id)
 		GameState._sync_players()
-	_resolve_shots(angle, w)
+		if int(fired.get("pellets", 0)) > 0:
+			spent_pellets = int(fired.pellets)
+	_resolve_shots(angle, w, spent_pellets)
 
 
 @rpc("any_peer", "call_remote", "reliable")
@@ -859,21 +866,21 @@ func server_reload() -> void:
 	GameState._sync_players()
 
 
-func _resolve_shots(angle: float, w: WeaponData) -> void:
+func _resolve_shots(angle: float, w: WeaponData, pellet_override: int = -1) -> void:
 	last_shot_tracers.clear()
 	if w.is_melee:
 		_melee(melee_origin_global(), Vector2.from_angle(angle), w)
 		return
 	var origin := barrel_tip_global()
-	var pellets := w.pellet_count
+	var pellets := pellet_override if pellet_override > 0 else w.pellet_count
 	for i in range(pellets):
 		var spread := deg_to_rad(w.spread_degrees) * (randf() * 2.0 - 1.0)
 		var dir := Vector2.from_angle(angle + spread)
 		_hitscan(origin, dir, w)
 
 
-func _local_shot_fx(origin: Vector2, angle: float, w: WeaponData) -> void:
-	_spawn_predicted_tracers(origin, angle, w)
+func _local_shot_fx(origin: Vector2, angle: float, w: WeaponData, pellet_override: int = -1) -> void:
+	_spawn_predicted_tracers(origin, angle, w, pellet_override)
 
 
 func _hitscan(origin: Vector2, dir: Vector2, w: WeaponData) -> void:
@@ -963,11 +970,11 @@ func _spawn_buzz_gore(at: Vector2, dir: Vector2) -> void:
 	t2.timeout.connect(spark.queue_free)
 
 
-func _spawn_predicted_tracers(origin: Vector2, angle: float, w: WeaponData) -> void:
+func _spawn_predicted_tracers(origin: Vector2, angle: float, w: WeaponData, pellet_override: int = -1) -> void:
 	last_shot_tracers.clear()
 	if w == null or w.is_melee:
 		return
-	for line in ShootingFeel.spawn_predicted_tracers(self, origin, angle, w):
+	for line in ShootingFeel.spawn_predicted_tracers(self, origin, angle, w, pellet_override):
 		last_shot_tracers.append(line)
 
 
@@ -979,10 +986,10 @@ func _spawn_tracer(from: Vector2, to: Vector2, color: Color, _hit: bool) -> Line
 
 
 @rpc("unreliable", "any_peer", "call_remote")
-func _rpc_shot_fx(origin: Vector2, angle: float, weapon_id: String) -> void:
+func _rpc_shot_fx(origin: Vector2, angle: float, weapon_id: String, pellets: int = -1) -> void:
 	if not is_inside_tree() or _is_local_authority():
 		return
-	var w: WeaponData = Catalog.get_weapon(weapon_id)
+	var w: WeaponData = GameState.resolved_weapon_data(weapon_id)
 	var color := ShootingFeel.tracer_color_for_shot(w)
 	aim_angle = angle
 	if w and w.is_melee:
@@ -1003,7 +1010,7 @@ func _rpc_shot_fx(origin: Vector2, angle: float, weapon_id: String) -> void:
 	## Host already drew accurate hitscan tracers in `_resolve_shots`. Remotes
 	## (and unit tests calling this RPC directly) still need a tracer per pellet.
 	if w and not w.is_melee and not Net.is_server(self):
-		_spawn_predicted_tracers(origin, angle, w)
+		_spawn_predicted_tracers(origin, angle, w, pellets)
 	if w:
 		if w.is_continuous_melee():
 			set_holding_attack(true)
@@ -1120,8 +1127,7 @@ func _update_anim(delta: float) -> void:
 func _sync_weapon_category() -> void:
 	if anim_sm == null:
 		return
-	var rt: Dictionary = GameState.player_runtime.get(peer_id, {})
-	var w: WeaponData = Catalog.get_weapon(str(rt.get("weapon", "pistol")))
+	var w: WeaponData = equipped_weapon()
 	anim_sm.set_weapon_category(SurvivorAnimationLibrary.category_for_weapon(w))
 
 
