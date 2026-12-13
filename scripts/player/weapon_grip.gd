@@ -7,9 +7,10 @@ extends RefCounted
 
 const POSE_AIM := "aim"
 const POSE_FIRE := "fire"
+const POSE_BOLT := "bolt"
 const POSE_RELOAD := "reload"
 const POSE_LOWERED := "lowered"
-const POSES := [POSE_AIM, POSE_FIRE, POSE_RELOAD, POSE_LOWERED]
+const POSES := [POSE_AIM, POSE_FIRE, POSE_BOLT, POSE_RELOAD, POSE_LOWERED]
 
 const GRIP_TOLERANCE_PX := 8.0
 ## Center of the painted fist on the 96×56 left-pointing arm (pivot 72, 24).
@@ -118,6 +119,10 @@ static func weapon_angle(pose: String, aim_angle: float, facing_left: bool, prog
 		POSE_RELOAD:
 			var dip := reload_dip_at(progress, frame_index)
 			return (PI - dip) if facing_left else dip
+		POSE_BOLT:
+			## Working the bolt kicks the rifle a hair off the sight picture.
+			var kick := 0.18
+			return aim_angle + (-kick if facing_left else kick)
 		_:
 			return aim_angle
 
@@ -151,15 +156,17 @@ static func seat_overlay(
 	weapon_sprite: Sprite2D,
 	weapon_id: String,
 	facing_left: bool,
-	melee_spin: float = 0.0
+	melee_spin: float = 0.0,
+	actor_scale: float = 1.0
 ) -> void:
 	if weapon_sprite == null:
 		return
 	var spec := SpriteFactory.weapon_spec(weapon_id)
 	var grip: Vector2 = spec["grip"]
 	var sz: Vector2i = spec["size"]
-	var vis := SpriteFactory.weapon_display_scale(weapon_id)
+	var vis := SpriteFactory.weapon_overlay_scale(weapon_id, actor_scale)
 	weapon_sprite.centered = true
+	weapon_sprite.texture_filter = SpriteFactory.weapon_texture_filter(weapon_id)
 	## Grip pixel sits on the muzzle origin (the palm). Never translate the
 	## sprite for recoil — that detaches the handle from the hand.
 	weapon_sprite.offset = Vector2(float(sz.x) * 0.5, float(sz.y) * 0.5) - grip

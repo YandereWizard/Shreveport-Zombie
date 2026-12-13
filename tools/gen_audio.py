@@ -369,6 +369,7 @@ RECORDED_SFX = {
     "gun_pistol",
     "gun_revolver",
     "gun_rifle",
+    "gun_mosin",
     "gun_shotgun",
     "gun_ar",
     "gun_mp5",
@@ -380,10 +381,92 @@ RECORDED_SFX = {
     "reload_revolver",
     "reload_shotgun",
     "reload_rifle",
+    "reload_mosin",
+    "bolt_mosin",
     "reload_ar",
     "reload_mp5",
     "reload_uzi",
 }
+
+
+def read_wav(path: str) -> tuple[list[float], int]:
+    with wave.open(path, "r") as w:
+        sr = w.getframerate()
+        nch = w.getnchannels()
+        sw = w.getsampwidth()
+        raw = w.readframes(w.getnframes())
+    samples: list[float] = []
+    if sw == 2:
+        step = 2 * nch
+        for i in range(0, len(raw) - 1, step):
+            v = int.from_bytes(raw[i : i + 2], "little", signed=True)
+            samples.append(v / 32768.0)
+    else:
+        samples = [0.0]
+    return samples, sr
+
+
+def resample(samples: list[float], ratio: float) -> list[float]:
+    if ratio <= 0.01 or not samples:
+        return samples
+    n = max(8, int(round(len(samples) / ratio)))
+    out: list[float] = []
+    last = len(samples) - 1
+    for i in range(n):
+        src = i * ratio
+        a = int(src)
+        b = min(a + 1, last)
+        t = src - a
+        out.append(samples[a] * (1.0 - t) + samples[b] * t)
+    return out
+
+
+def peak_norm(samples: list[float], peak: float = 0.86) -> list[float]:
+    p = max((abs(v) for v in samples), default=1e-6)
+    scale = peak / p
+    return [max(-0.889, min(0.889, v * scale)) for v in samples]
+
+
+def mosin_from_recorded() -> dict[str, list[float]] | None:
+    """Layer/pitch the existing CC0 hunting-rifle recordings into a Mosin set."""
+    rifle_path = os.path.join(OUT, "gun_rifle.wav")
+    reload_path = os.path.join(OUT, "reload_rifle.wav")
+    if not (os.path.isfile(rifle_path) and os.path.isfile(reload_path)):
+        return None
+    rifle, sr = read_wav(rifle_path)
+    reload_s, _sr2 = read_wav(reload_path)
+    # Thunderous 7.62×54R: pitch down ~2 st, extra rumble, longer tail.
+    body = resample(rifle, 2 ** (-2.2 / 12.0))
+    rumble = lowpass(body, 0.12)
+    n = max(len(body), int(sr * 1.15))
+    fire: list[float] = []
+    for i in range(n):
+        t = i / sr
+        v = body[i] if i < len(body) else 0.0
+        r = rumble[i] if i < len(rumble) else 0.0
+        tail = math.exp(-t * 2.4)
+        boom = math.sin(2 * math.pi * 48 * t) * math.exp(-t * 6.5) * 0.28
+        fire.append((v * 0.82 + r * 0.55 + boom) * (0.55 + 0.45 * tail))
+    # Mechanical bolt: first click of the Tikka bolt cycle, pitched.
+    bolt_src = resample(reload_s[: int(len(reload_s) * 0.42)], 0.92)
+    bolt: list[float] = []
+    for i, v in enumerate(bolt_src):
+        t = i / sr
+        click = math.sin(2 * math.pi * 920 * t) * math.exp(-t * 28) * 0.18
+        bolt.append(v * 0.9 + click)
+    bolt.extend([0.0] * int(sr * 0.04))
+    # Stripper-clip: bolt + pause + clip shove + second bolt.
+    clip = list(bolt)
+    clip.extend([0.0] * int(sr * 0.12))
+    shove = resample(reload_s, 1.05)
+    clip.extend(shove)
+    clip.extend([0.0] * int(sr * 0.08))
+    clip.extend(bolt)
+    return {
+        "gun_mosin": peak_norm(fire, 0.86),
+        "bolt_mosin": peak_norm(bolt, 0.74),
+        "reload_mosin": peak_norm(clip, 0.76),
+    }
 
 
 def main() -> None:
@@ -429,6 +512,37 @@ def main() -> None:
             continue
         write_wav(path, samples)
         print("wrote", path)
+    mosin = mosin_from_recorded()
+    if mosin:
+        for name, samples in mosin.items():
+            path = os.path.join(OUT, f"{name}.wav")
+            if os.path.isfile(path):
+                print("keep recorded", path)
+                continue
+            write_wav(path, samples, sr=44100)
+            print("wrote", path)
+    else:
+        rng = random.Random(31)
+        n = int(SR * 0.22)
+        fire = gun(9, 220, 42, 1600)
+        bolt: list[float] = []
+        for hz, ms in ((620, 50), (280, 70), (980, 40)):
+            m = int(SR * ms / 1000)
+            for i in range(m):
+                t = i / SR
+                bolt.append(
+                    (math.sin(2 * math.pi * hz * t) * 0.32 + (rng.random() * 2 - 1) * 0.12)
+                    * math.exp(-t * 32)
+                )
+            bolt.extend([0.0] * int(SR * 0.03))
+        clip = list(bolt) + [0.0] * int(SR * 0.1) + reload()
+        for name, samples in {"gun_mosin": fire, "bolt_mosin": bolt, "reload_mosin": clip}.items():
+            path = os.path.join(OUT, f"{name}.wav")
+            if os.path.isfile(path):
+                print("keep recorded", path)
+                continue
+            write_wav(path, samples)
+            print("wrote", path)
 
 
 if __name__ == "__main__":

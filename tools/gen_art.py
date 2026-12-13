@@ -194,6 +194,23 @@ def draw_pistol_icon(steel=(110, 114, 122), long_barrel: bool = False) -> Image.
     return img
 
 
+def draw_mosin_nagant_icon() -> Image.Image:
+    """HUD-sized 91/30 silhouette. In-hand overlay is the illustrated chroma PNG."""
+    img = Image.new("RGBA", (124, 32), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    d.rectangle([1, 13, 34, 30], fill=(86, 48, 18, 255))
+    d.rectangle([1, 13, 5, 30], fill=(40, 20, 10, 255))
+    d.rectangle([18, 12, 48, 24], fill=(128, 76, 34, 255))
+    d.rectangle([32, 9, 58, 18], fill=(70, 70, 66, 255))
+    d.rectangle([46, 5, 56, 8], fill=(150, 146, 130, 255))
+    d.rectangle([38, 7, 44, 9], fill=(40, 38, 34, 255))
+    d.rectangle([56, 13, 98, 22], fill=(128, 76, 34, 255))
+    d.rectangle([56, 9, 120, 13], fill=(36, 34, 32, 255))
+    d.rectangle([116, 6, 118, 10], fill=(180, 176, 160, 255))
+    d.rectangle([118, 8, 122, 14], fill=(22, 22, 20, 255))
+    return img
+
+
 def draw_hunting_rifle_icon(short: bool = False) -> Image.Image:
     w = 88 if short else 108
     img = Image.new("RGBA", (w, 32), (0, 0, 0, 0))
@@ -296,6 +313,7 @@ def main() -> None:
     else:
         save(draw_luger_icon(), "weapons/luger_p08.png")
     save(draw_hunting_rifle_icon(), "weapons/hunting_rifle.png")
+    save(draw_mosin_nagant_icon(), "weapons/mosin_nagant.png")
     save(draw_revolver_icon(), "weapons/revolver.png")
     save(draw_shotgun_icon(), "weapons/shotgun.png")
     save(draw_pistol_icon((70, 74, 68), long_barrel=True), "weapons/assault_rifle.png")

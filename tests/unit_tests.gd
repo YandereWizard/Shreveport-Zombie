@@ -357,6 +357,7 @@ func _test_weapon_audio() -> void:
 		"shotgun": "gun_shotgun",
 		"assault_rifle": "gun_ar",
 		"hunting_rifle": "gun_rifle",
+		"mosin_nagant": "gun_mosin",
 		"mp5": "gun_mp5",
 		"uzi": "gun_uzi",
 		"baseball_bat": "bat_swing",
@@ -370,6 +371,7 @@ func _test_weapon_audio() -> void:
 		"shotgun": "reload_shotgun",
 		"assault_rifle": "reload_ar",
 		"hunting_rifle": "reload_rifle",
+		"mosin_nagant": "reload_mosin",
 		"mp5": "reload_mp5",
 		"uzi": "reload_uzi",
 		"crossbow": "reload_crossbow",
@@ -416,6 +418,11 @@ func _test_weapon_audio() -> void:
 	_ok("auto_burst_polyphony", AudioDirector.weapon_voice_count() >= 1)
 	_ok("auto_burst_last_id", AudioDirector.last_played_id == "gun_ar", "played=%s" % AudioDirector.last_played_id)
 	_ok("generic_reload_kept", ResourceLoader.exists("res://audio/sfx/reload.wav") and AudioDirector.streams.has("reload"))
+	_ok("mosin_bolt_asset", ResourceLoader.exists("res://audio/sfx/bolt_mosin.wav"))
+	_ok("mosin_bolt_stream_id", AudioDirector.bolt_stream_id("mosin_nagant") == "bolt_mosin")
+	_ok("mosin_bolt_wired", AudioDirector.streams.has("bolt_mosin") and AudioDirector.streams["bolt_mosin"] != null)
+	AudioDirector.play_bolt("mosin_nagant")
+	_ok("mosin_bolt_triggers", AudioDirector.last_played_id == "bolt_mosin", "played=%s" % AudioDirector.last_played_id)
 
 
 func _test_weapon_audio_ingame() -> void:
@@ -485,6 +492,7 @@ func _test_weapons_and_combat() -> void:
 	GameState.ensure_player(1, "convict")
 	_ok("starts_with_pistol", GameState.has_weapon("pistol"))
 	_ok("starts_with_hunting_rifle", GameState.has_weapon("hunting_rifle"))
+	_ok("starts_with_mosin_nagant", GameState.has_weapon("mosin_nagant"))
 	_ok("starts_with_baseball_bat", GameState.has_weapon("baseball_bat"))
 	_ok("starts_with_shotgun", GameState.has_weapon("shotgun"))
 	_ok("starts_with_mp5", GameState.has_weapon("mp5"))
@@ -10234,6 +10242,7 @@ func _test_shared_weapon_groups_and_gunless_sheet() -> void:
 		"shotgun": SurvivorAnimationLibrary.LARGE_WEAPON,
 		"assault_rifle": SurvivorAnimationLibrary.LARGE_WEAPON,
 		"hunting_rifle": SurvivorAnimationLibrary.LARGE_WEAPON,
+		"mosin_nagant": SurvivorAnimationLibrary.LARGE_WEAPON,
 		"mp5": SurvivorAnimationLibrary.LARGE_WEAPON,
 		"uzi": SurvivorAnimationLibrary.SMALL_WEAPON,
 		"baseball_bat": SurvivorAnimationLibrary.MELEE_WEAPON,

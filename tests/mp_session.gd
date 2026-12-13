@@ -176,6 +176,18 @@ func _run_host() -> void:
 		await _wait(0.45)
 		for wid in ["shotgun", "mp5", "uzi", "revolver", "chainsaw"]:
 			GameState.unlock_weapon(wid)
+		_mark("host_mosin_catalog", Catalog.get_weapon("mosin_nagant") != null)
+		_mark("host_mosin_unlocked", GameState.has_weapon("mosin_nagant"))
+		_mark("host_mosin_bolt", Catalog.get_weapon("mosin_nagant") != null and Catalog.get_weapon("mosin_nagant").is_bolt_action())
+		_mark("host_mosin_equip", GameState.equip_weapon(1, "mosin_nagant"))
+		host_player.refresh_weapon_visual()
+		_mark("host_mosin_large", host_player.anim_sm != null and str(host_player.anim_sm.weapon_category) == SurvivorAnimationLibrary.LARGE_WEAPON)
+		host_player.fire_cooldown = 0.0
+		host_player.reload_left = 0.0
+		host_player.bolt_cycle_left = 0.0
+		host_player._try_shoot()
+		_mark("host_mosin_bolt_cycle", host_player.bolt_cycle_left > 0.2, "left=%s" % host_player.bolt_cycle_left)
+		host_player.rpc("_rpc_shot_fx", host_player.barrel_tip_global(), host_player.aim_angle, "mosin_nagant")
 		_mark("host_shotgun_equip", GameState.equip_weapon(1, "shotgun"))
 		host_player.refresh_weapon_visual()
 		_mark("host_shotgun_large", host_player.anim_sm != null and str(host_player.anim_sm.weapon_category) == SurvivorAnimationLibrary.LARGE_WEAPON)

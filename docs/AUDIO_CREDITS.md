@@ -32,6 +32,9 @@ Mirror used: [buddingmonkey/FreeFirearmsSFXLibrary](https://github.com/buddingmo
 | `assault_rifle` | mag reload | detach + insert loaded mag + full rack | `Master Tracks/AR-15/D_5.wav`, `D_4.wav`, `D_14.wav` |
 | `hunting_rifle` | .30-06 boom | Tikka T3 .30-06, with Springfield 1917 .30-06 body | `Prepared SFX/Tikka/W_29P.wav`, `Prepared SFX/1917/B_24P.wav` |
 | `hunting_rifle` | bolt cycle | insert loaded mag + full bolt cycle | `Master Tracks/Tikka/W_4.wav`, `W_16.wav` |
+| `mosin_nagant` | thunderous 7.62×54R report | pitched/layered from the same Tikka + Springfield 1917 .30-06 CC0 takes (same class as Mosin 7.62×54R) | `gun_rifle.wav` (derived) |
+| `mosin_nagant` | bolt cycle | Tikka bolt phrase, isolated and pitched | `reload_rifle.wav` (derived) |
+| `mosin_nagant` | stripper-clip reload | bolt + clip shove + second bolt, from the Tikka handling take | `reload_rifle.wav` (derived) |
 | `mp5` | tight 9mm SMG pop | Carl Gustav M45 / Swedish K, 9mm SMG (same class as MP5) | `Prepared SFX/Carl Gustav M45/G_31P.wav` |
 | `mp5` | mag reload | detach mag + insert mag + lock bolt | `Master Tracks/Carl Gustav M45_Swedish K/G_9.wav`, `G_8.wav`, `G_2.wav` |
 | `uzi` | snappy one-handed 9mm SMG pop | Same Carl Gustav M45 take as MP5, pitched +3.5 st and shortened for a Micro-Uzi cadence | `gun_mp5.wav` derivative via `tools/gen_uzi_audio.py` |

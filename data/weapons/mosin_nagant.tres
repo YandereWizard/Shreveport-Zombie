@@ -1,0 +1,27 @@
+[gd_resource type="Resource" script_class="WeaponData" format=3]
+
+[ext_resource type="Script" path="res://scripts/data/weapon_data.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+id = "mosin_nagant"
+display_name = "Mosin-Nagant"
+description = "Iron-sight 7.62×54R. No glass, no mercy. Work the bolt, thumb the clip."
+damage = 86.0
+headshot_multiplier = 3.35
+rounds_per_minute = 42.0
+mag_size = 5
+reload_seconds = 3.45
+spread_degrees = 0.32
+pellet_count = 1
+max_range = 1480.0
+ammo_key = "ammo_rifle"
+recoil_degrees = 7.6
+instant_headshot = true
+projectile_speed = 2150.0
+muzzle_size = 1.85
+falloff_start = 980.0
+min_damage_factor = 0.88
+bolt_action = true
+bolt_cycle_seconds = 1.15
+tracer_color = Color(1.0, 0.72, 0.28, 0.95)

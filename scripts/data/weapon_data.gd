@@ -56,3 +56,19 @@ func shots_per_second() -> float:
 
 func fire_interval() -> float:
 	return 1.0 / max(shots_per_second(), 0.01)
+
+
+func is_bolt_action() -> bool:
+	return bolt_action and not is_melee
+
+
+func bolt_cycle_time() -> float:
+	if not is_bolt_action():
+		return 0.0
+	if bolt_cycle_seconds > 0.01:
+		return bolt_cycle_seconds
+	return fire_interval() * 0.75
+
+
+func has_bayonet() -> bool:
+	return bayonet_range > 0.5 and bayonet_damage > 0.0

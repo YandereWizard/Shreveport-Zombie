@@ -129,6 +129,7 @@ func request_reload() -> bool:
 func abort_reload() -> void:
 	reload_left = 0.0
 	idle_reload_timer = 0.0
+	bolt_cycle_left = 0.0
 	if anim_sm:
 		anim_sm.set_reloading(false)
 
@@ -383,8 +384,10 @@ func _physics_process(delta: float) -> void:
 	global_position.y = clampf(global_position.y, min_y, max_y)
 	_apply_muzzle()
 	fire_cooldown = maxf(0.0, fire_cooldown - delta)
+	if bolt_cycle_left > 0.0:
+		bolt_cycle_left = maxf(0.0, bolt_cycle_left - delta)
 	rt = GameState.ensure_player(peer_id, character_id)
-	var w: WeaponData = Catalog.get_weapon(str(rt.get("weapon", "pistol")))
+	var w: WeaponData = GameState.weapon_data(str(rt.get("weapon", "pistol")))
 	if w != null and w.is_melee and reload_left > 0.0:
 		abort_reload()
 	elif reload_left > 0.0:
@@ -450,11 +453,16 @@ func _try_shoot() -> bool:
 		return false
 	if reload_left > 0.0:
 		return false
+	if bolt_cycle_left > 0.0:
+		return false
 	if muzzle:
 		var aim_from := melee_origin_global() if is_melee_equipped() else muzzle.global_position
 		aim_angle = ShootingFeel.mouse_aim(aim_from, _cursor_world_pos())
 		facing = ShootingFeel.aim_facing(aim_angle)
 		_apply_muzzle()
+	var live: WeaponData = GameState.weapon_data(equipped_weapon_id())
+	if live and live.has_bayonet() and _try_bayonet(live):
+		return true
 	var res: Dictionary = GameState.try_fire(peer_id)
 	if not res.get("ok", false):
 		_maybe_auto_reload()
@@ -487,6 +495,8 @@ func _try_shoot() -> bool:
 		set_holding_attack(true)
 	else:
 		AudioDirector.play_weapon(w.id)
+		if w.is_bolt_action() and AudioDirector.has_method("play_bolt"):
+			AudioDirector.play_bolt(w.id)
 		if anim_sm:
 			anim_sm.notify_attack()
 	## Orient after notify_attack so melee bats track the swing arc immediately.
@@ -756,9 +766,11 @@ func _cycle_weapon(dir: int) -> void:
 func refresh_weapon_visual() -> void:
 	_ensure_weapon_nodes()
 	var wid := equipped_weapon_id()
-	var w := Catalog.get_weapon(wid)
+	var w := GameState.weapon_data(wid)
 	if w != null and w.is_melee and reload_left > 0.0:
 		abort_reload()
+	if wid != _weapon_visual_id or w == null or not w.is_bolt_action():
+		bolt_cycle_left = 0.0
 	_weapon_visual_id = wid
 	if not is_continuous_melee_equipped():
 		set_holding_attack(false)
@@ -785,7 +797,7 @@ func _ensure_weapon_nodes() -> void:
 		weapon_sprite = Sprite2D.new()
 		weapon_sprite.name = "WeaponSprite"
 		weapon_sprite.centered = true
-		weapon_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		weapon_sprite.texture_filter = SpriteFactory.weapon_texture_filter(equipped_weapon_id())
 		muzzle.add_child(weapon_sprite)
 	if flash == null:
 		flash = muzzle.get_node_or_null("Flash")
@@ -814,7 +826,7 @@ func _orient_weapon() -> void:
 				else CanvasItem.TEXTURE_FILTER_NEAREST
 			)
 	var left := ShootingFeel.aiming_left(aim_angle)
-	var w := Catalog.get_weapon(wid)
+	var w := GameState.weapon_data(wid)
 	var melee := w != null and w.is_melee
 	var progress := reload_progress()
 	_weapon_tucked = reload_left > 0.0 and SurvivorAnimationLibrary.reload_weapon_hidden(progress)
@@ -1065,6 +1077,8 @@ func _rpc_shot_fx(origin: Vector2, angle: float, weapon_id: String) -> void:
 			set_holding_attack(true)
 		else:
 			AudioDirector.play_weapon(w.id)
+			if w.is_bolt_action() and AudioDirector.has_method("play_bolt"):
+				AudioDirector.play_bolt(w.id)
 	if anim_sm:
 		anim_sm.set_weapon_category(SurvivorAnimationLibrary.category_for_weapon(w))
 		if w and w.is_continuous_melee():
@@ -1177,8 +1191,10 @@ func _sync_weapon_category() -> void:
 	if anim_sm == null:
 		return
 	var rt: Dictionary = GameState.player_runtime.get(peer_id, {})
-	var w: WeaponData = Catalog.get_weapon(str(rt.get("weapon", "pistol")))
+	var w: WeaponData = GameState.weapon_data(str(rt.get("weapon", "pistol")))
 	anim_sm.set_weapon_category(SurvivorAnimationLibrary.category_for_weapon(w))
+	if anim_sm.has_method("set_weapon_id"):
+		anim_sm.set_weapon_id(str(rt.get("weapon", "pistol")))
 
 
 func _apply_muzzle() -> void:

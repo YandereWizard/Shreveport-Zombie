@@ -163,6 +163,7 @@ func _build_defaults() -> void:
 	weapons["luger_p08"] = _wpn("luger_p08", "Luger P08", "WWII German toggle-lock. Eight in the mag, a snappier 9mm than the porch pistol.", 22, 2.6, 240, 8, 1.35, 1.1, 1, false, 0, 920, "ammo_pistol", Color(0.92, 0.88, 0.62), 0.95)
 	weapons["revolver"] = _wpn("revolver", "Revolver", "Heavy cylinder, heavier punch. Six shots, then you're praying.", 50, 2.15, 80, 6, 2.4, 1.8, 1, false, 0, 820, "ammo_revolver", Color(1.0, 0.68, 0.24), 1.25)
 	weapons["hunting_rifle"] = _wpn("hunting_rifle", "Hunting Rifle", "Borrowed from a deer lease. One clean headshot drops them.", 68, 3.6, 60, 5, 2.4, 0.22, 1, false, 0, 1600, "ammo_rifle", Color(0.95, 0.9, 0.55), 1.7)
+	weapons["mosin_nagant"] = _wpn("mosin_nagant", "Mosin-Nagant", "Iron-sight 7.62×54R. No glass, no mercy. Work the bolt, thumb the clip.", 86, 3.35, 42, 5, 3.45, 0.32, 1, false, 0, 1480, "ammo_rifle", Color(1.0, 0.72, 0.28), 1.85)
 	weapons["shotgun"] = _wpn("shotgun", "Shotgun", "Pump-action porch-clearer. Six pellets of 00-buck, then you rack another.", 14, 1.65, 62, 6, 2.85, 8.5, 6, false, 0, 380, "ammo_shotgun", Color(1.0, 0.72, 0.28), 1.7)
 	weapons["mp5"] = _wpn("mp5", "MP5", "Tight 9mm burst. Thirty in the mag, none of them polite.", 12, 1.9, 800, 30, 1.55, 1.8, 1, false, 0, 720, "ammo_pistol", Color(1.0, 0.86, 0.42), 0.9)
 	weapons["uzi"] = _wpn("uzi", "One-Handed Uzi", "Open-bolt 9mm, one hand, no manners. Empties the stick before the muzzle comes back down.", 10, 1.85, 1250, 25, 0.55, 8.0, 1, false, 0, 540, "ammo_pistol", Color(1.0, 0.92, 0.55), 0.75)
@@ -194,6 +195,13 @@ func _build_defaults() -> void:
 	weapons["hunting_rifle"].projectile_speed = 2400.0
 	weapons["hunting_rifle"].falloff_start = 1100.0
 	weapons["hunting_rifle"].min_damage_factor = 0.92
+	weapons["mosin_nagant"].recoil_degrees = 7.6
+	weapons["mosin_nagant"].instant_headshot = true
+	weapons["mosin_nagant"].projectile_speed = 2150.0
+	weapons["mosin_nagant"].falloff_start = 980.0
+	weapons["mosin_nagant"].min_damage_factor = 0.88
+	weapons["mosin_nagant"].bolt_action = true
+	weapons["mosin_nagant"].bolt_cycle_seconds = 1.15
 	weapons["shotgun"].recoil_degrees = 7.4
 	weapons["shotgun"].projectile_speed = 620.0
 	weapons["shotgun"].falloff_start = 220.0
@@ -315,7 +323,7 @@ func _build_defaults() -> void:
 	})
 	buildings["storage"] = _bldg("storage", "Mini-Storage", "Unit 14B is still padlocked. The rest are already gutted.", 2, 0.15, {
 		"food": 1.0, "materials": 2.8, "misc": 2.6, "ammo_rifle": 0.8, "weapon": 0.5
-	}, PackedStringArray(["hunting_rifle", "baseball_bat"]), Vector2(788, 210), {
+	}, PackedStringArray(["hunting_rifle", "mosin_nagant", "baseball_bat"]), Vector2(788, 210), {
 		"hour_cost": 2, "building_type": "Storage", "loot_hint": "Crates, camping gear, hidden caches",
 		"gun_chance": 0.18, "supplies_min": 8, "supplies_max": 16,
 	})
@@ -375,7 +383,7 @@ func _build_defaults() -> void:
 	})
 	buildings["business"] = _bldg("business", "Closed Tax Office", "Line Avenue. Armed once, maybe still. Bad idea. Good shelves.", 4, 0.18, {
 		"food": 0.8, "ammo_pistol": 1.5, "ammo_revolver": 1.2, "ammo_assault": 1.6, "meds": 2.0, "materials": 1.1, "misc": 0.9, "weapon": 0.85
-	}, PackedStringArray(["assault_rifle", "revolver", "hunting_rifle"]), Vector2(788, 394), {
+	}, PackedStringArray(["assault_rifle", "revolver", "hunting_rifle", "mosin_nagant"]), Vector2(788, 394), {
 		"hour_cost": 3, "building_type": "Office", "loot_hint": "Locked drawers, a security pistol, paper for kindling",
 		"gun_chance": 0.22, "supplies_min": 12, "supplies_max": 24,
 	})

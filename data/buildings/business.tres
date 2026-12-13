@@ -25,5 +25,5 @@ loot_weights = {
 "misc": 0.9,
 "weapon": 0.85
 }
-weapon_pool = PackedStringArray("assault_rifle", "revolver", "hunting_rifle")
+weapon_pool = PackedStringArray("assault_rifle", "revolver", "hunting_rifle", "mosin_nagant")
 map_position = Vector2(788, 394)

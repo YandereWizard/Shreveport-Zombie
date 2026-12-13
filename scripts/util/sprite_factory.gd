@@ -147,6 +147,15 @@ const WEAPON_SPEC := {
 	"pistol": {"size": Vector2i(56, 28), "grip": Vector2(12, 20), "barrel_tip": Vector2(54, 10), "on_screen_length": 19.0},
 	"luger_p08": {"size": Vector2i(487, 269), "grip": Vector2(94.0, 154.0), "barrel_tip": Vector2(480.0, 44.0), "on_screen_length": 36.0},
 	"hunting_rifle": {"size": Vector2i(108, 32), "grip": Vector2(22, 22), "barrel_tip": Vector2(104, 12), "on_screen_length": 41.0},
+	"mosin_nagant": {
+		"size": Vector2i(1218, 177),
+		"grip": Vector2(322, 108),
+		"barrel_tip": Vector2(1215, 49),
+		"on_screen_length": 78.0,
+		"match_actor_scale": true,
+		"filter": "linear",
+		"illustrated_path": MOSIN_ILLUSTRATED_PATH,
+	},
 	"revolver": {"size": Vector2i(58, 30), "grip": Vector2(10, 21), "barrel_tip": Vector2(54, 11), "on_screen_length": 21.0},
 	"shotgun": {"size": Vector2i(108, 32), "grip": Vector2(24, 22), "barrel_tip": Vector2(104, 12), "on_screen_length": 40.0},
 	"mp5": {"size": Vector2i(84, 28), "grip": Vector2(22, 22), "barrel_tip": Vector2(80, 10), "on_screen_length": 34.0},
@@ -321,12 +330,18 @@ static func weapon_texture(id: String, buzzing: bool = false, reload_progress: f
 			_weapon_cache[key] = loaded
 			return loaded
 	var spec := weapon_spec(key)
+	var illustrated: Texture2D = _load_illustrated_weapon(str(spec.get("illustrated_path", "")))
+	if illustrated != null:
+		_weapon_cache[key] = illustrated
+		return illustrated
 	var sz: Vector2i = spec["size"]
 	var img := Image.create(sz.x, sz.y, false, Image.FORMAT_RGBA8)
 	img.fill(Color(0, 0, 0, 0))
 	match key:
 		"hunting_rifle":
 			_draw_hunting_rifle(img)
+		"mosin_nagant":
+			_draw_mosin_nagant(img)
 		"revolver":
 			_draw_revolver(img)
 		"luger_p08":
@@ -1369,6 +1384,60 @@ static func _draw_pistol(img: Image) -> void:
 	_rect(img, 7, 21, 10, 5, grip.darkened(0.16))
 	_rect(img, 6, 14, 2, 11, grip_h)
 	_rect(img, 8, 24, 8, 2, outline)
+
+
+static func _draw_mosin_nagant(img: Image) -> void:
+	## Classic 91/30: long wooden stock, hex receiver, straight bolt, iron
+	## sights only — no optic tube, no glass.
+	var outline := Color(0.07, 0.04, 0.02, 1)
+	var wood := Color(0.50, 0.30, 0.13, 1)
+	var wood_d := Color(0.34, 0.18, 0.07, 1)
+	var wood_h := Color(0.66, 0.42, 0.18, 1)
+	var steel := Color(0.28, 0.28, 0.26, 1)
+	var steel_h := Color(0.58, 0.56, 0.50, 1)
+	var steel_d := Color(0.14, 0.13, 0.12, 1)
+	# Full-length stock silhouette + forend.
+	_rect(img, 1, 12, 34, 18, outline)
+	_rect(img, 28, 10, 44, 14, outline)
+	_rect(img, 68, 12, 40, 12, outline)
+	# Recoil pad + warm walnut butt.
+	_rect(img, 1, 13, 4, 16, Color(0.16, 0.08, 0.05, 1))
+	_rect(img, 5, 13, 16, 16, wood_d)
+	_rect(img, 7, 14, 12, 3, wood_h)
+	_rect(img, 18, 12, 16, 12, wood)
+	_rect(img, 20, 18, 14, 11, wood_d)
+	_rect(img, 22, 20, 10, 8, wood)
+	# Hexagonal receiver (not a scoped rail).
+	_rect(img, 32, 9, 26, 9, steel)
+	_rect(img, 32, 9, 26, 2, steel_h)
+	_rect(img, 34, 11, 22, 2, steel_d)
+	_rect(img, 36, 16, 18, 2, steel)
+	# Straight bolt handle, folded back along the stock — not a scope.
+	_rect(img, 46, 6, 3, 5, steel_d)
+	_rect(img, 47, 5, 8, 3, steel_h)
+	_rect(img, 53, 5, 3, 3, steel)
+	# Rear notch iron sight (tiny, sits ON the receiver, not above it).
+	_rect(img, 38, 7, 6, 2, steel_d)
+	_rect(img, 39, 6, 1, 2, steel_h)
+	_rect(img, 42, 6, 1, 2, steel_h)
+	# Trigger guard + trigger.
+	_rect(img, 30, 17, 12, 8, outline)
+	_rect(img, 31, 18, 10, 6, steel_d)
+	_rect(img, 33, 19, 6, 4, Color(0, 0, 0, 0))
+	_rect(img, 35, 18, 2, 5, steel)
+	# Forend wood wrapping the barrel (Mosin barrel-through-stock).
+	_rect(img, 56, 13, 42, 9, wood)
+	_rect(img, 58, 14, 34, 2, wood_h)
+	_rect(img, 62, 18, 28, 3, wood_d)
+	_rect(img, 70, 16, 2, 5, steel_d)
+	# Extra-long thin barrel + front post sight. No optic.
+	_rect(img, 56, 9, 64, 4, steel_d)
+	_rect(img, 56, 9, 64, 2, steel)
+	_rect(img, 116, 8, 6, 5, steel_d)
+	_rect(img, 118, 10, 3, 2, Color(0.08, 0.08, 0.08, 1))
+	_rect(img, 118, 6, 2, 3, steel_h)
+	# Sling swivel under the forend.
+	_rect(img, 64, 21, 4, 2, steel_d)
 
 
 static func _draw_hunting_rifle(img: Image) -> void:

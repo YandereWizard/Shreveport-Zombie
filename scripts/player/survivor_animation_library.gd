@@ -62,6 +62,12 @@ const CLIP_SPEC := {
 	"large_fire": {"frames": 4, "fps": 14.0, "loop": false, "one_shot": true, "row": 3, "logical": ATTACK, "category": LARGE_WEAPON, "source": "large_attack"},
 	"large_reload": {"frames": 4, "fps": 8.0, "loop": false, "one_shot": true, "row": 4, "logical": RELOAD, "category": LARGE_WEAPON},
 	"reload": {"frames": 4, "fps": 8.0, "loop": false, "one_shot": true, "row": 4, "logical": RELOAD, "category": LARGE_WEAPON, "source": "large_reload"},
+	## Bolt-cycle reuses the large attack row at a slower fps so Mosin
+	## cycling is distinct from a semi-auto muzzle twitch.
+	"large_bolt": {"frames": 4, "fps": 5.0, "loop": false, "one_shot": true, "row": 3, "logical": ATTACK, "category": LARGE_WEAPON, "source": "large_attack"},
+	## Stripper-clip reload is the large reload row played slower.
+	## Name keeps "reload" so gunless-body tests still match the shared clip family.
+	"large_reload_clip": {"frames": 4, "fps": 3.5, "loop": false, "one_shot": true, "row": 4, "logical": RELOAD, "category": LARGE_WEAPON, "source": "large_reload"},
 	"hurt": {"frames": 3, "fps": 10.0, "loop": false, "one_shot": true, "row": 5, "logical": HIT, "shared": true},
 	"hit": {"frames": 3, "fps": 10.0, "loop": false, "one_shot": true, "row": 5, "logical": HIT, "shared": true, "source": "hurt"},
 	"large_hit": {"frames": 3, "fps": 10.0, "loop": false, "one_shot": true, "row": 5, "logical": HIT, "category": LARGE_WEAPON, "source": "hurt"},
@@ -193,6 +199,17 @@ static func one_shot_duration(anim: String) -> float:
 	var spec := spec_for(anim)
 	var fps := maxf(float(spec.get("fps", 10.0)), 0.01)
 	return float(spec.get("frames", 1)) / fps
+
+
+static func preferred_clip_for_weapon(weapon_id: String, category: String, logical: String) -> String:
+	var state := canonicalize(logical)
+	var id := weapon_id.to_lower()
+	if id == "mosin_nagant" or id.contains("mosin"):
+		if state == ATTACK and CLIP_SPEC.has("large_bolt"):
+			return "large_bolt"
+		if state == RELOAD and CLIP_SPEC.has("large_reload_clip"):
+			return "large_reload_clip"
+	return preferred_clip(category, logical)
 
 
 static func preferred_clip(category: String, logical: String) -> String:

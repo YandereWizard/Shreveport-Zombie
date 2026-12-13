@@ -144,6 +144,7 @@ func reset_run_economy() -> void:
 		"ammo_bolt": 8,
 	}
 	unlocked_weapons = STARTER_WEAPONS.duplicate()
+	weapon_upgrades.clear()
 	survivors.clear()
 	last_loot.clear()
 	last_search_result.clear()
@@ -1729,6 +1730,7 @@ func _snapshot() -> Dictionary:
 		"location_id": location_id,
 		"shared_inventory": shared_inventory,
 		"unlocked_weapons": unlocked_weapons,
+		"weapon_upgrades": weapon_upgrades,
 		"barricades": barricades,
 		"survivors": survivors,
 		"player_runtime": player_runtime,
@@ -1777,6 +1779,9 @@ func _apply_snapshot(data: Dictionary) -> void:
 	location_id = str(data.get("location_id", location_id))
 	shared_inventory = data.get("shared_inventory", shared_inventory)
 	unlocked_weapons = data.get("unlocked_weapons", unlocked_weapons)
+	weapon_upgrades = data.get("weapon_upgrades", weapon_upgrades)
+	if weapon_upgrades == null:
+		weapon_upgrades = {}
 	barricades = data.get("barricades", barricades)
 	for bid in barricades.keys():
 		var line: Dictionary = barricades[bid]

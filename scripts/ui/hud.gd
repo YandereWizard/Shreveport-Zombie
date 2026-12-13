@@ -49,11 +49,13 @@ func bind() -> void:
 	ammo_label.name = "AmmoLabel"
 	## Flavor sits well above the ammo readout so it never collides with
 	## "Pistol 12 | ∞" on any map.
-	weapon_label = ThemeUtil.label(root, "", Vector2(24, 572), 13, ThemeUtil.DIM)
+	weapon_label = ThemeUtil.label(root, "", Vector2(24, 500), 13, ThemeUtil.DIM)
 	weapon_label.name = "WeaponFlavorLabel"
 	weapon_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	weapon_label.custom_minimum_size = Vector2(320, 48)
-	weapon_label.size = Vector2(320, 48)
+	weapon_label.custom_minimum_size = Vector2(320, 72)
+	weapon_label.size = Vector2(320, 72)
+	weapon_label.clip_contents = true
+	weapon_label.clip_text = true
 	bar_label = ThemeUtil.label(root, "Barricade 100%", Vector2(500, 656), 18, ThemeUtil.TEXT)
 	bar_label.name = "BarricadeLabel"
 	night_label = ThemeUtil.label(root, "Night 1  •  Highland", Vector2(24, 16), 16, ThemeUtil.AMBER)
@@ -117,6 +119,7 @@ func _process(_d: float) -> void:
 	if w:
 		ammo_label.text = ammo_readout(w, rt)
 		weapon_label.text = w.description
+		weapon_label.size = Vector2(320, 72)
 		_refresh_mag_bar(w, rt)
 	_refresh_uzi_upgrades(w)
 	_refresh_auto_fire_button()

@@ -79,7 +79,7 @@ static func is_instant_headshot_weapon(weapon: WeaponData) -> bool:
 		return false
 	if "instant_headshot" in weapon and bool(weapon.instant_headshot):
 		return true
-	return weapon.id == "hunting_rifle"
+	return weapon.id == "hunting_rifle" or weapon.id == "mosin_nagant"
 
 
 static func headshot_damage_amount(weapon: WeaponData) -> float:
@@ -98,6 +98,40 @@ static func is_high_overkill_headshot(damage: float, remaining_hp: float) -> boo
 
 static func is_ranged_firearm(weapon: WeaponData) -> bool:
 	return weapon != null and not weapon.is_melee
+
+
+static func armor_pierce_of(weapon: WeaponData) -> float:
+	if weapon == null:
+		return 0.0
+	if "armor_pierce" in weapon:
+		return clampf(float(weapon.armor_pierce), 0.0, 1.0)
+	return 0.0
+
+
+static func ignores_body_armor(weapon: WeaponData) -> bool:
+	if weapon == null:
+		return false
+	if "ignore_body_armor" in weapon and bool(weapon.ignore_body_armor):
+		return true
+	return armor_pierce_of(weapon) >= 0.99
+
+
+static func pierce_count_of(weapon: WeaponData) -> int:
+	if weapon == null or weapon.is_melee:
+		return 0
+	if "pierce_count" in weapon:
+		return maxi(int(weapon.pierce_count), 0)
+	return 0
+
+
+static func is_bolt_action(weapon: WeaponData) -> bool:
+	if weapon == null:
+		return false
+	if weapon.has_method("is_bolt_action"):
+		return weapon.is_bolt_action()
+	if "bolt_action" in weapon:
+		return bool(weapon.bolt_action)
+	return weapon.id == "mosin_nagant"
 
 
 static func emits_range_falloff_visuals() -> bool:
@@ -175,31 +209,47 @@ static func apply_hit(zombie: Dictionary, weapon: WeaponData, zone: String, dist
 	result["damage_factor"] = damage_factor_at_distance(weapon, distance)
 	var base := damage_at_distance(weapon, distance)
 	var body_armor := bool(zombie.get("body_armor", false))
+	var pierce := armor_pierce_of(weapon)
 	if body_armor and zone in [BODY_ZONE, "torso", "stomach", "gut"]:
-		result["vest_blocked"] = true
-		result["damage"] = 0.0
-		zombie["hp"] = remaining_hp
-		zombie["helmet_hp"] = result["helmet_hp"]
-		zombie["has_helmet"] = result["has_helmet"]
-		return result
+		if ignores_body_armor(weapon):
+			pass
+		elif pierce > 0.0:
+			base *= pierce
+		else:
+			result["vest_blocked"] = true
+			result["damage"] = 0.0
+			zombie["hp"] = remaining_hp
+			zombie["helmet_hp"] = result["helmet_hp"]
+			zombie["has_helmet"] = result["has_helmet"]
+			return result
 	if zone == HEAD_ZONE:
 		var helmet: float = result["helmet_hp"]
 		var wearing := helmet > 0.0 or bool(zombie.get("has_helmet", false))
-		if wearing:
+		if wearing and not (ignores_body_armor(weapon) or pierce >= 0.99):
 			if helmet <= 0.0:
 				helmet = 1.0
 			var absorbed: float = base * float(zombie.get("helmet_absorb", 0.85))
 			helmet = max(0.0, helmet - absorbed)
 			result["helmet_hp"] = helmet
-			result["damage"] = 0.0
+			var leak := base * pierce
+			result["damage"] = leak
 			result["has_helmet"] = helmet > 0.0
 			if helmet <= 0.0:
 				result["helmet_broke"] = true
 				result["has_helmet"] = false
+			var hp_after_leak: float = max(0.0, remaining_hp - leak)
+			result["hp"] = hp_after_leak
+			result["killed"] = hp_after_leak <= 0.0
 			zombie["helmet_hp"] = helmet
 			zombie["has_helmet"] = result["has_helmet"]
-			zombie["hp"] = result["hp"]
+			zombie["hp"] = hp_after_leak
 			return result
+		if wearing:
+			result["helmet_broke"] = true
+			result["has_helmet"] = false
+			result["helmet_hp"] = 0.0
+			zombie["helmet_hp"] = 0.0
+			zombie["has_helmet"] = false
 		result["headshot"] = true
 		if is_instant_headshot_weapon(weapon):
 			result["instant_kill"] = true

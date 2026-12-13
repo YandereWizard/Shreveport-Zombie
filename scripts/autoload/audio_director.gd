@@ -18,6 +18,7 @@ const FIRE_STREAM := {
 	"luger_p08": "gun_luger",
 	"revolver": "gun_revolver",
 	"hunting_rifle": "gun_rifle",
+	"mosin_nagant": "gun_mosin",
 	"shotgun": "gun_shotgun",
 	"mp5": "gun_mp5",
 	"uzi": "gun_uzi",
@@ -32,11 +33,17 @@ const RELOAD_STREAM := {
 	"luger_p08": "reload_luger",
 	"revolver": "reload_revolver",
 	"hunting_rifle": "reload_rifle",
+	"mosin_nagant": "reload_mosin",
 	"shotgun": "reload_shotgun",
 	"mp5": "reload_mp5",
 	"uzi": "reload_uzi",
 	"assault_rifle": "reload_ar",
 	"crossbow": "reload_crossbow",
+}
+
+const BOLT_STREAM := {
+	"mosin_nagant": "bolt_mosin",
+	"hunting_rifle": "reload_rifle",
 }
 
 ## Mix vs music (-6 dB bus) and zombie SFX (0 dB SFX bus). Auto weapons sit
@@ -47,6 +54,7 @@ const STREAM_GAIN_DB := {
 	"gun_revolver": 0.0,
 	"gun_shotgun": 0.5,
 	"gun_rifle": 1.0,
+	"gun_mosin": 1.4,
 	"gun_ar": -5.5,
 	"gun_mp5": -7.0,
 	"gun_uzi": -6.5,
@@ -58,6 +66,8 @@ const STREAM_GAIN_DB := {
 	"reload_revolver": -7.5,
 	"reload_shotgun": -6.5,
 	"reload_rifle": -7.0,
+	"reload_mosin": -6.5,
+	"bolt_mosin": -5.5,
 	"reload_ar": -8.0,
 	"reload_mp5": -8.5,
 	"reload_uzi": -7.5,
@@ -173,6 +183,13 @@ func play_weapon(weapon_id: String) -> void:
 	play(stream_id, _weapons_bus_name())
 
 
+func play_bolt(weapon_id: String) -> void:
+	var stream_id := bolt_stream_id(weapon_id)
+	if stream_id == "":
+		return
+	play(stream_id, _weapons_bus_name())
+
+
 func play_reload(weapon_id: String = "") -> void:
 	## Auto-reload (PR #46) calls this; per-weapon recordings (PR #44) live
 	## on the Weapons bus. Melee has no magazine, so skip the click.
@@ -190,6 +207,10 @@ func reload_stream_id(weapon_id: String) -> String:
 	if RELOAD_STREAM.has(weapon_id):
 		return str(RELOAD_STREAM[weapon_id])
 	return "reload"
+
+
+func bolt_stream_id(weapon_id: String) -> String:
+	return str(BOLT_STREAM.get(weapon_id, ""))
 
 
 func weapon_voice_count() -> int:
@@ -217,7 +238,7 @@ func weapons_bus_has_limiter() -> bool:
 
 
 func _is_weapon_stream(id: String) -> bool:
-	if id.begins_with("gun_") or id.begins_with("reload"):
+	if id.begins_with("gun_") or id.begins_with("reload") or id.begins_with("bolt_"):
 		return true
 	return id in ["bat_swing", "chainsaw_buzz"]
 
@@ -286,6 +307,12 @@ func _tone_fallback(id: String) -> AudioStreamWAV:
 		"gun_rifle":
 			hz = 70.0
 			ms = 110
+		"gun_mosin":
+			hz = 52.0
+			ms = 160
+		"bolt_mosin":
+			hz = 380.0
+			ms = 220
 		"gun_shotgun":
 			hz = 50.0
 			ms = 140
