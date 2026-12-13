@@ -1032,6 +1032,11 @@ def render_sheet_preview(sheet: np.ndarray, packed: dict) -> Image.Image:
 
 
 def build() -> dict:
+    if JSON_PATH.exists():
+        existing = json.loads(JSON_PATH.read_text())
+        if str(existing.get("source", {}).get("pack", "")) == "bold_ink_plates":
+            print("skip crawl extend: skinny sheet already packed from bold-ink plates")
+            return existing
     sheet_img = Image.open(SHEET_PATH).convert("RGBA")
     orig = np.array(sheet_img)
     standing = orig[: ORIG_ROWS * CELL_H, : SHEET_COLS * CELL_W].copy()

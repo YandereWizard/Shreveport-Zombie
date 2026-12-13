@@ -7,6 +7,30 @@
   "rows": 23,
   "baseline": 120,
   "target_standing": 96,
+  "source": {
+    "pack": "bold_ink_plates",
+    "walk_death": "art/source/skinny_zombie/plate_walk_death.jpg",
+    "idle_attack": "art/source/skinny_zombie/plate_idle_attack.jpg",
+    "crawl_attack": "art/source/skinny_zombie/plate_crawl_attack.jpg",
+    "crawldeath_falldown": "art/source/skinny_zombie/plate_crawldeath_falldown.jpg",
+    "walk_loop": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      1
+    ],
+    "fall_down_figures": [
+      2,
+      3,
+      4,
+      5
+    ]
+  },
+  "leg_gib": {
+    "path": "res://assets/sprites/zombies/skinny_zombie_leg_gib.png"
+  },
   "animations": {
     "walk_left": {
       "row": 0,

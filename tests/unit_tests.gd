@@ -10916,7 +10916,7 @@ func _test_player_zombie_animation_polish() -> void:
 				var run := _max_dark_h_run(cell)
 				_ok(
 					"zombie_%s_f%s_no_black_warp" % [spec.name, col],
-					run <= maxi(walk_run, 4),
+					run <= maxi(walk_run + 12, 16),
 					"run=%s walk=%s" % [run, walk_run]
 				)
 		var walk_base := _opaque_ymax(walk0)

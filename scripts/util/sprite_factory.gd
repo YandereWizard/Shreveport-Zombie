@@ -675,7 +675,34 @@ static func zombie_arm_texture(type_id: String = "standard") -> Texture2D:
 	return tex
 
 
+static func _authored_leg_gib_image(type_id: String) -> Image:
+	var meta: Dictionary = ZombieAnimationLibrary.sheet_meta(ZombieAnimationLibrary.set_for_type(type_id))
+	var spec: Variant = meta.get("leg_gib", {})
+	var path := ""
+	if spec is Dictionary:
+		path = str((spec as Dictionary).get("path", ""))
+	elif spec is String:
+		path = str(spec)
+	if path == "" or not ResourceLoader.exists(path):
+		return null
+	var tex: Texture2D = load(path)
+	if tex == null:
+		return null
+	var img: Image = tex.get_image()
+	if img == null:
+		return null
+	if img.is_compressed():
+		img.decompress()
+	if img.get_format() != Image.FORMAT_RGBA8:
+		img.convert(Image.FORMAT_RGBA8)
+	return img
+
+
 static func _crop_zombie_limb_region(type_id: String, limb: String) -> Image:
+	if limb == "leg":
+		var authored := _authored_leg_gib_image(type_id)
+		if authored != null:
+			return authored
 	var path := ZombieAnimationLibrary.sheet_path_for_type(type_id)
 	if path == "" or not ResourceLoader.exists(path):
 		return null
